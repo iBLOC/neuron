@@ -1,18 +1,19 @@
 pub mod accel;
 pub mod adapter;
-pub mod asr;
 pub mod api_error;
+pub mod asr;
 pub mod bench;
-pub mod canonical;
 #[cfg(feature = "candle")]
 pub mod candle_compat;
-pub mod chronos2;
+pub mod canonical;
 pub mod capabilities;
+pub mod chronos2;
 pub mod config;
 pub mod decision;
 pub mod embedded;
 pub mod embedding;
 pub mod engine;
+pub mod face;
 pub mod imagegen;
 pub mod llm;
 #[cfg(feature = "candle")]
@@ -25,88 +26,86 @@ pub mod rerank;
 pub mod scheduler;
 pub mod server;
 pub mod spk;
-pub mod face;
 pub mod tts;
 pub mod vision;
 
 pub use asr::{AsrImpl, AsrRuntime, AsrRuntimeRegistry, Transcription};
 
-#[cfg(feature = "candle")]
-pub use asr::whisper::WhisperAsrRuntime;
 #[cfg(feature = "tract")]
 pub use asr::sensevoice::TractSenseVoiceRuntime;
 #[cfg(feature = "sherpa")]
 pub use asr::sherpa::SherpaAsrRuntime;
+#[cfg(feature = "candle")]
+pub use asr::whisper::WhisperAsrRuntime;
 pub use config::{DeviceSelection, NeuronConfig};
+#[cfg(feature = "tract")]
+pub use decision::tract_session::TractDecisionRuntime;
 pub use decision::{
     ActProbabilities, DecisionImpl, DecisionQuestion, DecisionRequest, DecisionResponse,
     DecisionResult, DecisionRuntime, DecisionRuntimeRegistry, DecisionUsage, QuestionType,
 };
-#[cfg(feature = "tract")]
-pub use decision::tract_session::TractDecisionRuntime;
-pub use embedded::{health, run_embedded, NeuronEmbedConfig, NeuronHandle, NeuronHealth};
-pub use models::EngineType;
-pub use imagegen::{
-    GeneratedImage, ImageGenImpl, ImageGenParams, ImageGenRuntime, ImageGenRuntimeRegistry,
+pub use embedded::{NeuronEmbedConfig, NeuronHandle, NeuronHealth, health, run_embedded};
+pub use embedding::{
+    EmbeddingData, EmbeddingImpl, EmbeddingInput, EmbeddingRequest, EmbeddingResponse,
+    EmbeddingRuntime, EmbeddingRuntimeRegistry, EmbeddingUsage, EmbeddingVector, EncodingFormat,
+    base64_encode,
 };
 #[cfg(feature = "candle")]
 pub use imagegen::MossImageRuntime;
-pub use embedding::{
-    base64_encode, EmbeddingData, EmbeddingImpl, EmbeddingInput,
-    EmbeddingRequest, EmbeddingResponse, EmbeddingRuntime, EmbeddingRuntimeRegistry,
-    EmbeddingUsage, EmbeddingVector, EncodingFormat,
+pub use imagegen::{
+    GeneratedImage, ImageGenImpl, ImageGenParams, ImageGenRuntime, ImageGenRuntimeRegistry,
 };
+pub use models::EngineType;
 
 #[cfg(feature = "candle")]
 pub use embedding::MiniLmL6V2EmbeddingRuntime;
-pub use ocr::{OcrImpl, OcrRegistryKey, OcrRequest, OcrResponse, OcrRuntime, OcrRuntimeRegistry};
+pub use llm::{
+    ChatChunk, ChatMessage, ChatRequest, ChatResponse, ChatResult, Choice, DeltaMessage, LlmImpl,
+    LlmRuntime, LlmRuntimeRegistry, ModelInfo, NeuronError, RegistryKey,
+};
 #[cfg(feature = "ocr")]
 pub use ocr::LayoutRegion;
 #[cfg(any(feature = "tract", feature = "ort"))]
 pub use ocr::PaddleOcrRuntime;
-pub use llm::{
-    ChatChunk, ChatMessage, ChatRequest, ChatResponse, ChatResult, Choice, DeltaMessage,
-    LlmImpl, LlmRuntime, LlmRuntimeRegistry, ModelInfo, NeuronError,
-    RegistryKey,
-};
+pub use ocr::{OcrImpl, OcrRegistryKey, OcrRequest, OcrResponse, OcrRuntime, OcrRuntimeRegistry};
 
 #[cfg(feature = "candle")]
 pub use llm::CandleLlmRuntime;
-#[cfg(feature = "litert")]
-pub use llm::litert_runtime::LitertLlmRuntime;
 #[cfg(feature = "mistralrs")]
 pub use llm::MistralRsLlmRuntime;
+#[cfg(feature = "litert")]
+pub use llm::litert_runtime::LitertLlmRuntime;
+#[cfg(feature = "candle")]
+pub use rerank::BgeRerankRuntime;
 #[cfg(feature = "candle")]
 pub use rerank::candle::CandleRerankRuntime;
 #[cfg(feature = "candle")]
-pub use rerank::mxbai::MxbaiRerankRuntime;
-#[cfg(feature = "candle")]
 pub use rerank::jina::JinaRerankRuntime;
 #[cfg(feature = "candle")]
-pub use rerank::BgeRerankRuntime;
+pub use rerank::mxbai::MxbaiRerankRuntime;
 pub use rerank::{
-    RerankImpl, RerankRequest, RerankResponse, RerankResult, RerankRuntime,
-    RerankRuntimeRegistry, RerankUsage,
+    RerankImpl, RerankRequest, RerankResponse, RerankResult, RerankRuntime, RerankRuntimeRegistry,
+    RerankUsage,
 };
 pub use server::{
-    audio_speech, audio_transcriptions, chat_completions, create_router, embedding_handler,
-    health_handler, info_handler, list_models, rerank, EmbeddingHttpRequest, ModelList,
-    RerankHttpRequest, ServerError, ServerState, SpeechRequest, TranscriptionResponse,
+    EmbeddingHttpRequest, ModelList, RerankHttpRequest, ServerError, ServerState, SpeechRequest,
+    TranscriptionResponse, audio_speech, audio_transcriptions, chat_completions, create_router,
+    embedding_handler, health_handler, info_handler, list_models, rerank,
 };
-pub use tts::{TtsAudio, TtsImpl, TtsRequest, TtsRuntime, TtsRuntimeRegistry, VoiceInfo};
 #[cfg(feature = "candle")]
 pub use tts::VoxCpmTtsRuntime;
+pub use tts::{TtsAudio, TtsImpl, TtsRequest, TtsRuntime, TtsRuntimeRegistry, VoiceInfo};
 
+#[cfg(feature = "candle")]
+pub use vision::CandleYoloRuntime;
 pub use vision::{
     BBox, Classification, Detection, VisionImageSource, VisionImageUrl, VisionImpl, VisionRequest,
     VisionResponse, VisionRuntime, VisionRuntimeRegistry, VisionTask,
 };
 pub use vision::{
-    load_lora_from_path, LoraAdapter, LoraAdapterMeta, LoraAdapterStatus, LoraListResponse,
-    LoraRegisterRequest, LoraRegisterResponse, LoraRegistry, LoraTensor,
+    LoraAdapter, LoraAdapterMeta, LoraAdapterStatus, LoraListResponse, LoraRegisterRequest,
+    LoraRegisterResponse, LoraRegistry, LoraTensor, load_lora_from_path,
 };
-#[cfg(feature = "candle")]
-pub use vision::CandleYoloRuntime;
 
 pub use vision::{OrtModelConfig, OrtSession, OrtVisionRuntime};
 

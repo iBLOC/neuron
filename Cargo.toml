@@ -100,7 +100,17 @@ mistralrs = { git = "https://github.com/EricLBuehler/mistral.rs", rev = "v0.9.5"
 # C++ toolchain on PATH: Windows → Visual Studio Build Tools (MSVC) +
 # cmake; Linux → gcc/clang + cmake; macOS → Xcode + cmake. Default builds
 # (no `llamacpp` feature) do not touch this dep.
-llama-cpp-2 = { version = "0.1", optional = true, features = ["mtmd"] }
+# ⚠ **Task 2（2026-11-27，现在就改）**：MoE expert cache（降级阶梯第三档的
+# 「显存里驻留 + RAM 兜底」）要落在 llama.cpp ≥ v1.0.0（PR #30966 加了
+# `moe_cache_size` + `moe_cache_cpu_share`；v1.1.0 把 cache 移出 llama-graph、
+# 预留 graph 节点）。但 crates.io 上**没有**装上这个机制的 `llama-cpp-2` release
+#（max = 0.1.161 → llama.cpp `e7af607` ≈ v0.6.0 时代；上游 main 才到 version =
+# 0.1.162 / llama.cpp v0.9.0，**v1.x 还没 bundle**）。∴ Task 2 现在就改：直接指上游
+# git source 现在直接 pin 到 MoE cache 刀所在的上游 PR #1198 的 head commit
+# （sator-imaging:update-llama-cpp-2026-11-18 → llama.cpp v1.0.0 bump，head =
+# 70cd1fd…）；等上游把 submodule bump 进 main 并发布 crates.io release 后，再
+# 收紧为 =X.Y.Z 形式。
+llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "70cd1fd50cb2d33654125c774d0bfc3503b9b9ab", optional = true, features = ["mtmd"] }
 # ⚠⚠️ **刀 17（2026-11-25）—— llama.cpp 那条腿原本拿不到 GPU 后端** ⇒ ⇒
 # ⇒ 「降级阶梯的第三档」在 neuron 里**只剩一半**：策略层说「专家在系统内存、
 # 其余在加速设备」⇒ ⇒ 但**这个 build 里 llama.cpp 根本没有加速设备** ⇒ ⇒
