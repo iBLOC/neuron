@@ -13,14 +13,21 @@ fn stats(name: &str, v: &[f32]) {
     let head: Vec<String> = v.iter().take(4).map(|x| format!("{:.6}", x)).collect();
     println!(
         "{name}: n={} nan={} inf={} neg={} min={:.6} max={:.6} head=[{}]",
-        v.len(), nan, inf, neg, mn, mx, head.join(", ")
+        v.len(),
+        nan,
+        inf,
+        neg,
+        mn,
+        mx,
+        head.join(", ")
     );
 }
 
 fn main() {
-    let ck = PathBuf::from(std::env::var("FACE_CKPT_DIR").unwrap_or_else(|_| {
-        "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()
-    }));
+    let ck = PathBuf::from(
+        std::env::var("FACE_CKPT_DIR")
+            .unwrap_or_else(|_| "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()),
+    );
     let path = ck.join("builtin").join("yunet.onnx");
 
     // A) 优化后的模型
@@ -39,7 +46,12 @@ fn main() {
     let t = Tensor::from_shape(&[1, 3, 640, 640], &data).expect("tensor");
     let out = model.run(tvec!(t.into())).expect("run");
     for (i, o) in out.iter().enumerate() {
-        let v: Vec<f32> = o.to_array_view::<f32>().expect("view").iter().copied().collect();
+        let v: Vec<f32> = o
+            .to_array_view::<f32>()
+            .expect("view")
+            .iter()
+            .copied()
+            .collect();
         stats(&format!("opt out[{i}]"), &v);
     }
 }

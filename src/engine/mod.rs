@@ -4,19 +4,21 @@
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 
-use crate::canonical::{
-    CanonicalLlmRequest, CanonicalLlmResponse, CanonicalLlmStreamEvent,
-};
+use crate::canonical::{CanonicalLlmRequest, CanonicalLlmResponse, CanonicalLlmStreamEvent};
 use crate::capabilities::ModelCapabilities;
 use crate::config::DeviceSelection;
 
 #[async_trait]
 pub trait LlmRuntime: Send + Sync {
-    async fn execute(&self, req: CanonicalLlmRequest)
-        -> crate::llm::ChatResult<CanonicalLlmResponse>;
+    async fn execute(
+        &self,
+        req: CanonicalLlmRequest,
+    ) -> crate::llm::ChatResult<CanonicalLlmResponse>;
 
-    async fn execute_stream(&self, req: CanonicalLlmRequest)
-        -> crate::llm::ChatResult<BoxStream<'static, CanonicalLlmStreamEvent>>;
+    async fn execute_stream(
+        &self,
+        req: CanonicalLlmRequest,
+    ) -> crate::llm::ChatResult<BoxStream<'static, CanonicalLlmStreamEvent>>;
 
     /// Multimodal execute — same as `execute` plus a list of
     /// decoded image/audio attachments. Default impl returns
@@ -65,9 +67,12 @@ pub trait LlmRuntime: Send + Sync {
 
 #[async_trait]
 pub trait LoadableLlmRuntime: LlmRuntime {
-    async fn load(model_id: &str, device: &DeviceSelection)
-        -> crate::llm::ChatResult<Box<dyn LlmRuntime>>
-    where Self: Sized;
+    async fn load(
+        model_id: &str,
+        device: &DeviceSelection,
+    ) -> crate::llm::ChatResult<Box<dyn LlmRuntime>>
+    where
+        Self: Sized;
 }
 
 pub trait AnyCapabilityEngine: LlmRuntime {}

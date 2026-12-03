@@ -109,12 +109,15 @@ mod tests {
         let beta = get(&fixture, "beta");
         let expected = get(&fixture, "output");
 
-        let out = chunk_gated_delta_rule(&query, &key, &value, &g, &beta)
-            .expect("gdn kernel");
+        let out = chunk_gated_delta_rule(&query, &key, &value, &g, &beta).expect("gdn kernel");
         assert_eq!(out.dims(), expected.dims());
 
         let (max_abs, max_ref) = max_diff(&out, &expected);
-        let rel = if max_ref > 0.0 { max_abs / max_ref } else { max_abs };
+        let rel = if max_ref > 0.0 {
+            max_abs / max_ref
+        } else {
+            max_abs
+        };
         println!(
             "gdn parity: max abs diff {max_abs:.3e}, reference magnitude {max_ref:.3e}, \
              relative {rel:.3e}"
@@ -164,7 +167,11 @@ mod tests {
 
         let out = dit.forward(&latents, 500.0, &text, &[]).expect("forward");
         let (max_abs, max_ref) = max_diff(&out, &expected);
-        let rel = if max_ref > 0.0 { max_abs / max_ref } else { max_abs };
+        let rel = if max_ref > 0.0 {
+            max_abs / max_ref
+        } else {
+            max_abs
+        };
         println!(
             "dit parity: max abs diff {max_abs:.3e}, reference magnitude {max_ref:.3e}, \
              relative {rel:.3e}"
@@ -180,10 +187,12 @@ mod tests {
             .forward(&latents, 500.0, &text, &[0])
             .expect("forward with a skipped block");
         let (max_abs, max_ref) = max_diff(&out_skip, &expected_skip);
-        let rel = if max_ref > 0.0 { max_abs / max_ref } else { max_abs };
-        println!(
-            "dit parity (block skipped): max abs diff {max_abs:.3e}, relative {rel:.3e}"
-        );
+        let rel = if max_ref > 0.0 {
+            max_abs / max_ref
+        } else {
+            max_abs
+        };
+        println!("dit parity (block skipped): max abs diff {max_abs:.3e}, relative {rel:.3e}");
         assert!(
             rel < 1e-4,
             "the DiT's block skipping diverges from upstream: max abs {max_abs:.3e}, \

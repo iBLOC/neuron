@@ -27,11 +27,11 @@
 
 use std::path::Path;
 
-use candle::{DType, Device, IndexOp, Result, Tensor, D};
-use candle_nn::layer_norm;
+use candle::{D, DType, Device, IndexOp, Result, Tensor};
 use candle_nn::Module as _;
+use candle_nn::layer_norm;
 use candle_transformers::models::mamba::{Config as MambaConfig, MambaBlock, State};
-use candle_transformers::models::with_tracing::{linear_no_bias, Linear, RmsNorm};
+use candle_transformers::models::with_tracing::{Linear, RmsNorm, linear_no_bias};
 
 use super::config::StreamMindGateConfig;
 
@@ -184,7 +184,7 @@ impl ClsLayer {
         let xs = self.attn.forward(&xs)?;
         let xs = (residual + xs)?;
         let ff = self.mlp.forward(&xs.apply(&self.post_attn_ln)?)?;
-        Ok((xs + ff)?)
+        xs + ff
     }
 }
 
@@ -230,8 +230,11 @@ impl StreamMindGate {
             cls_layers.push(ClsLayer::new(&cfg, cls_root.pp("layers").pp(i))?);
         }
         let cls_norm = RmsNorm::new(cfg.d_model, cfg.rms_norm_eps, cls_root.pp("norm"))?;
-        let lm_head =
-            linear_no_bias(cfg.d_model, 2, vb.pp("cls_net").pp("cls_model").pp("lm_head"))?;
+        let lm_head = linear_no_bias(
+            cfg.d_model,
+            2,
+            vb.pp("cls_net").pp("cls_model").pp("lm_head"),
+        )?;
         Ok(Self {
             pre_fc3,
             mamba,
@@ -265,12 +268,7 @@ impl StreamMindGate {
         let x = (vision_tokens.sum(D::Minus2)? / (p as f64))?.reshape((t, d))?;
         let x = leaky_relu(&x.apply(&self.pre_fc3)?)?;
 
-        let mut state = State::new(
-            1,
-            &mamba_runtime_config(&self.cfg),
-            x.dtype(),
-            x.device(),
-        )?;
+        let mut state = State::new(1, &mamba_runtime_config(&self.cfg), x.dtype(), x.device())?;
         let mut outs = Vec::with_capacity(t);
         for step in 0..t {
             outs.push(self.mamba.forward(&x.i(step..step + 1)?, &mut state)?);
@@ -386,10 +384,9 @@ mod tests {
         if !path.exists() {
             return;
         }
-        let gate = StreamMindGate::load_safetensors(path, &Device::Cpu)
-            .expect("real checkpoint load");
-        let tokens =
-            Tensor::randn(0f32, 1f32, (4usize, 16usize, 2560usize), &Device::Cpu).unwrap();
+        let gate =
+            StreamMindGate::load_safetensors(path, &Device::Cpu).expect("real checkpoint load");
+        let tokens = Tensor::randn(0f32, 1f32, (4usize, 16usize, 2560usize), &Device::Cpu).unwrap();
         let probs = gate.score_segments(&[tokens]).unwrap();
         assert_eq!(probs.len(), 1);
         assert!((0.0..=1.0).contains(&probs[0]));

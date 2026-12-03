@@ -129,9 +129,12 @@ fn redact_json(value: &Value, engine: &RedactionEngine) -> Value {
 fn restore_json(value: &Value, engine: &RedactionEngine) -> Value {
     match value {
         Value::String(s) => Value::String(engine.restore(s)),
-        Value::Array(items) => {
-            Value::Array(items.iter().map(|v| restore_json(v, engine)).collect::<Vec<_>>())
-        }
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|v| restore_json(v, engine))
+                .collect::<Vec<_>>(),
+        ),
         Value::Object(map) => Value::Object(
             map.iter()
                 .map(|(k, v)| (k.clone(), restore_json(v, engine)))
@@ -144,9 +147,7 @@ fn restore_json(value: &Value, engine: &RedactionEngine) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::canonical::{
-        ContentBlock, MessageRole, TextBlock, ToolCall, ToolUseBlock,
-    };
+    use crate::canonical::{ContentBlock, MessageRole, TextBlock, ToolCall, ToolUseBlock};
 
     fn text_msg(text: &str) -> CanonicalMessage {
         CanonicalMessage {
@@ -184,7 +185,11 @@ mod tests {
         let mut req = request(vec![text_msg("请回拨 13900139000")]);
         filter.redact_request(&mut req);
 
-        assert!(req.system[0].text.contains("[PHONE_1]"), "{:?}", req.system[0]);
+        assert!(
+            req.system[0].text.contains("[PHONE_1]"),
+            "{:?}",
+            req.system[0]
+        );
         assert!(!req.system[0].text.contains("13800138000"));
 
         let ContentBlock::Text(t) = &req.messages[0].content[0] else {
@@ -254,13 +259,15 @@ mod tests {
     fn tool_result_nested_content_redacted() {
         let filter = PrivacyFilter::new();
         let mut msg = text_msg("查一下");
-        msg.content = vec![ContentBlock::ToolResult(crate::canonical::ToolResultBlock {
-            tool_use_id: "c1".into(),
-            content: vec![ContentBlock::Text(TextBlock {
-                text: "结果 13800138000".into(),
-            })],
-            is_error: None,
-        })];
+        msg.content = vec![ContentBlock::ToolResult(
+            crate::canonical::ToolResultBlock {
+                tool_use_id: "c1".into(),
+                content: vec![ContentBlock::Text(TextBlock {
+                    text: "结果 13800138000".into(),
+                })],
+                is_error: None,
+            },
+        )];
         let mut req = request(vec![msg]);
         filter.redact_request(&mut req);
 

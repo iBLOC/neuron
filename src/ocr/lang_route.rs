@@ -121,16 +121,28 @@ mod tests {
         let known = packs(&["latin", "korean", "arabic"]);
         let langs = |v: &[&str]| -> Vec<String> { v.iter().map(|s| s.to_string()).collect() };
         assert_eq!(select_pack(&langs(&["en", "zh"]), &known), RecPack::Default);
-        assert_eq!(select_pack(&langs(&["ar", "en"]), &known), RecPack::Named("arabic".into()));
-        assert_eq!(select_pack(&langs(&["de-DE", "ar"]), &known), RecPack::Named("latin".into()));
+        assert_eq!(
+            select_pack(&langs(&["ar", "en"]), &known),
+            RecPack::Named("arabic".into())
+        );
+        assert_eq!(
+            select_pack(&langs(&["de-DE", "ar"]), &known),
+            RecPack::Named("latin".into())
+        );
         // routed language whose pack is not present falls back to default
         assert_eq!(select_pack(&langs(&["ko"]), &[]), RecPack::Default);
         // unrouted language falls back to default
         assert_eq!(select_pack(&langs(&["zz"]), &known), RecPack::Default);
         // explicit pack name (the escape hatch)
-        assert_eq!(select_pack(&langs(&["latin"]), &known), RecPack::Named("latin".into()));
+        assert_eq!(
+            select_pack(&langs(&["latin"]), &known),
+            RecPack::Named("latin".into())
+        );
         // explicit "default" keyword
-        assert_eq!(select_pack(&langs(&["latin", "default"]), &known), RecPack::Named("latin".into()));
+        assert_eq!(
+            select_pack(&langs(&["latin", "default"]), &known),
+            RecPack::Named("latin".into())
+        );
         assert_eq!(select_pack(&langs(&["default"]), &known), RecPack::Default);
         // empty list → default
         assert_eq!(select_pack(&[], &known), RecPack::Default);

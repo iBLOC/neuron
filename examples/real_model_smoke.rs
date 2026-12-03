@@ -28,7 +28,7 @@
 //!
 //! Set `NEURON_PORT=0` (default) to bind to a random free port.
 
-use neuron_lib::{run_embedded, NeuronConfig, NeuronEmbedConfig};
+use neuron_lib::{NeuronConfig, NeuronEmbedConfig, run_embedded};
 
 const RED_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==";
 
@@ -79,9 +79,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 // ---------------------------------------------------------------------------
 
 async fn embedding_smoke(port: u16) -> Result<bool, Box<dyn std::error::Error>> {
-    let model_path = std::env::var("NEURON_EMBEDDING_MODEL_PATH").unwrap_or_else(|_| {
-        "/tmp/neuron-smoke/models/embedding/all-MiniLM-L6-v2".to_string()
-    });
+    let model_path = std::env::var("NEURON_EMBEDDING_MODEL_PATH")
+        .unwrap_or_else(|_| "/tmp/neuron-smoke/models/embedding/all-MiniLM-L6-v2".to_string());
     if !std::path::Path::new(&model_path)
         .join("model.safetensors")
         .exists()
@@ -115,7 +114,10 @@ async fn embedding_smoke(port: u16) -> Result<bool, Box<dyn std::error::Error>> 
     eprintln!("[smoke:embedding]   embedding dim = {float_count}");
     eprintln!("[smoke:embedding]   variance     = {float_var:.6}");
     assert_eq!(float_count, 384, "expected 384-dim embedding");
-    assert!(float_var > 1e-6, "embedding has near-zero variance — model not loaded?");
+    assert!(
+        float_var > 1e-6,
+        "embedding has near-zero variance — model not loaded?"
+    );
 
     // ---- 2. base64 encoding ----
     eprintln!("[smoke:embedding] 2. base64 encoding");
@@ -138,7 +140,10 @@ async fn embedding_smoke(port: u16) -> Result<bool, Box<dyn std::error::Error>> 
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect();
     eprintln!("[smoke:embedding]   decoded bytes = {}", bytes.len());
-    eprintln!("[smoke:embedding]   first 3 values = {:?}", &base64_vec[..3]);
+    eprintln!(
+        "[smoke:embedding]   first 3 values = {:?}",
+        &base64_vec[..3]
+    );
 
     // Verify base64 roundtrip matches float encoding for the same input
     let base64_first: Vec<f32> = base64_vec[..3].to_vec();
@@ -149,7 +154,10 @@ async fn embedding_smoke(port: u16) -> Result<bool, Box<dyn std::error::Error>> 
         .collect();
     for (i, (a, b)) in float_first.iter().zip(base64_first.iter()).enumerate() {
         let diff = (a - b).abs();
-        assert!(diff < 1e-5, "base64[{i}] {a} != float[{i}] {b} (diff {diff})");
+        assert!(
+            diff < 1e-5,
+            "base64[{i}] {a} != float[{i}] {b} (diff {diff})"
+        );
     }
     eprintln!("[smoke:embedding]   base64/float roundtrip OK (max diff < 1e-5)");
 
@@ -342,13 +350,7 @@ async fn mage_vl_smoke(port: u16) -> Result<bool, Box<dyn std::error::Error>> {
             ]
         }]
     });
-    let r2: serde_json::Value = client
-        .post(&url)
-        .json(&body)
-        .send()
-        .await?
-        .json()
-        .await?;
+    let r2: serde_json::Value = client.post(&url).json(&body).send().await?.json().await?;
     let content2 = r2["choices"][0]["message"]["content"]
         .as_str()
         .expect("content should be a string");

@@ -70,9 +70,7 @@ const EXPECTED_ANSWER: &str = "7";
 /// the directory the user explicitly pointed it at.
 fn validated_path(raw: &str, what: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(raw);
-    if p.components()
-        .any(|c| matches!(c, Component::ParentDir))
-    {
+    if p.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(format!("{what} must not contain `..` segments: {raw}"));
     }
     Ok(p)
@@ -125,12 +123,10 @@ fn check_reply(content: &str) -> Result<(String, String), String> {
     let opened = content.contains("<think>");
     let closed = content.contains("</think>");
     if opened && !closed {
-        return Err(
-            "<think> opened but never closed — reasoning truncated \
+        return Err("<think> opened but never closed — reasoning truncated \
              (passthrough contract broken; raise NEURON_QWEN38_MAX_TOKENS \
              if the budget cut it off)"
-                .into(),
-        );
+            .into());
     }
     let answer_region = match content.rsplit_once("</think>") {
         Some((_, after)) => after.trim().to_string(),
@@ -165,7 +161,11 @@ fn check_split_reasoning(reasoning: Option<&str>) -> Result<String, String> {
                     'no thinking' from 'thinking lost in transit')"
             .into());
     }
-    Ok(format!("{} chars — first line: {:?}", trimmed.chars().count(), trimmed.lines().next().unwrap_or("")))
+    Ok(format!(
+        "{} chars — first line: {:?}",
+        trimmed.chars().count(),
+        trimmed.lines().next().unwrap_or("")
+    ))
 }
 
 struct LegOutcome {
@@ -288,7 +288,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         match validated_path(&gguf_raw, "NEURON_QWEN38_GGUF").and_then(|gguf| {
             let gguf = gguf.to_string_lossy().into_owned();
             if !std::path::Path::new(&gguf).exists() {
-                return Err(format!("no GGUF at {gguf} — point NEURON_QWEN38_GGUF at a local file"));
+                return Err(format!(
+                    "no GGUF at {gguf} — point NEURON_QWEN38_GGUF at a local file"
+                ));
             }
             Ok(gguf)
         }) {
@@ -322,9 +324,8 @@ async fn run_mistralrs_leg(
     question: &str,
     max_tokens: u32,
 ) -> Result<LegOutcome, String> {
-    let model_type = model_type_of(&std::path::PathBuf::from(dir))
-        .ok_or("config.json unreadable")?
-        ;
+    let model_type =
+        model_type_of(&std::path::PathBuf::from(dir)).ok_or("config.json unreadable")?;
     // The expected `model_type` is configurable so the same probe can
     // run against any local snapshot of the family under test — the
     // Qwen3.8/3.5 family says "qwen3_5"; a smaller Qwen3 sibling
@@ -357,9 +358,8 @@ async fn run_mistralrs_leg(
 
     let content = resp.choices[0].message.content.clone();
     let (answer_region, think) = check_reply(&content)?;
-    let split_reasoning = check_split_reasoning(
-        resp.choices[0].message.reasoning_content.as_deref(),
-    )?;
+    let split_reasoning =
+        check_split_reasoning(resp.choices[0].message.reasoning_content.as_deref())?;
     let usage = resp.usage.ok_or("no usage block in the reply")?;
     Ok(LegOutcome {
         load,
@@ -394,9 +394,8 @@ async fn run_llamacpp_leg(
 
     let content = resp.choices[0].message.content.clone();
     let (answer_region, think) = check_reply(&content)?;
-    let split_reasoning = check_split_reasoning(
-        resp.choices[0].message.reasoning_content.as_deref(),
-    )?;
+    let split_reasoning =
+        check_split_reasoning(resp.choices[0].message.reasoning_content.as_deref())?;
     let usage = resp.usage.ok_or("no usage block in the reply")?;
     Ok(LegOutcome {
         load,

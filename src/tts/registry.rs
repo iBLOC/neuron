@@ -3,9 +3,9 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
-use super::{TtsImpl, RegisteredTts, TtsRegistryKey, TtsAudio, VoiceInfo};
-use crate::llm::NeuronError;
+use super::{RegisteredTts, TtsAudio, TtsImpl, TtsRegistryKey, VoiceInfo};
 use crate::config::{DeviceSelection, NeuronConfig, ResourceTracker};
+use crate::llm::NeuronError;
 use crate::tts::TtsRuntime;
 
 pub struct TtsRuntimeRegistry {
@@ -78,7 +78,7 @@ impl TtsRuntimeRegistry {
             device: entry.device,
         };
 
-        let mut loaded = self.loaded.lock().await;
+        let loaded = self.loaded.lock().await;
         if let Some(rt) = loaded.get(&key) {
             return Ok(rt.clone());
         }
@@ -221,7 +221,10 @@ impl LazyTtsRuntime {
 
 #[async_trait]
 impl TtsRuntime for LazyTtsRuntime {
-    async fn load(_model: &str, _device: &DeviceSelection) -> Result<Box<dyn TtsRuntime>, NeuronError>
+    async fn load(
+        _model: &str,
+        _device: &DeviceSelection,
+    ) -> Result<Box<dyn TtsRuntime>, NeuronError>
     where
         Self: Sized,
     {
@@ -280,10 +283,18 @@ impl TtsRuntime for UnavailableTtsRuntime {
     where
         Self: Sized,
     {
-        Err(NeuronError::new("NoRegisteredModel: register at least one TTS model"))
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one TTS model",
+        ))
     }
-    async fn synthesize(&self, _text: &str, _voice: Option<&str>) -> crate::llm::ChatResult<TtsAudio> {
-        Err(NeuronError::new("NoRegisteredModel: register at least one TTS model"))
+    async fn synthesize(
+        &self,
+        _text: &str,
+        _voice: Option<&str>,
+    ) -> crate::llm::ChatResult<TtsAudio> {
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one TTS model",
+        ))
     }
     fn list_voices(&self) -> Vec<VoiceInfo> {
         vec![]
@@ -307,7 +318,11 @@ mod tests {
         let shortcut = registry.lazy_default_runtime();
         assert_eq!(shortcut.name(), "unavailable");
         let err = shortcut.synthesize("hello", None).await.unwrap_err();
-        assert!(err.message.contains("NoRegisteredModel"), "got: {}", err.message);
+        assert!(
+            err.message.contains("NoRegisteredModel"),
+            "got: {}",
+            err.message
+        );
     }
 
     /// Constructing the shortcut inside a runtime must not panic — that is
@@ -328,7 +343,10 @@ mod tests {
         let shortcut = registry.lazy_default_runtime();
         // No model registered → the unavailable stub, not a panic.
         let err = shortcut.synthesize("hello", None).await.unwrap_err();
-        assert!(err.message.contains("NoRegisteredModel"), "got: {}", err.message);
+        assert!(
+            err.message.contains("NoRegisteredModel"),
+            "got: {}",
+            err.message
+        );
     }
 }
-

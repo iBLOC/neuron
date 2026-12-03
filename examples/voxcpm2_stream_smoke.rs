@@ -42,7 +42,7 @@ use burn::tensor::{Shape, Tensor, TensorData};
 use neuron_lib::tts::voxcpm_burn::audiovae_v2::AudioVaeV2;
 use neuron_lib::tts::voxcpm_burn::audiovae_v2_stream::StreamingVaeDecoder;
 use neuron_lib::tts::voxcpm_burn::voxcpm2_model::{
-    ClonePrompt, GenerationOptions, VoxCpm2Tokenizer, VoxCPM2, VoxCPM2Config,
+    ClonePrompt, GenerationOptions, VoxCPM2, VoxCPM2Config, VoxCpm2Tokenizer,
 };
 use neuron_lib::tts::voxcpm_burn::weights::load_checkpoint_into;
 
@@ -97,7 +97,10 @@ fn compare(full: &[f32], stream: &[f32]) -> Metrics {
 }
 
 fn print_metrics(tag: &str, m: &Metrics) {
-    println!("[{tag}] full={} streamed={} samples", m.len_full, m.len_stream);
+    println!(
+        "[{tag}] full={} streamed={} samples",
+        m.len_full, m.len_stream
+    );
     println!(
         "[{tag}] max_abs_diff={:.3e} mean_abs_diff={:.3e} pearson_r={:.6}",
         m.max_abs, m.mean_abs, m.pearson
@@ -140,7 +143,11 @@ fn write_wav(path: &std::path::Path, samples: &[f32], sample_rate: u32) {
         let _ = writer.write_sample((s.clamp(-1.0, 1.0) * 32767.0) as i16);
     }
     let _ = writer.finalize();
-    println!("[wav] wrote {} ({} samples @ {sample_rate} Hz)", path.display(), samples.len());
+    println!(
+        "[wav] wrote {} ({} samples @ {sample_rate} Hz)",
+        path.display(),
+        samples.len()
+    );
 }
 
 /// Decode `latent [1, D, T]` both ways and compare. `data` is the latent's
@@ -200,7 +207,11 @@ fn run_comparison(
     print_metrics(tag, &m);
     let pass = verdict(tag, &m);
 
-    write_wav(&wav_dir.join(format!("{tag}-full.wav")), &full, vae.out_sample_rate as u32);
+    write_wav(
+        &wav_dir.join(format!("{tag}-full.wav")),
+        &full,
+        vae.out_sample_rate as u32,
+    );
     write_wav(
         &wav_dir.join(format!("{tag}-streamed.wav")),
         &streamed,
@@ -242,8 +253,8 @@ fn main() {
     let vae_config = config.audio_vae_config.clone().unwrap_or_default();
     let mut vae: AudioVaeV2<NdArray> = vae_config.init(&device);
     let t0 = Instant::now();
-    let report = load_checkpoint_into(&mut vae, &dir.join("audiovae.pth"))
-        .expect("load audiovae.pth");
+    let report =
+        load_checkpoint_into(&mut vae, &dir.join("audiovae.pth")).expect("load audiovae.pth");
     println!(
         "[smoke] audiovae.pth loaded in {:.2?} (applied={}, missing={}, unused={}, errors={})",
         t0.elapsed(),
@@ -317,8 +328,8 @@ fn main() {
         );
         assert!(report.missing.is_empty(), "missing: {:?}", report.missing);
 
-        let tokenizer = VoxCpm2Tokenizer::from_file(&dir.join("tokenizer.json"))
-            .expect("load tokenizer.json");
+        let tokenizer =
+            VoxCpm2Tokenizer::from_file(&dir.join("tokenizer.json")).expect("load tokenizer.json");
 
         let opts = GenerationOptions {
             min_len: 2,
@@ -326,7 +337,10 @@ fn main() {
             inference_timesteps: 10,
             cfg_value: 2.0,
         };
-        println!("[stage-b] generating {} patches with the 2B LM (slow on CPU)...", opts.max_len);
+        println!(
+            "[stage-b] generating {} patches with the 2B LM (slow on CPU)...",
+            opts.max_len
+        );
         let t0 = Instant::now();
         let out = model
             .generate(
@@ -338,7 +352,11 @@ fn main() {
                 &device,
             )
             .expect("generate");
-        println!("[stage-b] generate: {:.1?} for {} patches", t0.elapsed(), out.num_patches);
+        println!(
+            "[stage-b] generate: {:.1?} for {} patches",
+            t0.elapsed(),
+            out.num_patches
+        );
 
         let [_, gd, gt] = out.latent.dims();
         assert_eq!(gd, d, "LM latent dim");

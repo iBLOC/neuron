@@ -9,14 +9,14 @@
 use std::path::PathBuf;
 
 fn main() {
-    let ck = PathBuf::from(std::env::var("FACE_CKPT_DIR").unwrap_or_else(|_| {
-        "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()
-    }));
-    let model_dir = std::env::var("FACE_MODEL_DIR").unwrap_or_else(|_| {
-        ck.join("builtin").display().to_string()
-    });
-    let paths =
-        neuron_lib::face::resolve_face_models(Some(&model_dir), None, None).expect("resolve models");
+    let ck = PathBuf::from(
+        std::env::var("FACE_CKPT_DIR")
+            .unwrap_or_else(|_| "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()),
+    );
+    let model_dir = std::env::var("FACE_MODEL_DIR")
+        .unwrap_or_else(|_| ck.join("builtin").display().to_string());
+    let paths = neuron_lib::face::resolve_face_models(Some(&model_dir), None, None)
+        .expect("resolve models");
     println!("detector = {}", paths.detector.display());
     println!("embedder = {}", paths.embedder.display());
 
@@ -62,12 +62,26 @@ fn main() {
         let res = rt.embed_faces_sync(&bytes).expect("embed");
         println!(
             "IMG|{}|{}x{}|detect_faces={}|embed_faces={}|ms={}|ms2={}",
-            name, w, h, faces.len(), res.faces.len(), dt, dt2
+            name,
+            w,
+            h,
+            faces.len(),
+            res.faces.len(),
+            dt,
+            dt2
         );
         for (i, f) in faces.iter().enumerate() {
             println!(
                 "BOX|{}|{}|{:.6}|{:.4},{:.4},{:.4},{:.4}|{:.4},{:.4}",
-                name, i, f.score, f.x1, f.y1, f.x2 - f.x1, f.y2 - f.y1, f.landmarks[0][0], f.landmarks[0][1]
+                name,
+                i,
+                f.score,
+                f.x1,
+                f.y1,
+                f.x2 - f.x1,
+                f.y2 - f.y1,
+                f.landmarks[0][0],
+                f.landmarks[0][1]
             );
         }
         for (i, e) in res.faces.iter().enumerate() {
@@ -101,9 +115,10 @@ fn main() {
             let sy = h as f32 / 640.0;
             let pts = neuron_lib::face::runtime::reorder_landmarks(f.landmarks)
                 .map(|p| [p[0] * sx, p[1] * sy]);
-            if let Some(tf) =
-                neuron_lib::face::align::similarity_transform(&pts, &neuron_lib::face::align::TEMPLATE_112)
-            {
+            if let Some(tf) = neuron_lib::face::align::similarity_transform(
+                &pts,
+                &neuron_lib::face::align::TEMPLATE_112,
+            ) {
                 println!(
                     "TF|{}|{:.6},{:.6},{:.6},{:.6},{:.4},{:.4}|lm={}",
                     name,
@@ -118,8 +133,7 @@ fn main() {
                         .collect::<Vec<_>>()
                         .join(";")
                 );
-                if let Some(crop) =
-                    neuron_lib::face::align::warp_crop(rgb.as_raw(), w, h, &tf, 112)
+                if let Some(crop) = neuron_lib::face::align::warp_crop(rgb.as_raw(), w, h, &tf, 112)
                 {
                     let im = image::RgbImage::from_raw(112, 112, crop).expect("crop image");
                     let dest = out_dir.join(format!("{}.png", name));

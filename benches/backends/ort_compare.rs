@@ -37,8 +37,8 @@ pub fn bench_neuron_candle_once() -> u64 {
 #[cfg(feature = "ort")]
 pub fn bench_ort(b: &mut Bencher) {
     use ort::Session;
-    use std::sync::OnceLock;
     use std::path::PathBuf;
+    use std::sync::OnceLock;
 
     static SESSION: OnceLock<Option<Session>> = OnceLock::new();
     let session = SESSION.get_or_init(|| {

@@ -58,7 +58,12 @@ struct VaeDecoder {
 
 impl VaeDecoder {
     fn new(vb: nn::VarBuilder, cfg: &Flux2VaeConfig) -> Result<Self> {
-        let reversed: Vec<usize> = cfg.decoder_block_out_channels.iter().rev().copied().collect();
+        let reversed: Vec<usize> = cfg
+            .decoder_block_out_channels
+            .iter()
+            .rev()
+            .copied()
+            .collect();
         // The mid block runs at the largest channel count — the last
         // entry of the *original* list, i.e. the FIRST of the reversed
         // one. (`conv_norm_out`/`conv_out` at the bottom use the
@@ -181,6 +186,7 @@ impl Flux2Vae {
         })
     }
 
+    #[cfg(test)]
     pub fn config(&self) -> &Flux2VaeConfig {
         &self.cfg
     }
@@ -197,13 +203,9 @@ impl Flux2Vae {
         );
         // 1. BN de-normalization (channel-wise).
         let std = (&self.bn_var + self.cfg.batch_norm_eps)?.sqrt()?;
-        let mean = self
-            .bn_mean
-            .reshape((1, c, 1, 1))?;
+        let mean = self.bn_mean.reshape((1, c, 1, 1))?;
         let std = std.reshape((1, c, 1, 1))?;
-        let z = packed
-            .broadcast_mul(&std)?
-            .broadcast_add(&mean)?;
+        let z = packed.broadcast_mul(&std)?.broadcast_add(&mean)?;
         // 2. 2×2 pixel unshuffle: [B, C, h, w] → [B, C/4, 2h, 2w].
         let (ph, pw) = self.cfg.patch_size;
         let z = z
@@ -259,30 +261,78 @@ mod tests {
             let p = format!("decoder.mid_block.{name}");
             put(&mut ts, &format!("{p}.norm1.weight"), &[mid_channels]);
             put(&mut ts, &format!("{p}.norm1.bias"), &[mid_channels]);
-            put(&mut ts, &format!("{p}.conv1.weight"), &[mid_channels, mid_channels, 3, 3]);
+            put(
+                &mut ts,
+                &format!("{p}.conv1.weight"),
+                &[mid_channels, mid_channels, 3, 3],
+            );
             put(&mut ts, &format!("{p}.conv1.bias"), &[mid_channels]);
             put(&mut ts, &format!("{p}.norm2.weight"), &[mid_channels]);
             put(&mut ts, &format!("{p}.norm2.bias"), &[mid_channels]);
-            put(&mut ts, &format!("{p}.conv2.weight"), &[mid_channels, mid_channels, 3, 3]);
+            put(
+                &mut ts,
+                &format!("{p}.conv2.weight"),
+                &[mid_channels, mid_channels, 3, 3],
+            );
             put(&mut ts, &format!("{p}.conv2.bias"), &[mid_channels]);
         }
-        put(&mut ts, "decoder.mid_block.attentions.0.group_norm.weight", &[mid_channels]);
-        put(&mut ts, "decoder.mid_block.attentions.0.group_norm.bias", &[mid_channels]);
-        put(&mut ts, "decoder.mid_block.attentions.0.to_q.weight", &[mid_channels, mid_channels]);
-        put(&mut ts, "decoder.mid_block.attentions.0.to_q.bias", &[mid_channels]);
-        put(&mut ts, "decoder.mid_block.attentions.0.to_k.weight", &[mid_channels, mid_channels]);
-        put(&mut ts, "decoder.mid_block.attentions.0.to_k.bias", &[mid_channels]);
-        put(&mut ts, "decoder.mid_block.attentions.0.to_v.weight", &[mid_channels, mid_channels]);
-        put(&mut ts, "decoder.mid_block.attentions.0.to_v.bias", &[mid_channels]);
+        put(
+            &mut ts,
+            "decoder.mid_block.attentions.0.group_norm.weight",
+            &[mid_channels],
+        );
+        put(
+            &mut ts,
+            "decoder.mid_block.attentions.0.group_norm.bias",
+            &[mid_channels],
+        );
+        put(
+            &mut ts,
+            "decoder.mid_block.attentions.0.to_q.weight",
+            &[mid_channels, mid_channels],
+        );
+        put(
+            &mut ts,
+            "decoder.mid_block.attentions.0.to_q.bias",
+            &[mid_channels],
+        );
+        put(
+            &mut ts,
+            "decoder.mid_block.attentions.0.to_k.weight",
+            &[mid_channels, mid_channels],
+        );
+        put(
+            &mut ts,
+            "decoder.mid_block.attentions.0.to_k.bias",
+            &[mid_channels],
+        );
+        put(
+            &mut ts,
+            "decoder.mid_block.attentions.0.to_v.weight",
+            &[mid_channels, mid_channels],
+        );
+        put(
+            &mut ts,
+            "decoder.mid_block.attentions.0.to_v.bias",
+            &[mid_channels],
+        );
         put(
             &mut ts,
             "decoder.mid_block.attentions.0.to_out.0.weight",
             &[mid_channels, mid_channels],
         );
-        put(&mut ts, "decoder.mid_block.attentions.0.to_out.0.bias", &[mid_channels]);
+        put(
+            &mut ts,
+            "decoder.mid_block.attentions.0.to_out.0.bias",
+            &[mid_channels],
+        );
         // up blocks.
         for index in 0..reversed.len() {
-            let in_ch = if index > 0 { reversed[index - 1] } else { reversed[0] };
+            let in_ch = if index > 0 {
+                reversed[index - 1]
+            } else {
+                reversed[0]
+            };
             let out_ch = reversed[index];
             let is_final = index + 1 == reversed.len();
             let p = format!("decoder.up_blocks.{index}");
@@ -291,19 +341,35 @@ mod tests {
                 let res_in = if r == 0 { in_ch } else { out_ch };
                 put(&mut ts, &format!("{rp}.norm1.weight"), &[res_in]);
                 put(&mut ts, &format!("{rp}.norm1.bias"), &[res_in]);
-                put(&mut ts, &format!("{rp}.conv1.weight"), &[out_ch, res_in, 3, 3]);
+                put(
+                    &mut ts,
+                    &format!("{rp}.conv1.weight"),
+                    &[out_ch, res_in, 3, 3],
+                );
                 put(&mut ts, &format!("{rp}.conv1.bias"), &[out_ch]);
                 put(&mut ts, &format!("{rp}.norm2.weight"), &[out_ch]);
                 put(&mut ts, &format!("{rp}.norm2.bias"), &[out_ch]);
-                put(&mut ts, &format!("{rp}.conv2.weight"), &[out_ch, out_ch, 3, 3]);
+                put(
+                    &mut ts,
+                    &format!("{rp}.conv2.weight"),
+                    &[out_ch, out_ch, 3, 3],
+                );
                 put(&mut ts, &format!("{rp}.conv2.bias"), &[out_ch]);
                 if res_in != out_ch {
-                    put(&mut ts, &format!("{rp}.conv_shortcut.weight"), &[out_ch, res_in, 1, 1]);
+                    put(
+                        &mut ts,
+                        &format!("{rp}.conv_shortcut.weight"),
+                        &[out_ch, res_in, 1, 1],
+                    );
                     put(&mut ts, &format!("{rp}.conv_shortcut.bias"), &[out_ch]);
                 }
             }
             if !is_final {
-                put(&mut ts, &format!("{p}.upsamplers.0.conv.weight"), &[out_ch, out_ch, 3, 3]);
+                put(
+                    &mut ts,
+                    &format!("{p}.upsamplers.0.conv.weight"),
+                    &[out_ch, out_ch, 3, 3],
+                );
                 put(&mut ts, &format!("{p}.upsamplers.0.conv.bias"), &[out_ch]);
             }
         }

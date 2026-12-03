@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
-use super::{ApiStyle, ModelCapabilities, Modality};
+use super::{ApiStyle, Modality, ModelCapabilities};
 
 /// Canonical default model advertised by the platform. Exposed
 /// at `/v1/models` as the first entry and tagged with `"is_default": true`
@@ -49,7 +49,9 @@ impl Default for CapabilityCatalog {
 
 impl CapabilityCatalog {
     pub fn new() -> Self {
-        Self { by_model: RwLock::new(HashMap::new()) }
+        Self {
+            by_model: RwLock::new(HashMap::new()),
+        }
     }
 
     pub fn with_defaults() -> Self {
@@ -91,18 +93,44 @@ impl CapabilityCatalog {
 /// cannot be safely serialized/deserialized across threads, so the
 /// serialization boundary is on `Vec<ModelCapabilities>` instead.
 pub fn default_capabilities() -> Vec<ModelCapabilities> {
-    use Modality::*;
     use Modality::BoundingBox;
+    use Modality::*;
     vec![
-        cap("candle", "qwen2.5-0.5b", &[TextInput], &[TextOutput],
-            &[ApiStyle::openai_chat()], true, true, false, false),
-        cap("candle", "qwen3-0.6b", &[TextInput], &[TextOutput],
-            &[ApiStyle::openai_chat()], true, true, false, false),
+        cap(
+            "candle",
+            "qwen2.5-0.5b",
+            &[TextInput],
+            &[TextOutput],
+            &[ApiStyle::openai_chat()],
+            true,
+            true,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "qwen3-0.6b",
+            &[TextInput],
+            &[TextOutput],
+            &[ApiStyle::openai_chat()],
+            true,
+            true,
+            false,
+            false,
+        ),
         // Platform default — MiniCPM5-1B (OpenBMB, Apache 2.0).
         // 1B LlamaForCausalLM fitting on 2-core 4 GB edge devices.
-        cap("candle", DEFAULT_MODEL_ID, &[TextInput], &[TextOutput],
+        cap(
+            "candle",
+            DEFAULT_MODEL_ID,
+            &[TextInput],
+            &[TextOutput],
             &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
-            true, true, false, false),
+            true,
+            true,
+            false,
+            false,
+        ),
         // MiniCPM5-2B (OpenBMB, Apache 2.0). Released 2026-09-07.
         // 2.52B LlamaForCausalLM (42 layers, GQA 16Q/2KV, 131K context),
         // hybrid <think> reasoning via `enable_thinking` on the same
@@ -112,32 +140,119 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // MiniCPM5-2B ships with. Requires ~6–7 GB VRAM for BF16
         // inference (vs 1B's ~3 GB); not recommended on the 2-core
         // 4 GB edge tier the 1B model targets.
-        cap("candle", "minicpm5-2b", &[TextInput], &[TextOutput],
+        cap(
+            "candle",
+            "minicpm5-2b",
+            &[TextInput],
+            &[TextOutput],
             &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
-            true, true, false, false),
-        cap("candle", "llama-3-8b", &[TextInput], &[TextOutput],
-            &[ApiStyle::openai_chat()], true, true, false, false),
-        cap("candle", "phi-3-mini", &[TextInput], &[TextOutput],
-            &[ApiStyle::openai_chat()], true, true, false, false),
-        cap("candle", "mistral-7b", &[TextInput], &[TextOutput],
-            &[ApiStyle::openai_chat()], true, true, false, false),
-        cap("candle", "chatglm-3-6b", &[TextInput], &[TextOutput],
-            &[ApiStyle::openai_chat()], true, true, false, false),
-
+            true,
+            true,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "llama-3-8b",
+            &[TextInput],
+            &[TextOutput],
+            &[ApiStyle::openai_chat()],
+            true,
+            true,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "phi-3-mini",
+            &[TextInput],
+            &[TextOutput],
+            &[ApiStyle::openai_chat()],
+            true,
+            true,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "mistral-7b",
+            &[TextInput],
+            &[TextOutput],
+            &[ApiStyle::openai_chat()],
+            true,
+            true,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "chatglm-3-6b",
+            &[TextInput],
+            &[TextOutput],
+            &[ApiStyle::openai_chat()],
+            true,
+            true,
+            false,
+            false,
+        ),
         // Whisper (OpenAI, MIT). The candle runtime serves any Whisper
         // checkpoint (config.json + tokenizer.json + preprocessor_config.json
         // + *.safetensors + mel_filters.safetensors).
-        cap("candle", "whisper-base", &[AudioInput], &[TextOutput],
-            &[ApiStyle::openai_audio()], false, false, false, false),
-        cap("candle", "whisper-tiny", &[AudioInput], &[TextOutput],
-            &[ApiStyle::openai_audio()], false, false, false, false),
-        cap("candle", "whisper-small", &[AudioInput], &[TextOutput],
-            &[ApiStyle::openai_audio()], false, false, false, false),
-        cap("candle", "whisper-medium", &[AudioInput], &[TextOutput],
-            &[ApiStyle::openai_audio()], false, false, false, false),
-        cap("candle", "whisper-large-v3", &[AudioInput], &[TextOutput],
-            &[ApiStyle::openai_audio()], false, false, false, false),
-
+        cap(
+            "candle",
+            "whisper-base",
+            &[AudioInput],
+            &[TextOutput],
+            &[ApiStyle::openai_audio()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "whisper-tiny",
+            &[AudioInput],
+            &[TextOutput],
+            &[ApiStyle::openai_audio()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "whisper-small",
+            &[AudioInput],
+            &[TextOutput],
+            &[ApiStyle::openai_audio()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "whisper-medium",
+            &[AudioInput],
+            &[TextOutput],
+            &[ApiStyle::openai_audio()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "whisper-large-v3",
+            &[AudioInput],
+            &[TextOutput],
+            &[ApiStyle::openai_audio()],
+            false,
+            false,
+            false,
+            false,
+        ),
         // SenseVoiceSmall (Alibaba FunAudioLLM, Apache 2.0) — zh/en/ja/ko/yue
         // offline ASR + emotion/event tags. Served by two engines: the
         // sherpa-onnx binding (`NEURON_ASR_RUNTIME=sherpa`) and neuron's own
@@ -145,11 +260,28 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // benches/asr_speed.rs compares. Weights come from sherpa-onnx
         // releases (model.onnx / model.int8.onnx + tokens.txt), not from the
         // multi-source puller, so these are not downloadable here.
-        cap("sherpa", "sensevoice-small", &[AudioInput], &[TextOutput],
-            &[ApiStyle::openai_audio()], false, false, false, false),
-        cap("tract", "sensevoice-small", &[AudioInput], &[TextOutput],
-            &[ApiStyle::openai_audio()], false, false, false, false),
-
+        cap(
+            "sherpa",
+            "sensevoice-small",
+            &[AudioInput],
+            &[TextOutput],
+            &[ApiStyle::openai_audio()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "tract",
+            "sensevoice-small",
+            &[AudioInput],
+            &[TextOutput],
+            &[ApiStyle::openai_audio()],
+            false,
+            false,
+            false,
+            false,
+        ),
         // Rerankers — each family has its **own** engine, because the
         // three checkpoints are three different architectures:
         // bge = XLM-RoBERTa cross-encoder (candle),
@@ -163,28 +295,89 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // failed with "cannot find tensor roberta.encoder…" /
         // "missing field layer_norm_eps" (found 2026-10-29 while
         // building the per-model benchmark).
-        cap("candle", "bge-reranker-base", &[TextInput], &[EmbeddingOutput],
-            &[ApiStyle::openai_rerank()], false, false, false, false),
-        cap("mxbai", "mxbai-rerank-base-v2", &[TextInput], &[EmbeddingOutput],
-            &[ApiStyle::openai_rerank()], false, false, false, false),
-        cap("jina", "jina-reranker-base-v2", &[TextInput], &[EmbeddingOutput],
-            &[ApiStyle::openai_rerank()], false, false, false, false),
-
+        cap(
+            "candle",
+            "bge-reranker-base",
+            &[TextInput],
+            &[EmbeddingOutput],
+            &[ApiStyle::openai_rerank()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "mxbai",
+            "mxbai-rerank-base-v2",
+            &[TextInput],
+            &[EmbeddingOutput],
+            &[ApiStyle::openai_rerank()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "jina",
+            "jina-reranker-base-v2",
+            &[TextInput],
+            &[EmbeddingOutput],
+            &[ApiStyle::openai_rerank()],
+            false,
+            false,
+            false,
+            false,
+        ),
         // Embedding models — the candle runtime builds a
         // `candle_transformers::models::bert::BertModel`, so every entry
         // here is a **BERT architecture** checkpoint (MiniLM / BGE / E5 /
         // GTE). XLM-R based checkpoints (bge-m3) and decoder-based
         // embedding models (e5-mistral, Qwen3-Embedding) need a different
         // architecture and are not supported.
-        cap("candle", "all-minilm-l6-v2", &[TextInput], &[EmbeddingOutput],
-            &[ApiStyle::openai_embeddings()], false, false, false, false),
-        cap("candle", "bge-base-en-v1.5", &[TextInput], &[EmbeddingOutput],
-            &[ApiStyle::openai_embeddings()], false, false, false, false),
-        cap("candle", "e5-base-v2", &[TextInput], &[EmbeddingOutput],
-            &[ApiStyle::openai_embeddings()], false, false, false, false),
-        cap("candle", "gte-base", &[TextInput], &[EmbeddingOutput],
-            &[ApiStyle::openai_embeddings()], false, false, false, false),
-
+        cap(
+            "candle",
+            "all-minilm-l6-v2",
+            &[TextInput],
+            &[EmbeddingOutput],
+            &[ApiStyle::openai_embeddings()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "bge-base-en-v1.5",
+            &[TextInput],
+            &[EmbeddingOutput],
+            &[ApiStyle::openai_embeddings()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "e5-base-v2",
+            &[TextInput],
+            &[EmbeddingOutput],
+            &[ApiStyle::openai_embeddings()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "candle",
+            "gte-base",
+            &[TextInput],
+            &[EmbeddingOutput],
+            &[ApiStyle::openai_embeddings()],
+            false,
+            false,
+            false,
+            false,
+        ),
         // EmbeddingGemma 2 (Google, Apache-2.0, 2026-10). The first
         // non-BERT embedding family: a 24-layer bidirectional Gemma
         // tower with per-layer embeddings (PLE) and dual RoPE, loaded
@@ -194,11 +387,28 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // / 128 are the card-recommended sizes). ~1.49 GB bf16
         // checkpoint, f32 on CPU ≈ 1.1 GB RAM. Enable with
         // `NEURON_EMBEDDING_RUNTIME=gemma2`.
-        cap("gemma2", "embeddinggemma-2", &[TextInput], &[EmbeddingOutput],
-            &[ApiStyle::openai_embeddings()], false, false, false, false),
-
-        cap("burn", "voxcpm-0.5b", &[TextInput], &[AudioOutput],
-            &[ApiStyle::openai_audio()], true, false, false, false),
+        cap(
+            "gemma2",
+            "embeddinggemma-2",
+            &[TextInput],
+            &[EmbeddingOutput],
+            &[ApiStyle::openai_embeddings()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "burn",
+            "voxcpm-0.5b",
+            &[TextInput],
+            &[AudioOutput],
+            &[ApiStyle::openai_audio()],
+            true,
+            false,
+            false,
+            false,
+        ),
         // VoxCPM2 (OpenBMB, Apache 2.0, 2026-04 release). Loadable via
         // `NEURON_TTS_RUNTIME=voxcpm2` with `NEURON_TTS_MODEL_PATH` pointing
         // at the upstream checkpoint directory (config.json + tokenizer.json
@@ -209,9 +419,17 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // RAM (weights materialize as f32 on the ndarray backend). Model-
         // level chunk streaming is a follow-up; `stream: true` still chunks
         // the final WAV bytes.
-        cap("burn", "voxcpm2", &[TextInput], &[AudioOutput],
-            &[ApiStyle::openai_audio()], true, false, false, false),
-
+        cap(
+            "burn",
+            "voxcpm2",
+            &[TextInput],
+            &[AudioOutput],
+            &[ApiStyle::openai_audio()],
+            true,
+            false,
+            false,
+            false,
+        ),
         // MOSS-Image (OpenMOSS, Apache 2.0, 2026-10-16 release). 5B
         // single-stream DiT + Qwen3.5 hybrid-GDN text encoder + FLUX.2
         // small-decoder VAE, served natively on candle at
@@ -220,9 +438,17 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // MOSS-Image-Base/SFT repo layout pulled through the catalog
         // into $NEURON_MODEL_DIRS/imagegen/moss-image/. ~27 GB resident
         // at the default f16 dtype — practical speeds need CUDA.
-        cap("candle", "moss-image", &[TextInput], &[ImageOutput],
-            &[ApiStyle::openai_images()], false, false, false, false),
-
+        cap(
+            "candle",
+            "moss-image",
+            &[TextInput],
+            &[ImageOutput],
+            &[ApiStyle::openai_images()],
+            false,
+            false,
+            false,
+            false,
+        ),
         // Vision detection — served through the ONNX session path.
         //
         // The candle YOLOv8 port is deliberately absent: it approximates the
@@ -234,23 +460,86 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // The `ort` engine name means "the ONNX session path"; the session
         // executor is **tract** (pure Rust) — the `ort` Cargo feature does
         // not change this path.
-        cap("ort", "yolov8n", &[ImageInput], &[BoundingBox],
-            &[ApiStyle::openai_vision()], false, false, false, false),
-        cap("ort", "yolov8s", &[ImageInput], &[BoundingBox],
-            &[ApiStyle::openai_vision()], false, false, false, false),
-        cap("ort", "yolov11n", &[ImageInput], &[BoundingBox],
-            &[ApiStyle::openai_vision()], false, false, false, false),
+        cap(
+            "ort",
+            "yolov8n",
+            &[ImageInput],
+            &[BoundingBox],
+            &[ApiStyle::openai_vision()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "ort",
+            "yolov8s",
+            &[ImageInput],
+            &[BoundingBox],
+            &[ApiStyle::openai_vision()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "ort",
+            "yolov11n",
+            &[ImageInput],
+            &[BoundingBox],
+            &[ApiStyle::openai_vision()],
+            false,
+            false,
+            false,
+            false,
+        ),
         // RT-DETR (transformer-based, no NMS needed) — DETR output layout.
-        cap("ort", "rtdetr-r50", &[ImageInput], &[BoundingBox],
-            &[ApiStyle::openai_vision()], false, false, false, false),
+        cap(
+            "ort",
+            "rtdetr-r50",
+            &[ImageInput],
+            &[BoundingBox],
+            &[ApiStyle::openai_vision()],
+            false,
+            false,
+            false,
+            false,
+        ),
         // DETR (original transformer detector) — DETR output layout.
-        cap("ort", "detr-resnet50", &[ImageInput], &[BoundingBox],
-            &[ApiStyle::openai_vision()], false, false, false, false),
+        cap(
+            "ort",
+            "detr-resnet50",
+            &[ImageInput],
+            &[BoundingBox],
+            &[ApiStyle::openai_vision()],
+            false,
+            false,
+            false,
+            false,
+        ),
         // RF-DETR (Roboflow DETR with DINOv2 backbone, query-based)
-        cap("ort", "rf-detr-base", &[ImageInput], &[BoundingBox],
-            &[ApiStyle::openai_vision()], false, false, false, false),
-        cap("ort", "rf-detr-large", &[ImageInput], &[BoundingBox],
-            &[ApiStyle::openai_vision()], false, false, false, false),
+        cap(
+            "ort",
+            "rf-detr-base",
+            &[ImageInput],
+            &[BoundingBox],
+            &[ApiStyle::openai_vision()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "ort",
+            "rf-detr-large",
+            &[ImageInput],
+            &[BoundingBox],
+            &[ApiStyle::openai_vision()],
+            false,
+            false,
+            false,
+            false,
+        ),
         // Florence-2 (vision-language, text-prompted) — NOT listed: the
         // ort decoder for the Florence2 output layout returns an empty
         // detection list (its token decoding is not implemented), so the
@@ -263,20 +552,54 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // prepped with `scripts/prep-ppocr-onnx.py` (metadata-only: tract's
         // TDim parser rejects Paddle2ONNX's dotted/floor shape hints).
         // Verified tract-0.21.10 + onnxruntime parity 2026-10-09.
-        cap("paddle-ocr", "ppocrv5-mobile", &[ImageInput, DocumentInput], &[TextOutput, BoundingBox],
-            &[ApiStyle::openai_vision()], false, false, false, false),
-        cap("paddle-ocr", "ppocrv5-server", &[ImageInput, DocumentInput], &[TextOutput, BoundingBox],
-            &[ApiStyle::openai_vision()], false, false, false, false),
-        cap("paddle-ocr", "ppocrv6-medium", &[ImageInput, DocumentInput], &[TextOutput, BoundingBox],
-            &[ApiStyle::openai_vision()], false, false, false, false),
+        cap(
+            "paddle-ocr",
+            "ppocrv5-mobile",
+            &[ImageInput, DocumentInput],
+            &[TextOutput, BoundingBox],
+            &[ApiStyle::openai_vision()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "paddle-ocr",
+            "ppocrv5-server",
+            &[ImageInput, DocumentInput],
+            &[TextOutput, BoundingBox],
+            &[ApiStyle::openai_vision()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "paddle-ocr",
+            "ppocrv6-medium",
+            &[ImageInput, DocumentInput],
+            &[TextOutput, BoundingBox],
+            &[ApiStyle::openai_vision()],
+            false,
+            false,
+            false,
+            false,
+        ),
         // Mage-VL (codec-native streaming VLM, image+video understanding)
         // Apache-2.0 license. Uses the neuron-native mage_vl vendor tree
         // (candle port of MageViT + Qwen3-4B) for inference; register
         // via NEURON_LLM_RUNTIME=mage_vl.
-        cap("mage_vl", "microsoft/Mage-VL", &[ImageInput, TextInput], &[TextOutput],
+        cap(
+            "mage_vl",
+            "microsoft/Mage-VL",
+            &[ImageInput, TextInput],
+            &[TextOutput],
             &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
-            true, true, false, false),
-
+            true,
+            true,
+            false,
+            false,
+        ),
         // LiteRT-LM (`litert`) backend. The `lit` CLI that `litert_lm`
         // pins (LiteRT-LM v0.7.0) ships a baked-in download registry with
         // exactly three entries — verified 2026-10-29 against the released
@@ -284,20 +607,47 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // `qwen2.5-1.5b`. Every other id (all Gemma 3n / Gemma 4
         // spellings) is rejected by `lit pull` with "not found in
         // registry", so neuron must not advertise them either.
-        cap("litert", "gemma3-1b", &[TextInput], &[TextOutput],
-            &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()], true, false, false, false),
-        cap("litert", "phi-4-mini", &[TextInput], &[TextOutput],
-            &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()], true, false, false, false),
-        cap("litert", "qwen2.5-1.5b", &[TextInput], &[TextOutput],
-            &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()], true, false, false, false),
-
+        cap(
+            "litert",
+            "gemma3-1b",
+            &[TextInput],
+            &[TextOutput],
+            &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
+            true,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "litert",
+            "phi-4-mini",
+            &[TextInput],
+            &[TextOutput],
+            &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
+            true,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "litert",
+            "qwen2.5-1.5b",
+            &[TextInput],
+            &[TextOutput],
+            &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
+            true,
+            false,
+            false,
+            false,
+        ),
         ModelCapabilities {
             engine_impl: "mistralrs".into(),
             model_id: "Qwen/Qwen3-0.6B".into(),
             input_modalities: [TextInput, ToolInput].into_iter().collect(),
             output_modalities: [TextOutput].into_iter().collect(),
             api_styles: [ApiStyle::openai_chat(), ApiStyle::anthropic_messages()]
-                .into_iter().collect(),
+                .into_iter()
+                .collect(),
             supports_streaming: true,
             supports_tools: true,
             supports_prompt_caching: true,
@@ -313,9 +663,17 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // Text only: neuron's mistralrs runtime sends text messages
         // (`send_chat_request`), so the model's vision tower is loaded
         // but unused — image input is not wired on this backend.
-        cap("mistralrs", "Qwen/Qwen3.5-4B", &[TextInput], &[TextOutput],
+        cap(
+            "mistralrs",
+            "Qwen/Qwen3.5-4B",
+            &[TextInput],
+            &[TextOutput],
             &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
-            true, false, false, false),
+            true,
+            false,
+            false,
+            false,
+        ),
         // Qwen 3.8-27B on the mistralrs backend. Its config.json is the
         // Qwen3.5 architecture verbatim (`model_type: "qwen3_5"`,
         // `Qwen3_5ForConditionalGeneration`) — the Qwen3.5 entry above
@@ -325,9 +683,17 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         //
         // Text only: same story as Qwen3.5-4B — the vision tower is
         // loaded but unused on this backend.
-        cap("mistralrs", "Qwen/Qwen3.8-27B", &[TextInput], &[TextOutput],
+        cap(
+            "mistralrs",
+            "Qwen/Qwen3.8-27B",
+            &[TextInput],
+            &[TextOutput],
             &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
-            true, false, false, false),
+            true,
+            false,
+            false,
+            false,
+        ),
         // Tencent WeVisOne-VL (WeChat Vision, Apache-2.0) — a
         // perception VLM whose `config.json` is Qwen3-VL's
         // (`architectures: ["Qwen3VLForConditionalGeneration"]`,
@@ -349,12 +715,28 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // modality stays `TextOutput`: the boxes come back as
         // coordinate tokens inside the text, not as a structured
         // detection field.
-        cap("mistralrs", "tencent/WeVisOne-VL-2B", &[TextInput, ImageInput], &[TextOutput],
+        cap(
+            "mistralrs",
+            "tencent/WeVisOne-VL-2B",
+            &[TextInput, ImageInput],
+            &[TextOutput],
             &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
-            true, false, false, false),
-        cap("mistralrs", "tencent/WeVisOne-VL-4B", &[TextInput, ImageInput], &[TextOutput],
+            true,
+            false,
+            false,
+            false,
+        ),
+        cap(
+            "mistralrs",
+            "tencent/WeVisOne-VL-4B",
+            &[TextInput, ImageInput],
+            &[TextOutput],
             &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
-            true, false, false, false),
+            true,
+            false,
+            false,
+            false,
+        ),
     ]
 }
 
@@ -473,16 +855,10 @@ mod tests {
             .lookup("minicpm5-2b")
             .expect("minicpm5-2b should be in the default catalog");
         assert_eq!(caps.engine_impl, "candle");
-        assert!(caps
-            .input_modalities
-            .contains(&Modality::TextInput));
-        assert!(caps
-            .output_modalities
-            .contains(&Modality::TextOutput));
+        assert!(caps.input_modalities.contains(&Modality::TextInput));
+        assert!(caps.output_modalities.contains(&Modality::TextOutput));
         assert!(caps.api_styles.contains(&ApiStyle::openai_chat()));
-        assert!(caps
-            .api_styles
-            .contains(&ApiStyle::anthropic_messages()));
+        assert!(caps.api_styles.contains(&ApiStyle::anthropic_messages()));
         assert!(caps.supports_streaming);
         assert!(caps.supports_tools);
         // The 1B remains the platform default; 2B is registered
@@ -520,15 +896,9 @@ mod tests {
             voxcpm2.engine_impl, "burn",
             "voxcpm2 must share the burn engine with voxcpm-0.5b"
         );
-        assert!(voxcpm2
-            .input_modalities
-            .contains(&Modality::TextInput));
-        assert!(voxcpm2
-            .output_modalities
-            .contains(&Modality::AudioOutput));
-        assert!(voxcpm2
-            .api_styles
-            .contains(&ApiStyle::openai_audio()));
+        assert!(voxcpm2.input_modalities.contains(&Modality::TextInput));
+        assert!(voxcpm2.output_modalities.contains(&Modality::AudioOutput));
+        assert!(voxcpm2.api_styles.contains(&ApiStyle::openai_audio()));
         assert!(voxcpm2.supports_streaming);
 
         // Both VoxCPM variants are advertised and loadable. This
@@ -646,7 +1016,10 @@ mod tests {
             let caps = cat
                 .lookup(id)
                 .unwrap_or_else(|| panic!("{id} must be in the default catalog"));
-            assert_eq!(caps.engine_impl, "mistralrs", "{id} must ride the mistralrs backend");
+            assert_eq!(
+                caps.engine_impl, "mistralrs",
+                "{id} must ride the mistralrs backend"
+            );
             assert!(caps.input_modalities.contains(&Modality::TextInput));
             assert!(
                 caps.input_modalities.contains(&Modality::ImageInput),
@@ -679,9 +1052,18 @@ mod tests {
         /// request — each needs a model directory assembled from several
         /// upstream repos and a prep script.
         const RUNTIME_ONLY: &[(&str, &str)] = &[
-            ("ppocrv5-mobile", "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs"),
-            ("ppocrv5-server", "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs"),
-            ("ppocrv6-medium", "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs"),
+            (
+                "ppocrv5-mobile",
+                "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs",
+            ),
+            (
+                "ppocrv5-server",
+                "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs",
+            ),
+            (
+                "ppocrv6-medium",
+                "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs",
+            ),
         ];
 
         let caps = CapabilityCatalog::with_defaults();
@@ -753,8 +1135,8 @@ mod tests {
                         );
                     }
                 }
-                "candle" | "burn" | "sherpa" | "tract" | "mistralrs" | "mage_vl"
-                | "litert" | "mxbai" | "jina" => {}
+                "candle" | "burn" | "sherpa" | "tract" | "mistralrs" | "mage_vl" | "litert"
+                | "mxbai" | "jina" => {}
                 other => panic!(
                     "capability {model_id:?} declares engine_impl {other:?}, which no runtime parses"
                 ),

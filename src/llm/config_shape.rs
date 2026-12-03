@@ -47,13 +47,16 @@ pub struct ConfigShapeFix {
 /// Returns Ok(None) when the config needs no change (it is already flat, or
 /// it is not a Qwen3-VL-style config at all).
 pub fn normalize_qwen3vl_text_config(raw: &str) -> Result<Option<ConfigShapeFix>, String> {
-    let mut root: serde_json::Value = serde_json::from_str(raw)
-        .map_err(|e| format!("config.json is not valid JSON: {e}"))?;
+    let mut root: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("config.json is not valid JSON: {e}"))?;
 
     let Some(text_cfg) = root.get_mut("text_config").and_then(|t| t.as_object_mut()) else {
         return Ok(None);
     };
-    let Some(rope_params) = text_cfg.get("rope_parameters").and_then(|v| v.as_object()).cloned()
+    let Some(rope_params) = text_cfg
+        .get("rope_parameters")
+        .and_then(|v| v.as_object())
+        .cloned()
     else {
         return Ok(None);
     };
@@ -61,23 +64,24 @@ pub fn normalize_qwen3vl_text_config(raw: &str) -> Result<Option<ConfigShapeFix>
     let mut added_fields = Vec::new();
 
     // rope_theta - mistral.rs's TextConfig requires it as a flat f64.
-    if !text_cfg.contains_key("rope_theta") {
-        if let Some(theta) = rope_params.get("rope_theta") {
+    if !text_cfg.contains_key("rope_theta")
+        && let Some(theta) = rope_params.get("rope_theta") {
             text_cfg.insert("rope_theta".to_string(), theta.clone());
             added_fields.push("text_config.rope_theta".to_string());
         }
-    }
 
     // rope_scaling - mistral.rs's TextConfig requires it as an object
     // holding mrope_section (Qwen3-VL's mRoPE split of the head dim).
-    if !text_cfg.contains_key("rope_scaling") {
-        if let Some(section) = rope_params.get("mrope_section") {
+    if !text_cfg.contains_key("rope_scaling")
+        && let Some(section) = rope_params.get("mrope_section") {
             let mut scaling = serde_json::Map::new();
             scaling.insert("mrope_section".to_string(), section.clone());
-            text_cfg.insert("rope_scaling".to_string(), serde_json::Value::Object(scaling));
+            text_cfg.insert(
+                "rope_scaling".to_string(),
+                serde_json::Value::Object(scaling),
+            );
             added_fields.push("text_config.rope_scaling".to_string());
         }
-    }
 
     if added_fields.is_empty() {
         return Ok(None);
@@ -170,13 +174,17 @@ pub fn prepare_mistralrs_model_dir(model_id: &str) -> Result<String, String> {
 
     // Hard-link every regular file except the config (which we rewrite).
     // Sub-directories are skipped - the shadow dir itself is one of them.
-    for entry in std::fs::read_dir(dir).map_err(|e| format!("reading {} failed: {e}", dir.display()))? {
+    for entry in
+        std::fs::read_dir(dir).map_err(|e| format!("reading {} failed: {e}", dir.display()))?
+    {
         let entry = entry.map_err(|e| format!("reading {} failed: {e}", dir.display()))?;
         let path = entry.path();
         if path.is_dir() {
             continue;
         }
-        let Some(name) = path.file_name() else { continue };
+        let Some(name) = path.file_name() else {
+            continue;
+        };
         if name == "config.json" {
             continue;
         }
@@ -243,8 +251,14 @@ mod tests {
             v["text_config"]["rope_parameters"]["mrope_section"],
             serde_json::json!([24, 20, 20])
         );
-        assert!(fix.added_fields.contains(&"text_config.rope_theta".to_string()));
-        assert!(fix.added_fields.contains(&"text_config.rope_scaling".to_string()));
+        assert!(
+            fix.added_fields
+                .contains(&"text_config.rope_theta".to_string())
+        );
+        assert!(
+            fix.added_fields
+                .contains(&"text_config.rope_scaling".to_string())
+        );
     }
 
     #[test]
@@ -275,8 +289,14 @@ mod tests {
         let prepared = prepare_mistralrs_model_dir(dir.to_str().unwrap()).expect("prepare");
         assert_ne!(prepared, dir.to_str().unwrap(), "a shadow dir must be used");
         let shadow = Path::new(&prepared);
-        assert!(shadow.join("model.safetensors").exists(), "the weights must be linked in");
-        assert!(shadow.join("tokenizer.json").exists(), "the tokenizer must be linked in");
+        assert!(
+            shadow.join("model.safetensors").exists(),
+            "the weights must be linked in"
+        );
+        assert!(
+            shadow.join("tokenizer.json").exists(),
+            "the tokenizer must be linked in"
+        );
 
         let raw = std::fs::read_to_string(shadow.join("config.json")).expect("read normalized");
         let v: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
@@ -317,6 +337,10 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("mkdir");
         std::fs::write(dir.join("config.json"), FLAT_CONFIG).expect("write config");
         let prepared = prepare_mistralrs_model_dir(dir.to_str().unwrap()).expect("prepare");
-        assert_eq!(prepared, dir.to_str().unwrap(), "no shadow dir for a flat config");
+        assert_eq!(
+            prepared,
+            dir.to_str().unwrap(),
+            "no shadow dir for a flat config"
+        );
     }
 }

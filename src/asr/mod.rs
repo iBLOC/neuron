@@ -173,11 +173,10 @@ pub fn asr_model_roots_from(
         roots.extend(std::env::split_paths(v).filter(|p| !p.as_os_str().is_empty()));
     }
     for var in ["NEURON_MODEL_DIR", "NEURON_MODELS_DIR"] {
-        if let Some((_, v)) = env.iter().find(|(k, _)| k == var) {
-            if !v.is_empty() {
+        if let Some((_, v)) = env.iter().find(|(k, _)| k == var)
+            && !v.is_empty() {
                 roots.push(std::path::PathBuf::from(v));
             }
-        }
     }
     if !roots.iter().any(|r| r == default_root) {
         roots.push(default_root.to_path_buf());

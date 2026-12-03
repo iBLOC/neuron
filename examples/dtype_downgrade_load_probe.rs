@@ -170,9 +170,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // ⚠ 「装得下但跑不起来」与「装不下」是**两件事** ⇒ ⇒ verdict 要分开
         // ⇒ ⇒ 否则读数会把两种失败混成一个。
         if strategy.unavailable.iter().any(|u| u.contains("跑不起来")) {
-            println!("\nVERDICT: STRATEGY_SAYS_NOT_RUNNABLE — 这一档**装得下但跑不起来** ⇒ ⇒ 不试加载（不拿真机去撞）");
+            println!(
+                "\nVERDICT: STRATEGY_SAYS_NOT_RUNNABLE — 这一档**装得下但跑不起来** ⇒ ⇒ 不试加载（不拿真机去撞）"
+            );
         } else {
-            println!("\nVERDICT: STRATEGY_SAYS_NO — 策略说这一档拿不到 ⇒ ⇒ 不试加载（不拿真机去撞）");
+            println!(
+                "\nVERDICT: STRATEGY_SAYS_NO — 策略说这一档拿不到 ⇒ ⇒ 不试加载（不拿真机去撞）"
+            );
         }
         std::process::exit(3);
     }
@@ -190,12 +194,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             strategy.device
         );
         let t0 = std::time::Instant::now();
-        match CandleLlmRuntime::load_with_dtype(
-            &facts.model_id,
-            &strategy.device,
-            DTypeChoice::F32,
-        )
-        .await
+        match CandleLlmRuntime::load_with_dtype(&facts.model_id, &strategy.device, DTypeChoice::F32)
+            .await
         {
             Ok(_) => {
                 println!("  加载成功（{:.1} s）", t0.elapsed().as_secs_f64());
@@ -215,16 +215,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     neuron_lib::accel::CompiledFeatures::current().flash_attn,
                 );
                 if runnable {
-                    println!("VERDICT: FORCE_LOAD_SUCCEEDED_AND_RUNNABLE — 这一档**跑得起来** ⇒ ⇒ 加载成功是**对的** ⇒ ⇒ 兜底**没有**该拒它（不是兜底失效）");
+                    println!(
+                        "VERDICT: FORCE_LOAD_SUCCEEDED_AND_RUNNABLE — 这一档**跑得起来** ⇒ ⇒ 加载成功是**对的** ⇒ ⇒ 兜底**没有**该拒它（不是兜底失效）"
+                    );
                     std::process::exit(0);
                 }
-                println!("VERDICT: FORCE_LOAD_SUCCEEDED_BUT_NOT_RUNNABLE — 这一档**跑不起来**却加载成功了 ⇒ ⇒ 兜底没生效");
+                println!(
+                    "VERDICT: FORCE_LOAD_SUCCEEDED_BUT_NOT_RUNNABLE — 这一档**跑不起来**却加载成功了 ⇒ ⇒ 兜底没生效"
+                );
                 std::process::exit(3);
             }
             Err(e) => {
                 println!("  加载被拒：{}", e.message);
                 if e.message.contains("跑不起来") {
-                    println!("VERDICT: FORCE_LOAD_REFUSED — **load 期**就拒了 ⇒ ⇒ 服务不倒（不是「加载成功、生成炸」）");
+                    println!(
+                        "VERDICT: FORCE_LOAD_REFUSED — **load 期**就拒了 ⇒ ⇒ 服务不倒（不是「加载成功、生成炸」）"
+                    );
                     std::process::exit(0);
                 } else {
                     println!("VERDICT: FORCE_LOAD_FAILED_OTHER — 拒了，但原因不是「跑不起来」");
@@ -255,7 +261,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("  加载失败：{}", e.message);
             // ⚠ **load 期拒**与「加载失败」是两件事 ⇒ ⇒ verdict 要分开。
             if e.message.contains("跑不起来") {
-                println!("VERDICT: LOAD_REFUSED_NOT_RUNNABLE — **load 期**就拒了 ⇒ ⇒ 服务不倒（不是「加载成功、生成炸」）");
+                println!(
+                    "VERDICT: LOAD_REFUSED_NOT_RUNNABLE — **load 期**就拒了 ⇒ ⇒ 服务不倒（不是「加载成功、生成炸」）"
+                );
             } else {
                 println!("VERDICT: LOAD_FAILED");
             }

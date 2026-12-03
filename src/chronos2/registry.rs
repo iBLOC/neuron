@@ -189,7 +189,10 @@ impl Chronos2Registry {
             // ⚠ 只缓存**真的被加载过**的那一枚 ——
             // 一次失败不得把「失败」冻结成
             // 「永远失败」（旧形式把 stub 也缓存了）。
-            self.loaded.lock().await.insert(model.to_string(), rt.clone());
+            self.loaded
+                .lock()
+                .await
+                .insert(model.to_string(), rt.clone());
             Ok(rt)
         }
     }

@@ -35,7 +35,9 @@ impl TractSession {
             .into_runnable()
             .map_err(|e| NeuronError::invalid_input(format!("tract runnable: {e}")))?;
 
-        Ok(Self { model: Arc::new(model) })
+        Ok(Self {
+            model: Arc::new(model),
+        })
     }
 }
 

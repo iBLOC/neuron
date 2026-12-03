@@ -6,19 +6,19 @@
 
 pub mod handlers;
 pub mod huggingface;
-pub mod modelscope;
 pub mod job;
+pub mod modelscope;
 pub mod puller;
 pub mod registry;
 pub mod resumable;
 pub mod source;
 
 pub mod catalog;
-pub use catalog::{Catalog, CatalogConfig, CatalogEntry, SupportedModel, SUPPORTED_CATALOG};
+pub use catalog::{Catalog, CatalogConfig, CatalogEntry, SUPPORTED_CATALOG, SupportedModel};
 
 pub use huggingface::HuggingFaceSource;
-pub use modelscope::ModelScopeSource;
 pub use job::{DownloadJob, JobId, JobStatus};
+pub use modelscope::ModelScopeSource;
 pub use puller::Puller;
 pub use registry::{DownloadedModel, EngineType, Registry};
 pub use source::{DownloadProgress, ParsedReference, Source, SourceRegistry};

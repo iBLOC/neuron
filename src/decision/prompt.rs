@@ -10,6 +10,7 @@
 //! ```
 //!
 //! Details that are easy to get wrong and are therefore pinned by tests:
+//!
 //! - options are *rendered* from criteria by [`render_options`], not passed as
 //!   raw strings. `noul` in particular renders as
 //!   `"false: no, the statement does not hold"` / `"true: yes, the statement
@@ -30,8 +31,8 @@ use serde_json::Value;
 #[cfg(any(feature = "candle", feature = "tract"))]
 use tokenizers::Tokenizer;
 
-use super::postprocess::QuestionType;
 use super::CriteriaValue;
+use super::postprocess::QuestionType;
 
 /// Per-option truncation budget, in tokens (upstream `max_length=48`).
 pub const MAX_OPTION_TOKENS: usize = 48;
@@ -60,7 +61,10 @@ pub struct PromptConfig {
 
 impl Default for PromptConfig {
     fn default() -> Self {
-        Self { max_len: DEFAULT_MAX_LEN, head_max_len: DEFAULT_HEAD_MAX_LEN }
+        Self {
+            max_len: DEFAULT_MAX_LEN,
+            head_max_len: DEFAULT_HEAD_MAX_LEN,
+        }
     }
 }
 
@@ -76,7 +80,7 @@ pub struct SpecialIds {
 
 impl SpecialIds {
     /// Look the three template tokens up in a loaded tokenizer.
-#[cfg(any(feature = "candle", feature = "tract"))]
+    #[cfg(any(feature = "candle", feature = "tract"))]
     pub fn from_tokenizer(tok: &Tokenizer) -> Result<Self, String> {
         let get = |name: &str| -> Result<u32, String> {
             tok.token_to_id(name)
@@ -254,11 +258,12 @@ pub fn render_options(
             let (false_crit, true_crit) = match criteria {
                 None => (&empty, &empty),
                 // upstream lowercases the criteria keys before use
-                Some(CriteriaValue::Rubric(m)) => {
-                    (m.get_ci("false").unwrap_or(&empty), m.get_ci("true").unwrap_or(&empty))
-                }
+                Some(CriteriaValue::Rubric(m)) => (
+                    m.get_ci("false").unwrap_or(&empty),
+                    m.get_ci("true").unwrap_or(&empty),
+                ),
                 Some(CriteriaValue::Levels(_)) => {
-                    return Err("noul criteria must be an object".to_string())
+                    return Err("noul criteria must be an object".to_string());
                 }
             };
             let false_body = if is_blank(false_crit) {
@@ -296,7 +301,9 @@ pub fn serialize_state(state: &Value) -> String {
 /// Tokenize a text span with no added special tokens.
 #[cfg(any(feature = "candle", feature = "tract"))]
 pub fn encode_text(tok: &Tokenizer, text: &str) -> Result<Vec<i64>, String> {
-    let enc = tok.encode(text, false).map_err(|e| format!("tokenize: {e}"))?;
+    let enc = tok
+        .encode(text, false)
+        .map_err(|e| format!("tokenize: {e}"))?;
     Ok(enc.get_ids().iter().map(|&i| i as i64).collect())
 }
 
@@ -336,7 +343,10 @@ pub fn build_sequence(
         Some(o) => {
             for &i in o {
                 if i >= opts.len() {
-                    return Err(format!("option_order index {i} out of range {}", opts.len()));
+                    return Err(format!(
+                        "option_order index {i} out of range {}",
+                        opts.len()
+                    ));
                 }
             }
             o.to_vec()
@@ -413,7 +423,10 @@ pub fn build_sequence(
     ids.push(specials.sep as i64);
     ids.truncate(cfg.max_len);
 
-    let markers: Vec<i64> = markers.into_iter().filter(|&m| (m as usize) < cfg.max_len).collect();
+    let markers: Vec<i64> = markers
+        .into_iter()
+        .filter(|&m| (m as usize) < cfg.max_len)
+        .collect();
     let seq_len = ids.len();
     let option_count = markers.len();
 
@@ -548,10 +561,7 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(
-            opts,
-            vec!["level 0: bad", "level 1: ok", "level 2: good"]
-        );
+        assert_eq!(opts, vec!["level 0: bad", "level 1: ok", "level 2: good"]);
     }
 
     #[test]
@@ -582,9 +592,12 @@ mod tests {
     #[test]
     fn test_render_options_noul_accepts_mixed_case_crit_keys() {
         // upstream lowercases crit keys before use
-        let opts =
-            render_options(QuestionType::Noul, Some(&crit(r#"{"True":"T","False":"F"}"#)), None)
-                .unwrap();
+        let opts = render_options(
+            QuestionType::Noul,
+            Some(&crit(r#"{"True":"T","False":"F"}"#)),
+            None,
+        )
+        .unwrap();
         assert_eq!(opts, vec!["false: F", "true: T"]);
     }
 
@@ -607,9 +620,12 @@ mod tests {
 
     #[test]
     fn test_render_options_noul_blank_crit_falls_back_to_sentences() {
-        let opts =
-            render_options(QuestionType::Noul, Some(&crit(r#"{"false":"","true":null}"#)), None)
-                .unwrap();
+        let opts = render_options(
+            QuestionType::Noul,
+            Some(&crit(r#"{"false":"","true":null}"#)),
+            None,
+        )
+        .unwrap();
         assert_eq!(
             opts,
             vec![
@@ -623,8 +639,14 @@ mod tests {
     fn test_render_options_labels_only_for_noul() {
         let labels: BTreeMap<String, String> =
             [("false".into(), "n".into()), ("true".into(), "y".into())].into();
-        assert!(render_options(QuestionType::Choice, Some(&crit(r#"{"a":"b"}"#)), Some(&labels))
-            .is_err());
+        assert!(
+            render_options(
+                QuestionType::Choice,
+                Some(&crit(r#"{"a":"b"}"#)),
+                Some(&labels)
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -652,7 +674,10 @@ mod tests {
     fn test_resolve_noul_labels_trims() {
         let labels: BTreeMap<String, String> =
             [("false".into(), " n ".into()), ("true".into(), "y".into())].into();
-        assert_eq!(resolve_noul_labels(Some(&labels)).unwrap(), ("n".into(), "y".into()));
+        assert_eq!(
+            resolve_noul_labels(Some(&labels)).unwrap(),
+            ("n".into(), "y".into())
+        );
     }
 
     #[test]
@@ -699,8 +724,7 @@ mod tests {
 
     #[test]
     fn test_ordered_map_round_trips_input_order() {
-        let m: super::super::OrderedMap =
-            serde_json::from_str(r#"{"z":1,"a":2,"m":3}"#).unwrap();
+        let m: super::super::OrderedMap = serde_json::from_str(r#"{"z":1,"a":2,"m":3}"#).unwrap();
         let keys: Vec<&str> = m.keys().collect();
         assert_eq!(keys, vec!["z", "a", "m"]);
         // serializing keeps that order too
@@ -756,7 +780,9 @@ mod golden_tests {
     }
 
     fn fixture_tokenizer() -> Tokenizer {
-        TOKENIZER_JSON.parse::<Tokenizer>().expect("committed fixture tokenizer parses")
+        TOKENIZER_JSON
+            .parse::<Tokenizer>()
+            .expect("committed fixture tokenizer parses")
     }
 
     impl Case {
@@ -798,7 +824,12 @@ mod golden_tests {
         let golden: Golden = serde_json::from_str(GOLDEN).unwrap();
         assert!(!golden.cases.is_empty());
         for case in &golden.cases {
-            assert_eq!(serialize_state(&case.state), case.state_text, "case {}", case.name);
+            assert_eq!(
+                serialize_state(&case.state),
+                case.state_text,
+                "case {}",
+                case.name
+            );
         }
     }
 
@@ -826,7 +857,10 @@ mod golden_tests {
             let qt = QuestionType::parse(&case.qtype).unwrap();
             let criteria = case.criteria();
             let labels = case.labels();
-            let cfg = PromptConfig { max_len: case.max_len, head_max_len: case.head_max_len };
+            let cfg = PromptConfig {
+                max_len: case.max_len,
+                head_max_len: case.head_max_len,
+            };
 
             let enc = build_sequence(
                 &tok,
@@ -844,9 +878,21 @@ mod golden_tests {
             )
             .unwrap_or_else(|e| panic!("{}: build_sequence failed: {e}", case.name));
 
-            assert_eq!(enc.input_ids, case.input_ids, "case {} input_ids", case.name);
-            assert_eq!(enc.marker_pos, case.marker_pos, "case {} marker_pos", case.name);
-            assert!(enc.seq_len <= case.max_len, "case {} overran max_len", case.name);
+            assert_eq!(
+                enc.input_ids, case.input_ids,
+                "case {} input_ids",
+                case.name
+            );
+            assert_eq!(
+                enc.marker_pos, case.marker_pos,
+                "case {} marker_pos",
+                case.name
+            );
+            assert!(
+                enc.seq_len <= case.max_len,
+                "case {} overran max_len",
+                case.name
+            );
             assert_eq!(enc.marker_mask, vec![true; enc.marker_pos.len()]);
             if enc.marker_pos.len() < case.rendered_options.len() {
                 saw_dropped_markers = true;

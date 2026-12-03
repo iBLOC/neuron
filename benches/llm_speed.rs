@@ -59,7 +59,7 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 // `memory.rs` is shared with `compare.rs` / `memory_bench.rs`, so it
 // exposes more surface than this target uses (MemoryTrace, now()).
@@ -98,8 +98,7 @@ impl Knobs {
             warmup: env_usize("NEURON_BENCH_WARMUP", def_warmup),
             repeats: env_usize("NEURON_BENCH_REPEATS", def_repeats),
             max_tokens: env_u32("NEURON_BENCH_MAX_TOKENS", def_max_tokens),
-            prompt_words: env_usize_list("NEURON_BENCH_PROMPT_WORDS")
-                .unwrap_or(def_words),
+            prompt_words: env_usize_list("NEURON_BENCH_PROMPT_WORDS").unwrap_or(def_words),
             concurrency: env_usize_list("NEURON_BENCH_CONCURRENCY").unwrap_or(def_conc),
         }
     }
@@ -252,16 +251,82 @@ fn next_salt() -> String {
 /// reports its own `prompt_tokens` and the table shows that.
 fn filler_prompt(words: usize) -> String {
     const CORPUS: &[&str] = &[
-        "the", "system", "processes", "requests", "through", "a", "network",
-        "layer", "which", "routes", "each", "call", "to", "the", "model",
-        "runtime", "responsible", "for", "turning", "a", "prompt", "into",
-        "tokens", "and", "then", "into", "text", "again", "a", "cache",
-        "holds", "the", "attention", "state", "so", "that", "each", "new",
-        "token", "costs", "roughly", "the", "same", "no", "matter", "how",
-        "long", "the", "conversation", "has", "already", "grown", "the",
-        "benchmark", "runs", "the", "same", "work", "on", "every", "engine",
-        "so", "that", "the", "numbers", "can", "be", "placed", "side", "by",
-        "side", "without", "worrying", "about", "different", "inputs",
+        "the",
+        "system",
+        "processes",
+        "requests",
+        "through",
+        "a",
+        "network",
+        "layer",
+        "which",
+        "routes",
+        "each",
+        "call",
+        "to",
+        "the",
+        "model",
+        "runtime",
+        "responsible",
+        "for",
+        "turning",
+        "a",
+        "prompt",
+        "into",
+        "tokens",
+        "and",
+        "then",
+        "into",
+        "text",
+        "again",
+        "a",
+        "cache",
+        "holds",
+        "the",
+        "attention",
+        "state",
+        "so",
+        "that",
+        "each",
+        "new",
+        "token",
+        "costs",
+        "roughly",
+        "the",
+        "same",
+        "no",
+        "matter",
+        "how",
+        "long",
+        "the",
+        "conversation",
+        "has",
+        "already",
+        "grown",
+        "the",
+        "benchmark",
+        "runs",
+        "the",
+        "same",
+        "work",
+        "on",
+        "every",
+        "engine",
+        "so",
+        "that",
+        "the",
+        "numbers",
+        "can",
+        "be",
+        "placed",
+        "side",
+        "by",
+        "side",
+        "without",
+        "worrying",
+        "about",
+        "different",
+        "inputs",
     ];
     let mut out = String::with_capacity(words * 6);
     for i in 0..words {
@@ -336,10 +401,7 @@ async fn chat_nonstream(
     let start = Instant::now();
     let resp = send_chat(client, &url, &body).await?;
     let status = resp.status();
-    let text = resp
-        .text()
-        .await
-        .map_err(|e| format!("read body: {e}"))?;
+    let text = resp.text().await.map_err(|e| format!("read body: {e}"))?;
     let e2e = start.elapsed().as_secs_f64();
 
     if !status.is_success() {
@@ -352,7 +414,10 @@ async fn chat_nonstream(
         ..Default::default()
     };
     if let Some(u) = v.get("usage") {
-        s.prompt_tokens = u.get("prompt_tokens").and_then(Value::as_u64).map(|x| x as u32);
+        s.prompt_tokens = u
+            .get("prompt_tokens")
+            .and_then(Value::as_u64)
+            .map(|x| x as u32);
         s.completion_tokens = u
             .get("completion_tokens")
             .and_then(Value::as_u64)
@@ -435,7 +500,9 @@ async fn chat_stream(
                 // fields depending on the server: `reasoning_content` (vLLM,
                 // neuron), `reasoning` (ollama), or back in `content` (llama.cpp
                 // — which keeps thinking disabled by default). All three count.
-                let content = v.pointer("/choices/0/delta/content").and_then(Value::as_str);
+                let content = v
+                    .pointer("/choices/0/delta/content")
+                    .and_then(Value::as_str);
                 let reasoning_content = v
                     .pointer("/choices/0/delta/reasoning_content")
                     .and_then(Value::as_str);
@@ -458,8 +525,10 @@ async fn chat_stream(
                 }
                 if let Some(u) = v.get("usage") {
                     if s.prompt_tokens.is_none() {
-                        s.prompt_tokens =
-                            u.get("prompt_tokens").and_then(Value::as_u64).map(|x| x as u32);
+                        s.prompt_tokens = u
+                            .get("prompt_tokens")
+                            .and_then(Value::as_u64)
+                            .map(|x| x as u32);
                     }
                     if s.completion_tokens.is_none() {
                         s.completion_tokens = u
@@ -637,9 +706,8 @@ async fn run_cell(
             cell.completion_tokens = ns.completion_tokens.or(ss.completion_tokens);
             if let (Some(a), Some(b)) = (ns.completion_tokens, Some(ss.stream_tokens as u32)) {
                 if a != b {
-                    cell.notes.push(format!(
-                        "token count mismatch: nonstream={a} stream={b}"
-                    ));
+                    cell.notes
+                        .push(format!("token count mismatch: nonstream={a} stream={b}"));
                 }
             }
 
@@ -797,7 +865,9 @@ fn host_line() -> String {
         "`{}/{}`, {} cores reported by std::thread::available_parallelism",
         std::env::consts::OS,
         std::env::consts::ARCH,
-        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(0),
     );
     if let Some(info) = env_str("NEURON_BENCH_HOST_INFO") {
         let _ = write!(out, ", {info}");
@@ -823,9 +893,16 @@ fn render_report(
     unavailable: &[(String, String)],
 ) -> String {
     let mut md = String::new();
-    let _ = writeln!(md, "# neuron vs vLLM / ollama / llama.cpp — LLM inference speed");
+    let _ = writeln!(
+        md,
+        "# neuron vs vLLM / ollama / llama.cpp — LLM inference speed"
+    );
     let _ = writeln!(md);
-    let _ = writeln!(md, "Generated by `benches/llm_speed.rs` on {}.", chrono::Utc::now().to_rfc3339());
+    let _ = writeln!(
+        md,
+        "Generated by `benches/llm_speed.rs` on {}.",
+        chrono::Utc::now().to_rfc3339()
+    );
     let _ = writeln!(md);
     let _ = writeln!(md, "- Host: {}", host_line());
     let _ = writeln!(md, "- neuron revision: `{}`", git_rev());
@@ -857,10 +934,7 @@ fn render_report(
         md,
         "| framework | device | weights | prompt (words) | prompt tok | out tok | TTFT ms (p50) | prefill tok/s | decode tok/s (p50) | e2e ms (p50) | peak RSS MB |"
     );
-    let _ = writeln!(
-        md,
-        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"
-    );
+    let _ = writeln!(md, "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|");
 
     for (name, words, conc, cell) in cells {
         if *conc != 1 {
@@ -874,8 +948,12 @@ fn render_report(
         let _ = writeln!(
             md,
             "| {name} | {device} | {precision} | {words} | {} | {} | {} | {} | {} | {} | {} |",
-            cell.prompt_tokens.map(|x| x.to_string()).unwrap_or_else(|| "n/a".into()),
-            cell.completion_tokens.map(|x| x.to_string()).unwrap_or_else(|| "n/a".into()),
+            cell.prompt_tokens
+                .map(|x| x.to_string())
+                .unwrap_or_else(|| "n/a".into()),
+            cell.completion_tokens
+                .map(|x| x.to_string())
+                .unwrap_or_else(|| "n/a".into()),
             fmt_opt(cell.ttft.median().map(|s| s * 1000.0), 1),
             fmt_opt(cell.prefill.median(), 1),
             fmt_opt(cell.decode.median(), 2),
@@ -1019,7 +1097,10 @@ fn main() {
             available.push(ep.clone());
         } else {
             println!("[llm-speed]   {:<10} {} — not available", ep.name, ep.base);
-            unavailable.push((ep.name.clone(), format!("`{}` did not answer `/v1/models`", ep.base)));
+            unavailable.push((
+                ep.name.clone(),
+                format!("`{}` did not answer `/v1/models`", ep.base),
+            ));
         }
     }
 
@@ -1071,8 +1152,8 @@ fn main() {
     }
 
     let report = render_report(&knobs, &endpoints, &cells, &unavailable);
-    let out_path = env_str("NEURON_BENCH_OUT")
-        .unwrap_or_else(|| "target/llm-speed-compare.md".to_string());
+    let out_path =
+        env_str("NEURON_BENCH_OUT").unwrap_or_else(|| "target/llm-speed-compare.md".to_string());
     if let Some(parent) = std::path::Path::new(&out_path).parent() {
         let _ = std::fs::create_dir_all(parent);
     }

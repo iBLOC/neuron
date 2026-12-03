@@ -114,7 +114,10 @@ fn model_library() -> PathBuf {
     let home = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
         .unwrap_or_default();
-    PathBuf::from(home).join(".neuron").join("models").join("llm")
+    PathBuf::from(home)
+        .join(".neuron")
+        .join("models")
+        .join("llm")
 }
 
 /// Resolve one entry of the model list: an absolute/relative directory
@@ -127,7 +130,9 @@ fn model_library() -> PathBuf {
 fn resolve_model_dir(entry: &str) -> Option<PathBuf> {
     let candidates = [
         PathBuf::from(entry),
-        msys_to_windows(entry).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(entry)),
+        msys_to_windows(entry)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(entry)),
         model_library().join(entry),
     ];
     for c in candidates {
@@ -342,9 +347,7 @@ fn fmt_outcome(o: &Outcome) -> String {
             ttft_ms,
             tok_per_s,
             total_ms,
-        } => format!(
-            "{tok_per_s:.1} | {ttft_ms:.0} | {total_ms:.0} | {load_s:.1}"
-        ),
+        } => format!("{tok_per_s:.1} | {ttft_ms:.0} | {total_ms:.0} | {load_s:.1}"),
         Outcome::Skipped(_) => "— | — | — | —".to_string(),
         Outcome::Failed(_) => "— | — | — | —".to_string(),
     }
@@ -359,14 +362,26 @@ async fn main() {
         .collect();
 
     let model_entries: Vec<String> = match std::env::var("NEURON_BENCH_MATRIX_MODELS") {
-        Ok(v) => v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+        Ok(v) => v
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
         Err(_) => default_models(),
     };
 
     let devices: Vec<String> = match std::env::var("NEURON_BENCH_MATRIX_DEVICES") {
-        Ok(v) => v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+        Ok(v) => v
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
         Err(_) => {
-            let default = if cfg!(feature = "cuda") { "cuda" } else { "cpu" };
+            let default = if cfg!(feature = "cuda") {
+                "cuda"
+            } else {
+                "cpu"
+            };
             vec![default.to_string()]
         }
     };
@@ -396,16 +411,21 @@ async fn main() {
         }
     }
 
-    println!("[matrix] {} cells ({} models × {} backends × {} devices), warmup={warmup} repeats={repeats}",
+    println!(
+        "[matrix] {} cells ({} models × {} backends × {} devices), warmup={warmup} repeats={repeats}",
         cells.len(),
         model_entries.len(),
         backends.len(),
-        devices.len());
+        devices.len()
+    );
 
     let mut rows: Vec<(Cell, Outcome)> = Vec::new();
     for cell in &cells {
         let device = device_from(&cell.device);
-        print!("[matrix] {}/{} on {} … ", cell.model, cell.backend, cell.device);
+        print!(
+            "[matrix] {}/{} on {} … ",
+            cell.model, cell.backend, cell.device
+        );
         let out = run_cell(cell, device, warmup, repeats).await;
         match &out {
             Outcome::Measured { tok_per_s, .. } => {
@@ -430,7 +450,9 @@ async fn main() {
          streamed; decode tok/s = (chunks − 1) / (total − first chunk); warmup {warmup} \
          discarded, {repeats} measured, p50.\n\n",
         std::env::consts::OS,
-        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(0),
     ));
     md.push_str("| model | backend | device | decode tok/s | TTFT (ms) | total (ms) | load (s) | status |\n");
     md.push_str("|---|---|---|---:|---:|---:|---:|---|\n");
@@ -486,7 +508,11 @@ async fn main() {
             .collect();
         md.push_str(&format!(
             " {} |\n",
-            if others.is_empty() { "—".to_string() } else { others.join(", ") }
+            if others.is_empty() {
+                "—".to_string()
+            } else {
+                others.join(", ")
+            }
         ));
     }
 
@@ -496,8 +522,14 @@ async fn main() {
     std::fs::write(&out_path, &md).expect("write report");
     println!("[matrix] report: {out_path}");
 
-    let failed = rows.iter().filter(|(_, o)| matches!(o, Outcome::Failed(_))).count();
-    let skipped = rows.iter().filter(|(_, o)| matches!(o, Outcome::Skipped(_))).count();
+    let failed = rows
+        .iter()
+        .filter(|(_, o)| matches!(o, Outcome::Failed(_)))
+        .count();
+    let skipped = rows
+        .iter()
+        .filter(|(_, o)| matches!(o, Outcome::Skipped(_)))
+        .count();
     let measured = rows.len() - failed - skipped;
     println!("[matrix] {measured} measured, {skipped} skipped, {failed} failed");
 }

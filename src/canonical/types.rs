@@ -1,6 +1,6 @@
-use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 
 use super::content::ContentBlock;
 use super::sampling::{CacheControl, SamplingParams};
@@ -30,19 +30,32 @@ pub enum CanonicalStreamEvent {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct CanonicalTtsRequest { pub model: String, pub text: String }
+pub struct CanonicalTtsRequest {
+    pub model: String,
+    pub text: String,
+}
 #[derive(Debug, Clone, Default)]
-pub struct CanonicalAsrRequest { pub model: String, pub audio_bytes: Vec<u8> }
+pub struct CanonicalAsrRequest {
+    pub model: String,
+    pub audio_bytes: Vec<u8>,
+}
 #[derive(Debug, Clone, Default)]
-pub struct CanonicalRerankRequest { pub model: String, pub query: String, pub documents: Vec<String> }
+pub struct CanonicalRerankRequest {
+    pub model: String,
+    pub query: String,
+    pub documents: Vec<String>,
+}
 #[derive(Debug, Clone, Default)]
-pub struct CanonicalEmbeddingRequest { pub model: String, pub inputs: Vec<String> }
+pub struct CanonicalEmbeddingRequest {
+    pub model: String,
+    pub inputs: Vec<String>,
+}
 #[derive(Debug, Clone, Default)]
 pub struct CanonicalVisionRequest {
     pub model: String,
-    pub task: String,                   // "detect" | "classify" | "segment" | "pose"
-    pub image_bytes: Vec<u8>,           // raw image bytes (PNG/JPEG/WebP)
-    pub image_format: String,           // "png" | "jpeg" | "webp"
+    pub task: String,         // "detect" | "classify" | "segment" | "pose"
+    pub image_bytes: Vec<u8>, // raw image bytes (PNG/JPEG/WebP)
+    pub image_format: String, // "png" | "jpeg" | "webp"
     pub confidence_threshold: Option<f32>,
     pub iou_threshold: Option<f32>,
     pub max_detections: Option<u32>,
@@ -50,13 +63,23 @@ pub struct CanonicalVisionRequest {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct CanonicalTtsResponse { pub pcm_bytes: Vec<u8>, pub sample_rate: u32, pub channels: u32 }
+pub struct CanonicalTtsResponse {
+    pub pcm_bytes: Vec<u8>,
+    pub sample_rate: u32,
+    pub channels: u32,
+}
 #[derive(Debug, Clone, Default)]
-pub struct CanonicalAsrResponse { pub text: String }
+pub struct CanonicalAsrResponse {
+    pub text: String,
+}
 #[derive(Debug, Clone, Default)]
-pub struct CanonicalRerankResponse { pub scores: Vec<f32> }
+pub struct CanonicalRerankResponse {
+    pub scores: Vec<f32>,
+}
 #[derive(Debug, Clone, Default)]
-pub struct CanonicalEmbeddingResponse { pub vectors: Vec<Vec<f32>> }
+pub struct CanonicalEmbeddingResponse {
+    pub vectors: Vec<Vec<f32>>,
+}
 #[derive(Debug, Clone, Default)]
 pub struct CanonicalVisionResponse {
     pub model: String,
@@ -131,14 +154,29 @@ pub struct CanonicalLlmResponse {
 
 #[derive(Debug, Clone)]
 pub enum CanonicalLlmStreamEvent {
-    MessageStart { message: CanonicalLlmResponse },
-    ContentBlockStart { index: u32, block: ContentBlock },
-    ContentBlockDelta { index: u32, delta: ContentDelta },
-    ContentBlockStop { index: u32 },
-    MessageDelta { stop_reason: Option<StopReason>, usage: Option<UsageInfo> },
+    MessageStart {
+        message: CanonicalLlmResponse,
+    },
+    ContentBlockStart {
+        index: u32,
+        block: ContentBlock,
+    },
+    ContentBlockDelta {
+        index: u32,
+        delta: ContentDelta,
+    },
+    ContentBlockStop {
+        index: u32,
+    },
+    MessageDelta {
+        stop_reason: Option<StopReason>,
+        usage: Option<UsageInfo>,
+    },
     MessageStop,
     Ping,
-    Error { message: String },
+    Error {
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -151,7 +189,10 @@ pub enum ContentDelta {
 
 impl CanonicalLlmRequest {
     pub fn all_content_blocks(&self) -> Vec<&ContentBlock> {
-        self.messages.iter().flat_map(|m| m.content.iter()).collect()
+        self.messages
+            .iter()
+            .flat_map(|m| m.content.iter())
+            .collect()
     }
 }
 
@@ -182,8 +223,13 @@ mod tests {
     #[test]
     fn test_canonical_llm_stream_event_variants_exist() {
         use ContentDelta::*;
-        let _ev = CanonicalLlmStreamEvent::ContentBlockDelta { index: 0, delta: TextDelta("hi".into()) };
+        let _ev = CanonicalLlmStreamEvent::ContentBlockDelta {
+            index: 0,
+            delta: TextDelta("hi".into()),
+        };
         let _ev = CanonicalLlmStreamEvent::MessageStop;
-        let _ev = CanonicalLlmStreamEvent::Error { message: "x".into() };
+        let _ev = CanonicalLlmStreamEvent::Error {
+            message: "x".into(),
+        };
     }
 }

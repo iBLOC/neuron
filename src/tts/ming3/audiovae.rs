@@ -152,7 +152,10 @@ impl<B: Backend> MingVaeEncoder<B> {
         let patches = seq.div_ceil(self.patch_size);
         let pad = patches * self.patch_size - seq;
         let hidden = if pad > 0 {
-            Tensor::cat(vec![hidden, Tensor::<B, 3>::zeros([1, pad, dim], &device)], 1)
+            Tensor::cat(
+                vec![hidden, Tensor::<B, 3>::zeros([1, pad, dim], &device)],
+                1,
+            )
         } else {
             hidden
         };
@@ -162,8 +165,8 @@ impl<B: Backend> MingVaeEncoder<B> {
             .val()
             .repeat_dim(1, patches)
             .reshape([1, patches, 1, dim]);
-        let with_cls = Tensor::cat(vec![grouped, cls], 2)
-            .reshape([1, patches * (self.patch_size + 1), dim]);
+        let with_cls =
+            Tensor::cat(vec![grouped, cls], 2).reshape([1, patches * (self.patch_size + 1), dim]);
 
         let (agg_hidden, _) = self.aggregator.forward(with_cls, true);
 
@@ -214,7 +217,10 @@ pub fn linear_upsample<B: Backend>(x: Tensor<B, 3>, scale: usize) -> Tensor<B, 3
         .sub_scalar(0.5)
         .clamp(0.0, (t as f32 - 1.0).max(0.0));
     let lo = src.clone().floor();
-    let hi = lo.clone().add_scalar(1.0).clamp(0.0, (t as f32 - 1.0).max(0.0));
+    let hi = lo
+        .clone()
+        .add_scalar(1.0)
+        .clamp(0.0, (t as f32 - 1.0).max(0.0));
     let frac = src.sub(lo.clone());
 
     let idx = |positions: Tensor<B, 1>| {
@@ -370,7 +376,10 @@ impl<B: Backend> IstftHead<B> {
         for frame in 0..frames {
             let start = frame * hop;
             let range = [s![0..1], s![start..start + n]];
-            let frame_audio = ifft.clone().slice([s![frame..frame + 1], s![0..n]]).mul(window.clone());
+            let frame_audio = ifft
+                .clone()
+                .slice([s![frame..frame + 1], s![0..n]])
+                .mul(window.clone());
             let current = audio.clone().slice(range);
             audio = audio.slice_assign(range, current.add(frame_audio));
             let current_env = envelope.clone().slice(range);
@@ -507,9 +516,11 @@ mod tests {
         let (mean, logvar) = vae.encoder.forward(wave);
         assert_eq!(mean.dims(), [1, 2, 8]);
         assert_eq!(logvar.dims(), [1, 2, 8]);
-        let latent = vae.encode_latent(
-            Tensor::<TestBackend, 2>::random([1, 100], Default::default(), &device),
-        );
+        let latent = vae.encode_latent(Tensor::<TestBackend, 2>::random(
+            [1, 100],
+            Default::default(),
+            &device,
+        ));
         assert_eq!(latent.dims(), [1, 2, 8]);
     }
 
@@ -530,10 +541,7 @@ mod tests {
         let device = NdArrayDevice::default();
         // One channel, 3 time steps: [0, 1, 2] along dim 1, scale 2 → 6.
         // NB the values sit on dim 1 (time) — (1, 3, 1), not (1, 1, 3).
-        let x = Tensor::<TestBackend, 3>::from_floats(
-            [[[0.0f32], [1.0], [2.0]]],
-            &device,
-        );
+        let x = Tensor::<TestBackend, 3>::from_floats([[[0.0f32], [1.0], [2.0]]], &device);
         assert_eq!(x.dims(), [1, 3, 1]);
         let y = linear_upsample(x, 2).to_data().to_vec::<f32>().expect("up");
         // src grid: −0.25, 0.25, 0.75, 1.25, 1.75, 2.25 (edges clamped)
@@ -557,17 +565,18 @@ mod tests {
         let mut re = vec![0.0f32; n / 2 + 1];
         re[1] = a;
         let im = vec![0.0f32; n / 2 + 1];
-        let re_t = Tensor::<TestBackend, 2>::from_data(
-            TensorData::new(re, [1, n / 2 + 1]),
-            &device,
-        );
-        let im_t = Tensor::<TestBackend, 2>::from_data(
-            TensorData::new(im, [1, n / 2 + 1]),
-            &device,
-        );
-        let y = basis.forward(re_t, im_t).to_data().to_vec::<f32>().expect("y");
+        let re_t =
+            Tensor::<TestBackend, 2>::from_data(TensorData::new(re, [1, n / 2 + 1]), &device);
+        let im_t =
+            Tensor::<TestBackend, 2>::from_data(TensorData::new(im, [1, n / 2 + 1]), &device);
+        let y = basis
+            .forward(re_t, im_t)
+            .to_data()
+            .to_vec::<f32>()
+            .expect("y");
         for t in 0..n {
-            let expected = 2.0 / n as f32 * a * (2.0 * std::f32::consts::PI * (t as f32) / n as f32).cos();
+            let expected =
+                2.0 / n as f32 * a * (2.0 * std::f32::consts::PI * (t as f32) / n as f32).cos();
             assert!(
                 (y[t] - expected).abs() < 1e-4,
                 "t={t} got {} want {expected}",
@@ -588,14 +597,8 @@ mod tests {
         let im = vec![0.0f32; n / 2 + 1];
         let y = basis
             .forward(
-                Tensor::<TestBackend, 2>::from_data(
-                    TensorData::new(re, [1, n / 2 + 1]),
-                    &device,
-                ),
-                Tensor::<TestBackend, 2>::from_data(
-                    TensorData::new(im, [1, n / 2 + 1]),
-                    &device,
-                ),
+                Tensor::<TestBackend, 2>::from_data(TensorData::new(re, [1, n / 2 + 1]), &device),
+                Tensor::<TestBackend, 2>::from_data(TensorData::new(im, [1, n / 2 + 1]), &device),
             )
             .to_data()
             .to_vec::<f32>()
@@ -625,11 +628,10 @@ mod tests {
 
         let base = Tensor::<TestBackend, 3>::random([1, 8, 32], Default::default(), &device);
         // Perturb only token 0.
-        let delta = Tensor::<TestBackend, 3>::from_floats(
-            [[[5.0f32; 32]]],
-            &device,
-        );
-        let other = base.clone().slice_assign([s![0..1], s![0..1], s![0..32]], delta);
+        let delta = Tensor::<TestBackend, 3>::from_floats([[[5.0f32; 32]]], &device);
+        let other = base
+            .clone()
+            .slice_assign([s![0..1], s![0..1], s![0..32]], delta);
 
         let (h_base, _) = model.forward(base, true);
         let (h_other, _) = model.forward(other, true);

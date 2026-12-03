@@ -68,10 +68,7 @@ impl MistralRsLlmRuntime {
     /// Build a fresh runtime by loading `model_id` via mistral.rs's `ModelBuilder`.
     /// This is the heavy call — it downloads weights (if not cached), detects
     /// architecture, applies ISQ, and prepares KV cache.
-    pub async fn load(
-        model_id: &str,
-        device: &DeviceSelection,
-    ) -> ChatResult<Box<dyn LlmRuntime>> {
+    pub async fn load(model_id: &str, device: &DeviceSelection) -> ChatResult<Box<dyn LlmRuntime>> {
         let id = model_id.to_string();
 
         // Config-shape adaptation. A checkpoint published in the
@@ -220,10 +217,7 @@ impl MistralRsLlmRuntime {
 
 #[async_trait]
 impl LlmRuntime for MistralRsLlmRuntime {
-    async fn load(
-        model: &str,
-        device: &DeviceSelection,
-    ) -> ChatResult<Box<dyn LlmRuntime>>
+    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn LlmRuntime>>
     where
         Self: Sized,
     {
@@ -240,10 +234,7 @@ impl LlmRuntime for MistralRsLlmRuntime {
         chat_completion_to_response(&req, resp)
     }
 
-    async fn chat_stream(
-        &self,
-        req: ChatRequest,
-    ) -> ChatResult<BoxStream<'static, ChatChunk>> {
+    async fn chat_stream(&self, req: ChatRequest) -> ChatResult<BoxStream<'static, ChatChunk>> {
         let messages = req_to_text_messages(&req)?;
         Ok(stream_chat(
             Arc::clone(&self.model),
@@ -311,30 +302,39 @@ impl LlmRuntime for MistralRsLlmRuntime {
 #[cfg(feature = "mistralrs")]
 #[async_trait]
 impl crate::engine::LlmRuntime for MistralRsLlmRuntime {
-    async fn execute(&self, req: crate::canonical::CanonicalLlmRequest)
-        -> crate::llm::ChatResult<crate::canonical::CanonicalLlmResponse>
-    {
+    async fn execute(
+        &self,
+        req: crate::canonical::CanonicalLlmRequest,
+    ) -> crate::llm::ChatResult<crate::canonical::CanonicalLlmResponse> {
         let chat_req = crate::llm::translators::canonical_to_chat_request(&req)
             .map_err(|e| NeuronError::new(e))?;
         let chat_resp = self.chat(chat_req).await?;
-        Ok(crate::llm::translators::chat_response_to_canonical(&req.model, chat_resp))
+        Ok(crate::llm::translators::chat_response_to_canonical(
+            &req.model, chat_resp,
+        ))
     }
 
-    async fn execute_stream(&self, req: crate::canonical::CanonicalLlmRequest)
-        -> crate::llm::ChatResult<BoxStream<'static, crate::canonical::CanonicalLlmStreamEvent>>
-    {
+    async fn execute_stream(
+        &self,
+        req: crate::canonical::CanonicalLlmRequest,
+    ) -> crate::llm::ChatResult<BoxStream<'static, crate::canonical::CanonicalLlmStreamEvent>> {
         let chat_req = crate::llm::translators::canonical_to_chat_request(&req)
             .map_err(|e| NeuronError::new(e))?;
         let stream = self.chat_stream(chat_req).await?;
         use futures_util::StreamExt;
         Ok(Box::pin(stream.filter_map(|chunk| async move {
-            chunk.choices.into_iter().next()
+            chunk
+                .choices
+                .into_iter()
+                .next()
                 .and_then(|c| c.delta.content)
                 .filter(|s| !s.is_empty())
-                .map(|t| crate::canonical::CanonicalLlmStreamEvent::ContentBlockDelta {
-                    index: 0,
-                    delta: crate::canonical::ContentDelta::TextDelta(t),
-                })
+                .map(
+                    |t| crate::canonical::CanonicalLlmStreamEvent::ContentBlockDelta {
+                        index: 0,
+                        delta: crate::canonical::ContentDelta::TextDelta(t),
+                    },
+                )
         })))
     }
 
@@ -351,15 +351,16 @@ impl crate::engine::LlmRuntime for MistralRsLlmRuntime {
         // concatenating would feed every image to the model twice.
         let media = if media.is_empty() { translated } else { media };
         let chat_resp = self.chat_with_media(chat_req, media).await?;
-        Ok(crate::llm::translators::chat_response_to_canonical(&req.model, chat_resp))
+        Ok(crate::llm::translators::chat_response_to_canonical(
+            &req.model, chat_resp,
+        ))
     }
 
     async fn execute_with_media_stream(
         &self,
         req: crate::canonical::CanonicalLlmRequest,
         media: Vec<crate::canonical::MediaAttachment>,
-    ) -> crate::llm::ChatResult<BoxStream<'static, crate::canonical::CanonicalLlmStreamEvent>>
-    {
+    ) -> crate::llm::ChatResult<BoxStream<'static, crate::canonical::CanonicalLlmStreamEvent>> {
         let (chat_req, translated) =
             crate::llm::translators::canonical_to_chat_request_with_media(&req)
                 .map_err(|e| NeuronError::new(e))?;
@@ -367,13 +368,18 @@ impl crate::engine::LlmRuntime for MistralRsLlmRuntime {
         let stream = self.chat_with_media_stream(chat_req, media).await?;
         use futures_util::StreamExt;
         Ok(Box::pin(stream.filter_map(|chunk| async move {
-            chunk.choices.into_iter().next()
+            chunk
+                .choices
+                .into_iter()
+                .next()
                 .and_then(|c| c.delta.content)
                 .filter(|s| !s.is_empty())
-                .map(|t| crate::canonical::CanonicalLlmStreamEvent::ContentBlockDelta {
-                    index: 0,
-                    delta: crate::canonical::ContentDelta::TextDelta(t),
-                })
+                .map(
+                    |t| crate::canonical::CanonicalLlmStreamEvent::ContentBlockDelta {
+                        index: 0,
+                        delta: crate::canonical::ContentDelta::TextDelta(t),
+                    },
+                )
         })))
     }
 
@@ -390,12 +396,18 @@ impl crate::engine::LlmRuntime for MistralRsLlmRuntime {
                     crate::capabilities::Modality::TextInput,
                     crate::capabilities::Modality::ImageInput,
                     crate::capabilities::Modality::ToolInput,
-                ].into_iter().collect(),
-                output_modalities: [crate::capabilities::Modality::TextOutput].into_iter().collect(),
+                ]
+                .into_iter()
+                .collect(),
+                output_modalities: [crate::capabilities::Modality::TextOutput]
+                    .into_iter()
+                    .collect(),
                 api_styles: [
                     crate::capabilities::ApiStyle::openai_chat(),
                     crate::capabilities::ApiStyle::anthropic_messages(),
-                ].into_iter().collect(),
+                ]
+                .into_iter()
+                .collect(),
                 supports_streaming: true,
                 supports_tools: true,
                 supports_prompt_caching: true,
@@ -405,7 +417,9 @@ impl crate::engine::LlmRuntime for MistralRsLlmRuntime {
         &CAPS
     }
 
-    fn name(&self) -> &str { "mistralrs" }
+    fn name(&self) -> &str {
+        "mistralrs"
+    }
 }
 
 /// How the mistralrs leg should pick its device.
@@ -1098,7 +1112,9 @@ mod tests {
     fn the_split_reasoning_reaches_neurons_response() {
         let resp = chat_completion_to_response(
             &fixture_request(),
-            mistralrs_response(Some("5 is not greater than 5; 6 is not prime; so 7.".into())),
+            mistralrs_response(Some(
+                "5 is not greater than 5; 6 is not prime; so 7.".into(),
+            )),
         )
         .expect("map ok");
         let message = &resp.choices[0].message;
@@ -1126,7 +1142,10 @@ mod tests {
     #[test]
     fn test_device_choice_maps_neuron_selection_to_mistralrs_knobs() {
         assert_eq!(device_choice(DeviceSelection::Cpu), DeviceChoice::Cpu);
-        assert_eq!(device_choice(DeviceSelection::Nvidia), DeviceChoice::Cuda(0));
+        assert_eq!(
+            device_choice(DeviceSelection::Nvidia),
+            DeviceChoice::Cuda(0)
+        );
         assert_eq!(device_choice(DeviceSelection::Auto), DeviceChoice::Auto);
         // mistral.rs v0.8.22 has no knob for these two — they fall back to
         // the upstream auto-detection instead of silently pretending.
@@ -1148,11 +1167,11 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("mkdir");
         std::fs::write(dir.join("config.json"), "{ not json").expect("write config");
 
-        let err = match MistralRsLlmRuntime::load(dir.to_str().unwrap(), &DeviceSelection::Auto).await
-        {
-            Ok(_) => panic!("an unparseable config must not load"),
-            Err(e) => e,
-        };
+        let err =
+            match MistralRsLlmRuntime::load(dir.to_str().unwrap(), &DeviceSelection::Auto).await {
+                Ok(_) => panic!("an unparseable config must not load"),
+                Err(e) => e,
+            };
         assert!(
             err.message.contains("config adaptation failed"),
             "the load path must go through the config adapter (got: {})",
@@ -1201,8 +1220,7 @@ mod tests {
         );
 
         // ... and the checkpoint's own config is untouched.
-        let original =
-            std::fs::read_to_string(dir.join("config.json")).expect("read original");
+        let original = std::fs::read_to_string(dir.join("config.json")).expect("read original");
         let orig: serde_json::Value = serde_json::from_str(&original).expect("valid json");
         assert!(orig["text_config"].get("rope_theta").is_none());
         assert!(orig["text_config"].get("rope_scaling").is_none());

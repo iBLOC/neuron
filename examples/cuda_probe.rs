@@ -27,7 +27,10 @@ fn main() {
         // VRAM accounting goes through nvidia-smi — candle 0.11 has no
         // device-memory API.
         let out = std::process::Command::new("nvidia-smi")
-            .args(["--query-gpu=name,memory.used,memory.total", "--format=csv,noheader"])
+            .args([
+                "--query-gpu=name,memory.used,memory.total",
+                "--format=csv,noheader",
+            ])
             .output();
         match out {
             Ok(o) => println!("nvidia-smi: {}", String::from_utf8_lossy(&o.stdout).trim()),

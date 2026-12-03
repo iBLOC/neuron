@@ -5,9 +5,10 @@ use std::path::PathBuf;
 use tract_onnx::prelude::*;
 
 fn main() {
-    let dir = PathBuf::from(std::env::var("FACE_CKPT_DIR").unwrap_or_else(|_| {
-        "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()
-    }));
+    let dir = PathBuf::from(
+        std::env::var("FACE_CKPT_DIR")
+            .unwrap_or_else(|_| "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()),
+    );
     let raw = tract_onnx::onnx()
         .model_for_path(dir.join("builtin").join("yunet.onnx"))
         .expect("load");
@@ -18,7 +19,10 @@ fn main() {
             .iter()
             .map(|i| format!("#{} {:?}", i.node, raw.node(i.node).name))
             .collect();
-        println!("out[{oi}] <- node #{} {:?} op={:?} inputs={:?}", o.node, n.name, n.op, srcs);
+        println!(
+            "out[{oi}] <- node #{} {:?} op={:?} inputs={:?}",
+            o.node, n.name, n.op, srcs
+        );
     }
     println!("-- 反查：哪些节点吃 Conv_0(#112) 的输出 --");
     let mut consumers = Vec::new();
@@ -34,11 +38,7 @@ fn main() {
     let total = raw.nodes.len();
     for i in (total.saturating_sub(20))..total {
         let n = raw.node(i);
-        let srcs: Vec<String> = n
-            .inputs
-            .iter()
-            .map(|i| format!("#{}", i.node))
-            .collect();
+        let srcs: Vec<String> = n.inputs.iter().map(|i| format!("#{}", i.node)).collect();
         println!("   #{i} {:?} op={:?} inputs={:?}", n.name, n.op, srcs);
     }
 }

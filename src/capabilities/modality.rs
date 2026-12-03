@@ -44,11 +44,16 @@ mod tests {
     #[test]
     fn test_modality_as_str_round_trip() {
         for m in [
-            Modality::TextInput, Modality::TextOutput,
-            Modality::ImageInput, Modality::ImageOutput,
-            Modality::AudioInput, Modality::AudioOutput,
-            Modality::VideoInput, Modality::VideoOutput,
-            Modality::DocumentInput, Modality::EmbeddingOutput,
+            Modality::TextInput,
+            Modality::TextOutput,
+            Modality::ImageInput,
+            Modality::ImageOutput,
+            Modality::AudioInput,
+            Modality::AudioOutput,
+            Modality::VideoInput,
+            Modality::VideoOutput,
+            Modality::DocumentInput,
+            Modality::EmbeddingOutput,
             Modality::ToolInput,
         ] {
             let s = m.as_str();

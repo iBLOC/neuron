@@ -259,8 +259,7 @@ impl EmbeddingVector {
 /// external dependency — the function is ~20 lines and only called
 /// when a request asks for `encoding_format: "base64"`.
 pub fn base64_encode(data: &[u8]) -> String {
-    const CHARS: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const CHARS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     let mut i = 0;
     while i + 3 <= data.len() {
@@ -337,8 +336,6 @@ pub trait EmbeddingRuntime: Send + Sync {
     fn name(&self) -> &str;
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,7 +392,10 @@ mod tests {
         assert_eq!(v["data"][0]["object"], "embedding");
         assert_eq!(v["data"][0]["index"], 0);
         let first = v["data"][0]["embedding"][0].as_f64().unwrap();
-        assert!((first - 0.1).abs() < 1e-6, "embedding[0] should be ~0.1, got {first}");
+        assert!(
+            (first - 0.1).abs() < 1e-6,
+            "embedding[0] should be ~0.1, got {first}"
+        );
         assert_eq!(v["usage"]["prompt_tokens"], 4);
         assert_eq!(v["usage"]["total_tokens"], 4);
     }
@@ -466,9 +466,18 @@ mod tests {
 
     #[test]
     fn test_encoding_format_parse() {
-        assert_eq!(EncodingFormat::parse("float").unwrap(), EncodingFormat::Float);
-        assert_eq!(EncodingFormat::parse("FLOAT").unwrap(), EncodingFormat::Float);
-        assert_eq!(EncodingFormat::parse("base64").unwrap(), EncodingFormat::Base64);
+        assert_eq!(
+            EncodingFormat::parse("float").unwrap(),
+            EncodingFormat::Float
+        );
+        assert_eq!(
+            EncodingFormat::parse("FLOAT").unwrap(),
+            EncodingFormat::Float
+        );
+        assert_eq!(
+            EncodingFormat::parse("base64").unwrap(),
+            EncodingFormat::Base64
+        );
         assert!(EncodingFormat::parse("hex").is_err());
     }
 
@@ -481,9 +490,11 @@ mod tests {
         .unwrap();
         assert_eq!(v.dimensions, Some(256));
         let v: EmbeddingRequest =
-            serde_json::from_str(r#"{"model": "embeddinggemma-2", "input": ["a", "b"]}"#)
-                .unwrap();
-        assert_eq!(v.dimensions, None, "absent dimensions must deserialize as None");
+            serde_json::from_str(r#"{"model": "embeddinggemma-2", "input": ["a", "b"]}"#).unwrap();
+        assert_eq!(
+            v.dimensions, None,
+            "absent dimensions must deserialize as None"
+        );
     }
 
     #[test]

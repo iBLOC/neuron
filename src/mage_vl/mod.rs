@@ -33,5 +33,5 @@ pub mod vision;
 pub use config::{MageVLConfig, MageVlVisionConfig, PlaceholderTokens, StreamMindGateConfig};
 pub use gate::StreamMindGate;
 pub use model::MageVLModel;
-pub use processor::{placeholder_positions, scatter_merged, PlaceholderKind};
+pub use processor::{PlaceholderKind, placeholder_positions, scatter_merged};
 pub use runtime::MageVlRuntime;

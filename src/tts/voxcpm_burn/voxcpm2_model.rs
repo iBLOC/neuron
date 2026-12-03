@@ -25,14 +25,14 @@
 
 use std::path::Path;
 
+use burn::prelude::*;
 use burn::{
+    Tensor,
     module::Module,
     nn::LinearConfig,
     prelude::Backend,
-    tensor::{activation::silu, ops::PadMode, Int},
-    Tensor,
+    tensor::{Int, activation::silu, ops::PadMode},
 };
-use burn::prelude::*;
 use serde::Deserialize;
 use tokenizers::Tokenizer;
 
@@ -422,13 +422,7 @@ impl<B: Backend> VoxCPM2<B> {
             self.build_inputs(target_text, prompt, tokenizer, audio_vae, device)?;
 
         let (latent, patches) = self.inference(
-            text_token,
-            text_mask,
-            audio_feat,
-            audio_mask,
-            opts,
-            device,
-            None,
+            text_token, text_mask, audio_feat, audio_mask, opts, device, None,
         )?;
         Ok(GenerationOutput {
             latent,
@@ -514,88 +508,70 @@ impl<B: Backend> VoxCPM2<B> {
 
         let zeros_1d = |n: usize| Tensor::<B, 1>::zeros([n], device);
         let ones_1d = |n: usize| Tensor::<B, 1>::ones([n], device);
-        let zero_patch = |n: usize| {
-            Tensor::<B, 3>::zeros(
-                [n, self.patch_size, audio_vae.latent_dim],
-                device,
-            )
-        };
+        let zero_patch =
+            |n: usize| Tensor::<B, 3>::zeros([n, self.patch_size, audio_vae.latent_dim], device);
 
-        let (tokens, feat, text_mask, audio_mask): (Tensor<B, 1, Int>, Tensor<B, 3>, Tensor<B, 1>, Tensor<B, 1>) =
-            match prompt {
-                ClonePrompt::None => {
-                    let tokens = encode_text(target_text)?;
-                    let len = tokens.dims()[0];
-                    (
-                        tokens,
-                        zero_patch(len),
-                        ones_1d(len),
-                        zeros_1d(len),
-                    )
-                }
-                ClonePrompt::Reference { audio } => {
-                    let tokens = encode_text(target_text)?;
-                    let len = tokens.dims()[0];
-                    let ref_feat = encode_wav(&audio, false)?;
-                    let (ref_tokens, ref_feats, ref_t, ref_a) =
-                        self.ref_prefix(&ref_feat, device, audio_vae);
-                    (
-                        Tensor::cat(vec![ref_tokens, tokens], 0),
-                        Tensor::cat(vec![ref_feats, zero_patch(len)], 0),
-                        Tensor::cat(vec![ref_t, ones_1d(len)], 0),
-                        Tensor::cat(vec![ref_a, zeros_1d(len)], 0),
-                    )
-                }
-                ClonePrompt::Continuation { audio, prompt_text } => {
-                    let text = format!("{prompt_text}{target_text}");
-                    let tokens = encode_text(&text)?;
-                    let len = tokens.dims()[0];
-                    let prompt_feat = encode_wav(&audio, true)?;
-                    let prompt_len = prompt_feat.dims()[0];
-                    (
-                        Tensor::cat(vec![tokens, zeros_1d_int(prompt_len, device)], 0),
-                        Tensor::cat(vec![zero_patch(len), prompt_feat], 0),
-                        Tensor::cat(vec![ones_1d(len), zeros_1d(prompt_len)], 0),
-                        Tensor::cat(vec![zeros_1d(len), ones_1d(prompt_len)], 0),
-                    )
-                }
-                ClonePrompt::Combined {
-                    reference,
-                    prompt,
-                    prompt_text,
-                } => {
-                    let text = format!("{prompt_text}{target_text}");
-                    let tokens = encode_text(&text)?;
-                    let len = tokens.dims()[0];
-                    let ref_feat = encode_wav(&reference, false)?;
-                    let (ref_tokens, ref_feats, ref_t, ref_a) =
-                        self.ref_prefix(&ref_feat, device, audio_vae);
-                    let prompt_feat = encode_wav(&prompt, true)?;
-                    let prompt_len = prompt_feat.dims()[0];
-                    (
-                        Tensor::cat(
-                            vec![
-                                ref_tokens,
-                                tokens,
-                                zeros_1d_int(prompt_len, device),
-                            ],
-                            0,
-                        ),
-                        Tensor::cat(
-                            vec![ref_feats, zero_patch(len), prompt_feat],
-                            0,
-                        ),
-                        Tensor::cat(
-                            vec![ref_t, ones_1d(len), zeros_1d(prompt_len)],
-                            0,
-                        ),
-                        Tensor::cat(
-                            vec![ref_a, zeros_1d(len), ones_1d(prompt_len)],
-                            0,
-                        ),
-                    )
-                }
-            };
+        let (tokens, feat, text_mask, audio_mask): (
+            Tensor<B, 1, Int>,
+            Tensor<B, 3>,
+            Tensor<B, 1>,
+            Tensor<B, 1>,
+        ) = match prompt {
+            ClonePrompt::None => {
+                let tokens = encode_text(target_text)?;
+                let len = tokens.dims()[0];
+                (tokens, zero_patch(len), ones_1d(len), zeros_1d(len))
+            }
+            ClonePrompt::Reference { audio } => {
+                let tokens = encode_text(target_text)?;
+                let len = tokens.dims()[0];
+                let ref_feat = encode_wav(&audio, false)?;
+                let (ref_tokens, ref_feats, ref_t, ref_a) =
+                    self.ref_prefix(&ref_feat, device, audio_vae);
+                (
+                    Tensor::cat(vec![ref_tokens, tokens], 0),
+                    Tensor::cat(vec![ref_feats, zero_patch(len)], 0),
+                    Tensor::cat(vec![ref_t, ones_1d(len)], 0),
+                    Tensor::cat(vec![ref_a, zeros_1d(len)], 0),
+                )
+            }
+            ClonePrompt::Continuation { audio, prompt_text } => {
+                let text = format!("{prompt_text}{target_text}");
+                let tokens = encode_text(&text)?;
+                let len = tokens.dims()[0];
+                let prompt_feat = encode_wav(&audio, true)?;
+                let prompt_len = prompt_feat.dims()[0];
+                (
+                    Tensor::cat(vec![tokens, zeros_1d_int(prompt_len, device)], 0),
+                    Tensor::cat(vec![zero_patch(len), prompt_feat], 0),
+                    Tensor::cat(vec![ones_1d(len), zeros_1d(prompt_len)], 0),
+                    Tensor::cat(vec![zeros_1d(len), ones_1d(prompt_len)], 0),
+                )
+            }
+            ClonePrompt::Combined {
+                reference,
+                prompt,
+                prompt_text,
+            } => {
+                let text = format!("{prompt_text}{target_text}");
+                let tokens = encode_text(&text)?;
+                let len = tokens.dims()[0];
+                let ref_feat = encode_wav(&reference, false)?;
+                let (ref_tokens, ref_feats, ref_t, ref_a) =
+                    self.ref_prefix(&ref_feat, device, audio_vae);
+                let prompt_feat = encode_wav(&prompt, true)?;
+                let prompt_len = prompt_feat.dims()[0];
+                (
+                    Tensor::cat(
+                        vec![ref_tokens, tokens, zeros_1d_int(prompt_len, device)],
+                        0,
+                    ),
+                    Tensor::cat(vec![ref_feats, zero_patch(len), prompt_feat], 0),
+                    Tensor::cat(vec![ref_t, ones_1d(len), zeros_1d(prompt_len)], 0),
+                    Tensor::cat(vec![ref_a, zeros_1d(len), ones_1d(prompt_len)], 0),
+                )
+            }
+        };
 
         Ok((
             tokens.unsqueeze_dim(0),
@@ -612,22 +588,14 @@ impl<B: Backend> VoxCPM2<B> {
         ref_feat: &Tensor<B, 3>,
         device: &B::Device,
         audio_vae: &AudioVaeV2<B>,
-    ) -> (
-        Tensor<B, 1, Int>,
-        Tensor<B, 3>,
-        Tensor<B, 1>,
-        Tensor<B, 1>,
-    ) {
+    ) -> (Tensor<B, 1, Int>, Tensor<B, 3>, Tensor<B, 1>, Tensor<B, 1>) {
         let ref_len = ref_feat.dims()[0];
         let mut token_ids = vec![self.ref_audio_start_token as i64];
         token_ids.extend(std::iter::repeat(0i64).take(ref_len));
         token_ids.push(self.ref_audio_end_token as i64);
         let tokens = Tensor::<B, 1, Int>::from_data(token_ids.as_slice(), device);
 
-        let sentinel = Tensor::<B, 3>::zeros(
-            [1, self.patch_size, audio_vae.latent_dim],
-            device,
-        );
+        let sentinel = Tensor::<B, 3>::zeros([1, self.patch_size, audio_vae.latent_dim], device);
         let feats = Tensor::cat(vec![sentinel.clone(), ref_feat.clone(), sentinel], 0);
 
         let mut t_mask_data = vec![1.0f32];
@@ -723,7 +691,9 @@ impl<B: Backend> VoxCPM2<B> {
                 )
                 .swap_dims(1, 2);
 
-            let curr_embed = self.feat_encoder.forward(pred_feat.clone().unsqueeze_dim(1));
+            let curr_embed = self
+                .feat_encoder
+                .forward(pred_feat.clone().unsqueeze_dim(1));
             let curr_embed = self.enc_to_lm_proj.forward(curr_embed);
 
             pred_feat_seq.push(pred_feat.clone().unsqueeze_dim(1));
@@ -752,15 +722,13 @@ impl<B: Backend> VoxCPM2<B> {
             }
 
             let step = self.base_lm.kv_cache.as_mut().unwrap().step();
-            lm_hidden = self
-                .base_lm
-                .forward_step(
-                    curr_embed
-                        .clone()
-                        .slice([s![..], s![0..1], s![..]])
-                        .squeeze_dim::<2>(1),
-                    step,
-                );
+            lm_hidden = self.base_lm.forward_step(
+                curr_embed
+                    .clone()
+                    .slice([s![..], s![0..1], s![..]])
+                    .squeeze_dim::<2>(1),
+                step,
+            );
 
             lm_hidden = self.fsq_layer.forward(lm_hidden);
 
@@ -820,8 +788,7 @@ impl VoxCPMLocDiTV2Config {
                 .with_bias(true)
                 .init(device),
             time_embeddings: SinusoidalPosEmbConfig::new(self.hidden_size).init(device),
-            time_mlp: TimestepEmbeddingConfig::new(self.hidden_size, self.hidden_size)
-                .init(device),
+            time_mlp: TimestepEmbeddingConfig::new(self.hidden_size, self.hidden_size).init(device),
             delta_time_mlp: TimestepEmbeddingConfig::new(self.hidden_size, self.hidden_size)
                 .init(device),
             decoder: self.lm_config.init(None, device),
@@ -956,12 +923,8 @@ impl<B: Backend> UnifiedCFMV2<B> {
                 let x_in = x_in
                     .clone()
                     .slice_assign([s![b..], s![..], s![..]], x.clone());
-                let mu_in = mu_in
-                    .clone()
-                    .slice_assign([s![..b], s![..]], mu.clone());
-                let mu_in = mu_in
-                    .clone()
-                    .slice_assign([s![b..], s![..]], mu.clone());
+                let mu_in = mu_in.clone().slice_assign([s![..b], s![..]], mu.clone());
+                let mu_in = mu_in.clone().slice_assign([s![b..], s![..]], mu.clone());
                 let t_in = t_in.clone().slice_assign(s![..b], t.clone());
                 let t_in = t_in.clone().slice_assign(s![b..], t.clone());
                 let dt_in = dt_in.clone().slice_assign(s![..b], dt.clone());
@@ -1174,16 +1137,16 @@ mod tests {
         let vae = cfg.audio_vae_config.as_ref().expect("vae config");
         assert_eq!(vae.out_sample_rate, 48000);
         assert_eq!(vae.decoder_rates, vec![8, 6, 5, 2, 2, 2]);
-        assert_eq!(
-            vae.sr_bin_boundaries,
-            Some(vec![20000, 30000, 40000])
-        );
+        assert_eq!(vae.sr_bin_boundaries, Some(vec![20000, 30000, 40000]));
     }
 
     #[test]
     fn test_parse_rejects_garbage() {
         assert!(VoxCPM2Config::from_json("{ not json").is_err());
-        assert!(VoxCPM2Config::from_json("{}").is_err(), "lm_config required");
+        assert!(
+            VoxCPM2Config::from_json("{}").is_err(),
+            "lm_config required"
+        );
     }
 
     // -- tokenizer wrapper --------------------------------------------------
@@ -1210,8 +1173,7 @@ mod tests {
 
     #[test]
     fn test_tokenizer_splits_multichar_cjk() {
-        let dir = std::env::temp_dir()
-            .join(format!("neuron-voxcpm2-tok-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("neuron-voxcpm2-tok-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tokenizer.json");
         std::fs::write(&path, MINI_TOKENIZER_JSON).unwrap();
@@ -1295,8 +1257,7 @@ mod tests {
     }
 
     pub(super) fn mini_tokenizer() -> VoxCpm2Tokenizer {
-        let dir = std::env::temp_dir()
-            .join(format!("neuron-voxcpm2-tok-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("neuron-voxcpm2-tok-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tokenizer.json");
         std::fs::write(&path, MINI_TOKENIZER_JSON).unwrap();
@@ -1310,12 +1271,7 @@ mod tests {
         let device = NdArrayDevice::Cpu;
         let cfg = tiny_config();
         let mut model: VoxCPM2<NdArray> = cfg.init(&device);
-        let vae: AudioVaeV2<NdArray> = cfg
-            .audio_vae_config
-            .as_ref()
-            .unwrap()
-            .clone()
-            .init(&device);
+        let vae: AudioVaeV2<NdArray> = cfg.audio_vae_config.as_ref().unwrap().clone().init(&device);
         let tok = mini_tokenizer();
 
         let opts = GenerationOptions {
@@ -1326,23 +1282,13 @@ mod tests {
         };
 
         let out = model
-            .generate(
-                "hello",
-                ClonePrompt::None,
-                &tok,
-                &opts,
-                &vae,
-                &device,
-            )
+            .generate("hello", ClonePrompt::None, &tok, &opts, &vae, &device)
             .expect("generate");
 
         // latent [B, feat_dim, num_patches * patch_size]
         assert_eq!(out.latent.dims()[0], 1);
         assert_eq!(out.latent.dims()[1], cfg.feat_dim);
-        assert_eq!(
-            out.latent.dims()[2],
-            out.num_patches * cfg.patch_size
-        );
+        assert_eq!(out.latent.dims()[2], out.num_patches * cfg.patch_size);
         assert!(out.num_patches >= opts.min_len + 1);
 
         // Latent decodes to waveform at 48 kHz equivalent rate.
@@ -1360,8 +1306,7 @@ mod tests {
         let device = NdArrayDevice::Cpu;
         let cfg = tiny_config();
         let mut model: VoxCPM2<NdArray> = cfg.init(&device);
-        let vae: AudioVaeV2<NdArray> =
-            cfg.audio_vae_config.as_ref().unwrap().clone().init(&device);
+        let vae: AudioVaeV2<NdArray> = cfg.audio_vae_config.as_ref().unwrap().clone().init(&device);
         let tok = mini_tokenizer();
 
         let opts = GenerationOptions {
@@ -1396,8 +1341,7 @@ mod tests {
         let device = NdArrayDevice::Cpu;
         let cfg = tiny_config();
         let mut model: VoxCPM2<NdArray> = cfg.init(&device);
-        let vae: AudioVaeV2<NdArray> =
-            cfg.audio_vae_config.as_ref().unwrap().clone().init(&device);
+        let vae: AudioVaeV2<NdArray> = cfg.audio_vae_config.as_ref().unwrap().clone().init(&device);
         let tok = mini_tokenizer();
 
         let opts = GenerationOptions {
@@ -1448,20 +1392,16 @@ mod tests {
         // [B, C, P] — this pins the prefix+offset arithmetic.
         let device = NdArrayDevice::Cpu;
         let cfg = tiny_config();
-        let dit_cfg = VoxCPMLocDiTV2Config::new(
-            cfg.dit_config.hidden_dim,
-            cfg.feat_dim,
-            {
-                let mut c = cfg.lm_burn_config();
-                c.hidden_size = cfg.dit_config.hidden_dim;
-                c.intermediate_size = cfg.dit_config.ffn_dim;
-                c.num_attention_heads = cfg.dit_config.num_heads;
-                c.num_hidden_layers = cfg.dit_config.num_layers;
-                c.kv_channels = cfg.dit_config.kv_channels;
-                c.vocab_size = 0;
-                c
-            },
-        );
+        let dit_cfg = VoxCPMLocDiTV2Config::new(cfg.dit_config.hidden_dim, cfg.feat_dim, {
+            let mut c = cfg.lm_burn_config();
+            c.hidden_size = cfg.dit_config.hidden_dim;
+            c.intermediate_size = cfg.dit_config.ffn_dim;
+            c.num_attention_heads = cfg.dit_config.num_heads;
+            c.num_hidden_layers = cfg.dit_config.num_layers;
+            c.kv_channels = cfg.dit_config.kv_channels;
+            c.vocab_size = 0;
+            c
+        });
         let dit: VoxCPMLocDiTV2<NdArray> = dit_cfg.init(&device);
 
         let b = 2usize;
@@ -1483,20 +1423,16 @@ mod tests {
     fn test_voxcpm2_cfm_v2_output_shape() {
         let device = NdArrayDevice::Cpu;
         let cfg = tiny_config();
-        let dit_cfg = VoxCPMLocDiTV2Config::new(
-            cfg.dit_config.hidden_dim,
-            cfg.feat_dim,
-            {
-                let mut c = cfg.lm_burn_config();
-                c.hidden_size = cfg.dit_config.hidden_dim;
-                c.intermediate_size = cfg.dit_config.ffn_dim;
-                c.num_attention_heads = cfg.dit_config.num_heads;
-                c.num_hidden_layers = cfg.dit_config.num_layers;
-                c.kv_channels = cfg.dit_config.kv_channels;
-                c.vocab_size = 0;
-                c
-            },
-        );
+        let dit_cfg = VoxCPMLocDiTV2Config::new(cfg.dit_config.hidden_dim, cfg.feat_dim, {
+            let mut c = cfg.lm_burn_config();
+            c.hidden_size = cfg.dit_config.hidden_dim;
+            c.intermediate_size = cfg.dit_config.ffn_dim;
+            c.num_attention_heads = cfg.dit_config.num_heads;
+            c.num_hidden_layers = cfg.dit_config.num_layers;
+            c.kv_channels = cfg.dit_config.kv_channels;
+            c.vocab_size = 0;
+            c
+        });
         let cfm: UnifiedCFMV2<NdArray> = UnifiedCFMV2 {
             in_channels: cfg.feat_dim,
             mean_mode: false,
@@ -1540,12 +1476,7 @@ mod cuda_f16_tests {
 
         let cfg = tiny_config();
         let mut model: VoxCPM2<CudaF16> = cfg.init(&device);
-        let vae: AudioVaeV2<CudaF16> = cfg
-            .audio_vae_config
-            .as_ref()
-            .unwrap()
-            .clone()
-            .init(&device);
+        let vae: AudioVaeV2<CudaF16> = cfg.audio_vae_config.as_ref().unwrap().clone().init(&device);
         let tok = mini_tokenizer();
 
         let opts = GenerationOptions {
@@ -1565,9 +1496,14 @@ mod cuda_f16_tests {
 
         // The streaming decoder must run on the GPU too — it is what the
         // HTTP streaming endpoint uses.
-        let mut stream = crate::tts::voxcpm_burn::audiovae_v2_stream::StreamingVaeDecoder::new(&vae);
+        let mut stream =
+            crate::tts::voxcpm_burn::audiovae_v2_stream::StreamingVaeDecoder::new(&vae);
         let chunk = stream.decode_chunk(out.latent);
         assert_eq!(chunk.dims()[0], 1);
-        println!("[cuda-f16] full decode {:?}, stream chunk {:?}", audio.dims(), chunk.dims());
+        println!(
+            "[cuda-f16] full decode {:?}, stream chunk {:?}",
+            audio.dims(),
+            chunk.dims()
+        );
     }
 }

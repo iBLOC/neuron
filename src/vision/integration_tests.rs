@@ -6,10 +6,6 @@
 //!
 //! Run with: `cargo test --lib vision::integration_tests`
 
-use crate::vision::letterbox::letterbox_rgb;
-use crate::vision::nms::{nms, Candidate};
-use crate::vision::coco_classes;
-use crate::vision::{BBox, Detection, VisionImpl, VisionTask};
 
 /// Test: full YOLOv8 detection pipeline uses the correct final
 /// detection shape (YOLOv8 uses anchor-based layout).
@@ -28,7 +24,10 @@ fn test_letterbox_real_image_sizes() {
     let lb = letterbox_rgb(&img_1920, 1920, 1080, 640);
     assert_eq!(lb.out_w, 640);
     assert_eq!(lb.out_h, 640);
-    assert!((lb.scale - 0.333).abs() < 0.01, "scale should be 1/3 for 1920x1080");
+    assert!(
+        (lb.scale - 0.333).abs() < 0.01,
+        "scale should be 1/3 for 1920x1080"
+    );
 
     let img_4k = vec![64u8; 3840 * 2160 * 3];
     let lb = letterbox_rgb(&img_4k, 3840, 2160, 640);
@@ -52,17 +51,32 @@ fn test_nms_realistic_detection_scenario() {
         Candidate {
             score: 0.95,
             class_id: 0,
-            bbox: BBox { x: 100.0, y: 100.0, w: 100.0, h: 100.0 },
+            bbox: BBox {
+                x: 100.0,
+                y: 100.0,
+                w: 100.0,
+                h: 100.0,
+            },
         },
         Candidate {
             score: 0.85,
             class_id: 0,
-            bbox: BBox { x: 105.0, y: 105.0, w: 100.0, h: 100.0 },
+            bbox: BBox {
+                x: 105.0,
+                y: 105.0,
+                w: 100.0,
+                h: 100.0,
+            },
         },
         Candidate {
             score: 0.75,
             class_id: 0,
-            bbox: BBox { x: 110.0, y: 110.0, w: 100.0, h: 100.0 },
+            bbox: BBox {
+                x: 110.0,
+                y: 110.0,
+                w: 100.0,
+                h: 100.0,
+            },
         },
     ];
 
@@ -79,7 +93,11 @@ fn test_coco_classes_complete() {
     for i in 0..80 {
         let name = coco_classes::class_name(i);
         assert!(!name.is_empty(), "class {} should have a name", i);
-        assert!(!name.starts_with("class_"), "class {} should not be a placeholder", i);
+        assert!(
+            !name.starts_with("class_"),
+            "class {} should not be a placeholder",
+            i
+        );
     }
 }
 
@@ -90,7 +108,12 @@ fn test_detection_with_lora_roundtrip() {
         class_id: 80,
         class_name: "warehouse_pallet".into(),
         confidence: 0.92,
-        bbox: BBox { x: 120.0, y: 200.0, w: 80.0, h: 120.0 },
+        bbox: BBox {
+            x: 120.0,
+            y: 200.0,
+            w: 80.0,
+            h: 120.0,
+        },
         lora_id: Some("warehouse-v1".into()),
     };
     let json = serde_json::to_string(&det).unwrap();
@@ -107,7 +130,12 @@ fn test_detection_base_coco_no_lora() {
         class_id: 0,
         class_name: "person".into(),
         confidence: 0.88,
-        bbox: BBox { x: 100.0, y: 100.0, w: 50.0, h: 200.0 },
+        bbox: BBox {
+            x: 100.0,
+            y: 100.0,
+            w: 50.0,
+            h: 200.0,
+        },
         lora_id: None,
     };
     let json = serde_json::to_string(&det).unwrap();

@@ -40,14 +40,30 @@ struct DitConfigJson {
     text_dim: usize,
 }
 
-fn d_dim() -> usize { 3072 }
-fn d_ffn() -> usize { 8192 }
-fn d_freq() -> usize { 256 }
-fn d_latent() -> usize { 128 }
-fn d_heads() -> usize { 24 }
-fn d_layers() -> usize { 42 }
-fn d_rope() -> f64 { 10_000.0 }
-fn d_text() -> usize { 4096 }
+fn d_dim() -> usize {
+    3072
+}
+fn d_ffn() -> usize {
+    8192
+}
+fn d_freq() -> usize {
+    256
+}
+fn d_latent() -> usize {
+    128
+}
+fn d_heads() -> usize {
+    24
+}
+fn d_layers() -> usize {
+    42
+}
+fn d_rope() -> f64 {
+    10_000.0
+}
+fn d_text() -> usize {
+    4096
+}
 
 impl From<DitConfigJson> for MossDitConfig {
     fn from(c: DitConfigJson) -> Self {
@@ -79,10 +95,18 @@ struct VaeConfigJson {
     batch_norm_eps: f64,
 }
 
-fn v_latent() -> usize { 32 }
-fn v_layers() -> usize { 2 }
-fn v_groups() -> usize { 32 }
-fn v_bn_eps() -> f64 { 1e-4 }
+fn v_latent() -> usize {
+    32
+}
+fn v_layers() -> usize {
+    2
+}
+fn v_groups() -> usize {
+    32
+}
+fn v_bn_eps() -> f64 {
+    1e-4
+}
 
 impl From<VaeConfigJson> for Flux2VaeConfig {
     fn from(c: VaeConfigJson) -> Self {
@@ -112,9 +136,15 @@ struct SchedulerConfigJson {
     training_shift: f64,
 }
 
-fn s_total() -> usize { 1000 }
-fn s_shift() -> f64 { 5.0 }
-fn s_training_shift() -> f64 { 1.0 }
+fn s_total() -> usize {
+    1000
+}
+fn s_shift() -> f64 {
+    5.0
+}
+fn s_training_shift() -> f64 {
+    1.0
+}
 
 impl From<SchedulerConfigJson> for MossSchedulerConfig {
     fn from(c: SchedulerConfigJson) -> Self {
@@ -155,14 +185,30 @@ struct TextConfigJson {
     linear_conv_kernel_dim: usize,
 }
 
-fn t_eps() -> f64 { 1e-6 }
-fn t_theta() -> f64 { 10_000_000.0 }
-fn t_partial() -> f64 { 0.25 }
-fn t_lk() -> usize { 16 }
-fn t_lv() -> usize { 32 }
-fn t_lkd() -> usize { 128 }
-fn t_lvd() -> usize { 128 }
-fn t_lck() -> usize { 4 }
+fn t_eps() -> f64 {
+    1e-6
+}
+fn t_theta() -> f64 {
+    10_000_000.0
+}
+fn t_partial() -> f64 {
+    0.25
+}
+fn t_lk() -> usize {
+    16
+}
+fn t_lv() -> usize {
+    32
+}
+fn t_lkd() -> usize {
+    128
+}
+fn t_lvd() -> usize {
+    128
+}
+fn t_lck() -> usize {
+    4
+}
 
 #[derive(Debug, Deserialize)]
 struct TextEncoderConfigJson {
@@ -188,9 +234,7 @@ impl From<TextConfigJson> for Qwen35TextConfig {
             num_hidden_layers: c.num_hidden_layers,
             layer_types,
             num_attention_heads: c.num_attention_heads,
-            num_key_value_heads: c
-                .num_key_value_heads
-                .unwrap_or(c.num_attention_heads),
+            num_key_value_heads: c.num_key_value_heads.unwrap_or(c.num_attention_heads),
             head_dim: c.head_dim.unwrap_or(c.hidden_size / c.num_attention_heads),
             intermediate_size: c.intermediate_size,
             rms_norm_eps: c.rms_norm_eps,
@@ -227,8 +271,7 @@ pub fn load_configs(model_dir: &Path) -> Result<MossModelConfigs, String> {
     let vae: VaeConfigJson = read_json(&model_dir.join("vae"), "config.json")?;
     let scheduler: SchedulerConfigJson =
         read_json(&model_dir.join("scheduler"), "scheduler_config.json")?;
-    let text: TextEncoderConfigJson =
-        read_json(&model_dir.join("text_encoder"), "config.json")?;
+    let text: TextEncoderConfigJson = read_json(&model_dir.join("text_encoder"), "config.json")?;
     Ok(MossModelConfigs {
         dit: dit.into(),
         vae: vae.into(),
@@ -240,8 +283,7 @@ pub fn load_configs(model_dir: &Path) -> Result<MossModelConfigs, String> {
 /// Resolve the safetensors shards listed in a
 /// `*.safetensors.index.json`.
 pub fn shard_paths(dir: &Path, index_file: &str) -> Result<Vec<std::path::PathBuf>, String> {
-    let index: std::collections::HashMap<String, serde_json::Value> =
-        read_json(dir, index_file)?;
+    let index: std::collections::HashMap<String, serde_json::Value> = read_json(dir, index_file)?;
     let weight_map = index
         .get("weight_map")
         .and_then(|v| v.as_object())
@@ -252,10 +294,7 @@ pub fn shard_paths(dir: &Path, index_file: &str) -> Result<Vec<std::path::PathBu
         .collect();
     files.sort();
     files.dedup();
-    let paths: Vec<std::path::PathBuf> = files
-        .iter()
-        .map(|f| dir.join(f))
-        .collect();
+    let paths: Vec<std::path::PathBuf> = files.iter().map(|f| dir.join(f)).collect();
     for p in &paths {
         if !p.exists() {
             return Err(format!("missing shard {}", p.display()));
@@ -345,8 +384,7 @@ mod tests {
     /// Defaults fill a stripped-down scheduler config.
     #[test]
     fn test_scheduler_config_defaults() {
-        let parsed: SchedulerConfigJson =
-            serde_json::from_str("{}").unwrap();
+        let parsed: SchedulerConfigJson = serde_json::from_str("{}").unwrap();
         let cfg: MossSchedulerConfig = parsed.into();
         assert_eq!(cfg.num_train_timesteps, 1000);
         assert_eq!(cfg.shift, 5.0);

@@ -178,9 +178,7 @@ fn decoder_layer_stream<B: Backend>(
             let state = cursor.next();
             causal_conv_stream(c, x, state)
         }
-        CausalDecoderLayerType::CausalDecoderBlock(b) => {
-            decoder_block_stream(&b.block, x, cursor)
-        }
+        CausalDecoderLayerType::CausalDecoderBlock(b) => decoder_block_stream(&b.block, x, cursor),
         CausalDecoderLayerType::Snake1d(s) => s.forward(x),
         CausalDecoderLayerType::Tanh(t) => t.forward(x),
     }
@@ -200,8 +198,7 @@ fn count_stream_states<B: Backend>(vae: &AudioVaeV2<B>) -> usize {
                         CausalDecoderBlockLayerType::WNCausalTransposeConv1d(_) => count += 1,
                         CausalDecoderBlockLayerType::CausalResidualUnit(r) => {
                             for unit_layer in &r.block {
-                                if let CausalResidualUnitLayerType::WNCausalConv1d(_) = unit_layer
-                                {
+                                if let CausalResidualUnitLayerType::WNCausalConv1d(_) = unit_layer {
                                     count += 1;
                                 }
                             }
@@ -262,7 +259,8 @@ impl<'a, B: Backend> StreamingVaeDecoder<'a, B> {
             x = decoder_layer_stream(layer, x, &mut cursor);
         }
         debug_assert_eq!(
-            cursor.idx, cursor.states.len(),
+            cursor.idx,
+            cursor.states.len(),
             "stream state slots must be consumed exactly once per chunk"
         );
         x
@@ -372,5 +370,4 @@ mod tests {
             "streamed audio must not be silently empty"
         );
     }
-
 }

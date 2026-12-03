@@ -12,9 +12,11 @@ pub struct EngineRegistry<T: ?Sized + Send + Sync + 'static> {
 
 impl<T: ?Sized + Send + Sync + 'static> EngineRegistry<T> {
     pub fn new() -> Self {
-        Self { by_model: RwLock::new(HashMap::new()),
-               default_shortcut: RwLock::new(None),
-               _marker: PhantomData }
+        Self {
+            by_model: RwLock::new(HashMap::new()),
+            default_shortcut: RwLock::new(None),
+            _marker: PhantomData,
+        }
     }
     pub fn register(&self, model_id: String, engine: Arc<T>) {
         self.by_model.write().unwrap().insert(model_id, engine);
@@ -40,7 +42,9 @@ impl<T: ?Sized + Send + Sync + 'static> EngineRegistry<T> {
 }
 
 impl<T: ?Sized + Send + Sync + 'static> Default for EngineRegistry<T> {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 pub struct CapabilityRegistries {
@@ -68,7 +72,11 @@ impl CapabilityRegistries {
         }
     }
 
-    pub fn lookup(&self, cap: Capability, model_id: &str) -> Option<Arc<dyn crate::engine::AnyCapabilityEngine>> {
+    pub fn lookup(
+        &self,
+        cap: Capability,
+        model_id: &str,
+    ) -> Option<Arc<dyn crate::engine::AnyCapabilityEngine>> {
         // Image generation serves through its dedicated handler +
         // ImageGenRuntimeRegistry, not the adapter_dispatch engine
         // path (same as chronos2).
@@ -86,7 +94,10 @@ impl CapabilityRegistries {
         reg.lookup(model_id)
     }
 
-    pub fn lookup_default(&self, cap: Capability) -> Option<Arc<dyn crate::engine::AnyCapabilityEngine>> {
+    pub fn lookup_default(
+        &self,
+        cap: Capability,
+    ) -> Option<Arc<dyn crate::engine::AnyCapabilityEngine>> {
         match cap {
             Capability::Llm => self.llm.default(),
             Capability::Tts => self.tts.default(),
@@ -110,7 +121,9 @@ impl CapabilityRegistries {
 }
 
 impl Default for CapabilityRegistries {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(test)]
@@ -121,15 +134,30 @@ mod tests {
     use async_trait::async_trait;
     use futures_util::stream::BoxStream;
 
-    struct MockEngine { id: String }
+    struct MockEngine {
+        id: String,
+    }
     #[async_trait]
     impl LlmRuntime for MockEngine {
-        async fn execute(&self, _req: CanonicalLlmRequest)
-            -> crate::llm::ChatResult<CanonicalLlmResponse> { unimplemented!() }
-        async fn execute_stream(&self, _req: CanonicalLlmRequest)
-            -> crate::llm::ChatResult<BoxStream<'static, crate::canonical::CanonicalLlmStreamEvent>> { unimplemented!() }
-        fn capabilities(&self) -> &crate::capabilities::ModelCapabilities { unimplemented!() }
-        fn name(&self) -> &str { &self.id }
+        async fn execute(
+            &self,
+            _req: CanonicalLlmRequest,
+        ) -> crate::llm::ChatResult<CanonicalLlmResponse> {
+            unimplemented!()
+        }
+        async fn execute_stream(
+            &self,
+            _req: CanonicalLlmRequest,
+        ) -> crate::llm::ChatResult<BoxStream<'static, crate::canonical::CanonicalLlmStreamEvent>>
+        {
+            unimplemented!()
+        }
+        fn capabilities(&self) -> &crate::capabilities::ModelCapabilities {
+            unimplemented!()
+        }
+        fn name(&self) -> &str {
+            &self.id
+        }
     }
 
     #[test]
@@ -170,7 +198,10 @@ mod tests {
         let e: Arc<dyn AnyCapabilityEngine> = Arc::new(MockEngine { id: "m".into() });
         reg.register("a".into(), e);
         assert!(reg.unregister("a"));
-        assert!(!reg.unregister("a"), "second unregister is idempotent (false)");
+        assert!(
+            !reg.unregister("a"),
+            "second unregister is idempotent (false)"
+        );
         assert!(!reg.unregister("never-registered"));
     }
 
@@ -204,7 +235,12 @@ mod tests {
         reg.register("a".into(), Arc::new(MockEngine { id: "first".into() }));
         assert!(reg.unregister("a"));
         assert!(reg.lookup("a").is_none());
-        reg.register("a".into(), Arc::new(MockEngine { id: "second".into() }));
+        reg.register(
+            "a".into(),
+            Arc::new(MockEngine {
+                id: "second".into(),
+            }),
+        );
         let after = reg.lookup("a").expect("re-registered");
         assert_eq!(after.name(), "second");
         assert_eq!(reg.list(), vec!["a".to_string()]);
@@ -216,8 +252,14 @@ mod tests {
         // TTS / ASR / … tables — capability isolation is the
         // scheduler's load-bearing invariant.
         let regs = CapabilityRegistries::new();
-        regs.llm.register("shared-id".into(), Arc::new(MockEngine { id: "llm".into() }));
-        regs.tts.register("shared-id".into(), Arc::new(MockEngine { id: "tts".into() }));
+        regs.llm.register(
+            "shared-id".into(),
+            Arc::new(MockEngine { id: "llm".into() }),
+        );
+        regs.tts.register(
+            "shared-id".into(),
+            Arc::new(MockEngine { id: "tts".into() }),
+        );
 
         assert!(regs.llm.unregister("shared-id"));
         assert!(regs.lookup(Capability::Llm, "shared-id").is_none());
@@ -237,7 +279,9 @@ mod tests {
         // "registered model id is gone, fall back to the default
         // engine" path — the default survives any unregister.
         let reg: EngineRegistry<dyn AnyCapabilityEngine> = EngineRegistry::new();
-        let e_default: Arc<dyn AnyCapabilityEngine> = Arc::new(MockEngine { id: "default".into() });
+        let e_default: Arc<dyn AnyCapabilityEngine> = Arc::new(MockEngine {
+            id: "default".into(),
+        });
         reg.set_default(e_default);
         reg.register("a".into(), Arc::new(MockEngine { id: "a".into() }));
         assert!(reg.unregister("a"));

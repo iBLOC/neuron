@@ -114,9 +114,15 @@ async fn main() -> Result<(), String> {
     let config_path = dir.join("config.json");
     let tokenizer_path = dir.join("tokenizer.json");
     let weights_path = dir.join("model.safetensors");
-    let config_size = std::fs::metadata(&config_path).map_err(|e| e.to_string())?.len();
-    let tokenizer_size = std::fs::metadata(&tokenizer_path).map_err(|e| e.to_string())?.len();
-    let weights_size = std::fs::metadata(&weights_path).map_err(|e| e.to_string())?.len();
+    let config_size = std::fs::metadata(&config_path)
+        .map_err(|e| e.to_string())?
+        .len();
+    let tokenizer_size = std::fs::metadata(&tokenizer_path)
+        .map_err(|e| e.to_string())?
+        .len();
+    let weights_size = std::fs::metadata(&weights_path)
+        .map_err(|e| e.to_string())?
+        .len();
     println!("[ming3-smoke]   config: {config_size} bytes");
     println!("[ming3-smoke]   tokenizer: {tokenizer_size} bytes");
     println!("[ming3-smoke]   weights: {weights_size} bytes");
@@ -126,7 +132,10 @@ async fn main() -> Result<(), String> {
     let runtime = Ming3TtsRuntime::load("ming3", &neuron_lib::config::DeviceSelection::Cpu)
         .await
         .map_err(|e| format!("load failed: {}", e.message))?;
-    println!("[ming3-smoke] load OK in {:.1}s", t0.elapsed().as_secs_f32());
+    println!(
+        "[ming3-smoke] load OK in {:.1}s",
+        t0.elapsed().as_secs_f32()
+    );
 
     // Stage 2 — synthesize a short sentence through the whole pipeline.
     let text = "你好，世界。今天天气真不错。";
@@ -141,7 +150,11 @@ async fn main() -> Result<(), String> {
     );
     println!(
         "[ming3-smoke]   format={} sample_rate={} channels={} bytes={} duration={:.2}s",
-        audio.format, audio.sample_rate, audio.channels, audio.audio.len(), audio.duration_secs
+        audio.format,
+        audio.sample_rate,
+        audio.channels,
+        audio.audio.len(),
+        audio.duration_secs
     );
     let rms = rms_of_wav(&audio.audio).unwrap_or(0.0);
     println!("[ming3-smoke]   waveform RMS = {rms:.5} (silence would be near zero)");

@@ -112,7 +112,9 @@ pub fn collate_to(
 
     for (r, it) in items.iter().enumerate() {
         if it.seq_len > l || it.input_ids.len() != it.seq_len {
-            return Err(NeuronError::invalid_input("encoded question length mismatch"));
+            return Err(NeuronError::invalid_input(
+                "encoded question length mismatch",
+            ));
         }
         for (c, &id) in it.input_ids.iter().enumerate() {
             input_ids[[r, c]] = id;
@@ -121,7 +123,9 @@ pub fn collate_to(
         token_count += it.seq_len;
         let k = it.marker_pos.len();
         if k > kmax || it.marker_mask.len() != k {
-            return Err(NeuronError::invalid_input("encoded question marker mismatch"));
+            return Err(NeuronError::invalid_input(
+                "encoded question marker mismatch",
+            ));
         }
         for (c, &m) in it.marker_pos.iter().enumerate() {
             marker_pos[[r, c]] = m;
@@ -153,7 +157,11 @@ pub fn collate_to(
 pub fn resolve_model_dir(model_id: &str) -> Option<PathBuf> {
     if let Ok(p) = std::env::var("NEURON_DECISION_MODEL_PATH") {
         let path = PathBuf::from(p);
-        let dir = if path.is_dir() { path } else { path.parent()?.to_path_buf() };
+        let dir = if path.is_dir() {
+            path
+        } else {
+            path.parent()?.to_path_buf()
+        };
         return Some(dir);
     }
     let roots = std::env::var("NEURON_MODEL_DIRS")
@@ -248,7 +256,10 @@ impl Calibration {
         }
 
         let mut by_options = TemperatureByOptions::new();
-        if let Some(map) = cfg.get("temperature_by_options").and_then(|v| v.as_object()) {
+        if let Some(map) = cfg
+            .get("temperature_by_options")
+            .and_then(|v| v.as_object())
+        {
             for (k, v) in map {
                 let applied = postprocess::clamp_temperature(v.as_f64().unwrap_or(f64::NAN));
                 by_options.insert(k.clone(), applied);
@@ -258,7 +269,11 @@ impl Calibration {
             }
         }
 
-        Self { temperature, by_options, rejected }
+        Self {
+            temperature,
+            by_options,
+            rejected,
+        }
     }
 }
 
@@ -273,7 +288,10 @@ fn load_calibration(dir: &Path) -> Calibration {
     let cfg = read_config(dir);
     let c = Calibration::from_config(&cfg);
     if c.rejected.is_empty() && cfg.as_object().map(|o| o.is_empty()).unwrap_or(true) {
-        tracing::debug!("decision: no rl_agent_config.json in {}; using unit temperatures", dir.display());
+        tracing::debug!(
+            "decision: no rl_agent_config.json in {}; using unit temperatures",
+            dir.display()
+        );
     }
     c
 }
@@ -455,7 +473,9 @@ impl TractDecisionRuntime {
         req: &DecisionRequest,
     ) -> Result<(DecisionBatch, Vec<QuestionType>), NeuronError> {
         if req.questions.is_empty() {
-            return Err(NeuronError::invalid_input("decision request has no questions"));
+            return Err(NeuronError::invalid_input(
+                "decision request has no questions",
+            ));
         }
         let mut cfg = self.prompt_cfg;
         if let Some(n) = req.max_len {
@@ -466,8 +486,8 @@ impl TractDecisionRuntime {
         }
 
         let state_ids = {
-            let text = prompt::serialize_state(&req.state)
-                .replace(self.specials.mask_text.as_str(), " ");
+            let text =
+                prompt::serialize_state(&req.state).replace(self.specials.mask_text.as_str(), " ");
             prompt::encode_text(&self.tok, &text).map_err(NeuronError::invalid_input)?
         };
 
@@ -476,7 +496,13 @@ impl TractDecisionRuntime {
         for (i, q) in req.questions.iter().enumerate() {
             let expected = q.rendered_options()?.len();
             let enc = q
-                .encode(&self.tok, &self.specials, &req.state, Some(&state_ids), &cfg)
+                .encode(
+                    &self.tok,
+                    &self.specials,
+                    &req.state,
+                    Some(&state_ids),
+                    &cfg,
+                )
                 .map_err(|e| NeuronError::invalid_input(format!("question[{i}]: {e}")))?;
             if enc.marker_pos.len() != expected {
                 return Err(NeuronError::invalid_input(format!(
@@ -487,20 +513,20 @@ impl TractDecisionRuntime {
             items.push(enc);
             qtypes.push(q.qtype);
         }
-        Ok((collate_to(&items, self.pad_id, self.shapes.seq, self.shapes.kmax)?, qtypes))
+        Ok((
+            collate_to(&items, self.pad_id, self.shapes.seq, self.shapes.kmax)?,
+            qtypes,
+        ))
     }
 
     fn output_slot(&self, name: &str) -> Result<usize, NeuronError> {
-        self.output_slots
-            .get(name)
-            .copied()
-            .ok_or_else(|| {
-                let mut have: Vec<&str> = self.output_slots.keys().map(|s| s.as_str()).collect();
-                have.sort_unstable();
-                NeuronError::invalid_input(format!(
-                    "decision graph has no output named {name}; it exposes {have:?}"
-                ))
-            })
+        self.output_slots.get(name).copied().ok_or_else(|| {
+            let mut have: Vec<&str> = self.output_slots.keys().map(|s| s.as_str()).collect();
+            have.sort_unstable();
+            NeuronError::invalid_input(format!(
+                "decision graph has no output named {name}; it exposes {have:?}"
+            ))
+        })
     }
 
     /// Run the collated batch and return raw `(logits, act_logits)` per row.
@@ -569,13 +595,18 @@ impl TractDecisionRuntime {
                 ))
             })?;
             if feeds[*slot].is_some() {
-                return Err(NeuronError::invalid_input(format!("duplicate feed for {name}")));
+                return Err(NeuronError::invalid_input(format!(
+                    "duplicate feed for {name}"
+                )));
             }
             feeds[*slot] = Some(value.into_tvalue());
             Ok(())
         };
         push("input_ids", sub.input_ids.clone().into_dyn().into())?;
-        push("attention_mask", sub.attention_mask.clone().into_dyn().into())?;
+        push(
+            "attention_mask",
+            sub.attention_mask.clone().into_dyn().into(),
+        )?;
         push("marker_pos", sub.marker_pos.clone().into_dyn().into())?;
         push("marker_mask", sub.marker_mask.clone().into_dyn().into())?;
         push("qtype", sub.qtype.clone().into_dyn().into())?;
@@ -609,7 +640,9 @@ impl TractDecisionRuntime {
             .map_err(|e| NeuronError::invalid_input(format!("logits dtype: {e}")))?;
         let act_v = outs
             .get(act_slot)
-            .ok_or_else(|| NeuronError::invalid_input("decision graph returned no act_logits slot"))?
+            .ok_or_else(|| {
+                NeuronError::invalid_input("decision graph returned no act_logits slot")
+            })?
             .to_array_view::<f32>()
             .map_err(|e| NeuronError::invalid_input(format!("act_logits dtype: {e}")))?;
 
@@ -753,7 +786,8 @@ mod tests {
             .err()
             .expect("an over-long question must not be truncated");
         assert!(
-            err.message.contains("exceeds the graph's sequence extent 3"),
+            err.message
+                .contains("exceeds the graph's sequence extent 3"),
             "{}",
             err.message
         );
@@ -765,7 +799,8 @@ mod tests {
             .err()
             .expect("dropping options would silently mis-score the question");
         assert!(
-            err.message.contains("more than the graph's marker extent 2"),
+            err.message
+                .contains("more than the graph's marker extent 2"),
             "{}",
             err.message
         );

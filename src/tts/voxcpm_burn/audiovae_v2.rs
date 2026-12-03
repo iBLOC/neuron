@@ -20,9 +20,9 @@ use burn::{
     nn::{Embedding, EmbeddingConfig},
     prelude::Backend,
     tensor::{
-        module::{conv1d, conv_transpose1d},
-        ops::{ConvOptions, ConvTransposeOptions, PadMode},
         Tensor,
+        module::{conv_transpose1d, conv1d},
+        ops::{ConvOptions, ConvTransposeOptions, PadMode},
     },
 };
 use serde::Deserialize;
@@ -139,8 +139,7 @@ impl AudioVaeV2Config {
             .with_depthwise(self.depthwise)
             .init(device);
 
-        let (decoder, sr_cond_model) =
-            Self::build_decoder(self, device);
+        let (decoder, sr_cond_model) = Self::build_decoder(self, device);
 
         let hop_length: usize = self.encoder_rates.iter().product();
         let decode_chunk_size: usize = self.decoder_rates.iter().product();
@@ -271,12 +270,18 @@ impl<B: Backend> AudioVaeV2<B> {
     /// upstream V2 pads `(0, right_pad)`).
     pub fn preprocess(&self, audio: Tensor<B, 3>, sample_rate: Option<usize>) -> Tensor<B, 3> {
         let sr = sample_rate.unwrap_or(self.sample_rate);
-        assert_eq!(sr, self.sample_rate, "AudioVaeV2: input sample rate mismatch");
+        assert_eq!(
+            sr, self.sample_rate,
+            "AudioVaeV2: input sample rate mismatch"
+        );
         let pad_to = self.hop_length;
         let length = audio.dims()[2];
         let right_pad = length.div_ceil(pad_to) * pad_to - length;
         if right_pad > 0 {
-            audio.pad((0, right_pad, 0, 0), burn::tensor::ops::PadMode::Constant(0.0))
+            audio.pad(
+                (0, right_pad, 0, 0),
+                burn::tensor::ops::PadMode::Constant(0.0),
+            )
         } else {
             audio
         }
@@ -386,7 +391,8 @@ mod tests {
             cond_type: "scale_bias".to_string(),
             cond_dim: 128,
             cond_out_layer: false,
-        }    }
+        }
+    }
 
     #[test]
     fn test_sr_index_matches_torch_bucketize() {
@@ -444,8 +450,7 @@ mod tests {
 
         let mut target: AudioVaeV2<NdArray> = cfg.init(&device);
 
-        let dir = std::env::temp_dir()
-            .join(format!("neuron-voxcpm2-vae-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("neuron-voxcpm2-vae-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("audiovae.pth");
         // The fixture is safetensors bytes; the loader dispatches on the

@@ -147,12 +147,7 @@ mod tests {
     fn padding_mask_batch() {
         let dev = Device::Cpu;
         // Batch of 2 sequences.
-        let ids = Tensor::from_vec(
-            vec![0u32, 3, 2, 0, 2, 3],
-            (2, 3),
-            &dev,
-        )
-        .unwrap();
+        let ids = Tensor::from_vec(vec![0u32, 3, 2, 0, 2, 3], (2, 3), &dev).unwrap();
         let m = padding_mask(&ids).unwrap();
         assert_eq!(m.dims4().unwrap(), (2, 1, 1, 3));
     }

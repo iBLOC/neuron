@@ -32,7 +32,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// Capability axis of the matrix -- one entry per neuron capability
 /// that has at least one loadable runtime.
@@ -114,29 +114,77 @@ impl Capability {
     pub fn engines(self) -> &'static [Engine] {
         match self {
             Capability::Llm => &[
-                Engine { id: "candle", feature: "candle" },
-                Engine { id: "mistralrs", feature: "mistralrs" },
-                Engine { id: "litert", feature: "litert" },
+                Engine {
+                    id: "candle",
+                    feature: "candle",
+                },
+                Engine {
+                    id: "mistralrs",
+                    feature: "mistralrs",
+                },
+                Engine {
+                    id: "litert",
+                    feature: "litert",
+                },
             ],
-            Capability::Tts => &[Engine { id: "voxcpm", feature: "voxcpm" }],
+            Capability::Tts => &[Engine {
+                id: "voxcpm",
+                feature: "voxcpm",
+            }],
             Capability::Asr => &[
-                Engine { id: "sherpa", feature: "sherpa" },
-                Engine { id: "tract", feature: "tract" },
-                Engine { id: "candle", feature: "candle" },
+                Engine {
+                    id: "sherpa",
+                    feature: "sherpa",
+                },
+                Engine {
+                    id: "tract",
+                    feature: "tract",
+                },
+                Engine {
+                    id: "candle",
+                    feature: "candle",
+                },
             ],
             Capability::Rerank => &[
-                Engine { id: "candle-bge", feature: "candle" },
-                Engine { id: "candle-mxbai", feature: "candle" },
-                Engine { id: "candle-jina", feature: "candle" },
-                Engine { id: "cohere", feature: "candle" },
+                Engine {
+                    id: "candle-bge",
+                    feature: "candle",
+                },
+                Engine {
+                    id: "candle-mxbai",
+                    feature: "candle",
+                },
+                Engine {
+                    id: "candle-jina",
+                    feature: "candle",
+                },
+                Engine {
+                    id: "cohere",
+                    feature: "candle",
+                },
             ],
-            Capability::Embedding => &[Engine { id: "candle", feature: "candle" }],
-        Capability::Vision => &[
-            Engine { id: "candle-yolo", feature: "candle" },
-            Engine { id: "tract", feature: "tract" },
-        ],
-            Capability::Chronos2 => &[Engine { id: "candle", feature: "chronos2" }],
-            Capability::Decision => &[Engine { id: "tract", feature: "tract" }],
+            Capability::Embedding => &[Engine {
+                id: "candle",
+                feature: "candle",
+            }],
+            Capability::Vision => &[
+                Engine {
+                    id: "candle-yolo",
+                    feature: "candle",
+                },
+                Engine {
+                    id: "tract",
+                    feature: "tract",
+                },
+            ],
+            Capability::Chronos2 => &[Engine {
+                id: "candle",
+                feature: "chronos2",
+            }],
+            Capability::Decision => &[Engine {
+                id: "tract",
+                feature: "tract",
+            }],
         }
     }
 }
@@ -170,7 +218,7 @@ impl Device {
     /// `Nvidia` requires `cuda`, `Metal` requires `metal`; `Cpu` is
     /// always available.
     pub fn available() -> Vec<Device> {
-        let mut out = vec![Device::Cpu];
+        let out = vec![Device::Cpu];
         #[cfg(feature = "cuda")]
         out.push(Device::Nvidia);
         #[cfg(feature = "metal")]

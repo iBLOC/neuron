@@ -21,16 +21,16 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
-use crate::config::{ensure_dir, DeviceSelection};
+use crate::config::{DeviceSelection, ensure_dir};
 use crate::llm::{ChatResult, NeuronError};
 
 use super::super::{TtsAudio, TtsRuntime, VoiceInfo};
+use super::ContractTokenizer;
 use super::audiovae::MingAudioVae;
 use super::config::Ming3Config;
 use super::contract;
 use super::model::Ming3Model;
 use super::tasks;
-use super::ContractTokenizer;
 
 /// The speaker-embedding consumer contract. Lives here (ungated) so
 /// `LoadedMing3` can hold one regardless of feature set; the production
@@ -125,8 +125,9 @@ impl Ming3TtsRuntime {
 
         let device = NdArrayDevice::default();
         let mut model = Ming3Model::<NdArray>::init(&config, &device);
-        let report = super::weights::load_ming3_checkpoint_into(&mut model, &path.join("model.safetensors"))
-            .map_err(|e| format!("failed to load model.safetensors: {e}"))?;
+        let report =
+            super::weights::load_ming3_checkpoint_into(&mut model, &path.join("model.safetensors"))
+                .map_err(|e| format!("failed to load model.safetensors: {e}"))?;
         let _ = &report;
 
         let audio_vae = MingAudioVae::<NdArray>::init(&config.audio_tokenizer_config, &device);
@@ -216,10 +217,10 @@ impl Ming3TtsRuntime {
         // The zero speaker embedding: a 192-dim zero vector — upstream
         // passes `torch.zeros(1, SPEAKER_EMBEDDING_DIM)` and the model
         // zeroes the projected row again (`use_zero_spk_emb`).
-        let zero_spk = burn::tensor::Tensor::<
-            burn::backend::ndarray::NdArray,
-            2,
-        >::zeros([1, super::model::SPEAKER_EMBEDDING_DIM], &loaded.device);
+        let zero_spk = burn::tensor::Tensor::<burn::backend::ndarray::NdArray, 2>::zeros(
+            [1, super::model::SPEAKER_EMBEDDING_DIM],
+            &loaded.device,
+        );
         let spk = vec![zero_spk];
 
         let inputs_embeds = loaded
@@ -273,10 +274,7 @@ impl Ming3TtsRuntime {
         // 1. Speaker embedding from the 16 kHz reference.
         let spk_vec = extractor.extract(reference_16k)?;
         let spk = burn::tensor::Tensor::<burn::backend::ndarray::NdArray, 2>::from_data(
-            burn::tensor::TensorData::new(
-                spk_vec,
-                [1, super::model::SPEAKER_EMBEDDING_DIM],
-            ),
+            burn::tensor::TensorData::new(spk_vec, [1, super::model::SPEAKER_EMBEDDING_DIM]),
             &loaded.device,
         );
 
@@ -328,7 +326,13 @@ impl Ming3TtsRuntime {
             .model
             .lock()
             .unwrap()
-            .prepare_input_embed(&loaded.device, &built, Some(&[spk]), false, Some(&prompt_latent))
+            .prepare_input_embed(
+                &loaded.device,
+                &built,
+                Some(&[spk]),
+                false,
+                Some(&prompt_latent),
+            )
             .map_err(|e| format!("failed to prepare inputs: {e}"))?;
 
         let (latents, _stopped) = loaded
@@ -362,7 +366,10 @@ fn latents_to_wav(
     loaded: &LoadedMing3,
     waveform: burn::tensor::Tensor<burn::backend::ndarray::NdArray, 2>,
 ) -> Result<TtsAudio, String> {
-    let f32_samples = waveform.to_data().to_vec::<f32>().map_err(|e| e.to_string())?;
+    let f32_samples = waveform
+        .to_data()
+        .to_vec::<f32>()
+        .map_err(|e| e.to_string())?;
     let mut wav =
         super::super::wav_header(loaded.sample_rate, 1, Some((f32_samples.len() * 2) as u32));
     wav.extend_from_slice(&super::super::pcm_i16_bytes(&f32_samples));
@@ -396,15 +403,13 @@ impl TtsRuntime for Ming3TtsRuntime {
 
     async fn synthesize(&self, text: &str, voice: Option<&str>) -> ChatResult<TtsAudio> {
         let guard = self.inner.lock().unwrap();
-        let loaded = guard
-            .as_ref()
-            .ok_or_else(|| {
-                NeuronError::not_initialized(
-                    "Ming3TtsRuntime not loaded. Call load() first or check that \
+        let loaded = guard.as_ref().ok_or_else(|| {
+            NeuronError::not_initialized(
+                "Ming3TtsRuntime not loaded. Call load() first or check that \
                      NEURON_TTS_MODEL_PATH points at the Ming-3.0-tts-0.5B download."
-                        .to_string(),
-                )
-            })?;
+                    .to_string(),
+            )
+        })?;
         // `voice` maps to the target language hint for now (the built-in
         // voice catalog arrives with the voice-clone knife); None means
         // the model's default.
@@ -486,9 +491,9 @@ impl TtsRuntime for Ming3TtsRuntime {
 #[cfg(all(test, feature = "ming3"))]
 mod tests {
     use super::*;
+    use crate::tts::ming3::audiovae::MingAudioVae;
     use crate::tts::ming3::config::Ming3Config;
     use crate::tts::ming3::model::Ming3Model;
-    use crate::tts::ming3::audiovae::MingAudioVae;
     use burn::backend::ndarray::{NdArray, NdArrayDevice};
 
     type Backend = NdArray;
@@ -575,7 +580,11 @@ mod tests {
         // A real WAV header + at least the minimum four decode steps
         // (step > 3 before stopping) decoded through the tiny codec:
         // 4 patches × 4 frames × 16 samples × 2 bytes + 44 header bytes.
-        assert!(audio.audio.len() >= 44 + 4 * 4 * 16 * 2, "len {}", audio.audio.len());
+        assert!(
+            audio.audio.len() >= 44 + 4 * 4 * 16 * 2,
+            "len {}",
+            audio.audio.len()
+        );
         assert_eq!(&audio.audio[0..4], b"RIFF");
         assert_eq!(&audio.audio[8..12], b"WAVE");
         assert!(audio.duration_secs > 0.0);
@@ -662,8 +671,7 @@ mod clone_tests {
             }))
             .expect("tiny config");
             let model = Ming3Model::<Backend>::init(&config, &device);
-            let audio_vae =
-                MingAudioVae::<Backend>::init(&config.audio_tokenizer_config, &device);
+            let audio_vae = MingAudioVae::<Backend>::init(&config.audio_tokenizer_config, &device);
             LoadedMing3 {
                 model: Mutex::new(model),
                 audio_vae,
@@ -723,11 +731,8 @@ mod clone_tests {
     fn longer_reference_derives_more_latent_steps() {
         let loaded = tiny_clone_runtime();
         let steps_for = |ref_len: usize| -> usize {
-            let up = crate::tts::ming3::spkemb::resample_linear(
-                &vec![0.1f32; ref_len],
-                16_000,
-                44_100,
-            );
+            let up =
+                crate::tts::ming3::spkemb::resample_linear(&vec![0.1f32; ref_len], 16_000, 44_100);
             let align = loaded.audio_vae.encoder.hop_size * loaded.audio_vae.encoder.patch_size;
             let padded = crate::tts::ming3::spkemb::pad_front_align(&up, align);
             // The encoder: ceil(samples / hop) frames, ceil(frames / patch) patches.

@@ -22,11 +22,16 @@ pub struct ForecastMetrics {
 ///
 /// MAE = mean(|actual - predicted|)
 pub fn mae(actual: &[f64], predicted: &[f64]) -> f64 {
-    assert_eq!(actual.len(), predicted.len(), "arrays must have same length");
+    assert_eq!(
+        actual.len(),
+        predicted.len(),
+        "arrays must have same length"
+    );
     if actual.is_empty() {
         return 0.0;
     }
-    let sum: f64 = actual.iter()
+    let sum: f64 = actual
+        .iter()
         .zip(predicted.iter())
         .map(|(a, p)| (a - p).abs())
         .sum();
@@ -37,11 +42,16 @@ pub fn mae(actual: &[f64], predicted: &[f64]) -> f64 {
 ///
 /// RMSE = sqrt(mean((actual - predicted)^2))
 pub fn rmse(actual: &[f64], predicted: &[f64]) -> f64 {
-    assert_eq!(actual.len(), predicted.len(), "arrays must have same length");
+    assert_eq!(
+        actual.len(),
+        predicted.len(),
+        "arrays must have same length"
+    );
     if actual.is_empty() {
         return 0.0;
     }
-    let sum: f64 = actual.iter()
+    let sum: f64 = actual
+        .iter()
         .zip(predicted.iter())
         .map(|(a, p)| (a - p).powi(2))
         .sum();
@@ -54,7 +64,11 @@ pub fn rmse(actual: &[f64], predicted: &[f64]) -> f64 {
 ///
 /// Returns None if any actual value is zero.
 pub fn mape(actual: &[f64], predicted: &[f64]) -> Option<f64> {
-    assert_eq!(actual.len(), predicted.len(), "arrays must have same length");
+    assert_eq!(
+        actual.len(),
+        predicted.len(),
+        "arrays must have same length"
+    );
     if actual.is_empty() {
         return Some(0.0);
     }
@@ -72,7 +86,11 @@ pub fn mape(actual: &[f64], predicted: &[f64]) -> Option<f64> {
 ///
 /// SMAPE = mean(2 * |actual - predicted| / (|actual| + |predicted|)) * 100
 pub fn smape(actual: &[f64], predicted: &[f64]) -> f64 {
-    assert_eq!(actual.len(), predicted.len(), "arrays must have same length");
+    assert_eq!(
+        actual.len(),
+        predicted.len(),
+        "arrays must have same length"
+    );
     if actual.is_empty() {
         return 0.0;
     }
@@ -100,7 +118,11 @@ pub fn smape(actual: &[f64], predicted: &[f64]) -> f64 {
 /// training data's one-step-ahead errors). Returns None if
 /// training_data is empty.
 pub fn mase(actual: &[f64], predicted: &[f64], training_data: &[f64]) -> Option<f64> {
-    assert_eq!(actual.len(), predicted.len(), "arrays must have same length");
+    assert_eq!(
+        actual.len(),
+        predicted.len(),
+        "arrays must have same length"
+    );
     if actual.is_empty() {
         return Some(0.0);
     }
@@ -109,9 +131,11 @@ pub fn mase(actual: &[f64], predicted: &[f64], training_data: &[f64]) -> Option<
     }
 
     let mae_actual = mae(actual, predicted);
-    let mae_naive: f64 = training_data.windows(2)
+    let mae_naive: f64 = training_data
+        .windows(2)
         .map(|w| (w[1] - w[0]).abs())
-        .sum::<f64>() / (training_data.len() - 1) as f64;
+        .sum::<f64>()
+        / (training_data.len() - 1) as f64;
 
     if mae_naive < f64::EPSILON {
         return None;

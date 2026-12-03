@@ -1,16 +1,16 @@
 use std::{marker::PhantomData, path::Path};
 
 use burn::{
+    Tensor,
     config::Config,
     module::Module,
     nn::{Linear, LinearConfig},
     prelude::Backend,
     tensor::{
+        DType, Int,
         activation::{silu, tanh},
         ops::PadMode,
-        DType, Int,
     },
-    Tensor,
 };
 
 use burn::prelude::*;

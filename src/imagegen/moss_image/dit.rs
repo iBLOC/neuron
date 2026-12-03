@@ -27,7 +27,7 @@
 
 use std::collections::HashSet;
 
-use candle::{DType, Device, Module, Result, Tensor, D};
+use candle::{D, DType, Device, Module, Result, Tensor};
 use candle_nn as nn;
 
 use super::util::{attention_chunked, tanh_f32};
@@ -64,10 +64,7 @@ impl Default for MossDitConfig {
 impl MossDitConfig {
     pub fn validate(&self) -> Result<()> {
         let head_dim = self.dim / self.num_heads;
-        if self.dim % self.num_heads != 0
-            || head_dim % 8 != 0
-            || self.freq_dim % 2 != 0
-        {
+        if !self.dim.is_multiple_of(self.num_heads) || !head_dim.is_multiple_of(8) || !self.freq_dim.is_multiple_of(2) {
             return Err(candle::Error::Msg(format!(
                 "invalid DiT config: dim {} / heads {} / freq_dim {}",
                 self.dim, self.num_heads, self.freq_dim
@@ -228,9 +225,7 @@ impl DitBlock {
         let k = attend(&k)?;
         let v = v.reshape((b, t, heads, head_dim))?.transpose(1, 2)?;
 
-        let attn = sdpa(&q, &k, &v)?
-            .transpose(1, 2)?
-            .reshape((b, t, dim))?;
+        let attn = sdpa(&q, &k, &v)?.transpose(1, 2)?.reshape((b, t, dim))?;
         // The upstream applies the output projection FIRST and gates
         // the projected residual: `x + proj['o'](attn) * gate_a`.
         let attn = attn.apply(&self.proj_o)?;
@@ -293,7 +288,11 @@ impl TextBlock {
         let (q, k, v) = {
             let chunks = qkv.chunk(3, D::Minus1)?;
             let shape_heads = |c: &Tensor| c.reshape((b, t, heads, head_dim));
-            (shape_heads(&chunks[0])?, shape_heads(&chunks[1])?, chunks[2].clone())
+            (
+                shape_heads(&chunks[0])?,
+                shape_heads(&chunks[1])?,
+                chunks[2].clone(),
+            )
         };
         let q = q.apply(&self.q_norm)?.reshape((b, t, dim))?;
         let k = k.apply(&self.k_norm)?.reshape((b, t, dim))?;
@@ -310,9 +309,10 @@ impl TextBlock {
 
         let x = (x + attn.apply(&self.proj)?)?;
         let y = self.norm2.forward(&x)?;
-        x + self
-            .ffn_down
-            .forward(&situ(&self.ffn_up.forward(&y)?, &self.ffn_gate.forward(&y)?)?)?
+        x + self.ffn_down.forward(&situ(
+            &self.ffn_up.forward(&y)?,
+            &self.ffn_gate.forward(&y)?,
+        )?)?
     }
 }
 
@@ -337,7 +337,9 @@ impl TextEmbedder {
     /// `context`: `[1, S, text_dim]` (raw text-encoder hidden states);
     /// `text_rope`: `[1, S, hd]` — the text slice of the joint RoPE.
     fn forward(&self, context: &Tensor, text_rope: &Tensor) -> Result<Tensor> {
-        let mut x = self.proj.forward(&context.to_dtype(self.proj.weight().dtype())?)?;
+        let mut x = self
+            .proj
+            .forward(&context.to_dtype(self.proj.weight().dtype())?)?;
         for block in &self.blocks {
             x = block.forward(&x, text_rope)?;
         }
@@ -420,7 +422,11 @@ impl MossDit {
             video_head_modulation: nn::linear(dim, 2 * dim, vb.pp("video_head_modulation"))?,
             layers,
             final_norm_video: DitRmsNorm::new(vb.pp("final_norm_video"), dim)?,
-            final_linear_video: nn::linear_no_bias(dim, cfg.latent_channels, vb.pp("final_linear_video"))?,
+            final_linear_video: nn::linear_no_bias(
+                dim,
+                cfg.latent_channels,
+                vb.pp("final_linear_video"),
+            )?,
             cfg,
         })
     }
@@ -442,11 +448,9 @@ impl MossDit {
         let embedding =
             Tensor::cat(&[&phase.cos()?, &phase.sin()?], D::Minus1)?.to_dtype(DType::F32)?;
         let dtype = self.time_embedding_0.weight().dtype();
-        let x = embedding
-            .to_dtype(dtype)?
-            .apply(&self.time_embedding_0)?;
+        let x = embedding.to_dtype(dtype)?.apply(&self.time_embedding_0)?;
         let x = nn::ops::silu(&x)?.apply(&self.time_embedding_2)?;
-        Ok(x.to_dtype(DType::F32)?)
+        x.to_dtype(DType::F32)
     }
 
     /// One denoising step.
@@ -511,7 +515,9 @@ impl MossDit {
         let text_rope = rope_all.narrow(1, hw, text_hidden.dim(1)?)?;
 
         // Text tokens refined in DiT space.
-        let text = self.text_embedder.forward(&text_hidden.to_dtype(DType::F32)?, &text_rope)?;
+        let text = self
+            .text_embedder
+            .forward(&text_hidden.to_dtype(DType::F32)?, &text_rope)?;
         let mut x = Tensor::cat(&[&video, &text], 1)?;
 
         for (index, layer) in self.layers.iter().enumerate() {
@@ -522,9 +528,7 @@ impl MossDit {
 
         // Output head over the video slice.
         let mut out = x.narrow(1, 0, hw)?;
-        out = out
-            .to_dtype(DType::F32)?
-            .apply(&self.final_norm_video)?;
+        out = out.to_dtype(DType::F32)?.apply(&self.final_norm_video)?;
         // x * (1 + head[1]) + head[0], in the head's dtype like ref.
         let scale = head.narrow(1, 1, 1)?.affine(1.0, 1.0)?;
         let shift = head.narrow(1, 0, 1)?;
@@ -570,7 +574,10 @@ mod tests {
         let mut put = |name: &str, shape: &[usize]| {
             ts.insert(
                 name.to_string(),
-                Tensor::randn(0f32, 1f32, shape, dev).unwrap().to_dtype(DType::F32).unwrap(),
+                Tensor::randn(0f32, 1f32, shape, dev)
+                    .unwrap()
+                    .to_dtype(DType::F32)
+                    .unwrap(),
             );
         };
         put("video_embedder.weight", &[cfg.dim, cfg.latent_channels]);
@@ -611,8 +618,14 @@ mod tests {
             for m in ["q", "k", "v", "o"] {
                 put(&format!("{p}.proj.{m}.weight"), &[cfg.dim, cfg.dim]);
             }
-            put(&format!("{p}.proj.ffn_up_gate.weight"), &[2 * cfg.ffn_dim, cfg.dim]);
-            put(&format!("{p}.proj.ffn_down.weight"), &[cfg.dim, cfg.ffn_dim]);
+            put(
+                &format!("{p}.proj.ffn_up_gate.weight"),
+                &[2 * cfg.ffn_dim, cfg.dim],
+            );
+            put(
+                &format!("{p}.proj.ffn_down.weight"),
+                &[cfg.dim, cfg.ffn_dim],
+            );
         }
         put("final_norm_video.weight", &[cfg.dim]);
         put("final_linear_video.weight", &[cfg.latent_channels, cfg.dim]);
@@ -658,7 +671,9 @@ mod tests {
             .unwrap()
             .to_dtype(DType::BF16)
             .unwrap();
-        let out = dit.forward(&latents, 500.0, &text, &[]).expect("bf16 forward");
+        let out = dit
+            .forward(&latents, 500.0, &text, &[])
+            .expect("bf16 forward");
         assert_eq!(out.dims(), &[1, cfg.latent_channels, 8, 8]);
         assert_eq!(out.dtype(), DType::F32, "the output is fp32 by contract");
         let finite = out.flatten_all().unwrap().to_vec1::<f32>().unwrap();

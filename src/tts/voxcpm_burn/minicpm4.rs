@@ -1,16 +1,16 @@
 use std::{marker::PhantomData, path::Path};
 
 use burn::{
+    Tensor,
     config::Config,
     module::Module,
     nn::{Embedding, EmbeddingConfig, Linear, LinearConfig, RmsNorm, RmsNormConfig},
     prelude::Backend,
     tensor::{
+        FloatDType, Int,
         activation::{silu, softmax},
         linalg::outer,
-        FloatDType, Int,
     },
-    Tensor,
 };
 
 #[derive(Debug, Config)]
@@ -181,9 +181,10 @@ impl<B: Backend> MiniCPMModel<B> {
         inputs_embeds: Tensor<B, 2>,
         position_id: usize,
     ) -> Tensor<B, 2> {
-        let position_emb = self.rope_emb.as_ref().map(|rope| {
-            rope.forward(Tensor::from_data([position_id], &inputs_embeds.device()))
-        });
+        let position_emb = self
+            .rope_emb
+            .as_ref()
+            .map(|rope| rope.forward(Tensor::from_data([position_id], &inputs_embeds.device())));
         let mut hidden_states = inputs_embeds;
 
         for (i, decoder_layer) in self.layers.iter().enumerate() {
@@ -372,18 +373,12 @@ impl MiniCPMAttentionConfig {
             q_proj: LinearConfig::new(self.hidden_size, self.num_heads * head_dim)
                 .with_bias(self.qkv_bias)
                 .init(device),
-            k_proj: LinearConfig::new(
-                self.hidden_size,
-                self.num_key_value_heads * head_dim,
-            )
-            .with_bias(self.qkv_bias)
-            .init(device),
-            v_proj: LinearConfig::new(
-                self.hidden_size,
-                self.num_key_value_heads * head_dim,
-            )
-            .with_bias(self.qkv_bias)
-            .init(device),
+            k_proj: LinearConfig::new(self.hidden_size, self.num_key_value_heads * head_dim)
+                .with_bias(self.qkv_bias)
+                .init(device),
+            v_proj: LinearConfig::new(self.hidden_size, self.num_key_value_heads * head_dim)
+                .with_bias(self.qkv_bias)
+                .init(device),
             o_proj: LinearConfig::new(self.num_heads * head_dim, self.hidden_size)
                 .with_bias(false)
                 .init(device),
@@ -707,10 +702,9 @@ impl MiniCPMLongRoPEconfig {
             inv_freq: Tensor::from_floats([self.rope_theta], device)
                 .cast(dtype)
                 .powf(
-                    Tensor::<B, 1, Int>::arange_step(0i64..dim as i64, 2, &device.clone())
-                        .float()
+                    Tensor::<B, 1, Int>::arange_step(0i64..dim as i64, 2, &device.clone()).float()
                         / dim as f32,
-            ),
+                ),
             max_seq_len_cached: 0,
             cos_cached: Tensor::empty([0, 0], device),
             sin_cached: Tensor::empty([0, 0], device),

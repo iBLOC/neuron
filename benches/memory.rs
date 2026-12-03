@@ -95,8 +95,12 @@ mod platform {
             if let Ok(content) = std::fs::read_to_string("/proc/self/statm") {
                 let mut parts = content.split_whitespace();
                 if let (Some(_size), Some(_resident), _, _, _, Some(_)) = (
-                    parts.next(), parts.next(), parts.next(),
-                    parts.next(), parts.next(), parts.next(),
+                    parts.next(),
+                    parts.next(),
+                    parts.next(),
+                    parts.next(),
+                    parts.next(),
+                    parts.next(),
                 ) {
                     if let Ok(rss_pages) = _resident.parse::<u64>() {
                         s.rss_bytes = rss_pages * 4096;
@@ -141,7 +145,8 @@ mod platform {
         unsafe {
             let mut info: libc::task_vm_info = std::mem::zeroed();
             let count = (std::mem::size_of::<libc::task_vm_info>()
-                / std::mem::size_of::<libc::natural_t>()) as libc::mach_msg_type_number_t;
+                / std::mem::size_of::<libc::natural_t>())
+                as libc::mach_msg_type_number_t;
             let kr = libc::task_info(
                 libc::mach_task_self(),
                 libc::TASK_VM_INFO,
@@ -201,11 +206,7 @@ mod platform {
             OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
         };
         unsafe {
-            let handle = OpenProcess(
-                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
-                0,
-                pid,
-            );
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid);
             if handle.is_null() {
                 return;
             }
@@ -250,7 +251,14 @@ impl MemoryTrace {
         let result = f();
         let after = MemorySnapshot::now();
         let elapsed_ns = start.elapsed().as_nanos() as u64;
-        (result, Self { before, after, elapsed_ns })
+        (
+            result,
+            Self {
+                before,
+                after,
+                elapsed_ns,
+            },
+        )
     }
 
     /// RSS delta in bytes (positive = memory grew).

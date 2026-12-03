@@ -205,7 +205,8 @@ impl AsrRuntime for SherpaAsrRuntime {
         if audio.is_empty() {
             return Err(NeuronError::invalid_input("empty audio"));
         }
-        let looks_like_wav = audio.len() >= 12 && &audio[0..4] == b"RIFF" && &audio[8..12] == b"WAVE";
+        let looks_like_wav =
+            audio.len() >= 12 && &audio[0..4] == b"RIFF" && &audio[8..12] == b"WAVE";
         if !looks_like_wav {
             return Err(NeuronError::invalid_input(
                 "audio does not look like WAV (missing RIFF/WAVE header)",
@@ -223,8 +224,8 @@ impl AsrRuntime for SherpaAsrRuntime {
             ));
         }
 
-        let (samples, sample_rate) =
-            decode_wav(audio).map_err(|e| NeuronError::invalid_input(format!("WAV decode: {e}")))?;
+        let (samples, sample_rate) = decode_wav(audio)
+            .map_err(|e| NeuronError::invalid_input(format!("WAV decode: {e}")))?;
 
         // The decode section is fully synchronous, so the std::sync guard
         // is never held across an await point.
@@ -232,9 +233,9 @@ impl AsrRuntime for SherpaAsrRuntime {
         let stream = recognizer.create_stream();
         stream.accept_waveform(sample_rate as i32, &samples);
         recognizer.decode(&stream);
-        let result = stream
-            .get_result()
-            .ok_or_else(|| NeuronError::invalid_input("sherpa-onnx returned no recognition result"))?;
+        let result = stream.get_result().ok_or_else(|| {
+            NeuronError::invalid_input("sherpa-onnx returned no recognition result")
+        })?;
 
         Ok(Transcription {
             text: result.text,

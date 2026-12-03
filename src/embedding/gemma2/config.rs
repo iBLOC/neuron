@@ -131,21 +131,19 @@ impl TextConfig {
     /// `per_layer_config` override when present, else the global
     /// value. Accepts both `"05"` and `"5"` key forms.
     pub fn layer_head_dim(&self, idx: usize) -> usize {
-        if let Some(o) = self.layer_override(idx) {
-            if let Some(d) = o.head_dim {
+        if let Some(o) = self.layer_override(idx)
+            && let Some(d) = o.head_dim {
                 return d;
             }
-        }
         self.head_dim
     }
 
     /// Resolved `num_key_value_heads` for decoder layer `idx`.
     pub fn layer_num_kv_heads(&self, idx: usize) -> usize {
-        if let Some(o) = self.layer_override(idx) {
-            if let Some(h) = o.num_key_value_heads {
+        if let Some(o) = self.layer_override(idx)
+            && let Some(h) = o.num_key_value_heads {
                 return h;
             }
-        }
         self.num_key_value_heads
     }
 
@@ -171,8 +169,8 @@ impl TextConfig {
     /// `"default"`, and anything else would silently rotate positions
     /// wrong.
     pub fn rope_theta_for(&self, layer_type: &str) -> Result<f64, String> {
-        if let Some(map) = &self.rope_parameters {
-            if let Some(p) = map.get(layer_type) {
+        if let Some(map) = &self.rope_parameters
+            && let Some(p) = map.get(layer_type) {
                 if p.rope_type.as_deref().unwrap_or("default") != "default" {
                     return Err(format!(
                         "EmbeddingGemma2: rope_type '{}' is not supported (only 'default')",
@@ -181,7 +179,6 @@ impl TextConfig {
                 }
                 return Ok(p.rope_theta);
             }
-        }
         Ok(self.rope_theta)
     }
 
@@ -202,14 +199,14 @@ impl TextConfig {
                 self.num_hidden_layers
             ));
         }
-        if self.num_attention_heads % self.num_key_value_heads != 0 {
+        if !self.num_attention_heads.is_multiple_of(self.num_key_value_heads) {
             return Err(format!(
                 "EmbeddingGemma2 config: num_attention_heads {} not divisible by num_key_value_heads {}",
                 self.num_attention_heads, self.num_key_value_heads
             ));
         }
         for idx in 0..self.num_hidden_layers {
-            if self.num_attention_heads % self.layer_num_kv_heads(idx) != 0 {
+            if !self.num_attention_heads.is_multiple_of(self.layer_num_kv_heads(idx)) {
                 return Err(format!(
                     "EmbeddingGemma2 config: layer {idx} num_key_value_heads {} does not divide num_attention_heads {}",
                     self.layer_num_kv_heads(idx),
@@ -247,7 +244,13 @@ mod tests {
                 .cycle()
                 .take(24)
                 .enumerate()
-                .map(|(i, t)| if i % 6 == 5 { "full_attention".to_string() } else { t.to_string() })
+                .map(|(i, t)| {
+                    if i % 6 == 5 {
+                        "full_attention".to_string()
+                    } else {
+                        t.to_string()
+                    }
+                })
                 .collect(),
             per_layer_config: ["05", "11", "17", "23"]
                 .iter()
@@ -264,11 +267,17 @@ mod tests {
             rope_parameters: Some(HashMap::from([
                 (
                     "full_attention".to_string(),
-                    RopeParams { rope_theta: 1_000_000.0, rope_type: Some("default".to_string()) },
+                    RopeParams {
+                        rope_theta: 1_000_000.0,
+                        rope_type: Some("default".to_string()),
+                    },
                 ),
                 (
                     "sliding_attention".to_string(),
-                    RopeParams { rope_theta: 10_000.0, rope_type: Some("default".to_string()) },
+                    RopeParams {
+                        rope_theta: 10_000.0,
+                        rope_type: Some("default".to_string()),
+                    },
                 ),
             ])),
             rope_theta: 10_000.0,
@@ -299,13 +308,17 @@ mod tests {
         }"#;
         let cfg: TextConfig = serde_json::from_str(json).unwrap();
         assert_eq!(cfg.embedding_dim, 768);
-        assert_eq!(cfg.hidden_activation, candle_nn::Activation::GeluPytorchTanh);
         assert_eq!(
-            cfg.rope_theta_for("full_attention").unwrap(),
-            1_000_000.0
+            cfg.hidden_activation,
+            candle_nn::Activation::GeluPytorchTanh
         );
+        assert_eq!(cfg.rope_theta_for("full_attention").unwrap(), 1_000_000.0);
         assert_eq!(cfg.layer_head_dim(0), 256, "layer 0 has no override");
-        assert_eq!(cfg.layer_head_dim(5), 512, "layer 5 override via zero-padded key");
+        assert_eq!(
+            cfg.layer_head_dim(5),
+            512,
+            "layer 5 override via zero-padded key"
+        );
         assert_eq!(cfg.layer_num_kv_heads(5), 1);
         assert_eq!(cfg.layer_head_dim(1), 256);
     }
@@ -357,8 +370,12 @@ mod tests {
     fn test_non_default_rope_type_rejected() {
         let cfg = real_shape_config();
         let mut bad = cfg.clone();
-        bad.rope_parameters.as_mut().unwrap().get_mut("full_attention").unwrap().rope_type =
-            Some("llama3".to_string());
+        bad.rope_parameters
+            .as_mut()
+            .unwrap()
+            .get_mut("full_attention")
+            .unwrap()
+            .rope_type = Some("llama3".to_string());
         assert!(bad.rope_theta_for("full_attention").is_err());
     }
 }

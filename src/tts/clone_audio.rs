@@ -13,7 +13,7 @@ const MAX_REF_SAMPLES: usize = 16000 * 30;
 /// Decode a `reference_audio` field to mono 16 kHz f32 samples.
 pub fn decode_reference_payload(audio: &str) -> Result<Vec<f32>, String> {
     let bytes: Vec<u8> = if let Some(rest) = audio.strip_prefix("data:") {
-        decode_base64(rest.split(',').last().unwrap_or(rest))?
+        decode_base64(rest.split(',').next_back().unwrap_or(rest))?
     } else if PathBuf::from(audio).exists() {
         std::fs::read(audio).map_err(|e| format!("failed to read reference_audio file: {e}"))?
     } else {

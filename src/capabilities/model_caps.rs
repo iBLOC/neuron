@@ -1,10 +1,9 @@
-use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 use super::{ApiStyle, Modality};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ModelCapabilities {
     pub engine_impl: String,
     pub model_id: String,
@@ -18,7 +17,6 @@ pub struct ModelCapabilities {
     pub context_window: Option<u32>,
     pub max_output_tokens: Option<u32>,
 }
-
 
 #[cfg(test)]
 mod tests {

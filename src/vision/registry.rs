@@ -4,8 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 
 use super::{
-    VisionImpl, VisionRequest, VisionResponse, VisionRuntime,
-    RegisteredVision, VisionRegistryKey,
+    RegisteredVision, VisionImpl, VisionRegistryKey, VisionRequest, VisionResponse, VisionRuntime,
 };
 use crate::config::{DeviceSelection, NeuronConfig, ResourceTracker};
 use crate::llm::{ChatResult, ModelInfo, NeuronError};
@@ -93,22 +92,21 @@ impl VisionRuntimeRegistry {
         let rt: Arc<dyn VisionRuntime> = match entry.impl_id {
             #[cfg(feature = "candle")]
             VisionImpl::CandleYolo => {
-                let loaded_box: Box<dyn VisionRuntime> = CandleYoloRuntime::load(&entry.model_id, &entry.device)
-                    .await
-                    .map_err(|e| {
-                        NeuronError::new(format!("CandleYoloRuntime load failed: {e}"))
-                    })?;
+                let loaded_box: Box<dyn VisionRuntime> =
+                    CandleYoloRuntime::load(&entry.model_id, &entry.device)
+                        .await
+                        .map_err(|e| {
+                            NeuronError::new(format!("CandleYoloRuntime load failed: {e}"))
+                        })?;
                 Arc::from(loaded_box)
             }
             VisionImpl::Ort => {
-                let loaded_box: Box<dyn VisionRuntime> = OrtVisionRuntime::load(
-                    &entry.model_id,
-                    &entry.device,
-                )
-                .await
-                .map_err(|e| {
-                    NeuronError::new(format!("OrtVisionRuntime load failed: {e}"))
-                })?;
+                let loaded_box: Box<dyn VisionRuntime> =
+                    OrtVisionRuntime::load(&entry.model_id, &entry.device)
+                        .await
+                        .map_err(|e| {
+                            NeuronError::new(format!("OrtVisionRuntime load failed: {e}"))
+                        })?;
                 Arc::from(loaded_box)
             }
         };
@@ -149,7 +147,9 @@ impl VisionRuntimeRegistry {
                     Ok(handle) => match handle.block_on(async { self.runtime_for(&id).await }) {
                         Ok(rt) => rt,
                         Err(e) => {
-                            eprintln!("[neuron] vision: failed to load default runtime for {id}: {e}");
+                            eprintln!(
+                                "[neuron] vision: failed to load default runtime for {id}: {e}"
+                            );
                             Arc::new(UnavailableVisionRuntime)
                         }
                     },
@@ -172,10 +172,14 @@ impl VisionRuntime for UnavailableVisionRuntime {
     where
         Self: Sized,
     {
-        Err(NeuronError::new("NoRegisteredModel: register at least one Vision model"))
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one Vision model",
+        ))
     }
     async fn run(&self, _req: VisionRequest) -> ChatResult<VisionResponse> {
-        Err(NeuronError::new("NoRegisteredModel: register at least one Vision model"))
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one Vision model",
+        ))
     }
     fn list_models(&self) -> Vec<ModelInfo> {
         vec![]
@@ -215,7 +219,10 @@ mod tests {
             model: "yolov8n".into(),
             task: VisionTask::Detect,
             image: super::super::VisionImageSource::ImageUrl {
-                image_url: super::super::VisionImageUrl { url: "x".into(), detail: None },
+                image_url: super::super::VisionImageUrl {
+                    url: "x".into(),
+                    detail: None,
+                },
             },
             confidence_threshold: None,
             iou_threshold: None,

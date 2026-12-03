@@ -81,8 +81,8 @@ pub fn linear_resample(samples: &[f32], from_hz: u32, to_hz: u32) -> Vec<f32> {
 /// Produces significantly better audio quality than `linear_resample`,
 /// especially for inputs with significant high-frequency content.
 pub fn rubato_resample(samples: &[f32], from_hz: u32, to_hz: u32) -> Result<Vec<f32>, String> {
-    use rubato::{Fft, FixedSync, Resampler};
     use rubato::audioadapter_buffers::direct::InterleavedSlice;
+    use rubato::{Fft, FixedSync, Resampler};
 
     if from_hz == to_hz {
         return Ok(samples.to_vec());
@@ -99,21 +99,19 @@ pub fn rubato_resample(samples: &[f32], from_hz: u32, to_hz: u32) -> Result<Vec<
         from_hz as usize,
         chunk_size,
         channels,
-        2,                     // max_frames_res_ratio
+        2, // max_frames_res_ratio
         FixedSync::Input,
     )
     .map_err(|e| format!("rubato Fft::new: {e}"))?;
 
     let nbr_input_frames = samples.len();
-    let input_adapter =
-        InterleavedSlice::new(samples, channels, nbr_input_frames)
-            .map_err(|e| format!("rubato input adapter: {e}"))?;
+    let input_adapter = InterleavedSlice::new(samples, channels, nbr_input_frames)
+        .map_err(|e| format!("rubato input adapter: {e}"))?;
 
     let output_len = resampler.process_all_needed_output_len(nbr_input_frames);
     let mut output_buf = vec![0.0f32; output_len * channels];
-    let mut output_adapter =
-        InterleavedSlice::new_mut(&mut output_buf, channels, output_len)
-            .map_err(|e| format!("rubato output adapter: {e}"))?;
+    let mut output_adapter = InterleavedSlice::new_mut(&mut output_buf, channels, output_len)
+        .map_err(|e| format!("rubato output adapter: {e}"))?;
 
     let (_frames_read, frames_written) = resampler
         .process_all_into_buffer(&input_adapter, &mut output_adapter, nbr_input_frames, None)
@@ -143,9 +141,15 @@ pub fn decode_to_pcm16k_mono(data: &[u8]) -> Result<(Vec<f32>, u32), String> {
 
             let mut hint = Hint::new();
             match format {
-                AudioFormat::Mp3 => { hint.with_extension("mp3"); }
-                AudioFormat::Flac => { hint.with_extension("flac"); }
-                AudioFormat::OggVorbis => { hint.with_extension("ogg"); }
+                AudioFormat::Mp3 => {
+                    hint.with_extension("mp3");
+                }
+                AudioFormat::Flac => {
+                    hint.with_extension("flac");
+                }
+                AudioFormat::OggVorbis => {
+                    hint.with_extension("ogg");
+                }
                 _ => {}
             };
 
@@ -241,8 +245,12 @@ fn decode_wav(data: &[u8]) -> Result<(Vec<f32>, u32), String> {
             u32::from_le_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]]);
         if chunk_id == b"fmt " {
             num_channels = u16::from_le_bytes([data[pos + 10], data[pos + 11]]);
-            sample_rate =
-                u32::from_le_bytes([data[pos + 12], data[pos + 13], data[pos + 14], data[pos + 15]]);
+            sample_rate = u32::from_le_bytes([
+                data[pos + 12],
+                data[pos + 13],
+                data[pos + 14],
+                data[pos + 15],
+            ]);
             bits_per_sample = u16::from_le_bytes([data[pos + 22], data[pos + 23]]);
         } else if chunk_id == b"data" {
             audio_data_pos = pos + 8;
@@ -263,10 +271,7 @@ fn decode_wav(data: &[u8]) -> Result<(Vec<f32>, u32), String> {
 
     let mut samples = Vec::with_capacity(audio_data_len / 2);
     for i in (0..audio_data_len).step_by(2) {
-        let s = i16::from_le_bytes([
-            data[audio_data_pos + i],
-            data[audio_data_pos + i + 1],
-        ]);
+        let s = i16::from_le_bytes([data[audio_data_pos + i], data[audio_data_pos + i + 1]]);
         samples.push(s as f32 / 32768.0);
     }
 

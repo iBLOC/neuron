@@ -29,7 +29,13 @@ pub struct DbParams {
 
 impl Default for DbParams {
     fn default() -> Self {
-        Self { thresh: 0.3, box_thresh: 0.5, unclip_ratio: 1.6, min_size: 3, max_candidates: 1000 }
+        Self {
+            thresh: 0.3,
+            box_thresh: 0.5,
+            unclip_ratio: 1.6,
+            min_size: 3,
+            max_candidates: 1000,
+        }
     }
 }
 
@@ -103,8 +109,14 @@ pub fn extract_boxes(
             let cx = x as isize;
             let cy = y as isize;
             for (dx, dy) in [
-                (-1, 0), (1, 0), (0, -1), (0, 1),
-                (-1, -1), (1, -1), (-1, 1), (1, 1),
+                (-1, 0),
+                (1, 0),
+                (0, -1),
+                (0, 1),
+                (-1, -1),
+                (1, -1),
+                (-1, 1),
+                (1, 1),
             ] {
                 let nx = cx + dx;
                 let ny = cy + dy;
@@ -133,7 +145,11 @@ pub fn extract_boxes(
                 count += 1;
             }
         }
-        let score = if count > 0 { (sum / count as f64) as f32 } else { 0.0 };
+        let score = if count > 0 {
+            (sum / count as f64) as f32
+        } else {
+            0.0
+        };
         if score < params.box_thresh {
             continue;
         }
@@ -182,7 +198,16 @@ pub fn extract_boxes(
             bx1 = bx1.max(px);
             by1 = by1.max(py);
         }
-        out.push(DetBox { x0: bx0, y0: by0, x1: bx1, y1: by1, score }.scale(scale_x, scale_y));
+        out.push(
+            DetBox {
+                x0: bx0,
+                y0: by0,
+                x1: bx1,
+                y1: by1,
+                score,
+            }
+            .scale(scale_x, scale_y),
+        );
     }
     out
 }
@@ -238,7 +263,13 @@ pub fn min_area_rect(hull: &[(u32, u32)]) -> Option<Rect> {
         return None;
     }
     if n == 1 {
-        return Some(Rect { cx: hull[0].0 as f32, cy: hull[0].1 as f32, w: 1.0, h: 1.0, angle: 0.0 });
+        return Some(Rect {
+            cx: hull[0].0 as f32,
+            cy: hull[0].1 as f32,
+            w: 1.0,
+            h: 1.0,
+            angle: 0.0,
+        });
     }
     if n == 2 {
         let (ax, ay) = (hull[0].0 as f32, hull[0].1 as f32);
@@ -426,6 +457,10 @@ mod tests {
         // The rect is axis-aligned-ish area ≈ 10*√2 * 2*√2 / ... just check
         // the area is far smaller than the axis-aligned bbox (~12x12=144).
         assert!(r.w * r.h < 60.0, "area={}", r.w * r.h);
-        assert!((r.angle - std::f32::consts::FRAC_PI_4).abs() < 0.1, "angle={}", r.angle);
+        assert!(
+            (r.angle - std::f32::consts::FRAC_PI_4).abs() < 0.1,
+            "angle={}",
+            r.angle
+        );
     }
 }

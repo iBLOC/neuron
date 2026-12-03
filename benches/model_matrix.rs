@@ -58,7 +58,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use neuron_lib::bench::model_matrix::{
-    asr_sample_multipart_part, default_rows, resolve_model_dir, sample_for, Capability, Device,
+    Capability, Device, asr_sample_multipart_part, default_rows, resolve_model_dir, sample_for,
 };
 use serde_json::Value;
 
@@ -91,11 +91,17 @@ impl Knobs {
 }
 
 fn env_usize(key: &str, default: usize) -> usize {
-    std::env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn env_or(key: &str, default: &str) -> String {
-    std::env::var(key).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_string())
+    std::env::var(key)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -120,12 +126,11 @@ impl Client {
 
     /// `POST` a JSON body and time the round trip; records RSS before
     /// and after so the peak observed during the call is reported.
-    async fn post_json(
-        &self,
-        path: &str,
-        body: &Value,
-    ) -> Result<HttpMeasurement, String> {
-        let url = self.base.join(path).map_err(|e| format!("join {path}: {e}"))?;
+    async fn post_json(&self, path: &str, body: &Value) -> Result<HttpMeasurement, String> {
+        let url = self
+            .base
+            .join(path)
+            .map_err(|e| format!("join {path}: {e}"))?;
         let peak_before = MemorySnapshot::now();
         let started = Instant::now();
         let resp = self
@@ -227,7 +232,11 @@ impl RowMeasurement {
     }
     fn peak_rss_mb(&self) -> f64 {
         let peak = self.load_peak_rss_bytes.max(
-            self.samples.iter().map(|s| s.peak_rss_bytes).max().unwrap_or(0),
+            self.samples
+                .iter()
+                .map(|s| s.peak_rss_bytes)
+                .max()
+                .unwrap_or(0),
         );
         peak as f64 / 1_048_576.0
     }
@@ -318,7 +327,13 @@ fn main() {
     let out_path = PathBuf::from(env_or("NEURON_BENCH_OUT", "target/model-matrix.md"));
     let disable: Vec<String> = std::env::var("NEURON_BENCH_DISABLE")
         .ok()
-        .map(|v| v.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect())
+        .map(|v| {
+            v.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect()
+        })
         .unwrap_or_default();
 
     let rows = default_rows();
@@ -357,10 +372,7 @@ fn main() {
         report,
         "| cap | model | engine | device | RTF / latency | p50 ms | p95 ms | body KB | peak RSS MB | status |"
     );
-    let _ = writeln!(
-        report,
-        "|---|---|---|---|---|---|---|---|---|---|"
-    );
+    let _ = writeln!(report, "|---|---|---|---|---|---|---|---|---|---|");
 
     let mut measured = Vec::new();
     let mut skipped = Vec::new();

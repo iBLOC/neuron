@@ -9,14 +9,16 @@ use neuron_lib::chronos2::Chronos2Runtime as _;
 
 fn main() {
     let home = std::env::var("USERPROFILE").unwrap_or_default();
-    let dir = std::path::PathBuf::from(home)
-        .join(".neuron/models/chronos2/chronos-t5-small");
+    let dir = std::path::PathBuf::from(home).join(".neuron/models/chronos2/chronos-t5-small");
     unsafe {
         std::env::set_var("NEURON_CHRONOS2_MODEL_PATH", &dir);
         std::env::set_var("NEURON_CHRONOS2_DEFAULT_MODEL", "chronos-t5-small");
     }
     println!("env_discovery: {:?}", neuron_lib::chronos2::env_discovery());
-    println!("resolve: {:?}", neuron_lib::chronos2::resolve_model_path("chronos-t5-small"));
+    println!(
+        "resolve: {:?}",
+        neuron_lib::chronos2::resolve_model_path("chronos-t5-small")
+    );
     let dev = neuron_lib::config::NeuronConfig::default_device();
     match neuron_lib::chronos2::candle_runtime::CandleChronos2Runtime::load(&dir, dev) {
         Ok(rt) => {
@@ -34,7 +36,11 @@ fn main() {
                 .unwrap()
                 .block_on(async move { rt2.forecast(req).await });
             match resp {
-                Ok(r) => println!("FORECAST OK: {} points in {} ms", r.forecast.len(), r.took_ms),
+                Ok(r) => println!(
+                    "FORECAST OK: {} points in {} ms",
+                    r.forecast.len(),
+                    r.took_ms
+                ),
                 Err(e) => println!("FORECAST ERR: {e}"),
             }
         }

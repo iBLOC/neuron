@@ -136,9 +136,10 @@ impl Registry {
         for root in &self.roots {
             let path = root.join(engine.as_str()).join(id);
             if path.is_dir()
-                && let Some(m) = self.scan_model_dir(engine, &path) {
-                    return Some(m);
-                }
+                && let Some(m) = self.scan_model_dir(engine, &path)
+            {
+                return Some(m);
+            }
         }
         None
     }
@@ -171,9 +172,10 @@ impl Registry {
                     files.push(rel.to_string_lossy().to_string());
                 }
                 if let Ok(mtime) = metadata.modified()
-                    && mtime > latest_mtime {
-                        latest_mtime = mtime;
-                    }
+                    && mtime > latest_mtime
+                {
+                    latest_mtime = mtime;
+                }
             }
         }
 

@@ -119,13 +119,7 @@ pub fn rec_bucket_w(needed_w: u32) -> u32 {
     needed_w.max(1).next_multiple_of(64).max(64)
 }
 
-fn resize_rgb(
-    rgb: &[u8],
-    src_w: u32,
-    src_h: u32,
-    w: u32,
-    h: u32,
-) -> Result<Vec<u8>, NeuronError> {
+fn resize_rgb(rgb: &[u8], src_w: u32, src_h: u32, w: u32, h: u32) -> Result<Vec<u8>, NeuronError> {
     let img = DynamicImage::ImageRgb8(
         image::RgbImage::from_raw(src_w, src_h, rgb.to_vec())
             .ok_or_else(|| NeuronError::invalid_input("rgb buffer does not match dims"))?,
@@ -158,7 +152,11 @@ mod tests {
         assert_eq!(chw.len(), 6);
         // channel 0 = B: (30/255 - 0.485)/0.229, then (0/255 - 0.485)/0.229
         let expect_b0 = (30.0f32 / 255.0 - 0.485) / 0.229;
-        assert!((chw[0] - expect_b0).abs() < 1e-5, "{} vs {expect_b0}", chw[0]);
+        assert!(
+            (chw[0] - expect_b0).abs() < 1e-5,
+            "{} vs {expect_b0}",
+            chw[0]
+        );
         assert!((chw[1] - (0.0f32 / 255.0 - 0.485) / 0.229).abs() < 1e-5);
         // channel 1 = G, channel 2 = R
         let expect_g0 = (20.0f32 / 255.0 - 0.456) / 0.224;

@@ -126,7 +126,7 @@ impl ImageGenParams {
         if self.prompt.is_empty() {
             return Err(NeuronError::invalid_input("prompt cannot be empty"));
         }
-        if self.width == 0 || self.height == 0 || self.width % 16 != 0 || self.height % 16 != 0 {
+        if self.width == 0 || self.height == 0 || !self.width.is_multiple_of(16) || !self.height.is_multiple_of(16) {
             return Err(NeuronError::invalid_input(format!(
                 "width and height must be positive multiples of 16 (got {}x{})",
                 self.width, self.height
@@ -231,7 +231,11 @@ mod tests {
         params.prompt = "a cat".into();
         params.width = 1000;
         let err = params.validate().unwrap_err();
-        assert!(err.message.contains("multiples of 16"), "got: {}", err.message);
+        assert!(
+            err.message.contains("multiples of 16"),
+            "got: {}",
+            err.message
+        );
     }
 
     #[test]

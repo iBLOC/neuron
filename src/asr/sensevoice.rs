@@ -113,9 +113,9 @@ impl SenseVoiceMeta {
                      sherpa-onnx SenseVoice export"
                 ))
             })?;
-            raw.trim().parse::<u64>().map_err(|e| {
-                NeuronError::invalid_input(format!("metadata {key}={raw:?}: {e}"))
-            })
+            raw.trim()
+                .parse::<u64>()
+                .map_err(|e| NeuronError::invalid_input(format!("metadata {key}={raw:?}: {e}")))
         };
 
         let lfr_window = required_u64("lfr_window_size")? as usize;
@@ -147,7 +147,15 @@ impl SenseVoiceMeta {
         // Language ids: optional except `lang_auto`, which is the default
         // request language and must exist on every SenseVoice export.
         let mut lang_ids: Vec<(String, i32)> = Vec::new();
-        for key in ["lang_auto", "lang_zh", "lang_en", "lang_yue", "lang_ja", "lang_ko", "lang_nospeech"] {
+        for key in [
+            "lang_auto",
+            "lang_zh",
+            "lang_en",
+            "lang_yue",
+            "lang_ja",
+            "lang_ko",
+            "lang_nospeech",
+        ] {
             if let Some(v) = meta.get(key) {
                 let id: i32 = v.trim().parse().map_err(|e| {
                     NeuronError::invalid_input(format!("metadata {key}={v:?}: {e}"))
@@ -289,14 +297,21 @@ impl TractSenseVoiceRuntime {
     /// number of LFR frames. The prepped graph (see `scripts/prep-sensevoice-onnx.py`)
     /// consumes `pe` with a leading batch dim of 1 so its shape is
     /// tract-codegen-friendly.
-    pub fn features(&self, samples: &[f32]) -> Result<(Array3<f32>, Array3<f32>, usize), NeuronError> {
+    pub fn features(
+        &self,
+        samples: &[f32],
+    ) -> Result<(Array3<f32>, Array3<f32>, usize), NeuronError> {
         let scaled: Vec<f32> = if self.meta.normalize_samples {
             samples.to_vec()
         } else {
             samples.iter().map(|s| s * 32768.0).collect()
         };
         let mel = fbank(&scaled, 16000, self.meta.num_mel_bins);
-        let (window, shift, dim) = (self.meta.lfr_window, self.meta.lfr_shift, self.meta.num_mel_bins);
+        let (window, shift, dim) = (
+            self.meta.lfr_window,
+            self.meta.lfr_shift,
+            self.meta.num_mel_bins,
+        );
         if mel.num_frames < window {
             return Err(NeuronError::invalid_input(format!(
                 "audio too short: {} fbank frames, the LFR window needs {window}",
@@ -323,8 +338,11 @@ impl TractSenseVoiceRuntime {
         // The graph prepends 4 prefix embeddings (lang/emo/event/itn) to the
         // LFR frames, so the encoder runs over lfr_frames + 4 positions.
         // A leading batch dim of 1 matches the rest of the graph's [1, T, dim].
-        let pe = positional_encoding(lfr_frames + 4, self.meta.num_mel_bins * self.meta.lfr_window)
-            .insert_axis(ndarray::Axis(0));
+        let pe = positional_encoding(
+            lfr_frames + 4,
+            self.meta.num_mel_bins * self.meta.lfr_window,
+        )
+        .insert_axis(ndarray::Axis(0));
         Ok((x, pe, lfr_frames))
     }
 
@@ -356,7 +374,9 @@ impl TractSenseVoiceRuntime {
         let feeds: TVec<TValue> = feeds
             .into_iter()
             .enumerate()
-            .map(|(i, f)| f.ok_or_else(|| NeuronError::invalid_input(format!("unfed graph input slot {i}"))))
+            .map(|(i, f)| {
+                f.ok_or_else(|| NeuronError::invalid_input(format!("unfed graph input slot {i}")))
+            })
             .collect::<Result<_, _>>()?;
 
         let outs = self
@@ -444,7 +464,11 @@ impl TractSenseVoiceRuntime {
             .trim_start_matches("<|")
             .trim_end_matches("|>")
             .to_string();
-        let language = if language.is_empty() || language == lang_raw { None } else { Some(language) };
+        let language = if language.is_empty() || language == lang_raw {
+            None
+        } else {
+            Some(language)
+        };
 
         let mut text = String::new();
         for &id in &ids[4..] {
@@ -583,8 +607,8 @@ impl AsrRuntime for TractSenseVoiceRuntime {
         if audio.is_empty() {
             return Err(NeuronError::invalid_input("empty audio"));
         }
-        let (samples, _sr) =
-            decode_wav(audio).map_err(|e| NeuronError::invalid_input(format!("WAV decode: {e}")))?;
+        let (samples, _sr) = decode_wav(audio)
+            .map_err(|e| NeuronError::invalid_input(format!("WAV decode: {e}")))?;
         let (text, _timings) = self.transcribe_timed(&samples, lang)?;
         Ok(text)
     }
@@ -607,11 +631,7 @@ mod tests {
             vocab_size: 25055,
             blank_id: 0,
             normalize_samples: false,
-            lang_ids: vec![
-                ("auto".into(), 0),
-                ("zh".into(), 3),
-                ("en".into(), 4),
-            ],
+            lang_ids: vec![("auto".into(), 0), ("zh".into(), 3), ("en".into(), 4)],
             with_itn: 14,
             without_itn: 15,
             num_mel_bins: 80,

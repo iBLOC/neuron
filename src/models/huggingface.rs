@@ -78,9 +78,7 @@ impl HuggingFaceSource {
     fn resolve_cli(&self) -> Option<PathBuf> {
         let hf = std::ffi::OsStr::new("hf");
         // A configured path that names the new CLI directly wins.
-        if self.cli_path.is_file()
-            && self.cli_path.file_name().map(|n| n == hf).unwrap_or(false)
-        {
+        if self.cli_path.is_file() && self.cli_path.file_name().map(|n| n == hf).unwrap_or(false) {
             return Some(self.cli_path.clone());
         }
         if let Some(found) = find_cli_on_path(hf) {
@@ -137,9 +135,15 @@ fn find_cli_on_path(file_name: &std::ffi::OsStr) -> Option<PathBuf> {
 
 #[async_trait]
 impl Source for HuggingFaceSource {
-    fn id(&self) -> &str { &self.source_id }
-    fn name(&self) -> &str { &self.source_name }
-    fn base_url(&self) -> Option<&str> { self.endpoint.as_deref() }
+    fn id(&self) -> &str {
+        &self.source_id
+    }
+    fn name(&self) -> &str {
+        &self.source_name
+    }
+    fn base_url(&self) -> Option<&str> {
+        self.endpoint.as_deref()
+    }
 
     fn parse_reference(&self, reference: &str) -> Result<ParsedReference, String> {
         let (model_id, revision) = if let Some((id, rev)) = reference.split_once('@') {
@@ -206,7 +210,8 @@ impl HuggingFaceSource {
         let mut cmd = tokio::process::Command::new(&cli);
         cmd.arg("download")
             .arg(&reference.model_id)
-            .arg("--local-dir").arg(dest_dir)
+            .arg("--local-dir")
+            .arg(dest_dir)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
 
@@ -220,7 +225,9 @@ impl HuggingFaceSource {
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("failed to spawn {}: {e}", cli.display()))?;
-        let stdout = child.stdout.take()
+        let stdout = child
+            .stdout
+            .take()
             .ok_or("no stdout captured from huggingface-cli")?;
 
         let tx = progress_tx.clone();
@@ -233,7 +240,9 @@ impl HuggingFaceSource {
             }
         });
 
-        let status = child.wait().await
+        let status = child
+            .wait()
+            .await
             .map_err(|e| format!("waiting on huggingface-cli failed: {e}"))?;
         if !status.success() {
             return Err(format!("huggingface-cli exited with status {status}"));
@@ -241,10 +250,10 @@ impl HuggingFaceSource {
         Ok(())
     }
 
-/// Fallback path used when `huggingface-cli` is not installed.
-/// Walks the HF model tree via the REST API and downloads each
-/// LFS blob directly with `reqwest`. No auth is sent — gated
-/// repos will fail with 401/403 and surface as a clear error.
+    /// Fallback path used when `huggingface-cli` is not installed.
+    /// Walks the HF model tree via the REST API and downloads each
+    /// LFS blob directly with `reqwest`. No auth is sent — gated
+    /// repos will fail with 401/403 and surface as a clear error.
     async fn download_via_http(
         &self,
         reference: &ParsedReference,
@@ -263,12 +272,12 @@ impl HuggingFaceSource {
             .iter()
             .find_map(|p| reference.model_id.strip_prefix(p));
         let model_id = stripped.unwrap_or(&reference.model_id);
-        let base_url = self.endpoint.as_deref()
-            .unwrap_or("https://huggingface.co");
+        let base_url = self.endpoint.as_deref().unwrap_or("https://huggingface.co");
         let api_base = format!("{}/api", base_url);
         let revision = reference.revision.as_deref().unwrap_or("main");
 
-        tokio::fs::create_dir_all(dest_dir).await
+        tokio::fs::create_dir_all(dest_dir)
+            .await
             .map_err(|e| format!("failed to create dest dir: {e}"))?;
 
         // HF API requires a User-Agent or it returns 401. Construct
@@ -279,23 +288,21 @@ impl HuggingFaceSource {
         // requests on proxied machines fail with TLS errors or 401.
         // `ALL_PROXY` is intentionally skipped: it can be a SOCKS URL
         // which `reqwest` can't handle without the `socks` feature.
-        let mut builder = reqwest::Client::builder()
-            .user_agent("curl/7.88.1");
+        let mut builder = reqwest::Client::builder().user_agent("curl/7.88.1");
         for var in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
             if let Ok(url) = std::env::var(var)
                 && !url.is_empty()
-                    && let Ok(p) = reqwest::Proxy::all(&url) {
-                        builder = builder.proxy(p);
-                    }
+                && let Ok(p) = reqwest::Proxy::all(&url)
+            {
+                builder = builder.proxy(p);
+            }
         }
         // Attach an HF auth token if the user has configured one
         // (via the `HF_TOKEN` env var). The same token also
         // un-gates `huggingface-cli` so the env var serves both
         // code paths. Empty / unset is fine — reqwest simply
         // omits the header.
-        let hf_token = std::env::var("HF_TOKEN")
-            .ok()
-            .filter(|s| !s.is_empty());
+        let hf_token = std::env::var("HF_TOKEN").ok().filter(|s| !s.is_empty());
         if let Some(token) = hf_token {
             let mut headers = reqwest::header::HeaderMap::new();
             headers.insert(
@@ -326,7 +333,12 @@ impl HuggingFaceSource {
                 if attempt > 1 {
                     tokio::time::sleep(std::time::Duration::from_secs(attempt as u64)).await;
                 }
-                match client.get(&tree_url).header("Accept", "application/json").send().await {
+                match client
+                    .get(&tree_url)
+                    .header("Accept", "application/json")
+                    .send()
+                    .await
+                {
                     Ok(r) => {
                         resp = Some(r);
                         break;
@@ -340,14 +352,18 @@ impl HuggingFaceSource {
         if !resp.status().is_success() {
             return Err(format!(
                 "model not found: {} (HTTP {} — gated repos require `huggingface-cli` for auth)",
-                model_id, resp.status(),
+                model_id,
+                resp.status(),
             ));
         }
 
-        let body: serde_json::Value = resp.json().await
+        let body: serde_json::Value = resp
+            .json()
+            .await
             .map_err(|e| format!("failed to parse tree: {e}"))?;
 
-        let entries = body.as_array()
+        let entries = body
+            .as_array()
             .ok_or_else(|| format!("unexpected tree response: {body}"))?;
 
         // Resolve each entry's LFS pointer, then download the raw blob.
@@ -363,7 +379,8 @@ impl HuggingFaceSource {
             if kind != "file" {
                 continue;
             }
-            let path = entry["path"].as_str()
+            let path = entry["path"]
+                .as_str()
                 .ok_or_else(|| format!("entry missing path: {entry}"))?;
             all_paths.push(path.to_string());
         }
@@ -372,21 +389,19 @@ impl HuggingFaceSource {
         for path in paths {
             let path = path.as_str();
 
-            let parent = dest_dir.join(path).parent()
-                .map(|p| p.to_path_buf());
+            let parent = dest_dir.join(path).parent().map(|p| p.to_path_buf());
             if let Some(p) = parent
-                && !p.as_os_str().is_empty() {
-                    tokio::fs::create_dir_all(&p).await
-                        .map_err(|e| format!("failed to create parent dir: {e}"))?;
-                }
+                && !p.as_os_str().is_empty()
+            {
+                tokio::fs::create_dir_all(&p)
+                    .await
+                    .map_err(|e| format!("failed to create parent dir: {e}"))?;
+            }
             let dest_path = dest_dir.join(path);
 
             // Build the resolve URL — works for both LFS (redirects to the
             // actual blob) and small non-LFS files (served inline).
-            let download_url = format!(
-                "{}/{}/resolve/{}/{}",
-                base_url, model_id, revision, path,
-            );
+            let download_url = format!("{}/{}/resolve/{}/{}", base_url, model_id, revision, path,);
 
             let _ = progress_tx.send(DownloadProgress {
                 bytes_downloaded,
@@ -482,10 +497,7 @@ fn parse_hf_progress_line(line: &str) -> Option<DownloadProgress> {
 
     // tqdm format: <percent>%|<bar>| <done>/<total> [<time>, <speed>]
     let last_pipe = body.rfind('|')?;
-    let fraction = body[last_pipe + 1..]
-        .split('[')
-        .next()?
-        .trim();
+    let fraction = body[last_pipe + 1..].split('[').next()?.trim();
     let (downloaded, total) = parse_size_pair(fraction)?;
 
     Some(DownloadProgress {
@@ -512,9 +524,11 @@ fn split_file_and_body(line: &str) -> Option<(String, &str)> {
     }
     // Bare `<file>: <bar>` (no "Downloading " prefix).
     if let Some((file, body)) = line.split_once(':')
-        && body.contains('|') && body.contains('[') {
-            return Some((file.trim().to_string(), body));
-        }
+        && body.contains('|')
+        && body.contains('[')
+    {
+        return Some((file.trim().to_string(), body));
+    }
     None
 }
 
@@ -696,10 +710,8 @@ mod tests {
     #[test]
     fn test_parse_hf_progress_line_bare_file() {
         // Some CLI variants omit the "Downloading " prefix.
-        let p = parse_hf_progress_line(
-            "config.json: 100%|██████████| 1k/1k [00:00<00:00, 1kB/s]",
-        )
-        .unwrap();
+        let p = parse_hf_progress_line("config.json: 100%|██████████| 1k/1k [00:00<00:00, 1kB/s]")
+            .unwrap();
         assert_eq!(p.current_file, "config.json");
         assert_eq!(p.bytes_downloaded, 1_000);
         assert_eq!(p.total_bytes, Some(1_000));
@@ -710,14 +722,8 @@ mod tests {
         // Plain log lines, paths, and warnings must not be
         // mistaken for progress.
         assert!(parse_hf_progress_line("").is_none());
-        assert!(parse_hf_progress_line(
-            "/home/user/.neuron/models/llm/qwen3"
-        )
-        .is_none());
-        assert!(parse_hf_progress_line(
-            "Some warning: the file already exists"
-        )
-        .is_none());
+        assert!(parse_hf_progress_line("/home/user/.neuron/models/llm/qwen3").is_none());
+        assert!(parse_hf_progress_line("Some warning: the file already exists").is_none());
     }
 
     #[test]
@@ -809,10 +815,14 @@ mod tests {
         // `hf` or downloads die on the shim's usage banner.
         let tmp_hf = tempfile::tempdir().unwrap();
         let tmp_old = tempfile::tempdir().unwrap();
-        let hf_bin = tmp_hf.path().join(if cfg!(windows) { "hf.exe" } else { "hf" });
-        let old_bin = tmp_old
+        let hf_bin = tmp_hf
             .path()
-            .join(if cfg!(windows) { "huggingface-cli.exe" } else { "huggingface-cli" });
+            .join(if cfg!(windows) { "hf.exe" } else { "hf" });
+        let old_bin = tmp_old.path().join(if cfg!(windows) {
+            "huggingface-cli.exe"
+        } else {
+            "huggingface-cli"
+        });
         std::fs::write(&hf_bin, b"stub").unwrap();
         std::fs::write(&old_bin, b"stub").unwrap();
 
@@ -843,9 +853,11 @@ mod tests {
         // Old hub installs have no `hf`; the legacy binary must still
         // be picked up (it works there).
         let tmp_old = tempfile::tempdir().unwrap();
-        let old_bin = tmp_old
-            .path()
-            .join(if cfg!(windows) { "huggingface-cli.exe" } else { "huggingface-cli" });
+        let old_bin = tmp_old.path().join(if cfg!(windows) {
+            "huggingface-cli.exe"
+        } else {
+            "huggingface-cli"
+        });
         std::fs::write(&old_bin, b"stub").unwrap();
 
         let old_path = std::env::var_os("PATH");
@@ -1018,7 +1030,10 @@ mod tests {
         while let Ok(p) = rx.try_recv() {
             progress_max = progress_max.max(p.bytes_downloaded);
         }
-        assert!(progress_max >= 1024 * 1024, "progress must pass the cut point");
+        assert!(
+            progress_max >= 1024 * 1024,
+            "progress must pass the cut point"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1061,7 +1076,11 @@ mod tests {
 
         let empty_path = tempfile::tempdir().unwrap();
         let saved_vars: Vec<(&str, Option<std::ffi::OsString>)> = [
-            "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "PATH",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "HTTP_PROXY",
+            "http_proxy",
+            "PATH",
         ]
         .iter()
         .map(|k| (*k, std::env::var_os(k)))

@@ -31,7 +31,7 @@
 use std::time::Duration;
 
 use neuron_lib::rerank::cohere::spawn_mock;
-use neuron_lib::{run_embedded, NeuronConfig, NeuronEmbedConfig, RerankRequest};
+use neuron_lib::{NeuronConfig, NeuronEmbedConfig, RerankRequest, run_embedded};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -151,7 +151,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     let data = r["data"].as_array().expect("data array");
     assert_eq!(data.len(), 1, "expected top_n=1 to return 1 result");
-    eprintln!("[smoke 2]   truncated to top 1: index = {}", data[0]["index"]);
+    eprintln!(
+        "[smoke 2]   truncated to top 1: index = {}",
+        data[0]["index"]
+    );
 
     // ---- 3. return_documents=false ----
     eprintln!("\n[smoke 3] return_documents=false");
@@ -180,7 +183,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     eprintln!("[smoke 3]   document field correctly omitted");
 
-    eprintln!("\n[smoke] ALL CHECKS PASSED ({})", if real_mode { "REAL" } else { "MOCK" });
+    eprintln!(
+        "\n[smoke] ALL CHECKS PASSED ({})",
+        if real_mode { "REAL" } else { "MOCK" }
+    );
     handle.request_shutdown();
     handle.join().await;
     Ok(())

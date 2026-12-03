@@ -50,7 +50,12 @@ pub fn nms(candidates: &[Candidate], iou_threshold: f32) -> Vec<usize> {
     }
     // Sort indices by score descending
     let mut order: Vec<usize> = (0..candidates.len()).collect();
-    order.sort_by(|&a, &b| candidates[b].score.partial_cmp(&candidates[a].score).unwrap_or(std::cmp::Ordering::Equal));
+    order.sort_by(|&a, &b| {
+        candidates[b]
+            .score
+            .partial_cmp(&candidates[a].score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     let mut suppressed = vec![false; candidates.len()];
     let mut kept: Vec<usize> = Vec::with_capacity(candidates.len());
@@ -110,9 +115,21 @@ mod tests {
     #[test]
     fn test_nms_removes_overlapping_boxes() {
         let candidates = vec![
-            Candidate { score: 0.9, class_id: 0, bbox: bbox(0.0, 0.0, 10.0, 10.0) },
-            Candidate { score: 0.8, class_id: 0, bbox: bbox(1.0, 1.0, 10.0, 10.0) }, // overlaps
-            Candidate { score: 0.7, class_id: 0, bbox: bbox(0.0, 0.0, 10.0, 10.0) }, // same
+            Candidate {
+                score: 0.9,
+                class_id: 0,
+                bbox: bbox(0.0, 0.0, 10.0, 10.0),
+            },
+            Candidate {
+                score: 0.8,
+                class_id: 0,
+                bbox: bbox(1.0, 1.0, 10.0, 10.0),
+            }, // overlaps
+            Candidate {
+                score: 0.7,
+                class_id: 0,
+                bbox: bbox(0.0, 0.0, 10.0, 10.0),
+            }, // same
         ];
         let kept = nms(&candidates, 0.5);
         assert_eq!(kept.len(), 1);
@@ -122,8 +139,16 @@ mod tests {
     #[test]
     fn test_nms_keeps_disjoint_boxes() {
         let candidates = vec![
-            Candidate { score: 0.9, class_id: 0, bbox: bbox(0.0, 0.0, 10.0, 10.0) },
-            Candidate { score: 0.8, class_id: 0, bbox: bbox(50.0, 50.0, 10.0, 10.0) },
+            Candidate {
+                score: 0.9,
+                class_id: 0,
+                bbox: bbox(0.0, 0.0, 10.0, 10.0),
+            },
+            Candidate {
+                score: 0.8,
+                class_id: 0,
+                bbox: bbox(50.0, 50.0, 10.0, 10.0),
+            },
         ];
         let kept = nms(&candidates, 0.5);
         assert_eq!(kept.len(), 2);
@@ -132,8 +157,16 @@ mod tests {
     #[test]
     fn test_nms_per_class_independent() {
         let candidates = vec![
-            Candidate { score: 0.9, class_id: 0, bbox: bbox(0.0, 0.0, 10.0, 10.0) },
-            Candidate { score: 0.8, class_id: 1, bbox: bbox(0.0, 0.0, 10.0, 10.0) }, // same bbox, different class
+            Candidate {
+                score: 0.9,
+                class_id: 0,
+                bbox: bbox(0.0, 0.0, 10.0, 10.0),
+            },
+            Candidate {
+                score: 0.8,
+                class_id: 1,
+                bbox: bbox(0.0, 0.0, 10.0, 10.0),
+            }, // same bbox, different class
         ];
         let kept = nms(&candidates, 0.5);
         assert_eq!(kept.len(), 2);
@@ -144,8 +177,16 @@ mod tests {
         // Standard NMS uses strict `>` so even at threshold 0, a perfect
         // overlap (iou=1.0 > 0.0) suppresses the lower-scored box.
         let candidates = vec![
-            Candidate { score: 0.9, class_id: 0, bbox: bbox(0.0, 0.0, 10.0, 10.0) },
-            Candidate { score: 0.8, class_id: 0, bbox: bbox(0.0, 0.0, 10.0, 10.0) },
+            Candidate {
+                score: 0.9,
+                class_id: 0,
+                bbox: bbox(0.0, 0.0, 10.0, 10.0),
+            },
+            Candidate {
+                score: 0.8,
+                class_id: 0,
+                bbox: bbox(0.0, 0.0, 10.0, 10.0),
+            },
         ];
         let kept = nms(&candidates, 0.0);
         assert_eq!(kept.len(), 1);
@@ -156,8 +197,16 @@ mod tests {
         // With threshold = 1.0, no iou can exceed 1.0, so disjoint boxes
         // are always kept.
         let candidates = vec![
-            Candidate { score: 0.9, class_id: 0, bbox: bbox(0.0, 0.0, 10.0, 10.0) },
-            Candidate { score: 0.8, class_id: 0, bbox: bbox(50.0, 50.0, 10.0, 10.0) },
+            Candidate {
+                score: 0.9,
+                class_id: 0,
+                bbox: bbox(0.0, 0.0, 10.0, 10.0),
+            },
+            Candidate {
+                score: 0.8,
+                class_id: 0,
+                bbox: bbox(50.0, 50.0, 10.0, 10.0),
+            },
         ];
         let kept = nms(&candidates, 1.0);
         assert_eq!(kept.len(), 2);

@@ -11,7 +11,7 @@ use burn::{
     module::Module,
     nn::{Embedding, EmbeddingConfig, Linear, LinearConfig, RmsNorm, RmsNormConfig},
     prelude::Backend,
-    tensor::{activation::softmax, Tensor},
+    tensor::{Tensor, activation::softmax},
 };
 
 // ---------------------------------------------------------------------------
@@ -43,8 +43,7 @@ impl<B: Backend> DitRotary<B> {
         let inv_freq = Tensor::<B, 1>::from_floats([10_000.0f32], device)
             .cast(dtype)
             .powf(
-                Tensor::<B, 1, burn::tensor::Int>::arange_step(0i64..dim as i64, 2, device)
-                    .float()
+                Tensor::<B, 1, burn::tensor::Int>::arange_step(0i64..dim as i64, 2, device).float()
                     / dim as f32,
             );
         // freqs = outer(arange(seq), inv_freq) → (seq, dim/2). NB burn 0.21's
@@ -168,10 +167,10 @@ impl<B: Backend> MingAttention<B> {
         // Non-causal SDPA (mask=None upstream), scale 1/sqrt(head_dim).
         let scores = q.matmul(k.swap_dims(2, 3)) / (self.head_dim as f32).sqrt();
         let attn = softmax(scores, 3);
-        let out = attn
-            .matmul(v)
-            .swap_dims(1, 2)
-            .reshape([bsz, seq, self.num_heads * self.head_dim]);
+        let out =
+            attn.matmul(v)
+                .swap_dims(1, 2)
+                .reshape([bsz, seq, self.num_heads * self.head_dim]);
         self.to_out.forward(out)
     }
 }

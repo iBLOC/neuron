@@ -39,14 +39,11 @@
 //! `num_layers` → `n_enc`, `num_decoder_layers` → `n_dec`,
 //! `layer_norm_epsilon` → `layer_norm_eps`).
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::config::{DeviceSelection, ResourceTracker};
+use crate::config::DeviceSelection;
 
 #[cfg(feature = "candle")]
 pub mod mask;
@@ -56,9 +53,9 @@ pub mod tokenizer;
 pub use registry::Chronos2Registry;
 
 #[cfg(feature = "chronos2")]
-pub mod candle_runtime;
-#[cfg(feature = "chronos2")]
 pub mod bolt;
+#[cfg(feature = "chronos2")]
+pub mod candle_runtime;
 #[cfg(feature = "chronos2")]
 pub mod output;
 #[cfg(feature = "chronos2")]
@@ -183,10 +180,7 @@ pub trait Chronos2Runtime: Send + Sync {
     /// predictions plus a per-request timing field. The runtime is
     /// responsible for honoring `request.method` (mean / median /
     /// quantile) when collapsing the predictive distribution.
-    async fn forecast(
-        &self,
-        request: ForecastRequest,
-    ) -> Result<ForecastResponse, Chronos2Error>;
+    async fn forecast(&self, request: ForecastRequest) -> Result<ForecastResponse, Chronos2Error>;
 }
 
 /// Error surface. Mirrors the existing LLM / TTS / Rerank patterns
@@ -253,10 +247,7 @@ impl Chronos2Runtime for StubChronos2Runtime {
     fn model_id(&self) -> &str {
         &self.model_id
     }
-    async fn forecast(
-        &self,
-        _request: ForecastRequest,
-    ) -> Result<ForecastResponse, Chronos2Error> {
+    async fn forecast(&self, _request: ForecastRequest) -> Result<ForecastResponse, Chronos2Error> {
         Err(Chronos2Error::NotImplemented(match &self.load_error {
             Some(err) => format!(
                 "chronos2 runtime unavailable for '{}': {err}",
@@ -367,10 +358,7 @@ fn model_dir_roots() -> Vec<std::path::PathBuf> {
 /// ⚠ **This is the "no silent swap" guard.** A checkpoint that declares its
 /// own identity (`config.json`'s `_name_or_path`) must declare **this** id
 /// ⇒ ⇒ "asked for X, got Y" is refused instead of served.
-fn check_identity(
-    path: std::path::PathBuf,
-    model: &str,
-) -> Result<std::path::PathBuf, String> {
+fn check_identity(path: std::path::PathBuf, model: &str) -> Result<std::path::PathBuf, String> {
     if let Some(declared) = declared_checkpoint_identity(&path)
         && declared != model
     {
@@ -404,9 +392,7 @@ pub fn resolve_model_path(model: &str) -> Option<std::path::PathBuf> {
 ///
 /// ⇒ ⇒ "why is this model unavailable" is answerable from the error alone
 /// (the caller does not have to guess which env var to check).
-pub fn resolve_model_path_with_reason(
-    model: &str,
-) -> Result<std::path::PathBuf, String> {
+pub fn resolve_model_path_with_reason(model: &str) -> Result<std::path::PathBuf, String> {
     let mut tried: Vec<String> = Vec::new();
 
     // 1) `<NEURON_CHRONOS2_MODEL_PATH>/<model>` — a per-id tree.
@@ -502,10 +488,7 @@ mod tests {
         let parsed: ForecastMethod =
             serde_json::from_str("\"quantile:0.9\"").expect("parse quantile:0.9");
         assert_eq!(parsed, ForecastMethod::Quantile(0.9));
-        assert_eq!(
-            serde_json::to_string(&parsed).unwrap(),
-            "\"quantile:0.9\""
-        );
+        assert_eq!(serde_json::to_string(&parsed).unwrap(), "\"quantile:0.9\"");
         let m: ForecastMethod = serde_json::from_str("\"mean\"").unwrap();
         assert_eq!(m, ForecastMethod::Mean);
         assert_eq!(serde_json::to_string(&m).unwrap(), "\"mean\"");
@@ -543,6 +526,9 @@ mod tests {
                 method: ForecastMethod::Mean,
             })
             .await;
-        assert!(matches!(resp.unwrap_err(), Chronos2Error::NotImplemented(_)));
+        assert!(matches!(
+            resp.unwrap_err(),
+            Chronos2Error::NotImplemented(_)
+        ));
     }
 }

@@ -33,7 +33,9 @@ fn test_llm_registry_clone_shares_its_state() {
         )
         .expect("register");
     assert!(
-        registry.list_registered().contains(&"shared-test".to_string()),
+        registry
+            .list_registered()
+            .contains(&"shared-test".to_string()),
         "a clone must see the registrations of the registry it was cloned from"
     );
 }
@@ -51,7 +53,11 @@ fn test_rerank_registry_clone_shares_its_state() {
             1_000,
         )
         .expect("register");
-    assert!(registry.list_registered().contains(&"shared-test".to_string()));
+    assert!(
+        registry
+            .list_registered()
+            .contains(&"shared-test".to_string())
+    );
 }
 
 #[cfg(feature = "candle")]
@@ -68,7 +74,11 @@ fn test_embedding_registry_clone_shares_its_state() {
             1_000,
         )
         .expect("register");
-    assert!(registry.list_registered().contains(&"shared-test".to_string()));
+    assert!(
+        registry
+            .list_registered()
+            .contains(&"shared-test".to_string())
+    );
 }
 
 #[cfg(feature = "candle")]
@@ -84,7 +94,11 @@ fn test_asr_registry_clone_shares_its_state() {
             1_000,
         )
         .expect("register");
-    assert!(registry.list_registered().contains(&"shared-test".to_string()));
+    assert!(
+        registry
+            .list_registered()
+            .contains(&"shared-test".to_string())
+    );
 }
 
 #[cfg(feature = "voxcpm")]
@@ -100,14 +114,17 @@ fn test_tts_registry_clone_shares_its_state() {
             1_000,
         )
         .expect("register");
-    assert!(registry.list_registered().contains(&"shared-test".to_string()));
+    assert!(
+        registry
+            .list_registered()
+            .contains(&"shared-test".to_string())
+    );
 }
 
 #[cfg(feature = "tract")]
 #[test]
 fn test_decision_registry_clone_shares_its_state() {
-    let registry =
-        crate::decision::DecisionRuntimeRegistry::new(Arc::new(NeuronConfig::default()));
+    let registry = crate::decision::DecisionRuntimeRegistry::new(Arc::new(NeuronConfig::default()));
     let clone = registry.clone();
     clone
         .register(
@@ -118,7 +135,11 @@ fn test_decision_registry_clone_shares_its_state() {
             String::new(),
         )
         .expect("register");
-    assert!(registry.list_registered().contains(&"shared-test".to_string()));
+    assert!(
+        registry
+            .list_registered()
+            .contains(&"shared-test".to_string())
+    );
 }
 
 #[test]
@@ -133,7 +154,11 @@ fn test_ocr_registry_clone_shares_its_state() {
             1_000,
         )
         .expect("register");
-    assert!(registry.list_registered().contains(&"shared-test".to_string()));
+    assert!(
+        registry
+            .list_registered()
+            .contains(&"shared-test".to_string())
+    );
 }
 
 #[test]
@@ -148,7 +173,11 @@ fn test_vision_registry_clone_shares_its_state() {
             1_000,
         )
         .expect("register");
-    assert!(registry.list_registered().contains(&"shared-test".to_string()));
+    assert!(
+        registry
+            .list_registered()
+            .contains(&"shared-test".to_string())
+    );
 }
 
 #[cfg(feature = "candle")]
@@ -164,7 +193,11 @@ fn test_imagegen_registry_clone_shares_its_state() {
             1_000,
         )
         .expect("register");
-    assert!(registry.list_registered().contains(&"shared-test".to_string()));
+    assert!(
+        registry
+            .list_registered()
+            .contains(&"shared-test".to_string())
+    );
 }
 
 /// The end-to-end consequence: a model registered at runtime through
@@ -199,14 +232,12 @@ fn test_chronos2_registry_clone_shares_its_state() {
     let registry = crate::chronos2::Chronos2Registry::new();
     let clone = registry.clone();
     clone
-        .register(
-            "shared-test".to_string(),
-            DeviceSelection::Cpu,
-            1_000,
-        )
+        .register("shared-test".to_string(), DeviceSelection::Cpu, 1_000)
         .expect("register");
     assert!(
-        registry.list_registered().contains(&"shared-test".to_string()),
+        registry
+            .list_registered()
+            .contains(&"shared-test".to_string()),
         "a clone must see the registrations of the registry it was cloned from"
     );
 }
@@ -348,7 +379,9 @@ async fn test_server_state_imagegen_registration_charges_the_shared_budget() {
             DeviceSelection::Cpu,
             9_000_000_000,
         )
-        .expect_err("the handler's registry must see the quota the registration lock already spent");
+        .expect_err(
+            "the handler's registry must see the quota the registration lock already spent",
+        );
     assert!(
         err.message.contains("InsufficientResources"),
         "the refusal must be the resource budget, got: {err:?}"

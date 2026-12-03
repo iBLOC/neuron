@@ -44,10 +44,7 @@ fn write_broken_checkpoint(dir: &std::path::Path, declared_identity: &str) {
 }
 
 /// Post one forecast request ⇒ ⇒ (status, body).
-async fn post_forecast(
-    app: axum::Router,
-    model: &str,
-) -> (StatusCode, serde_json::Value) {
+async fn post_forecast(app: axum::Router, model: &str) -> (StatusCode, serde_json::Value) {
     let payload = serde_json::json!({
         "model": model,
         "series": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
@@ -65,8 +62,9 @@ async fn post_forecast(
     let bytes = to_bytes(response.into_body(), usize::MAX)
         .await
         .expect("body");
-    let value: serde_json::Value = serde_json::from_slice(&bytes)
-        .unwrap_or_else(|_| serde_json::Value::String(String::from_utf8_lossy(&bytes).into_owned()));
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+        serde_json::Value::String(String::from_utf8_lossy(&bytes).into_owned())
+    });
     (status, value)
 }
 

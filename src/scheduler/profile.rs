@@ -4,19 +4,19 @@
 //! Layering, lowest to highest precedence:
 //!
 //! 1. **Embedded reference table** (`assets/model_memory_profiles.json`,
-//!   compiled in with `include_str!`) — platform reference values,
-//!   derived from parameter count × storage dtype × overhead, and
-//!   hand-corrected where real bench numbers exist (see the `source`
-//!   field per entry). This is the "提前在不同平台 benchmark 提供的
-//!   参考值" that ships with the project.
+//!    compiled in with `include_str!`) — platform reference values,
+//!    derived from parameter count × storage dtype × overhead, and
+//!    hand-corrected where real bench numbers exist (see the `source`
+//!    field per entry). This is the "提前在不同平台 benchmark 提供的
+//!    参考值" that ships with the project.
 //! 2. **Deployment overrides** (`<model_dirs[0]>/scheduler/observed_profiles.json`,
-//!     or `NEURON_SCHEDULER_PROFILE_PATH`) — persisted observed
-//!     values from *this* machine.
-//! 3. **Runtime observation** — each time the scheduler evicts a
-//!     loaded model it measures the RSS delta and folds it into the
-//!     estimate with an EWMA (alpha 0.3), then persists layer 2. The
-//!     first load uses the shipped reference; every subsequent cycle
-//!     is a little more accurate for the actual runtime environment.
+//!    or `NEURON_SCHEDULER_PROFILE_PATH`) — persisted observed values
+//!    from *this* machine.
+//! 3. **Runtime observation** — each time the scheduler evicts a loaded
+//!    model it measures the RSS delta and folds it into the estimate
+//!    with an EWMA (alpha 0.3), then persists layer 2. The first load
+//!    uses the shipped reference; every subsequent cycle is a little
+//!    more accurate for the actual runtime environment.
 //!
 //! When a model id has no entry at all, the estimator falls back to a
 //! parameter-count heuristic parsed from the id (e.g. `qwen3-0.6b` →
@@ -157,15 +157,14 @@ impl MemoryProfileStore {
     /// (e.g. `"cpu"`). Never fails — worst case is the flat default.
     pub fn estimate(&self, model_id: &str, platform: &str) -> u64 {
         let inner = self.inner.lock().unwrap();
-        if let Some(entry) = inner.models.get(model_id) {
-            if let Some(b) = entry
+        if let Some(entry) = inner.models.get(model_id)
+            && let Some(b) = entry
                 .bytes
                 .get(platform)
                 .or_else(|| entry.bytes.get("default"))
             {
                 return *b;
             }
-        }
         if let Some(params) = parse_params_billion(model_id) {
             let bpp = inner
                 .platform_bytes_per_param
@@ -281,7 +280,7 @@ pub fn parse_params_billion(model_id: &str) -> Option<f64> {
             }
             stem.parse::<f64>().ok().filter(|v| *v > 0.0 && *v < 1000.0)
         })
-        .last()
+        .next_back()
 }
 
 /// Default overrides location: `<first model dir>/scheduler/observed_profiles.json`.

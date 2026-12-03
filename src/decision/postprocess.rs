@@ -175,7 +175,10 @@ pub fn confidence_from_probs(p: &[f64], option_count: usize) -> f64 {
 /// Softmax over the two-class `act_logits` (act vs escalate).
 pub fn act_probs(act_logits: &[f64]) -> [f64; 2] {
     let p = softmax(act_logits);
-    [p.first().copied().unwrap_or(0.5), p.get(1).copied().unwrap_or(0.5)]
+    [
+        p.first().copied().unwrap_or(0.5),
+        p.get(1).copied().unwrap_or(0.5),
+    ]
 }
 
 /// Numerically stable softmax: subtract the max before exponentiating.
@@ -226,10 +229,7 @@ mod tests {
 
     #[test]
     fn test_clamp_temperature_table_matches_upstream_triple() {
-        assert_eq!(
-            clamp_temperature_table(&[0.1, 10.0, -1.0]),
-            [0.5, 5.0, 0.5]
-        );
+        assert_eq!(clamp_temperature_table(&[0.1, 10.0, -1.0]), [0.5, 5.0, 0.5]);
     }
 
     // ---- bucket ----------------------------------------------------------
@@ -359,7 +359,11 @@ mod tests {
 
     #[test]
     fn test_question_type_parse_roundtrip() {
-        for (s, qt) in [("choice", QuestionType::Choice), ("score", QuestionType::Score), ("noul", QuestionType::Noul)] {
+        for (s, qt) in [
+            ("choice", QuestionType::Choice),
+            ("score", QuestionType::Score),
+            ("noul", QuestionType::Noul),
+        ] {
             assert_eq!(QuestionType::parse(s).unwrap(), qt);
             assert_eq!(qt.as_str(), s);
         }
@@ -406,7 +410,10 @@ mod tests {
     fn test_golden_postprocess_matches_reference() {
         let raw = include_str!("../../tests/fixtures/laya_decision_golden.json");
         let file: GoldenFile = serde_json::from_str(raw).expect("fixture parses");
-        assert!(!file.postprocess.is_empty(), "fixture has no postprocess cases");
+        assert!(
+            !file.postprocess.is_empty(),
+            "fixture has no postprocess cases"
+        );
 
         for case in &file.postprocess {
             let qtype = QuestionType::parse(&case.qtype).unwrap();
@@ -416,19 +423,24 @@ mod tests {
                 case.temperature_raw[2],
             ];
             let temperature = clamp_temperature_table(&raw_t);
-            let by_options =
-                clamp_temperature_by_options(&case.temperature_by_options_raw);
+            let by_options = clamp_temperature_by_options(&case.temperature_by_options_raw);
 
             let scale = temperature_scale(&by_options, &temperature, qtype, case.option_count);
             assert_eq!(
-                scale, case.expected_scale,
+                scale,
+                case.expected_scale,
                 "{}: scale mismatch (bucket {})",
                 case.name,
                 temp_bucket(qtype, case.option_count)
             );
 
             let probs = calibrated_probs(&case.logits, case.option_count, scale);
-            assert_eq!(probs.len(), case.expected_probs.len(), "{}: length", case.name);
+            assert_eq!(
+                probs.len(),
+                case.expected_probs.len(),
+                "{}: length",
+                case.name
+            );
             for (i, (got, want)) in probs.iter().zip(case.expected_probs.iter()).enumerate() {
                 assert!(
                     (got - want).abs() < 1e-9,

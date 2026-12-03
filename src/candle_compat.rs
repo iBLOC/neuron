@@ -79,6 +79,12 @@ impl<B: SimpleBackend> SimpleBackend for NormBiasShim<B> {
 /// Drop-in replacement for `VarBuilder::from_mmaped_safetensors` with the
 /// norm-bias shim applied. Unsafe for the same reason as upstream: the
 /// safety contract of memory-mapped file access.
+///
+/// # Safety
+///
+/// The caller must guarantee that the underlying safetensors files stay
+/// valid (and are not closed/moved) for as long as the returned
+/// [`VarBuilder`] — which holds the memory maps — is alive.
 pub unsafe fn from_mmaped_safetensors<P: AsRef<std::path::Path>>(
     paths: &[P],
     dtype: DType,
@@ -101,11 +107,7 @@ pub fn from_tensors(
     dtype: DType,
     dev: &candle::Device,
 ) -> VarBuilder<'static> {
-    VarBuilder::from_backend(
-        Box::new(NormBiasShim { inner: ts }),
-        dtype,
-        dev.clone(),
-    )
+    VarBuilder::from_backend(Box::new(NormBiasShim { inner: ts }), dtype, dev.clone())
 }
 
 #[cfg(test)]
@@ -152,7 +154,10 @@ mod tests {
         // — that is the entire point of the workaround.
         let dev = candle::Device::Cpu;
         let mut ts = HashMap::new();
-        ts.insert("model.layers.0.input_layernorm.weight".into(), mk(shape(64), &dev));
+        ts.insert(
+            "model.layers.0.input_layernorm.weight".into(),
+            mk(shape(64), &dev),
+        );
         let vb = from_tensors(ts, DType::F32, &dev);
         assert!(vb.contains_tensor("model.layers.0.input_layernorm.weight"));
         // A *Linear*.bias is NOT a norm-bias probe; if the inner

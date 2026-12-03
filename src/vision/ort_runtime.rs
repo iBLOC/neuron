@@ -42,10 +42,10 @@ use std::time::Instant;
 use async_trait::async_trait;
 
 use super::letterbox::letterbox_rgb;
-use super::nms::{nms as nms_impl, Candidate};
+use super::nms::{Candidate, nms as nms_impl};
 use super::{
-    BBox, Classification, Detection, Segmentation, VisionImageSource, VisionRequest,
-    VisionResponse, VisionRuntime, VisionTask,
+    BBox, Classification, Detection, VisionImageSource, VisionRequest, VisionResponse,
+    VisionRuntime, VisionTask,
 };
 use crate::config::DeviceSelection;
 use crate::llm::{ChatResult, ModelInfo, NeuronError};
@@ -74,7 +74,9 @@ pub struct OrtSession {
 
 impl OrtSession {
     pub fn new(runner: impl OrtSessionRunner) -> Self {
-        Self { inner: Box::new(runner) }
+        Self {
+            inner: Box::new(runner),
+        }
     }
 
     pub fn run(
@@ -84,7 +86,8 @@ impl OrtSession {
         input_shape: &[i64],
         output_names: &[String],
     ) -> Result<(Vec<f32>, Vec<i64>), NeuronError> {
-        self.inner.run_inference(input_name, input, input_shape, output_names)
+        self.inner
+            .run_inference(input_name, input, input_shape, output_names)
     }
 }
 
@@ -110,7 +113,6 @@ pub enum OrtOutputLayout {
     /// Florence-2: token-based output. Out of scope for v1.0.
     Florence2,
 }
-
 
 impl OrtOutputLayout {
     pub fn as_str(&self) -> &'static str {
@@ -151,12 +153,24 @@ pub struct OrtModelConfig {
     pub num_queries: u32,
 }
 
-fn default_input_name() -> String { "images".into() }
-fn default_output_names() -> Vec<String> { vec!["output0".into()] }
-fn default_input_shape() -> Vec<i64> { vec![1, 3, 640, 640] }
-fn default_num_classes() -> u32 { 80 }
-fn default_task() -> String { "detect".into() }
-fn default_num_queries() -> u32 { 300 }
+fn default_input_name() -> String {
+    "images".into()
+}
+fn default_output_names() -> Vec<String> {
+    vec!["output0".into()]
+}
+fn default_input_shape() -> Vec<i64> {
+    vec![1, 3, 640, 640]
+}
+fn default_num_classes() -> u32 {
+    80
+}
+fn default_task() -> String {
+    "detect".into()
+}
+fn default_num_queries() -> u32 {
+    300
+}
 
 impl Default for OrtModelConfig {
     fn default() -> Self {
@@ -224,9 +238,8 @@ impl OrtVisionRuntime {
             let bytes = std::fs::read(&config_path).map_err(|e| {
                 NeuronError::invalid_input(format!("failed to read config.json: {e}"))
             })?;
-            serde_json::from_slice::<OrtModelConfig>(&bytes).map_err(|e| {
-                NeuronError::invalid_input(format!("invalid config.json: {e}"))
-            })?
+            serde_json::from_slice::<OrtModelConfig>(&bytes)
+                .map_err(|e| NeuronError::invalid_input(format!("invalid config.json: {e}")))?
         } else {
             OrtModelConfig::default()
         };
@@ -261,7 +274,7 @@ impl OrtVisionRuntime {
         chw
     }
 
-/// Run the ONNX session and return the first output tensor as a Vec<f32>.
+    /// Run the ONNX session and return the first output tensor as a Vec<f32>.
     ///
     /// The session is owned by `run_session` (the plug-in executor).
     /// YOLOv8-ONNX output 0 has shape `[1, 84, 8400]` for COCO (4 bbox
@@ -270,7 +283,9 @@ impl OrtVisionRuntime {
     fn run_inference(&self, _input_tensor: &[f32]) -> Result<(Vec<f32>, Vec<i64>), NeuronError> {
         let mut session_guard = self.session.lock().unwrap();
         let session = session_guard.as_mut().ok_or_else(|| {
-            NeuronError::not_initialized("ONNX session not loaded; call try_load() first".to_string())
+            NeuronError::not_initialized(
+                "ONNX session not loaded; call try_load() first".to_string(),
+            )
         })?;
 
         let config = self.config.lock().unwrap().clone();
@@ -279,10 +294,16 @@ impl OrtVisionRuntime {
         let input_name = config.input_name.clone();
         let output_names = config.output_names.clone();
 
-        run_session(session, &input_name, _input_tensor, &input_shape, &output_names)
-}
+        run_session(
+            session,
+            &input_name,
+            _input_tensor,
+            &input_shape,
+            &output_names,
+        )
+    }
 
-/// Postprocess YOLOv8-ONNX output (`[1, 84, 8400]`) into detection list.
+    /// Postprocess YOLOv8-ONNX output (`[1, 84, 8400]`) into detection list.
     ///
     /// YOLOv8 output layout per anchor (column 0..=4 = bbox, 4..=84 = class scores):
     /// - `[0]` cx
@@ -332,25 +353,34 @@ impl OrtVisionRuntime {
                 bbox: BBox {
                     x: cx - w / 2.0,
                     y: cy - h / 2.0,
-                    w, h,
+                    w,
+                    h,
                 },
             });
         }
 
         // NMS
         let kept = nms_impl(&candidates, iou_thresh);
-        let mut result: Vec<Detection> = kept.into_iter().take(max_dets).map(|i| {
-            let c = &candidates[i];
-            Detection {
-                class_id: c.class_id,
-                class_name: super::coco_classes::class_name(c.class_id),
-                confidence: c.score,
-                bbox: c.bbox,
-                lora_id: None,
-            }
-        }).collect();
+        let mut result: Vec<Detection> = kept
+            .into_iter()
+            .take(max_dets)
+            .map(|i| {
+                let c = &candidates[i];
+                Detection {
+                    class_id: c.class_id,
+                    class_name: super::coco_classes::class_name(c.class_id),
+                    confidence: c.score,
+                    bbox: c.bbox,
+                    lora_id: None,
+                }
+            })
+            .collect();
         // Sort by score descending
-        result.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap_or(std::cmp::Ordering::Equal));
+        result.sort_by(|a, b| {
+            b.confidence
+                .partial_cmp(&a.confidence)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         result
     }
 
@@ -388,8 +418,8 @@ impl OrtVisionRuntime {
 
         // Scale factor from original image to input coords (matches letterbox_rgb).
         // Then un-letterbox: convert from input_size coords back to original image coords.
-        let scale_to_input = (input_size as f32 / image_size.0 as f32)
-            .min(input_size as f32 / image_size.1 as f32);
+        let scale_to_input =
+            (input_size as f32 / image_size.0 as f32).min(input_size as f32 / image_size.1 as f32);
         let new_w_f = image_size.0 as f32 * scale_to_input;
         let new_h_f = image_size.1 as f32 * scale_to_input;
         let pad_x = (input_size as f32 - new_w_f) / 2.0;
@@ -441,7 +471,11 @@ impl OrtVisionRuntime {
         }
 
         // Sort by confidence descending
-        result.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap_or(std::cmp::Ordering::Equal));
+        result.sort_by(|a, b| {
+            b.confidence
+                .partial_cmp(&a.confidence)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         result.truncate(max_dets);
         result
     }
@@ -467,13 +501,24 @@ impl OrtVisionRuntime {
     ) -> Result<Vec<Detection>, NeuronError> {
         match config.output_layout {
             OrtOutputLayout::Yolov8 => Ok(self.decode_yolov8_output(
-                output, shape, conf_thresh, iou_thresh, max_dets, config.num_classes,
+                output,
+                shape,
+                conf_thresh,
+                iou_thresh,
+                max_dets,
+                config.num_classes,
             )),
             OrtOutputLayout::Detr => {
                 // DETR/RF-DETR/RT-DETR: no NMS needed, just confidence threshold.
                 let _ = iou_thresh; // unused for query-based outputs
                 Ok(self.decode_rfdetr_output(
-                    output, shape, conf_thresh, max_dets, config.num_classes, image_size, input_size,
+                    output,
+                    shape,
+                    conf_thresh,
+                    max_dets,
+                    config.num_classes,
+                    image_size,
+                    input_size,
                 ))
             }
             OrtOutputLayout::Florence2 => Err(NeuronError::not_implemented(
@@ -556,16 +601,20 @@ impl VisionRuntime for OrtVisionRuntime {
                     use base64::Engine as _;
                     let bytes = base64::engine::general_purpose::STANDARD
                         .decode(parts[1])
-                        .map_err(|e| NeuronError::invalid_input(format!("invalid data URL: {e}")))?;
+                        .map_err(|e| {
+                            NeuronError::invalid_input(format!("invalid data URL: {e}"))
+                        })?;
                     (bytes, "data_url".into())
                 } else {
                     let client = reqwest::Client::new();
-                    let resp = client.get(url).send().await.map_err(|e| {
-                        NeuronError::invalid_input(format!("download failed: {e}"))
-                    })?;
-                    let bytes = resp.bytes().await.map_err(|e| {
-                        NeuronError::invalid_input(format!("read failed: {e}"))
-                    })?;
+                    let resp =
+                        client.get(url).send().await.map_err(|e| {
+                            NeuronError::invalid_input(format!("download failed: {e}"))
+                        })?;
+                    let bytes = resp
+                        .bytes()
+                        .await
+                        .map_err(|e| NeuronError::invalid_input(format!("read failed: {e}")))?;
                     (bytes.to_vec(), "remote".into())
                 }
             }
@@ -577,9 +626,8 @@ impl VisionRuntime for OrtVisionRuntime {
         };
 
         // 2. Decode to RGB u8
-        let img = image::load_from_memory(&image_bytes).map_err(|e| {
-            NeuronError::invalid_input(format!("decode failed: {e}"))
-        })?;
+        let img = image::load_from_memory(&image_bytes)
+            .map_err(|e| NeuronError::invalid_input(format!("decode failed: {e}")))?;
         let rgb = img.to_rgb8();
         let (src_w, src_h) = rgb.dimensions();
 
@@ -603,11 +651,22 @@ impl VisionRuntime for OrtVisionRuntime {
             VisionTask::Detect => {
                 let detections = match config.as_ref() {
                     Some(cfg) => self.decode_detection_output(
-                        &output, &shape, cfg, conf_thresh, iou_thresh, max_dets,
-                        (src_w, src_h), INPUT_SIZE,
+                        &output,
+                        &shape,
+                        cfg,
+                        conf_thresh,
+                        iou_thresh,
+                        max_dets,
+                        (src_w, src_h),
+                        INPUT_SIZE,
                     )?,
                     None => self.decode_yolov8_output(
-                        &output, &shape, conf_thresh, iou_thresh, max_dets, num_classes,
+                        &output,
+                        &shape,
+                        conf_thresh,
+                        iou_thresh,
+                        max_dets,
+                        num_classes,
                     ),
                 };
                 Ok(VisionResponse::Detect {
@@ -621,11 +680,15 @@ impl VisionRuntime for OrtVisionRuntime {
                 // YOLOv8-cls ONNX output: [1, num_classes] logits.
                 let top_k = req.max_detections.unwrap_or(5) as usize;
                 let n = output.len().min(num_classes as usize);
-                let mut indexed: Vec<(usize, f32)> = output.iter().take(n).enumerate()
+                let mut indexed: Vec<(usize, f32)> = output
+                    .iter()
+                    .take(n)
+                    .enumerate()
                     .map(|(i, &v)| (i, v))
                     .collect();
                 indexed.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-                let top: Vec<Classification> = indexed.into_iter()
+                let top: Vec<Classification> = indexed
+                    .into_iter()
                     .take(top_k)
                     .map(|(class_id, confidence)| Classification {
                         class_id: class_id as u32,
@@ -747,7 +810,7 @@ mod tests {
         // Anchor 0: class 0 (person) with score 0.9
         output[0] = 100.0; // cx
         output[1] = 100.0; // cy
-        output[2] = 50.0;  // w
+        output[2] = 50.0; // w
         output[3] = 100.0; // h
         output[(4 + 0) * num_anchors + 0] = 0.9; // class 0 score
         // Anchor 1: class 15 (cat) with score 0.5
@@ -816,9 +879,9 @@ mod tests {
         let base = q * row_size;
         output[base + 0] = 100.0; // cx
         output[base + 1] = 200.0; // cy
-        output[base + 2] = 80.0;  // w
+        output[base + 2] = 80.0; // w
         output[base + 3] = 120.0; // h
-        output[base + 4] = 0.95;  // person class score (already sigmoid'd)
+        output[base + 4] = 0.95; // person class score (already sigmoid'd)
 
         // Query 1: car with medium confidence
         let q = 1;
@@ -838,9 +901,7 @@ mod tests {
 
         let shape = vec![1i64, num_queries as i64, row_size as i64];
         // Image 640×640 with no padding (scale=1, pad=0)
-        let dets = rt.decode_rfdetr_output(
-            &output, &shape, 0.5, 10, num_classes, (640, 640), 640,
-        );
+        let dets = rt.decode_rfdetr_output(&output, &shape, 0.5, 10, num_classes, (640, 640), 640);
         assert_eq!(dets.len(), 2, "expected 2 detections above 0.5");
         assert_eq!(dets[0].class_id, 0);
         assert_eq!(dets[0].class_name, "person");
@@ -873,23 +934,34 @@ mod tests {
         output[0] = 320.0; // cx (in 640-coord)
         output[1] = 180.0; // cy (in 640-coord)
         output[2] = 100.0; // w
-        output[3] = 50.0;  // h
-        output[4] = 0.9;   // person class score
+        output[3] = 50.0; // h
+        output[4] = 0.9; // person class score
 
         let shape = vec![1i64, 1, row_size as i64];
-        let dets = rt.decode_rfdetr_output(
-            &output, &shape, 0.5, 10, num_classes, (1920, 1080), 640,
-        );
+        let dets =
+            rt.decode_rfdetr_output(&output, &shape, 0.5, 10, num_classes, (1920, 1080), 640);
         assert_eq!(dets.len(), 1);
         // Allow small floating-point error
-        assert!((dets[0].bbox.x - (960.0 - 150.0)).abs() < 1.0,
-                "got x={}", dets[0].bbox.x);
-        assert!((dets[0].bbox.y - (120.0 - 75.0)).abs() < 1.0,
-                "got y={}", dets[0].bbox.y);
-        assert!((dets[0].bbox.w - 300.0).abs() < 1.0,
-                "got w={}", dets[0].bbox.w);
-        assert!((dets[0].bbox.h - 150.0).abs() < 1.0,
-                "got h={}", dets[0].bbox.h);
+        assert!(
+            (dets[0].bbox.x - (960.0 - 150.0)).abs() < 1.0,
+            "got x={}",
+            dets[0].bbox.x
+        );
+        assert!(
+            (dets[0].bbox.y - (120.0 - 75.0)).abs() < 1.0,
+            "got y={}",
+            dets[0].bbox.y
+        );
+        assert!(
+            (dets[0].bbox.w - 300.0).abs() < 1.0,
+            "got w={}",
+            dets[0].bbox.w
+        );
+        assert!(
+            (dets[0].bbox.h - 150.0).abs() < 1.0,
+            "got h={}",
+            dets[0].bbox.h
+        );
     }
 
     #[test]

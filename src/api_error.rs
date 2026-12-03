@@ -33,10 +33,7 @@ pub enum ApiError {
     },
 
     #[error("model '{model}' does not support feature '{feature}'")]
-    UnsupportedFeature {
-        feature: String,
-        model: String,
-    },
+    UnsupportedFeature { feature: String, model: String },
 
     #[error("capability '{0}' not yet implemented (planned for future phase)")]
     UnsupportedCapability(String),
@@ -136,9 +133,8 @@ impl axum::response::IntoResponse for ApiError {
                 "message": self.to_string(),
             }
         });
-        let status =
-            axum::http::StatusCode::from_u16(self.http_status())
-                .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        let status = axum::http::StatusCode::from_u16(self.http_status())
+            .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
         (status, Json(body)).into_response()
     }
 }
@@ -174,6 +170,9 @@ mod tests {
         assert_eq!(e.http_status(), 404);
         let msg = e.to_string();
         assert!(msg.contains("qwen3-0.6b"), "msg must name the model: {msg}");
-        assert!(msg.contains("内存装不下"), "msg must carry the real reason: {msg}");
+        assert!(
+            msg.contains("内存装不下"),
+            "msg must carry the real reason: {msg}"
+        );
     }
 }

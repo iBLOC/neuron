@@ -11,13 +11,13 @@ use crate::api_error::ApiResult;
 use crate::canonical::{CanonicalRequest, CanonicalResponse, CanonicalStreamEvent};
 use crate::capabilities::AdapterCapabilities;
 
-pub mod registry;
-pub mod openai_chat;
 pub mod anthropic_messages;
+pub mod openai_chat;
+pub mod registry;
 
-pub use registry::AdapterRegistry;
-pub use openai_chat::OpenAiChatAdapter;
 pub use anthropic_messages::AnthropicMessagesAdapter;
+pub use openai_chat::OpenAiChatAdapter;
+pub use registry::AdapterRegistry;
 
 #[async_trait]
 pub trait ApiAdapter: Send + Sync {

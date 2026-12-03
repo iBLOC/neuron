@@ -34,7 +34,7 @@
 //!
 //! Set `NEURON_PORT=0` (default) to bind to a random free port.
 
-use neuron_lib::{run_embedded, NeuronConfig, NeuronEmbedConfig};
+use neuron_lib::{NeuronConfig, NeuronEmbedConfig, run_embedded};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // We deliberately do NOT use `#[tokio::main]` here. `run_embedded`
@@ -126,12 +126,7 @@ async fn llm_smoke(port: u16) -> Result<bool, Box<dyn std::error::Error>> {
     // ---- 1. health probe ----
     let client = reqwest::Client::new();
     let health_url = format!("http://127.0.0.1:{port}/health");
-    let health: serde_json::Value = client
-        .get(&health_url)
-        .send()
-        .await?
-        .json()
-        .await?;
+    let health: serde_json::Value = client.get(&health_url).send().await?.json().await?;
     eprintln!("[smoke:minicpm5-2b] /health = {health}");
 
     // ---- 2. minimal chat completion ----

@@ -31,7 +31,7 @@
 //!
 //! Everything else goes to stderr, so that line stays parseable.
 
-use neuron_lib::{run_embedded, NeuronConfig, NeuronEmbedConfig};
+use neuron_lib::{NeuronConfig, NeuronEmbedConfig, run_embedded};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

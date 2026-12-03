@@ -22,7 +22,7 @@
 //! point `NEURON_DECISION_SMOKE_MAX_LEN` / `NEURON_DECISION_SMOKE_HEAD_MAX_LEN`
 //! at a larger graph's extents when running against one.
 
-use neuron_lib::{run_embedded, NeuronConfig, NeuronEmbedConfig};
+use neuron_lib::{NeuronConfig, NeuronEmbedConfig, run_embedded};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -153,7 +153,10 @@ async fn decision_smoke(port: u16) -> Result<bool, Box<dyn std::error::Error>> {
     // ---- 3. one question of each type ----
     let choice = ask(&client, &url, vec![question("choice", 3)]).await?;
     check_result(&choice["data"][0], 3, "choice")?;
-    eprintln!("[smoke:decision]   choice: {}", describe(&choice["data"][0]));
+    eprintln!(
+        "[smoke:decision]   choice: {}",
+        describe(&choice["data"][0])
+    );
 
     let score = ask(&client, &url, vec![question("score", 4)]).await?;
     check_result(&score["data"][0], 4, "score")?;
@@ -175,7 +178,11 @@ async fn decision_smoke(port: u16) -> Result<bool, Box<dyn std::error::Error>> {
     let batched = ask(
         &client,
         &url,
-        vec![question("choice", 3), question("score", 4), question("noul", 2)],
+        vec![
+            question("choice", 3),
+            question("score", 4),
+            question("noul", 2),
+        ],
     )
     .await?;
     let rows = batched["data"].as_array().expect("data is an array");
@@ -279,7 +286,9 @@ fn check_result(
     option_count: usize,
     qtype: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let probs = r["probabilities"].as_array().expect("probabilities is an array");
+    let probs = r["probabilities"]
+        .as_array()
+        .expect("probabilities is an array");
     assert_eq!(probs.len(), option_count, "one probability per option");
     let mut sum = 0.0f64;
     for p in probs {
@@ -287,20 +296,37 @@ fn check_result(
         assert!((0.0..=1.0).contains(&v), "probability {v} out of [0, 1]");
         sum += v;
     }
-    assert!((sum - 1.0).abs() < 1e-6, "probabilities sum to {sum}, not 1");
+    assert!(
+        (sum - 1.0).abs() < 1e-6,
+        "probabilities sum to {sum}, not 1"
+    );
 
     let chosen = r["chosen_index"].as_u64().expect("chosen_index") as usize;
-    assert!(chosen < option_count, "chosen_index {chosen} >= {option_count}");
+    assert!(
+        chosen < option_count,
+        "chosen_index {chosen} >= {option_count}"
+    );
     let best = probs
         .iter()
         .enumerate()
-        .max_by(|a, b| a.1.as_f64().unwrap().partial_cmp(&b.1.as_f64().unwrap()).unwrap())
+        .max_by(|a, b| {
+            a.1.as_f64()
+                .unwrap()
+                .partial_cmp(&b.1.as_f64().unwrap())
+                .unwrap()
+        })
         .unwrap()
         .0;
-    assert_eq!(chosen, best, "chosen_index is not the argmax of probabilities");
+    assert_eq!(
+        chosen, best,
+        "chosen_index is not the argmax of probabilities"
+    );
 
     let confidence = r["confidence"].as_f64().expect("confidence");
-    assert!((0.0..=1.0).contains(&confidence), "confidence {confidence} out of [0, 1]");
+    assert!(
+        (0.0..=1.0).contains(&confidence),
+        "confidence {confidence} out of [0, 1]"
+    );
 
     // The temperature table is clamped to this range by the runtime.
     let temp = r["temperature_scale"].as_f64().expect("temperature_scale");
@@ -318,13 +344,23 @@ fn check_result(
     if let Some(act) = r["act"].as_object() {
         let a = act["act"].as_f64().expect("act.act");
         let e = act["escalate"].as_f64().expect("act.escalate");
-        assert!((0.0..=1.0).contains(&a) && (0.0..=1.0).contains(&e), "act probs out of range");
-        assert!((a + e - 1.0).abs() < 1e-6, "act probabilities sum to {}", a + e);
+        assert!(
+            (0.0..=1.0).contains(&a) && (0.0..=1.0).contains(&e),
+            "act probs out of range"
+        );
+        assert!(
+            (a + e - 1.0).abs() < 1e-6,
+            "act probabilities sum to {}",
+            a + e
+        );
     }
 
     match qtype {
         "choice" => assert!(r["chosen"].as_str().is_some(), "choice carries a label"),
-        "score" => assert!(r["score"].as_f64().is_some(), "score carries an expected level"),
+        "score" => assert!(
+            r["score"].as_f64().is_some(),
+            "score carries an expected level"
+        ),
         "noul" => assert!(r["noul"].as_f64().is_some(), "noul carries P(true)"),
         _ => {}
     }
@@ -338,7 +374,8 @@ fn describe(r: &serde_json::Value) -> String {
         r["confidence"].as_f64().unwrap_or(f64::NAN),
         r["act"]["act"].as_f64().unwrap_or(f64::NAN),
         r["act"]["escalate"].as_f64().unwrap_or(f64::NAN),
-        r["probabilities"].as_array().map(|v| v.iter()
+        r["probabilities"].as_array().map(|v| v
+            .iter()
             .map(|p| p.as_f64().unwrap_or(f64::NAN))
             .collect::<Vec<_>>())
     )

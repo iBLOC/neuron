@@ -17,11 +17,14 @@
 //! cargo test --lib egemma2_parity -- --ignored --nocapture
 //! ```
 
+#[cfg(test)]
 use std::path::{Path, PathBuf};
 
-use candle::{DType, Device, Tensor, D};
+#[cfg(test)]
+use candle::Tensor;
 
 /// Where the checked-in fixture lives.
+#[cfg(test)]
 fn fixture_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
@@ -33,6 +36,7 @@ fn fixture_path(name: &str) -> PathBuf {
 
 /// Max absolute difference and the reference magnitude, for the
 /// relative-error report (same metric as the MOSS parity tests).
+#[cfg(test)]
 fn max_diff(a: &Tensor, b: &Tensor) -> (f64, f64) {
     let av = a.flatten_all().unwrap().to_vec1::<f32>().unwrap();
     let bv = b.flatten_all().unwrap().to_vec1::<f32>().unwrap();
@@ -55,6 +59,7 @@ fn max_diff(a: &Tensor, b: &Tensor) -> (f64, f64) {
 /// Locate the checkpoint: `NEURON_EMBEDDING_MODEL_PATH`, else the
 /// default `gemma2/embeddinggemma-2` subtree (same rule as the
 /// runtime).
+#[cfg(test)]
 fn checkpoint_dir() -> Option<PathBuf> {
     if let Ok(p) = crate::config::env_var_result("EMBEDDING_MODEL_PATH") {
         let path = PathBuf::from(p);
@@ -119,7 +124,8 @@ mod tests {
         // Port: real checkpoint config + weights, fp32 CPU.
         let raw = std::fs::read(model_dir.join("config.json")).expect("read config.json");
         let json: serde_json::Value = serde_json::from_slice(&raw).expect("parse config.json");
-        let cfg: TextConfig = serde_json::from_value(json["text_config"].clone()).expect("parse text_config");
+        let cfg: TextConfig =
+            serde_json::from_value(json["text_config"].clone()).expect("parse text_config");
         let vb = unsafe {
             crate::candle_compat::from_mmaped_safetensors(
                 &[model_dir.join("model.safetensors")],

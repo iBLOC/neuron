@@ -35,20 +35,26 @@
 //! ```
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
 
 use candle::{DType, Device, Shape, Tensor};
 use candle_nn::var_builder::SimpleBackend;
 use candle_nn::{Init, VarBuilder};
 
 /// The upstream repo (embedded in URLs; the test treats it as a slug).
+#[cfg(test)]
 const REPO: &str = "google/embeddinggemma-2";
+
+/// One recorded `(path, shape)` request against a [`NameRecorder`].
+type RecordedEntry = (String, Vec<usize>);
+
+/// Recorder state: every `(path, shape)` the target backend asked for.
+type RecordedEntries = std::sync::Arc<std::sync::Mutex<Vec<RecordedEntry>>>;
 
 /// A `SimpleBackend` that records every requested path (and the shape
 /// it was requested with) and answers with a one-element zero tensor.
 #[derive(Clone, Default)]
 pub struct NameRecorder {
-    seen: Arc<Mutex<Vec<(String, Vec<usize>)>>>,
+    seen: RecordedEntries,
 }
 
 impl NameRecorder {
@@ -81,12 +87,7 @@ impl SimpleBackend for NameRecorder {
         Tensor::zeros(1, dtype, dev)
     }
 
-    fn get_unchecked(
-        &self,
-        name: &str,
-        _dtype: DType,
-        _dev: &Device,
-    ) -> candle::Result<Tensor> {
+    fn get_unchecked(&self, name: &str, _dtype: DType, _dev: &Device) -> candle::Result<Tensor> {
         self.seen
             .lock()
             .unwrap()
@@ -113,6 +114,7 @@ pub fn record_requested_paths(cfg: &super::config::TextConfig) -> Vec<(String, V
 }
 
 /// Fetch a byte range of a URL (https only, up to 3 redirects).
+#[cfg(test)]
 async fn fetch_bytes_range(url: &str, start: u64, end: u64) -> Result<Vec<u8>, String> {
     let parsed = reqwest::Url::parse(url).map_err(|e| format!("bad url {url}: {e}"))?;
     if parsed.scheme() != "https" {
@@ -140,6 +142,7 @@ async fn fetch_bytes_range(url: &str, start: u64, end: u64) -> Result<Vec<u8>, S
 
 /// Parse a safetensors JSON header: `{name: {"dtype":..,"shape":[..]}}`
 /// (with the 8-byte little-endian length prefix in front).
+#[cfg(test)]
 fn parse_safetensors_header(head: &[u8]) -> Result<BTreeMap<String, Vec<usize>>, String> {
     if head.len() < 8 {
         return Err("short read for the safetensors header".to_string());
@@ -172,8 +175,9 @@ fn parse_safetensors_header(head: &[u8]) -> Result<BTreeMap<String, Vec<usize>>,
 
 /// The upstream `(name → shape)` map, and the text_config parsed from
 /// the live `config.json`.
-async fn upstream_state() -> Result<(BTreeMap<String, Vec<usize>>, super::config::TextConfig), String>
-{
+#[cfg(test)]
+async fn upstream_state()
+-> Result<(BTreeMap<String, Vec<usize>>, super::config::TextConfig), String> {
     let base = format!("https://huggingface.co/{REPO}/resolve/main");
 
     // config.json — parse text_config so the recorder builds the tower
@@ -185,8 +189,8 @@ async fn upstream_state() -> Result<(BTreeMap<String, Vec<usize>>, super::config
         .get("text_config")
         .cloned()
         .ok_or("config.json has no text_config")?;
-    let cfg: super::config::TextConfig = serde_json::from_value(text_config)
-        .map_err(|e| format!("parse text_config: {e}"))?;
+    let cfg: super::config::TextConfig =
+        serde_json::from_value(text_config).map_err(|e| format!("parse text_config: {e}"))?;
 
     // safetensors header — first 8 bytes give the JSON length.
     let weights = format!("{base}/model.safetensors");
@@ -214,19 +218,16 @@ pub fn diff_paths(
     for (name, shape) in requested {
         match upstream.get(name) {
             None => problems.push(format!("missing upstream: {name}")),
-            Some(up) if up != shape => {
-                problems.push(format!("shape mismatch: {name} wants {shape:?}, upstream {up:?}"))
-            }
+            Some(up) if up != shape => problems.push(format!(
+                "shape mismatch: {name} wants {shape:?}, upstream {up:?}"
+            )),
             Some(_) => {}
         }
     }
 
     // Every `language_model.*` tensor must be requested (text-only
     // inference reads the complete text sub-model).
-    let requested_full: BTreeSet<&str> = requested
-        .iter()
-        .map(|(n, _)| n.as_str())
-        .collect();
+    let requested_full: BTreeSet<&str> = requested.iter().map(|(n, _)| n.as_str()).collect();
     for name in upstream.keys() {
         if name.starts_with("language_model.") && !requested_full.contains(name.as_str()) {
             problems.push(format!("unused upstream tensor: {name}"));
@@ -265,7 +266,10 @@ mod tests {
             Ok(()) => println!(
                 "egemma2 weight paths OK: {} requested, {} language_model.* upstream tensors, all matched",
                 requested.len(),
-                upstream.keys().filter(|k| k.starts_with("language_model.")).count()
+                upstream
+                    .keys()
+                    .filter(|k| k.starts_with("language_model."))
+                    .count()
             ),
             Err(e) => panic!("{e}"),
         }
@@ -292,7 +296,10 @@ mod tests {
     fn test_diff_flags_unused_language_model_tensor() {
         let mut upstream = BTreeMap::new();
         upstream.insert("language_model.norm.weight".to_string(), vec![8usize]);
-        upstream.insert("language_model.sneaky_extra.weight".to_string(), vec![8usize]);
+        upstream.insert(
+            "language_model.sneaky_extra.weight".to_string(),
+            vec![8usize],
+        );
         // Recorded paths carry the language_model. prefix.
         let requested = vec![("language_model.norm.weight".to_string(), vec![8usize])];
         let err = diff_paths(&requested, &upstream).unwrap_err();

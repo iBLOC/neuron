@@ -36,7 +36,7 @@
 
 use candle::{DType, Device, Result, Tensor};
 use candle_nn::Module;
-use candle_nn::{linear, Linear, RmsNorm, VarBuilder};
+use candle_nn::{Linear, RmsNorm, VarBuilder, linear};
 
 use super::config::T5BlockConfig;
 use super::embeddings::T5Embeddings;
@@ -138,11 +138,7 @@ impl T5CrossBlock {
     /// Standard T5 self-attention with optional mask. The mask
     /// shape follows the convention in `T5Block` (broadcastable
     /// to `[batch, num_heads, seq, seq]`).
-    fn self_attention(
-        &self,
-        x_norm: &Tensor,
-        mask: Option<&Tensor>,
-    ) -> Result<Tensor> {
+    fn self_attention(&self, x_norm: &Tensor, mask: Option<&Tensor>) -> Result<Tensor> {
         let (batch, seq_len, _d) = x_norm.dims3()?;
         let q = self.self_q.forward(x_norm)?;
         let k = self.self_k.forward(x_norm)?;
@@ -154,14 +150,8 @@ impl T5CrossBlock {
         let v = split_heads_static(&v, self.cfg.num_heads, head_dim)?;
 
         let k_t = k.transpose(2, 3)?.contiguous()?;
-        let scale = Tensor::full(
-            (head_dim as f32).sqrt(),
-            (1, 1, 1, 1),
-            x_norm.device(),
-        )?;
-        let mut scores = q
-            .matmul(&k_t)?
-            .broadcast_mul(&scale)?;
+        let scale = Tensor::full((head_dim as f32).sqrt(), (1, 1, 1, 1), x_norm.device())?;
+        let mut scores = q.matmul(&k_t)?.broadcast_mul(&scale)?;
         if let Some(m) = mask {
             scores = scores.broadcast_add(m)?;
         }
@@ -193,14 +183,8 @@ impl T5CrossBlock {
         let v = split_heads_static(&v, self.cfg.num_heads, head_dim)?;
 
         let k_t = k.transpose(2, 3)?.contiguous()?;
-        let scale = Tensor::full(
-            (head_dim as f32).sqrt(),
-            (1, 1, 1, 1),
-            decoder.device(),
-        )?;
-        let mut scores = q
-            .matmul(&k_t)?
-            .broadcast_mul(&scale)?;
+        let scale = Tensor::full((head_dim as f32).sqrt(), (1, 1, 1, 1), decoder.device())?;
+        let mut scores = q.matmul(&k_t)?.broadcast_mul(&scale)?;
         if let Some(m) = mask {
             scores = scores.broadcast_add(m)?;
         }
@@ -216,11 +200,7 @@ impl T5CrossBlock {
 /// Re-exported helper. Same logic as `T5Block::split_heads` but
 /// takes explicit args so the decoder block can call it
 /// without holding a `&T5Block`.
-fn split_heads_static(
-    x: &Tensor,
-    num_heads: usize,
-    head_dim: usize,
-) -> Result<Tensor> {
+fn split_heads_static(x: &Tensor, num_heads: usize, head_dim: usize) -> Result<Tensor> {
     let (batch, seq, _d) = x.dims3()?;
     x.reshape((batch, seq, num_heads, head_dim))?
         .transpose(1, 2)?
@@ -361,7 +341,8 @@ impl T5EncoderDecoder {
         decoder_token_ids: &Tensor,
     ) -> Result<T5BlockOutput> {
         let enc_out = self.encoder.forward(encoder_token_ids)?;
-        self.decoder.forward(decoder_token_ids, &enc_out.hidden_states)
+        self.decoder
+            .forward(decoder_token_ids, &enc_out.hidden_states)
     }
 }
 

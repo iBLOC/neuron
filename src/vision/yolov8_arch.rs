@@ -28,7 +28,7 @@
 #[cfg(feature = "candle")]
 use candle::{DType, Device, IndexOp, Result, Tensor};
 #[cfg(feature = "candle")]
-use candle_nn::{batch_norm, conv2d, BatchNorm, Conv2d, Module, ModuleT, VarBuilder, VarMap};
+use candle_nn::{BatchNorm, Conv2d, Module, ModuleT, VarBuilder, VarMap, batch_norm, conv2d};
 
 #[cfg(feature = "candle")]
 struct ConvBnSilu {
@@ -86,8 +86,16 @@ impl Bottleneck {
 
     fn forward(&self, x: &Tensor) -> Result<Tensor> {
         let y = self.cv1.forward(x)?;
-        let y = if let Some(cv2) = &self.cv2 { cv2.forward(&y)? } else { y };
-        if self.cv2.is_some() { x.broadcast_add(&y) } else { Ok(y) }
+        let y = if let Some(cv2) = &self.cv2 {
+            cv2.forward(&y)?
+        } else {
+            y
+        };
+        if self.cv2.is_some() {
+            x.broadcast_add(&y)
+        } else {
+            Ok(y)
+        }
     }
 }
 
@@ -100,9 +108,18 @@ impl C2f {
         let cv2 = ConvBnSilu::new(&vb.pp("cv2"), (n + 1) * hidden, out_c, 1, 1)?;
         let mut bottleneck = Vec::with_capacity(n);
         for i in 0..n {
-            bottleneck.push(Bottleneck::new(&vb.pp(format!("b{i}")), hidden, hidden, shortcut)?);
+            bottleneck.push(Bottleneck::new(
+                &vb.pp(format!("b{i}")),
+                hidden,
+                hidden,
+                shortcut,
+            )?);
         }
-        Ok(Self { cv1, cv2, bottleneck })
+        Ok(Self {
+            cv1,
+            cv2,
+            bottleneck,
+        })
     }
 
     fn forward(&self, x: &Tensor) -> Result<Tensor> {
@@ -170,7 +187,17 @@ impl Backbone {
         let down4 = ConvBnSilu::new(&vb.pp("down4"), 512, 512, 3, 2)?;
         let stage4 = ConvBnSilu::new(&vb.pp("stage4"), 512, 1024, 3, 2)?;
         let sppf = SPPF::new(&vb.pp("sppf"), 1024, 1024, 5)?;
-        Ok(Self { stem, stage1, down2, stage2, down3, stage3, down4, stage4, sppf })
+        Ok(Self {
+            stem,
+            stage1,
+            down2,
+            stage2,
+            down3,
+            stage3,
+            down4,
+            stage4,
+            sppf,
+        })
     }
 
     fn forward(&self, x: &Tensor) -> Result<(Tensor, Tensor, Tensor)> {
@@ -192,19 +219,19 @@ struct Neck;
 
 #[cfg(feature = "candle")]
 impl Neck {
-    fn new() -> Result<Self> { Ok(Self) }
-    fn forward(
-        &self, p3: &Tensor, p4: &Tensor, p5: &Tensor,
-    ) -> Result<(Tensor, Tensor, Tensor)> {
+    fn new() -> Result<Self> {
+        Ok(Self)
+    }
+    fn forward(&self, p3: &Tensor, p4: &Tensor, p5: &Tensor) -> Result<(Tensor, Tensor, Tensor)> {
         Ok((p3.clone(), p4.clone(), p5.clone()))
     }
 }
 
 #[cfg(feature = "candle")]
 struct HeadBranch {
-    cv2: ConvBnSilu,   // 3x3 conv
-    cv3_cls: Conv2d,   // 1x1 conv -> num_classes
-    cv3_reg: Conv2d,   // 1x1 conv -> 4*16 (DFL)
+    cv2: ConvBnSilu, // 3x3 conv
+    cv3_cls: Conv2d, // 1x1 conv -> num_classes
+    cv3_reg: Conv2d, // 1x1 conv -> 4*16 (DFL)
 }
 
 #[cfg(feature = "candle")]
@@ -221,7 +248,11 @@ impl HeadBranch {
         };
         let cv3_cls = conv2d(in_c, num_classes as usize, 1, cv3_cfg, vb.pp("cv3_cls"))?;
         let cv3_reg = conv2d(in_c, 4 * 16, 1, cv3_cfg, vb.pp("cv3_reg"))?;
-        Ok(Self { cv2, cv3_cls, cv3_reg })
+        Ok(Self {
+            cv2,
+            cv3_cls,
+            cv3_reg,
+        })
     }
 
     /// Forward returns (cls_logits [1, nc, H, W], reg_dist [1, 64, H, W])
@@ -273,15 +304,18 @@ pub struct Yolov8Forward {
     /// dead-code warning while keeping the field shape stable for
     /// downstream consumers that may construct `Yolov8Forward` via
     /// `new(device, num_classes)` and inspect it.
-    #[allow(dead_code)] pub(crate) device: Device,
-    #[allow(dead_code)] pub(crate) num_classes: u32,
+    #[allow(dead_code)]
+    pub(crate) device: Device,
+    #[allow(dead_code)]
+    pub(crate) num_classes: u32,
     /// Owns the variables for the architecture. Stored separately so the
     /// same `Yolov8Forward` can be reused across requests after weight
     /// loading (e.g. via `load_weights`).
     varmap: VarMap,
     backbone: Backbone,
     neck: Neck,
-    #[allow(dead_code)] head: DetectionHead,
+    #[allow(dead_code)]
+    head: DetectionHead,
 }
 
 #[cfg(feature = "candle")]
@@ -321,7 +355,14 @@ impl Yolov8Forward {
         // we still have the varmap populated from the architecture
         // build — weight_keys() works, load_weights() works.)
 
-        Ok(Self { device: device.clone(), num_classes, varmap, backbone, neck, head })
+        Ok(Self {
+            device: device.clone(),
+            num_classes,
+            varmap,
+            backbone,
+            neck,
+            head,
+        })
     }
 
     /// Build the architecture from a `.safetensors` checkpoint.
@@ -360,8 +401,7 @@ impl Yolov8Forward {
             let canonical = if expected.contains(name.as_str()) {
                 Some(name.clone())
             } else {
-                Self::map_ultralytics_key(name.as_str())
-                    .filter(|k| expected.contains(k.as_str()))
+                Self::map_ultralytics_key(name.as_str()).filter(|k| expected.contains(k.as_str()))
             };
             let Some(canonical) = canonical else { continue };
             mapped.insert(canonical, tensor);
@@ -381,8 +421,7 @@ impl Yolov8Forward {
             ));
         }
 
-        let mapped_keys: std::collections::HashSet<String> =
-            mapped.keys().cloned().collect();
+        let mapped_keys: std::collections::HashSet<String> = mapped.keys().cloned().collect();
         let missing: Vec<&String> = expected.difference(&mapped_keys).collect();
         if !missing.is_empty() {
             let mut sample: Vec<&str> = missing.iter().take(5).map(|s| s.as_str()).collect();
@@ -426,9 +465,9 @@ impl Yolov8Forward {
     /// naming convention (e.g. `model.0.conv.weight`). To use those,
     /// a key-mapping step is required; that's a v1.1 follow-up.
     pub fn load_weights<P: AsRef<std::path::Path>>(&mut self, path: P) -> Result<usize> {
-        self.varmap.load(path).map_err(|e| {
-            candle::Error::Msg(format!("varmap load: {e}"))
-        })?;
+        self.varmap
+            .load(path)
+            .map_err(|e| candle::Error::Msg(format!("varmap load: {e}")))?;
         Ok(self.varmap.all_vars().len())
     }
 
@@ -452,7 +491,14 @@ impl Yolov8Forward {
     pub fn map_ultralytics_key(ultralytics_key: &str) -> Option<String> {
         // Strip trailing `.weight`/`.bias`/`.running_mean`/etc.
         let (key, suffix) = match ultralytics_key.rsplit_once('.') {
-            Some((k, s)) if matches!(s, "weight" | "bias" | "running_mean" | "running_var" | "num_batches_tracked") => (k, format!(".{s}")),
+            Some((k, s))
+                if matches!(
+                    s,
+                    "weight" | "bias" | "running_mean" | "running_var" | "num_batches_tracked"
+                ) =>
+            {
+                (k, format!(".{s}"))
+            }
             _ => return None,
         };
 
@@ -476,7 +522,7 @@ impl Yolov8Forward {
                 1 => "stage1",
                 3 => "stage2",
                 4 => "sppf",
-                5 if parts.len() == 1 => "stage3",  // C2f stage3; bare "5" otherwise → SPPF below
+                5 if parts.len() == 1 => "stage3", // C2f stage3; bare "5" otherwise → SPPF below
                 5 => "sppf",
                 7 => "stage4",
                 _ => return None,
@@ -517,7 +563,9 @@ pub struct Yolov8Forward;
 
 #[cfg(not(feature = "candle"))]
 impl Yolov8Forward {
-    pub fn new(_device: &(), _num_classes: u32) -> std::result::Result<(), ()> { Ok(()) }
+    pub fn new(_device: &(), _num_classes: u32) -> std::result::Result<(), ()> {
+        Ok(())
+    }
 }
 
 // ---- YOLOv8 head decode ---------------------------------------------------
@@ -579,10 +627,10 @@ fn decode_yolov8_head(
 
             // For each of the 4 coords, extract 16 values, softmax, weighted sum
             let offsets: [(f32, f32); 4] = [
-                dfl_decode(reg_dist, x, y, w, 0)?,   // l (left)
-                dfl_decode(reg_dist, x, y, w, 16)?,  // t (top)
-                dfl_decode(reg_dist, x, y, w, 32)?,  // r (right)
-                dfl_decode(reg_dist, x, y, w, 48)?,  // b (bottom)
+                dfl_decode(reg_dist, x, y, w, 0)?,  // l (left)
+                dfl_decode(reg_dist, x, y, w, 16)?, // t (top)
+                dfl_decode(reg_dist, x, y, w, 32)?, // r (right)
+                dfl_decode(reg_dist, x, y, w, 48)?, // b (bottom)
             ];
             let (l, t, r, b) = (offsets[0].0, offsets[1].0, offsets[2].0, offsets[3].0);
 
@@ -656,12 +704,21 @@ mod tests {
         let keys = yolo.weight_keys();
         // The architecture has many variables. We just check that
         // the expected stem and stage1 names are present.
-        assert!(keys.iter().any(|k| k.contains("backbone.stem")),
-                "expected backbone.stem key, got: {:?}", keys);
-        assert!(keys.iter().any(|k| k.contains("backbone.stage1")),
-                "expected backbone.stage1 key, got: {:?}", keys);
-        assert!(keys.iter().any(|k| k.contains("backbone.sppf")),
-                "expected backbone.sppf key, got: {:?}", keys);
+        assert!(
+            keys.iter().any(|k| k.contains("backbone.stem")),
+            "expected backbone.stem key, got: {:?}",
+            keys
+        );
+        assert!(
+            keys.iter().any(|k| k.contains("backbone.stage1")),
+            "expected backbone.stage1 key, got: {:?}",
+            keys
+        );
+        assert!(
+            keys.iter().any(|k| k.contains("backbone.sppf")),
+            "expected backbone.sppf key, got: {:?}",
+            keys
+        );
     }
 
     #[test]
@@ -676,7 +733,7 @@ mod tests {
 
         // Write a 1-element tensor for a key that expects a much larger
         // conv weight. VarMap::load will report a shape mismatch.
-        let bytes = vec![0u8, 0u8, 0x80, 0x3f];  // 1.0f
+        let bytes = vec![0u8, 0u8, 0x80, 0x3f]; // 1.0f
         use safetensors::tensor::TensorView;
         let view = TensorView::new(safetensors::Dtype::F32, vec![1], &bytes).unwrap();
         let tensors = vec![(first_key.clone(), view)];
@@ -687,10 +744,15 @@ mod tests {
         std::fs::write(&path, &serialized).unwrap();
 
         let result = yolo.load_weights(&path);
-        assert!(result.is_err(), "load_weights should fail on shape mismatch");
+        assert!(
+            result.is_err(),
+            "load_weights should fail on shape mismatch"
+        );
         let err_msg = format!("{:?}", result.err().unwrap());
-        assert!(err_msg.contains("shape") || err_msg.contains("mismatch"),
-                "expected shape mismatch error, got: {err_msg}");
+        assert!(
+            err_msg.contains("shape") || err_msg.contains("mismatch"),
+            "expected shape mismatch error, got: {err_msg}"
+        );
     }
 
     #[test]
@@ -749,8 +811,9 @@ mod tests {
         // that bin's index.
         // Bin 8 is dominant, others are 0 → softmax ≈ [0, 0, 0, 0, 0,
         // 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], weighted sum ≈ 8.
-        let bins = [0.0f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-                    100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let bins = [
+            0.0f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        ];
         // The dfl_decode function takes a tensor. Let's simulate by
         // building a small reg_dist tensor with one anchor's bins.
         use candle::{DType, Device, Tensor};
@@ -761,7 +824,10 @@ mod tests {
         }
         let reg_dist = Tensor::from_vec(data, (1, 64, 1, 1), &device).unwrap();
         let (weighted, _) = dfl_decode(&reg_dist, 0, 0, 1, 0).unwrap();
-        assert!((weighted - 8.0).abs() < 0.01, "expected ~8.0, got {weighted}");
+        assert!(
+            (weighted - 8.0).abs() < 0.01,
+            "expected ~8.0, got {weighted}"
+        );
     }
 
     #[test]
@@ -777,9 +843,11 @@ mod tests {
         }
         let reg_dist = Tensor::from_vec(data, (1, 64, 1, 1), &device).unwrap();
         let (weighted, _) = dfl_decode(&reg_dist, 0, 0, 1, 0).unwrap();
-        assert!((weighted - 7.5).abs() < 0.01, "expected 7.5, got {weighted}");
+        assert!(
+            (weighted - 7.5).abs() < 0.01,
+            "expected 7.5, got {weighted}"
+        );
     }
-
 
     #[test]
     #[ignore = "yolov8 forward pass is too slow in debug mode; run with --release"]
@@ -789,9 +857,18 @@ mod tests {
         let input = Tensor::zeros((1, 3, 640, 640), DType::F32, &device).unwrap();
         let dets = yolo.forward(&input).unwrap();
         assert_eq!(dets.len(), 3, "expected one detection per scale");
-        assert_eq!(dets[0].class_id, 0, "first detection should be class 0 (person)");
-        assert_eq!(dets[1].class_id, 2, "second detection should be class 2 (car)");
-        assert_eq!(dets[2].class_id, 16, "third detection should be class 16 (dog)");
+        assert_eq!(
+            dets[0].class_id, 0,
+            "first detection should be class 0 (person)"
+        );
+        assert_eq!(
+            dets[1].class_id, 2,
+            "second detection should be class 2 (car)"
+        );
+        assert_eq!(
+            dets[2].class_id, 16,
+            "third detection should be class 16 (dog)"
+        );
     }
 
     #[test]

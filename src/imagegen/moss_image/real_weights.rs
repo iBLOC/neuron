@@ -119,7 +119,11 @@ fn max_diff(a: &Tensor, b: &Tensor) -> (f64, f64) {
 /// Report the relative error against the reference magnitude.
 fn report(label: &str, got: &Tensor, expected: &Tensor, tolerance: f64) {
     let (max_abs, max_ref) = max_diff(got, expected);
-    let rel = if max_ref > 0.0 { max_abs / max_ref } else { max_abs };
+    let rel = if max_ref > 0.0 {
+        max_abs / max_ref
+    } else {
+        max_abs
+    };
     println!(
         "{label}: max abs diff {max_abs:.3e}, reference magnitude {max_ref:.3e}, \
          relative {rel:.3e}"
@@ -211,12 +215,9 @@ mod tests {
         let dev = device();
         let dt = dtype();
         let text_dir = dir.join("text_encoder");
-        let paths =
-            shard_paths(&text_dir, "model.safetensors.index.json").expect("shards");
-        let vb = unsafe {
-            crate::candle_compat::from_mmaped_safetensors(&paths, dt, &dev)
-        }
-        .expect("text encoder weights");
+        let paths = shard_paths(&text_dir, "model.safetensors.index.json").expect("shards");
+        let vb = unsafe { crate::candle_compat::from_mmaped_safetensors(&paths, dt, &dev) }
+            .expect("text encoder weights");
         let model = Qwen35TextModel::new(vb.pp("language_model"), configs.text_encoder)
             .expect("text encoder");
 
@@ -266,10 +267,8 @@ mod tests {
             "diffusion_pytorch_model.safetensors.index.json",
         )
         .expect("shards");
-        let vb = unsafe {
-            crate::candle_compat::from_mmaped_safetensors(&paths, dt, &dev)
-        }
-        .expect("transformer weights");
+        let vb = unsafe { crate::candle_compat::from_mmaped_safetensors(&paths, dt, &dev) }
+            .expect("transformer weights");
         let dit = MossDit::new(vb, configs.dit).expect("dit");
 
         let out = dit
@@ -296,17 +295,19 @@ mod tests {
         let expected = get(&reference, "decoded");
 
         let dev = device();
-        let vae_path = dir
-            .join("vae")
-            .join("diffusion_pytorch_model.safetensors");
-        let vb = unsafe {
-            crate::candle_compat::from_mmaped_safetensors(&[vae_path], DType::F32, &dev)
-        }
-        .expect("vae weights");
+        let vae_path = dir.join("vae").join("diffusion_pytorch_model.safetensors");
+        let vb =
+            unsafe { crate::candle_compat::from_mmaped_safetensors(&[vae_path], DType::F32, &dev) }
+                .expect("vae weights");
         let vae = Flux2Vae::new(vb, configs.vae).expect("vae");
 
         let decoded = vae.decode(&packed).expect("decode");
-        report("vae (real weights)", &decoded, &expected, tolerance(DType::F32));
+        report(
+            "vae (real weights)",
+            &decoded,
+            &expected,
+            tolerance(DType::F32),
+        );
     }
 
     /// neuron's hard-coded prompt template must render exactly what
@@ -347,8 +348,7 @@ mod tests {
 
         // 2. And it must tokenize to the same ids.
         let tokenizer_path = model_dir().join("tokenizer").join("tokenizer.json");
-        let tokenizer =
-            tokenizers::Tokenizer::from_file(&tokenizer_path).expect("tokenizer");
+        let tokenizer = tokenizers::Tokenizer::from_file(&tokenizer_path).expect("tokenizer");
         let ours_ids = tokenizer
             .encode(ours.as_str(), false)
             .expect("encode")

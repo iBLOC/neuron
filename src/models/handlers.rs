@@ -1,14 +1,14 @@
 use axum::{
+    Json,
     extract::{Path, Query, State},
     http::StatusCode,
-    Json,
 };
 use serde::Deserialize;
 use uuid::Uuid;
 
 use super::job::JobId;
 use super::puller::PullRequest;
-use super::registry::{validate_model_id, EngineType};
+use super::registry::{EngineType, validate_model_id};
 use crate::server::{ServerError, ServerState};
 
 /// Query parameters for `/v1/models` endpoint.
@@ -49,9 +49,10 @@ pub async fn list_models(
         .into_iter()
         .filter(|e| {
             if let Some(ref engine) = query.engine
-                && e.engine != *engine {
-                    return false;
-                }
+                && e.engine != *engine
+            {
+                return false;
+            }
             if let Some(ref source) = query.source {
                 // An entry passes if any of its sources matches.
                 if !e.sources.iter().any(|s| &s.id == source) {
@@ -158,11 +159,9 @@ pub async fn get_model(
         .map_err(|e| ServerError::BadRequestWithParam(e, "id".to_string()))?;
 
     let registry = state.catalog().registry();
-    let m = registry.get(engine, &model_id)
-        .ok_or_else(|| ServerError::BadRequestWithParam(
-            "model not found".to_string(),
-            "id".to_string(),
-        ))?;
+    let m = registry.get(engine, &model_id).ok_or_else(|| {
+        ServerError::BadRequestWithParam("model not found".to_string(), "id".to_string())
+    })?;
 
     // ⚠️ **引擎自报的输入模态**（与 `/v1/models` 那一面**同一份** ⇒ ⇒
     // 「一个字段不许只存在一张面上」—— 单模型这一面少一列 ⇒ ⇒ 客户端按
@@ -274,14 +273,9 @@ pub async fn cancel_pull_job(
     State(state): State<ServerState>,
     Path(job_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let id = JobId(
-        Uuid::parse_str(&job_id).map_err(|_| {
-            ServerError::BadRequestWithParam(
-                "invalid job id".to_string(),
-                "job_id".to_string(),
-            )
-        })?,
-    );
+    let id = JobId(Uuid::parse_str(&job_id).map_err(|_| {
+        ServerError::BadRequestWithParam("invalid job id".to_string(), "job_id".to_string())
+    })?);
     let cancelled = state.puller().cancel(id);
     if !cancelled {
         return Err(ServerError::BadRequestWithParam(
@@ -299,14 +293,9 @@ pub async fn pull_status(
     State(state): State<ServerState>,
     Path(job_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
-    let id = JobId(
-        Uuid::parse_str(&job_id).map_err(|_| {
-            ServerError::BadRequestWithParam(
-                "invalid job id".to_string(),
-                "job_id".to_string(),
-            )
-        })?,
-    );
+    let id = JobId(Uuid::parse_str(&job_id).map_err(|_| {
+        ServerError::BadRequestWithParam("invalid job id".to_string(), "job_id".to_string())
+    })?);
 
     let job = state.puller().status(id).ok_or_else(|| {
         ServerError::BadRequestWithParam("job not found".to_string(), "job_id".to_string())
@@ -408,8 +397,6 @@ mod tests {
         // ⚠️ **「引擎没说」那一枚**（能力目录里没有的 id）⇒ ⇒ 模态**空**
         // ⇒ ⇒ 来源**没有**（`null` ⇒ 不许编一个来源顶上去）。
         assert!(modalities_of("llm/totally-unknown-model").is_empty());
-        assert!(
-            entry_of("llm/totally-unknown-model")["input_modalities_source"].is_null()
-        );
+        assert!(entry_of("llm/totally-unknown-model")["input_modalities_source"].is_null());
     }
 }

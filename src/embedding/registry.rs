@@ -3,7 +3,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
-use super::{EmbeddingImpl, EmbeddingRequest, EmbeddingResponse, NeuronError, RegisteredEmbedding, EmbeddingRegistryKey};
+use super::{
+    EmbeddingImpl, EmbeddingRegistryKey, EmbeddingRequest, EmbeddingResponse, NeuronError,
+    RegisteredEmbedding,
+};
 use crate::config::{DeviceSelection, NeuronConfig, ResourceTracker};
 use crate::embedding::EmbeddingRuntime;
 use crate::llm::ModelInfo;
@@ -68,16 +71,17 @@ impl EmbeddingRuntimeRegistry {
         Ok(())
     }
 
-    pub async fn runtime_for(&self, model_id: &str) -> Result<Arc<dyn EmbeddingRuntime>, NeuronError> {
+    pub async fn runtime_for(
+        &self,
+        model_id: &str,
+    ) -> Result<Arc<dyn EmbeddingRuntime>, NeuronError> {
         let entry = {
             let registered = self.registered.lock().unwrap();
             registered
                 .iter()
                 .find(|r| r.model_id == model_id)
                 .cloned()
-                .ok_or_else(|| {
-                NeuronError::new(format!("ModelNotRegistered: {model_id}"))
-            })?
+                .ok_or_else(|| NeuronError::new(format!("ModelNotRegistered: {model_id}")))?
         };
 
         let key = EmbeddingRegistryKey {
@@ -94,20 +98,22 @@ impl EmbeddingRuntimeRegistry {
         let rt: Arc<dyn EmbeddingRuntime> = match entry.impl_id {
             #[cfg(feature = "candle")]
             EmbeddingImpl::Candle => {
-                let loaded: Box<dyn EmbeddingRuntime> = MiniLmL6V2EmbeddingRuntime::load(&entry.model_id, &entry.device)
-                    .await
-                    .map_err(|e| {
-                        NeuronError::new(format!("MiniLmL6V2EmbeddingRuntime load failed: {e}"))
-                    })?;
+                let loaded: Box<dyn EmbeddingRuntime> =
+                    MiniLmL6V2EmbeddingRuntime::load(&entry.model_id, &entry.device)
+                        .await
+                        .map_err(|e| {
+                            NeuronError::new(format!("MiniLmL6V2EmbeddingRuntime load failed: {e}"))
+                        })?;
                 Arc::from(loaded)
             }
             #[cfg(feature = "candle")]
             EmbeddingImpl::Gemma2 => {
-                let loaded: Box<dyn EmbeddingRuntime> = EmbeddingGemma2Runtime::load(&entry.model_id, &entry.device)
-                    .await
-                    .map_err(|e| {
-                        NeuronError::new(format!("EmbeddingGemma2Runtime load failed: {e}"))
-                    })?;
+                let loaded: Box<dyn EmbeddingRuntime> =
+                    EmbeddingGemma2Runtime::load(&entry.model_id, &entry.device)
+                        .await
+                        .map_err(|e| {
+                            NeuronError::new(format!("EmbeddingGemma2Runtime load failed: {e}"))
+                        })?;
                 Arc::from(loaded)
             }
         };
@@ -134,7 +140,9 @@ impl EmbeddingRuntimeRegistry {
                     Ok(handle) => match handle.block_on(async { self.runtime_for(&id).await }) {
                         Ok(rt) => rt,
                         Err(e) => {
-                            eprintln!("[neuron] embedding: failed to load default runtime for {id}: {e}");
+                            eprintln!(
+                                "[neuron] embedding: failed to load default runtime for {id}: {e}"
+                            );
                             Arc::new(UnavailableEmbeddingRuntime)
                         }
                     },
@@ -154,10 +162,14 @@ impl EmbeddingRuntime for UnavailableEmbeddingRuntime {
     where
         Self: Sized,
     {
-        Err(NeuronError::new("NoRegisteredModel: register at least one Embedding model"))
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one Embedding model",
+        ))
     }
     async fn embed(&self, _req: EmbeddingRequest) -> crate::llm::ChatResult<EmbeddingResponse> {
-        Err(NeuronError::new("NoRegisteredModel: register at least one Embedding model"))
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one Embedding model",
+        ))
     }
     fn list_models(&self) -> Vec<ModelInfo> {
         vec![]

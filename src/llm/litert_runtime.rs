@@ -45,10 +45,7 @@ impl LitertLlmRuntime {
     }
 
     pub fn supported_model_ids() -> Vec<&'static str> {
-        SUPPORTED_LIT_MODELS
-            .iter()
-            .map(|(id, _)| *id)
-            .collect()
+        SUPPORTED_LIT_MODELS.iter().map(|(id, _)| *id).collect()
     }
 
     /// True if `model` is one of the lit binary's registered model
@@ -78,10 +75,7 @@ impl Default for LitertLlmRuntime {
 
 #[async_trait]
 impl LlmRuntime for LitertLlmRuntime {
-    async fn load(
-        model: &str,
-        _device: &DeviceSelection,
-    ) -> ChatResult<Box<dyn LlmRuntime>>
+    async fn load(model: &str, _device: &DeviceSelection) -> ChatResult<Box<dyn LlmRuntime>>
     where
         Self: Sized,
     {
@@ -137,10 +131,7 @@ impl LlmRuntime for LitertLlmRuntime {
         })
     }
 
-    async fn chat_stream(
-        &self,
-        req: ChatRequest,
-    ) -> ChatResult<BoxStream<'static, ChatChunk>> {
+    async fn chat_stream(&self, req: ChatRequest) -> ChatResult<BoxStream<'static, ChatChunk>> {
         let manager = self.lock_manager()?;
         let prompt = build_simple_prompt(&req.messages);
 
@@ -231,30 +222,39 @@ impl LlmRuntime for LitertLlmRuntime {
 #[cfg(feature = "litert")]
 #[async_trait]
 impl crate::engine::LlmRuntime for LitertLlmRuntime {
-    async fn execute(&self, req: crate::canonical::CanonicalLlmRequest)
-        -> crate::llm::ChatResult<crate::canonical::CanonicalLlmResponse>
-    {
+    async fn execute(
+        &self,
+        req: crate::canonical::CanonicalLlmRequest,
+    ) -> crate::llm::ChatResult<crate::canonical::CanonicalLlmResponse> {
         let chat_req = crate::llm::translators::canonical_to_chat_request(&req)
             .map_err(|e| NeuronError::new(e))?;
         let chat_resp = self.chat(chat_req).await?;
-        Ok(crate::llm::translators::chat_response_to_canonical(&req.model, chat_resp))
+        Ok(crate::llm::translators::chat_response_to_canonical(
+            &req.model, chat_resp,
+        ))
     }
 
-    async fn execute_stream(&self, req: crate::canonical::CanonicalLlmRequest)
-        -> crate::llm::ChatResult<BoxStream<'static, crate::canonical::CanonicalLlmStreamEvent>>
-    {
+    async fn execute_stream(
+        &self,
+        req: crate::canonical::CanonicalLlmRequest,
+    ) -> crate::llm::ChatResult<BoxStream<'static, crate::canonical::CanonicalLlmStreamEvent>> {
         let chat_req = crate::llm::translators::canonical_to_chat_request(&req)
             .map_err(|e| NeuronError::new(e))?;
         let stream = self.chat_stream(chat_req).await?;
         use futures_util::StreamExt;
         Ok(Box::pin(stream.filter_map(|chunk| async move {
-            chunk.choices.into_iter().next()
+            chunk
+                .choices
+                .into_iter()
+                .next()
                 .and_then(|c| c.delta.content)
                 .filter(|s| !s.is_empty())
-                .map(|t| crate::canonical::CanonicalLlmStreamEvent::ContentBlockDelta {
-                    index: 0,
-                    delta: crate::canonical::ContentDelta::TextDelta(t),
-                })
+                .map(
+                    |t| crate::canonical::CanonicalLlmStreamEvent::ContentBlockDelta {
+                        index: 0,
+                        delta: crate::canonical::ContentDelta::TextDelta(t),
+                    },
+                )
         })))
     }
 
@@ -263,9 +263,15 @@ impl crate::engine::LlmRuntime for LitertLlmRuntime {
             std::sync::LazyLock::new(|| crate::capabilities::ModelCapabilities {
                 engine_impl: "litert-llm".into(),
                 model_id: "litert-default".into(),
-                input_modalities: [crate::capabilities::Modality::TextInput].into_iter().collect(),
-                output_modalities: [crate::capabilities::Modality::TextOutput].into_iter().collect(),
-                api_styles: [crate::capabilities::ApiStyle::openai_chat()].into_iter().collect(),
+                input_modalities: [crate::capabilities::Modality::TextInput]
+                    .into_iter()
+                    .collect(),
+                output_modalities: [crate::capabilities::Modality::TextOutput]
+                    .into_iter()
+                    .collect(),
+                api_styles: [crate::capabilities::ApiStyle::openai_chat()]
+                    .into_iter()
+                    .collect(),
                 supports_streaming: true,
                 supports_tools: false,
                 ..Default::default()
@@ -273,23 +279,22 @@ impl crate::engine::LlmRuntime for LitertLlmRuntime {
         &CAPS
     }
 
-    fn name(&self) -> &str { "litert-llm" }
+    fn name(&self) -> &str {
+        "litert-llm"
+    }
 }
 
 impl LitertLlmRuntime {
     fn lock_manager(&self) -> ChatResult<Arc<LitManager>> {
         let guard = self.manager.lock().unwrap();
-        guard
-            .as_ref()
-            .cloned()
-            .ok_or_else(|| {
-                NeuronError::not_initialized(
-                    "LitertLlmRuntime not loaded. Call load() first or set \
+        guard.as_ref().cloned().ok_or_else(|| {
+            NeuronError::not_initialized(
+                "LitertLlmRuntime not loaded. Call load() first or set \
                      NEURON_LLM_RUNTIME=litert and NEURON_LLM_MODEL_PATH. \
                      (The 'model path' is now the lit binary's identifier — see \
                      supported_model_ids().)",
-                )
-            })
+            )
+        })
     }
 }
 
@@ -370,8 +375,14 @@ mod tests {
     #[test]
     fn test_litert_validate_model_name_rejects_unknown() {
         let err = LitertLlmRuntime::validate_model_name("gemma-99-fake").unwrap_err();
-        assert!(err.contains("gemma-99-fake"), "must mention bad model, got: {err}");
-        assert!(err.contains("gemma3-1b"), "must list valid options, got: {err}");
+        assert!(
+            err.contains("gemma-99-fake"),
+            "must mention bad model, got: {err}"
+        );
+        assert!(
+            err.contains("gemma3-1b"),
+            "must list valid options, got: {err}"
+        );
 
         let err = LitertLlmRuntime::validate_model_name("").unwrap_err();
         assert!(err.contains("not in the `lit` registry"));

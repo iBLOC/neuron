@@ -10,8 +10,8 @@ use axum::http::{Request, StatusCode};
 use tower::util::ServiceExt;
 
 use crate::config::{DeviceSelection, NeuronConfig};
-use crate::imagegen::{mock, ImageGenImpl, ImageGenParams};
-use crate::server::{images_generations, ServerState};
+use crate::imagegen::{ImageGenImpl, ImageGenParams, mock};
+use crate::server::{ServerState, images_generations};
 
 /// A router with the mock runtime registered under the id `mock`.
 async fn mock_router() -> axum::Router {
@@ -30,7 +30,10 @@ async fn mock_router() -> axum::Router {
         .expect("register the mock");
 
     axum::Router::new()
-        .route("/v1/images/generations", axum::routing::post(images_generations))
+        .route(
+            "/v1/images/generations",
+            axum::routing::post(images_generations),
+        )
         .with_state(state)
 }
 
@@ -94,7 +97,11 @@ async fn test_images_generations_returns_b64_json_payload() {
 async fn test_images_generations_defaults_to_1024_square_and_50_steps() {
     let router = mock_router().await;
     let _ = mock::take_calls();
-    let (status, _json) = post(router, serde_json::json!({ "model": "mock", "prompt": "a cat" })).await;
+    let (status, _json) = post(
+        router,
+        serde_json::json!({ "model": "mock", "prompt": "a cat" }),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let calls = mock::take_calls();
     assert_eq!(calls[0].width, 1024);
@@ -110,10 +117,12 @@ async fn test_images_generations_rejects_an_empty_prompt() {
     let _ = mock::take_calls();
     let (status, json) = post(router, serde_json::json!({ "model": "mock", "prompt": "" })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(json["error"]["message"]
-        .as_str()
-        .unwrap()
-        .contains("prompt"));
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("prompt")
+    );
 }
 
 #[tokio::test]
@@ -127,10 +136,7 @@ async fn test_images_generations_rejects_a_malformed_size() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(json["error"]["message"]
-        .as_str()
-        .unwrap()
-        .contains("size"));
+    assert!(json["error"]["message"].as_str().unwrap().contains("size"));
 }
 
 #[tokio::test]
@@ -144,10 +150,12 @@ async fn test_images_generations_rejects_a_size_that_is_not_a_multiple_of_16() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(json["error"]["message"]
-        .as_str()
-        .unwrap()
-        .contains("multiples of 16"));
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("multiples of 16")
+    );
 }
 
 #[tokio::test]
@@ -161,10 +169,12 @@ async fn test_images_generations_rejects_an_unsupported_response_format() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(json["error"]["message"]
-        .as_str()
-        .unwrap()
-        .contains("b64_json"));
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("b64_json")
+    );
 }
 
 #[tokio::test]

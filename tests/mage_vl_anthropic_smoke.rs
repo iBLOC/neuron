@@ -51,7 +51,10 @@ fn anthropic_parse_carries_image_into_canonical_request() {
             })
         )
     });
-    assert!(has_image, "Anthropic inline image must survive adapter parsing");
+    assert!(
+        has_image,
+        "Anthropic inline image must survive adapter parsing"
+    );
     // Anthropic sends image + text in source order; the converter
     // preserves that ordering into the canonical `content` vector.
     let image_first = user

@@ -13,7 +13,7 @@
 //! `high_freq = 0`, `snip_edges = true`) and feeds the result through
 //! LFR stacking + CMVN afterwards -- see [`super::sensevoice`].
 
-use rustfft::{num_complex::Complex, FftPlanner};
+use rustfft::{FftPlanner, num_complex::Complex};
 
 const FRAME_LENGTH_MS: f32 = 25.0;
 const FRAME_SHIFT_MS: f32 = 10.0;
@@ -44,12 +44,25 @@ pub fn fbank(samples: &[f32], sample_rate: usize, num_mel_bins: usize) -> FbankF
     };
 
     if num_frames == 0 {
-        return FbankFeatures { data: Vec::new(), num_frames: 0, dim: num_mel_bins };
+        return FbankFeatures {
+            data: Vec::new(),
+            num_frames: 0,
+            dim: num_mel_bins,
+        };
     }
 
     let window = hamming_window(frame_length);
-    let (fft_size, power_bins) = (frame_length.next_power_of_two(), frame_length.next_power_of_two() / 2 + 1);
-    let mel = MelBank::kaldi(num_mel_bins, LOW_FREQ_HZ, sample_rate as f32 / 2.0, sample_rate, fft_size);
+    let (fft_size, power_bins) = (
+        frame_length.next_power_of_two(),
+        frame_length.next_power_of_two() / 2 + 1,
+    );
+    let mel = MelBank::kaldi(
+        num_mel_bins,
+        LOW_FREQ_HZ,
+        sample_rate as f32 / 2.0,
+        sample_rate,
+        fft_size,
+    );
     let mut planner = FftPlanner::<f32>::new();
     let fft = planner.plan_fft_forward(fft_size);
     let mut scratch = vec![Complex::new(0.0, 0.0); fft_size];
@@ -86,7 +99,11 @@ pub fn fbank(samples: &[f32], sample_rate: usize, num_mel_bins: usize) -> FbankF
         mel.apply(&power, &mut data[t * num_mel_bins..(t + 1) * num_mel_bins]);
     }
 
-    FbankFeatures { data, num_frames, dim: num_mel_bins }
+    FbankFeatures {
+        data,
+        num_frames,
+        dim: num_mel_bins,
+    }
 }
 
 fn hamming_window(len: usize) -> Vec<f32> {
@@ -105,7 +122,13 @@ struct MelBank {
 }
 
 impl MelBank {
-    fn kaldi(num_bins: usize, low_freq: f32, high_freq: f32, sample_rate: usize, fft_size: usize) -> Self {
+    fn kaldi(
+        num_bins: usize,
+        low_freq: f32,
+        high_freq: f32,
+        sample_rate: usize,
+        fft_size: usize,
+    ) -> Self {
         let mel = |f: f32| 1127.0 * (1.0 + f / 700.0).ln();
         let mel_low = mel(low_freq);
         let mel_high = mel(high_freq);
@@ -220,7 +243,11 @@ mod tests {
             .enumerate()
             .max_by(|a, b| a.1.total_cmp(b.1))
             .unwrap();
-        assert!(peak.0 > 5 && peak.0 < 30, "1 kHz peak landed in bin {}", peak.0);
+        assert!(
+            peak.0 > 5 && peak.0 < 30,
+            "1 kHz peak landed in bin {}",
+            peak.0
+        );
         assert!(first_frame[0] < peak.1 - 5.0);
     }
 }

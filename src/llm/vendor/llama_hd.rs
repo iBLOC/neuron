@@ -314,7 +314,7 @@ impl CausalSelfAttention {
         cache: &mut Cache,
     ) -> Result<Tensor> {
         let _enter = self.span.enter();
-        let (b_sz, seq_len, hidden_size) = x.dims3()?;
+        let (b_sz, seq_len, _hidden_size) = x.dims3()?;
         let q = self.q_proj.forward(x)?;
         let k = self.k_proj.forward(x)?;
         let v = self.v_proj.forward(x)?;
@@ -530,6 +530,7 @@ pub struct Llama {
 
 impl Llama {
     // required by LLaVA
+    #[cfg(test)]
     pub fn embed(&self, x: &Tensor) -> Result<Tensor> {
         self.wte.forward(x)
     }

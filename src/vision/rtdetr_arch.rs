@@ -38,7 +38,9 @@ impl RtDetrRuntime {
     /// Load an RT-DETR model from the given config path.
     /// v1.0: stub. Use OrtVisionRuntime's RT-DETR detection path instead.
     pub fn new(model_id: &str) -> Self {
-        Self { model_id: model_id.to_string() }
+        Self {
+            model_id: model_id.to_string(),
+        }
     }
 }
 
@@ -47,7 +49,9 @@ impl DetrRuntime {
     /// Load a DETR model from the given config path.
     /// v1.0: stub. Use OrtVisionRuntime's DETR detection path instead.
     pub fn new(model_id: &str) -> Self {
-        Self { model_id: model_id.to_string() }
+        Self {
+            model_id: model_id.to_string(),
+        }
     }
 }
 

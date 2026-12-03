@@ -21,10 +21,10 @@ use burn::{
     tensor::{ElementConversion, Tensor, s},
 };
 
+use super::super::minicpm4::{MiniCPMConfig, MiniCPMModel, RopeScalingConfig};
 use super::config::Ming3Config;
 use super::contract::BuiltInput;
 use super::dit::{MingAggregator, MingDiT};
-use super::super::minicpm4::{MiniCPMConfig, MiniCPMModel, RopeScalingConfig};
 
 /// The reference decodes with a 512-position static KV cache, so an
 /// utterance can run for at most `(512 - prompt length)` steps.
@@ -181,9 +181,7 @@ impl<B: Backend> Ming3Model<B> {
         if let (Some(position), Some(latent)) = (built.latent_position, prompt_latent) {
             let [_, steps, dim] = latent.dims();
             // Each patch is its own Aggregator batch row: (steps, patch, latent).
-            let flat = latent
-                .clone()
-                .reshape([steps, self.patch_size, dim]);
+            let flat = latent.clone().reshape([steps, self.patch_size, dim]);
             let projected = self.linear_proj_audio.forward(flat);
             let projected = projected.reshape([1, steps, self.llm_hidden_size]);
             embeds = embeds.slice_assign(
@@ -236,23 +234,17 @@ impl<B: Backend> Ming3Model<B> {
 
         // latent_history seeds from the prompt latents' tail.
         let history = self.history_patch_size;
-        let mut latent_history = Tensor::<B, 3>::zeros(
-            [1, history, self.latent_dim],
-            &device,
-        );
+        let mut latent_history = Tensor::<B, 3>::zeros([1, history, self.latent_dim], &device);
         if let Some(prompt) = prompt_latent {
             let pl_len = prompt.dims()[1];
             if pl_len > history {
                 // Keep only the last `history` patches.
                 let skip = pl_len - history;
-                latent_history =
-                    prompt.clone().slice([s![0..1], s![skip..pl_len], s![..]]);
+                latent_history = prompt.clone().slice([s![0..1], s![skip..pl_len], s![..]]);
             } else {
                 let pad = history - pl_len;
-                latent_history = latent_history.slice_assign(
-                    [s![0..1], s![pad..pad + pl_len], s![..]],
-                    prompt.clone(),
-                );
+                latent_history = latent_history
+                    .slice_assign([s![0..1], s![pad..pad + pl_len], s![..]], prompt.clone());
             }
         }
 
@@ -297,24 +289,21 @@ impl<B: Backend> Ming3Model<B> {
                 .as_mut()
                 .expect("kv cache initialised")
                 .step();
-            z = self.backbone.forward_step(next_embed, position_id).reshape([1, 1, self.llm_hidden_size]);
+            z = self
+                .backbone
+                .forward_step(next_embed, position_id)
+                .reshape([1, 1, self.llm_hidden_size]);
 
             // Slide the latent history forward by one patch.
             if self.patch_size < history {
-                latent_history = latent_history.slice([
-                    s![0..1],
-                    s![self.patch_size..history],
-                    s![..],
-                ]);
+                latent_history =
+                    latent_history.slice([s![0..1], s![self.patch_size..history], s![..]]);
                 // width changes; re-pad below
                 let width = latent_history.dims()[1];
                 latent_history = Tensor::cat(
                     vec![
                         latent_history,
-                        Tensor::zeros(
-                            [1, history - width, self.latent_dim],
-                            &device,
-                        ),
+                        Tensor::zeros([1, history - width, self.latent_dim], &device),
                     ],
                     1,
                 );
@@ -331,7 +320,10 @@ impl<B: Backend> Ming3Model<B> {
             return Err("decode produced no latents".to_string());
         }
         let latents = Tensor::cat(
-            latents.into_iter().map(|t| t.reshape([1, self.patch_size, self.latent_dim])).collect(),
+            latents
+                .into_iter()
+                .map(|t| t.reshape([1, self.patch_size, self.latent_dim]))
+                .collect(),
             1,
         );
         Ok((latents, stopped))
@@ -340,8 +332,8 @@ impl<B: Backend> Ming3Model<B> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::cfm::CfmOptions;
+    use super::*;
     use burn::backend::ndarray::{NdArray, NdArrayDevice};
 
     type TestBackend = NdArray;
@@ -392,9 +384,10 @@ mod tests {
         // probability cross 0.5 nondeterministically, which would make this
         // test flaky (an intermittent failure cannot be proven by rerun
         // counts — pin it by constructing the input instead).
-        model.stop_head.weight = burn::module::Param::from_tensor(
-            Tensor::<TestBackend, 2>::zeros(model.stop_head.weight.dims(), &device),
-        );
+        model.stop_head.weight = burn::module::Param::from_tensor(Tensor::<TestBackend, 2>::zeros(
+            model.stop_head.weight.dims(),
+            &device,
+        ));
         model.stop_head.bias = Some(burn::module::Param::from_tensor(
             Tensor::<TestBackend, 1>::zeros([2], &device),
         ));
@@ -408,15 +401,7 @@ mod tests {
             latent_position: None,
         };
         let (latents, stopped) = model
-            .generate(
-                prompt,
-                None,
-                None,
-                false,
-                &built,
-                6,
-                &CfmOptions::default(),
-            )
+            .generate(prompt, None, None, false, &built, 6, &CfmOptions::default())
             .expect("generate");
         // Zeroed stop head: logits 0 → softmax 0.5 → never stops (0.5 is
         // not > 0.5) → exactly `max_decode_steps` patches.
@@ -441,7 +426,15 @@ mod tests {
             latent_position: None,
         };
         let err = model
-            .generate(prompt, None, None, false, &built, 100, &CfmOptions::default())
+            .generate(
+                prompt,
+                None,
+                None,
+                false,
+                &built,
+                100,
+                &CfmOptions::default(),
+            )
             .unwrap_err();
         assert!(err.contains("no decode budget"), "got: {err}");
     }
@@ -465,7 +458,8 @@ mod tests {
             Default::default(),
             &device,
         )];
-        let prompt_latent = Tensor::<TestBackend, 3>::random([1, 5, 8], Default::default(), &device);
+        let prompt_latent =
+            Tensor::<TestBackend, 3>::random([1, 5, 8], Default::default(), &device);
         let embeds = model
             .prepare_input_embed(&device, &built, Some(&spk), false, Some(&prompt_latent))
             .expect("embeds");
@@ -474,15 +468,12 @@ mod tests {
         // The spliced rows are deterministic functions of their inputs —
         // re-embed the ids alone and compare every non-spliced row.
         let ids_only = {
-            let ids =
-                Tensor::<TestBackend, 1, burn::tensor::Int>::from_data(&[1u64, 2, 3, 4, 5, 6][..], &device)
-                    .reshape([1, 6]);
-            model
-                .backbone
-                .embed_tokens
-                .as_ref()
-                .unwrap()
-                .forward(ids)
+            let ids = Tensor::<TestBackend, 1, burn::tensor::Int>::from_data(
+                &[1u64, 2, 3, 4, 5, 6][..],
+                &device,
+            )
+            .reshape([1, 6]);
+            model.backbone.embed_tokens.as_ref().unwrap().forward(ids)
         };
         let plain = ids_only.to_data().to_vec::<f32>().expect("read plain");
         let spliced = embeds.to_data().to_vec::<f32>().expect("read spliced");
@@ -491,7 +482,11 @@ mod tests {
             let is_spk = position == 3;
             let is_latent = (6..11).contains(&position);
             if !is_spk && !is_latent {
-                let expected_start = if position < 6 { position * 32 } else { usize::MAX };
+                let expected_start = if position < 6 {
+                    position * 32
+                } else {
+                    usize::MAX
+                };
                 if expected_start < plain.len() {
                     assert_eq!(row, &plain[expected_start..expected_start + 32]);
                 }

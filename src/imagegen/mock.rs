@@ -58,14 +58,13 @@ impl Default for MockImageGenRuntime {
 
 #[async_trait]
 impl ImageGenRuntime for MockImageGenRuntime {
-    async fn load(
-        _model: &str,
-        _device: &DeviceSelection,
-    ) -> ChatResult<Box<dyn ImageGenRuntime>>
+    async fn load(_model: &str, _device: &DeviceSelection) -> ChatResult<Box<dyn ImageGenRuntime>>
     where
         Self: Sized,
     {
-        Err(NeuronError::not_implemented("the mock runtime is not loadable"))
+        Err(NeuronError::not_implemented(
+            "the mock runtime is not loadable",
+        ))
     }
 
     async fn generate(&self, params: &ImageGenParams) -> ChatResult<GeneratedImage> {

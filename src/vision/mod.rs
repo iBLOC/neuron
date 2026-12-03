@@ -18,7 +18,7 @@ pub mod rtdetr_arch;
 #[cfg(feature = "candle")]
 pub use candle_yolo::CandleYoloRuntime;
 #[cfg(feature = "candle")]
-pub use rtdetr_arch::{RtDetrRuntime, DetrRuntime};
+pub use rtdetr_arch::{DetrRuntime, RtDetrRuntime};
 
 pub mod ort_runtime;
 pub use ort_runtime::{OrtModelConfig, OrtSession, OrtVisionRuntime};
@@ -27,10 +27,10 @@ pub use ort_runtime::{OrtModelConfig, OrtSession, OrtVisionRuntime};
 pub mod ort_backends;
 
 pub mod coco_classes;
+pub mod integration_tests;
 pub mod letterbox;
 pub mod memory_pool;
 pub mod nms;
-pub mod integration_tests;
 
 #[cfg(feature = "candle")]
 pub use memory_pool::TensorPool;
@@ -43,8 +43,8 @@ pub mod registry;
 pub use registry::VisionRuntimeRegistry;
 
 pub use lora::{
-    load_lora_from_path, LoraAdapter, LoraAdapterMeta, LoraAdapterStatus, LoraListResponse,
-    LoraRegisterRequest, LoraRegisterResponse, LoraRegistry, LoraTensor,
+    LoraAdapter, LoraAdapterMeta, LoraAdapterStatus, LoraListResponse, LoraRegisterRequest,
+    LoraRegisterResponse, LoraRegistry, LoraTensor, load_lora_from_path,
 };
 
 use async_trait::async_trait;
@@ -87,7 +87,6 @@ impl VisionTask {
         }
     }
 }
-
 
 /// Vision engine backend + model-family selector.
 ///
@@ -341,7 +340,10 @@ mod tests {
     #[cfg(feature = "candle")]
     #[test]
     fn test_vision_impl_parse_candle_yolo() {
-        assert_eq!(VisionImpl::parse("candle-yolo").unwrap(), VisionImpl::CandleYolo);
+        assert_eq!(
+            VisionImpl::parse("candle-yolo").unwrap(),
+            VisionImpl::CandleYolo
+        );
         assert_eq!(VisionImpl::CandleYolo.as_str(), "candle-yolo");
         assert!(VisionImpl::parse("not-a-backend").is_err());
     }
@@ -384,8 +386,12 @@ mod tests {
             async fn run(&self, _: VisionRequest) -> ChatResult<VisionResponse> {
                 unreachable!()
             }
-            fn list_models(&self) -> Vec<ModelInfo> { vec![] }
-            fn name(&self) -> &str { "stub" }
+            fn list_models(&self) -> Vec<ModelInfo> {
+                vec![]
+            }
+            fn name(&self) -> &str {
+                "stub"
+            }
         }
         let rt = StubRuntime;
         assert_eq!(rt.supported_tasks(), &[VisionTask::Detect]);
@@ -425,7 +431,12 @@ mod tests {
                 class_id: 0,
                 class_name: "person".into(),
                 confidence: 0.92,
-                bbox: BBox { x: 100.0, y: 200.0, w: 50.0, h: 150.0 },
+                bbox: BBox {
+                    x: 100.0,
+                    y: 200.0,
+                    w: 50.0,
+                    h: 150.0,
+                },
                 lora_id: None,
             }],
         };
@@ -433,7 +444,12 @@ mod tests {
         assert!(json.contains("\"task\":\"detect\""));
         let back: VisionResponse = serde_json::from_str(&json).unwrap();
         match back {
-            VisionResponse::Detect { model, image_size, detections, .. } => {
+            VisionResponse::Detect {
+                model,
+                image_size,
+                detections,
+                ..
+            } => {
                 assert_eq!(model, "yolov8n");
                 assert_eq!(image_size, (1920, 1080));
                 assert_eq!(detections.len(), 1);

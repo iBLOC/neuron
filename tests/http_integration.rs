@@ -74,7 +74,12 @@ mod integration {
 
         assert_eq!(resp.status(), 400);
         let json: serde_json::Value = resp.json().await.expect("json parse failed");
-        assert!(json["error"]["message"].as_str().unwrap().contains("messages"));
+        assert!(
+            json["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("messages")
+        );
     }
 
     #[tokio::test]
@@ -92,7 +97,12 @@ mod integration {
 
         assert_eq!(resp.status(), 400);
         let json: serde_json::Value = resp.json().await.expect("json parse failed");
-        assert!(json["error"]["message"].as_str().unwrap().contains("series"));
+        assert!(
+            json["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("series")
+        );
     }
 
     #[tokio::test]
@@ -110,7 +120,12 @@ mod integration {
 
         assert_eq!(resp.status(), 400);
         let json: serde_json::Value = resp.json().await.expect("json parse failed");
-        assert!(json["error"]["message"].as_str().unwrap().contains("horizon"));
+        assert!(
+            json["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("horizon")
+        );
     }
 
     #[tokio::test]

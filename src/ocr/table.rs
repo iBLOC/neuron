@@ -22,8 +22,8 @@
 
 use std::path::Path;
 
-use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
+use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
 
 use crate::llm::NeuronError;
@@ -51,17 +51,14 @@ impl TableSession {
                 })?;
             sessions.push(session);
         }
-        Ok(Self { pool: SessionPool::new(sessions) })
+        Ok(Self {
+            pool: SessionPool::new(sessions),
+        })
     }
 
     /// Detect table cells for one cropped table region. Returns cell boxes
     /// in the crop's pixel coordinates (caller offsets by the region origin).
-    pub fn detect_cells(
-        &self,
-        rgb: &[u8],
-        w: u32,
-        h: u32,
-    ) -> Result<Vec<BBox>, NeuronError> {
+    pub fn detect_cells(&self, rgb: &[u8], w: u32, h: u32) -> Result<Vec<BBox>, NeuronError> {
         let input = table_chw(rgb, w, h)?;
         self.pool.with(|session| {
             let outputs = session
@@ -89,21 +86,15 @@ impl TableSession {
             let mut ids = Vec::with_capacity(s_steps);
             for t in 0..s_steps {
                 let row = &s_data[t * v_len..(t + 1) * v_len];
-                ids.push(row
-                    .iter()
-                    .enumerate()
-                    .max_by(|a, b| a.1.total_cmp(b.1))
-                    .map(|(i, _)| i)
-                    .unwrap_or(0) as u32);
+                ids.push(
+                    row.iter()
+                        .enumerate()
+                        .max_by(|a, b| a.1.total_cmp(b.1))
+                        .map(|(i, _)| i)
+                        .unwrap_or(0) as u32,
+                );
             }
-            Ok(decode_cells(
-                loc,
-                &ids,
-                steps,
-                cols,
-                w,
-                h,
-            ))
+            Ok(decode_cells(loc, &ids, steps, cols, w, h))
         })
     }
 }
@@ -192,10 +183,7 @@ pub fn decode_cells(
 /// (crop-local coordinates on both sides). Cells are grouped into rows by
 /// vertical overlap of centers, rows sort top-to-bottom, cells
 /// left-to-right; each cell holds the lines whose center falls inside it.
-pub fn assemble_html(
-    cells: &[BBox],
-    lines: &[(BBox, String)],
-) -> String {
+pub fn assemble_html(cells: &[BBox], lines: &[(BBox, String)]) -> String {
     // Assign lines to cells (center containment; smallest containing cell
     // wins when boxes nest).
     let mut cell_lines: Vec<Vec<&(BBox, String)>> = vec![Vec::new(); cells.len()];
@@ -226,8 +214,7 @@ pub fn assemble_html(
     // Group cells into rows by vertical center vs. running row bottom.
     let mut order: Vec<usize> = (0..cells.len()).collect();
     order.sort_by(|a, b| {
-        (cells[*a].y + cells[*a].h / 2.0)
-            .total_cmp(&(cells[*b].y + cells[*b].h / 2.0))
+        (cells[*a].y + cells[*a].h / 2.0).total_cmp(&(cells[*b].y + cells[*b].h / 2.0))
     });
     let mut rows: Vec<Vec<usize>> = Vec::new();
     let mut row_bottom = f32::NEG_INFINITY;
@@ -255,10 +242,7 @@ pub fn assemble_html(
         html.push_str("<tr>");
         for &i in row {
             html.push_str("<td>");
-            let texts: Vec<String> = cell_lines[i]
-                .iter()
-                .map(|(_, t)| escape(t))
-                .collect();
+            let texts: Vec<String> = cell_lines[i].iter().map(|(_, t)| escape(t)).collect();
             html.push_str(&texts.join("<br>"));
             html.push_str("</td>");
         }
@@ -287,9 +271,7 @@ mod tests {
         // 4 steps: 2 valid cells (8-col quads, normalized), 1 structural
         // (<tr>, filtered by id), 1 degenerate (x2==x1).
         let mut data = vec![0f32; 4 * 8];
-        let quad = |x0, y0, x1, y1| -> [f32; 8] {
-            [x0, y0, x1, y0, x1, y1, x0, y1]
-        };
+        let quad = |x0, y0, x1, y1| -> [f32; 8] { [x0, y0, x1, y0, x1, y1, x0, y1] };
         data[0..8].copy_from_slice(&quad(0.0, 0.0, 0.25, 0.5));
         data[8..16].copy_from_slice(&quad(0.25, 0.0, 0.5, 0.5));
         data[16..24].copy_from_slice(&quad(0.5, 0.5, 0.5, 0.9)); // zero width
@@ -312,7 +294,11 @@ mod tests {
         let chw = table_chw(&rgb, 2, 1).unwrap();
         assert_eq!(chw.len(), 3 * 512 * 512);
         // R at (0,0): (0/255 - 0.485)/0.229 ≈ -2.118
-        assert!((chw[0] - (0.0f32 - 0.485) / 0.229).abs() < 1e-4, "{}", chw[0]);
+        assert!(
+            (chw[0] - (0.0f32 - 0.485) / 0.229).abs() < 1e-4,
+            "{}",
+            chw[0]
+        );
         // Pad region (y >= 256) stays exactly zero.
         assert_eq!(chw[300 * 512 + 5], 0.0);
         assert_eq!(chw[2 * 512 * 512 + 300 * 512 + 5], 0.0);
@@ -322,25 +308,93 @@ mod tests {
     fn assemble_html_groups_rows_and_inserts_text() {
         // 2x2 grid of cells with one line each + a stray line outside.
         let cells = vec![
-            BBox { x: 0.0, y: 0.0, w: 50.0, h: 20.0 },
-            BBox { x: 50.0, y: 0.0, w: 50.0, h: 20.0 },
-            BBox { x: 0.0, y: 20.0, w: 50.0, h: 20.0 },
-            BBox { x: 50.0, y: 20.0, w: 50.0, h: 20.0 },
+            BBox {
+                x: 0.0,
+                y: 0.0,
+                w: 50.0,
+                h: 20.0,
+            },
+            BBox {
+                x: 50.0,
+                y: 0.0,
+                w: 50.0,
+                h: 20.0,
+            },
+            BBox {
+                x: 0.0,
+                y: 20.0,
+                w: 50.0,
+                h: 20.0,
+            },
+            BBox {
+                x: 50.0,
+                y: 20.0,
+                w: 50.0,
+                h: 20.0,
+            },
         ];
         let lines = vec![
-            (BBox { x: 5.0, y: 5.0, w: 30.0, h: 10.0 }, "A1".to_string()),
-            (BBox { x: 55.0, y: 5.0, w: 30.0, h: 10.0 }, "B1".to_string()),
-            (BBox { x: 5.0, y: 25.0, w: 30.0, h: 10.0 }, "A2".to_string()),
-            (BBox { x: 55.0, y: 25.0, w: 30.0, h: 10.0 }, "B<x>".to_string()),
-            (BBox { x: 200.0, y: 25.0, w: 30.0, h: 10.0 }, "outside".to_string()),
+            (
+                BBox {
+                    x: 5.0,
+                    y: 5.0,
+                    w: 30.0,
+                    h: 10.0,
+                },
+                "A1".to_string(),
+            ),
+            (
+                BBox {
+                    x: 55.0,
+                    y: 5.0,
+                    w: 30.0,
+                    h: 10.0,
+                },
+                "B1".to_string(),
+            ),
+            (
+                BBox {
+                    x: 5.0,
+                    y: 25.0,
+                    w: 30.0,
+                    h: 10.0,
+                },
+                "A2".to_string(),
+            ),
+            (
+                BBox {
+                    x: 55.0,
+                    y: 25.0,
+                    w: 30.0,
+                    h: 10.0,
+                },
+                "B<x>".to_string(),
+            ),
+            (
+                BBox {
+                    x: 200.0,
+                    y: 25.0,
+                    w: 30.0,
+                    h: 10.0,
+                },
+                "outside".to_string(),
+            ),
         ];
         let html = assemble_html(&cells, &lines);
-        assert_eq!(html, "<table><tr><td>A1</td><td>B1</td></tr><tr><td>A2</td><td>B&lt;x&gt;</td></tr></table>");
+        assert_eq!(
+            html,
+            "<table><tr><td>A1</td><td>B1</td></tr><tr><td>A2</td><td>B&lt;x&gt;</td></tr></table>"
+        );
     }
 
     #[test]
     fn assemble_html_empty_cells_render_empty() {
-        let cells = vec![BBox { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }];
+        let cells = vec![BBox {
+            x: 0.0,
+            y: 0.0,
+            w: 40.0,
+            h: 20.0,
+        }];
         let html = assemble_html(&cells, &[]);
         assert_eq!(html, "<table><tr><td></td></tr></table>");
     }

@@ -1,12 +1,14 @@
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
-use neuron_lib::{RerankResult, RerankResponse, RerankUsage};
-use neuron_lib::{ModelInfo};
-use neuron_lib::{base64_encode};
-use neuron_lib::vision::letterbox::letterbox_rgb;
-use neuron_lib::vision::nms::{nms, Candidate};
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
+use neuron_lib::ModelInfo;
+use neuron_lib::base64_encode;
 use neuron_lib::vision::BBox;
-use neuron_lib::vision::lora::{LoraAdapter, LoraAdapterMeta, LoraAdapterStatus, LoraRegistry, LoraTensor};
-use neuron_lib::vision::lora_weights::{merge_lora_delta, apply_lora_delta};
+use neuron_lib::vision::letterbox::letterbox_rgb;
+use neuron_lib::vision::lora::{
+    LoraAdapter, LoraAdapterMeta, LoraAdapterStatus, LoraRegistry, LoraTensor,
+};
+use neuron_lib::vision::lora_weights::{apply_lora_delta, merge_lora_delta};
+use neuron_lib::vision::nms::{Candidate, nms};
+use neuron_lib::{RerankResponse, RerankResult, RerankUsage};
 
 fn base64_encode_micro(c: &mut Criterion) {
     let values: Vec<f32> = (0..384).map(|i| (i as f32) * 0.001).collect();
@@ -29,7 +31,9 @@ fn rerank_response_10(c: &mut Criterion) {
                 })
                 .collect();
             results.sort_by(|a, b| {
-                b.relevance_score.partial_cmp(&a.relevance_score).unwrap()
+                b.relevance_score
+                    .partial_cmp(&a.relevance_score)
+                    .unwrap()
                     .then(a.index.cmp(&b.index))
             });
             RerankResponse::new("test", results, RerankUsage::estimate("q", &docs))
@@ -50,7 +54,9 @@ fn rerank_response_100(c: &mut Criterion) {
                 })
                 .collect();
             results.sort_by(|a, b| {
-                b.relevance_score.partial_cmp(&a.relevance_score).unwrap()
+                b.relevance_score
+                    .partial_cmp(&a.relevance_score)
+                    .unwrap()
                     .then(a.index.cmp(&b.index))
             });
             RerankResponse::new("test", results, RerankUsage::estimate("q", &docs))
@@ -71,7 +77,9 @@ fn rerank_response_1000(c: &mut Criterion) {
                 })
                 .collect();
             results.sort_by(|a, b| {
-                b.relevance_score.partial_cmp(&a.relevance_score).unwrap()
+                b.relevance_score
+                    .partial_cmp(&a.relevance_score)
+                    .unwrap()
                     .then(a.index.cmp(&b.index))
             });
             RerankResponse::new("test", results, RerankUsage::estimate("q", &docs))
@@ -165,7 +173,10 @@ fn vision_lora_register_and_lookup(c: &mut Criterion) {
                     loaded_at: Utc::now(),
                     status: LoraAdapterStatus::Loaded,
                 };
-                let adapter = LoraAdapter { meta, tensors: vec![] };
+                let adapter = LoraAdapter {
+                    meta,
+                    tensors: vec![],
+                };
                 reg.register(adapter).unwrap();
             }
             // Look up 100 random class_ids
@@ -177,8 +188,8 @@ fn vision_lora_register_and_lookup(c: &mut Criterion) {
 }
 
 fn vision_ort_decode_yolov8_synthetic(c: &mut Criterion) {
-    use neuron_lib::vision::ort_runtime::{OrtVisionRuntime, OrtOutputLayout, OrtModelConfig};
     use neuron_lib::DeviceSelection;
+    use neuron_lib::vision::ort_runtime::{OrtModelConfig, OrtOutputLayout, OrtVisionRuntime};
     c.bench_function("ort_decode_yolov8_8400_anchors", |b| {
         let rt = OrtVisionRuntime::new("yolov8n", &DeviceSelection::Cpu);
         let cfg = OrtModelConfig::default(); // Yolov8 layout
@@ -190,15 +201,19 @@ fn vision_ort_decode_yolov8_synthetic(c: &mut Criterion) {
                 black_box(&output),
                 black_box(&shape),
                 black_box(&cfg),
-                0.25, 0.45, 100, (640, 640), 640,
+                0.25,
+                0.45,
+                100,
+                (640, 640),
+                640,
             )
         });
     });
 }
 
 fn vision_ort_decode_rfdetr_synthetic(c: &mut Criterion) {
-    use neuron_lib::vision::ort_runtime::{OrtVisionRuntime, OrtOutputLayout, OrtModelConfig};
     use neuron_lib::DeviceSelection;
+    use neuron_lib::vision::ort_runtime::{OrtModelConfig, OrtOutputLayout, OrtVisionRuntime};
     c.bench_function("ort_decode_rfdetr_300_queries", |b| {
         let rt = OrtVisionRuntime::new("rf-detr-base", &DeviceSelection::Cpu);
         let cfg = OrtModelConfig {
@@ -214,7 +229,11 @@ fn vision_ort_decode_rfdetr_synthetic(c: &mut Criterion) {
                 black_box(&output),
                 black_box(&shape),
                 black_box(&cfg),
-                0.5, 0.45, 100, (1920, 1080), 640,
+                0.5,
+                0.45,
+                100,
+                (1920, 1080),
+                640,
             )
         });
     });
@@ -231,14 +250,18 @@ fn vision_lora_weight_merge(c: &mut Criterion) {
         in_dim,
         out_dim: 0,
         rank,
-        data: (0..(rank * in_dim) as usize).map(|i| (i as f32) * 0.001).collect(),
+        data: (0..(rank * in_dim) as usize)
+            .map(|i| (i as f32) * 0.001)
+            .collect(),
     };
     let b_tensor = LoraTensor {
         name: "head.cls.cv3.conv".into(),
         in_dim: 0,
         out_dim,
         rank,
-        data: (0..(out_dim * rank) as usize).map(|i| (i as f32) * 0.001).collect(),
+        data: (0..(out_dim * rank) as usize)
+            .map(|i| (i as f32) * 0.001)
+            .collect(),
     };
     c.bench_function("lora_merge_rank16_inout1024", |bench| {
         bench.iter(|| {
@@ -256,7 +279,8 @@ fn vision_lora_weight_apply(c: &mut Criterion) {
     let delta: Vec<f32> = (0..out_dim * in_dim).map(|i| (i as f32) * 0.0001).collect();
     c.bench_function("lora_apply_1024x1024", |b| {
         b.iter(|| {
-            let merged = apply_lora_delta(black_box(&base), black_box(&delta), out_dim, in_dim).unwrap();
+            let merged =
+                apply_lora_delta(black_box(&base), black_box(&delta), out_dim, in_dim).unwrap();
             black_box(merged);
         });
     });

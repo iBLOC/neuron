@@ -16,7 +16,7 @@
 //! Only tensors under `language_model.*` are read; weight names below
 //! assume that prefix is already stripped by the caller's VarBuilder.
 
-use candle::{DType, Module, Result, Tensor, D};
+use candle::{D, DType, Module, Result, Tensor};
 use candle_nn as nn;
 
 use super::util::{attention_chunked, causal_mask};
@@ -218,9 +218,8 @@ pub(super) fn chunk_gated_delta_rule(
         let l = lhs.contiguous()?.flatten(0, 2)?;
         let r = rhs.contiguous()?.flatten(0, 2)?;
         let out = l.matmul(&r)?;
-        out.reshape((b, h, nc, m, n)).map_err(|_| {
-            candle::Error::Msg(format!("bmm3 reshape {b3}x{m}x{k_}x{n}"))
-        })
+        out.reshape((b, h, nc, m, n))
+            .map_err(|_| candle::Error::Msg(format!("bmm3 reshape {b3}x{m}x{k_}x{n}")))
     };
     let mut attn = (bmm3(&k_beta, &k.transpose(D::Minus1, D::Minus2)?.contiguous()?)? * -1.0)?
         .broadcast_mul(&decay)?;
@@ -372,11 +371,27 @@ impl GatedDeltaNet {
             )?,
             in_proj_qkv: nn::linear_no_bias(cfg.hidden_size, conv_dim, vb.pp("in_proj_qkv"))?,
             in_proj_z: nn::linear_no_bias(cfg.hidden_size, value_dim, vb.pp("in_proj_z"))?,
-            in_proj_b: nn::linear_no_bias(cfg.hidden_size, cfg.linear_num_value_heads, vb.pp("in_proj_b"))?,
-            in_proj_a: nn::linear_no_bias(cfg.hidden_size, cfg.linear_num_value_heads, vb.pp("in_proj_a"))?,
+            in_proj_b: nn::linear_no_bias(
+                cfg.hidden_size,
+                cfg.linear_num_value_heads,
+                vb.pp("in_proj_b"),
+            )?,
+            in_proj_a: nn::linear_no_bias(
+                cfg.hidden_size,
+                cfg.linear_num_value_heads,
+                vb.pp("in_proj_a"),
+            )?,
             a_log: vb.get_with_hints(cfg.linear_num_value_heads, "A_log", nn::Init::Const(0.0))?,
-            dt_bias: vb.get_with_hints(cfg.linear_num_value_heads, "dt_bias", nn::Init::Const(1.0))?,
-            norm_weight: vb.get_with_hints(cfg.linear_value_head_dim, "norm.weight", nn::Init::Const(1.0))?,
+            dt_bias: vb.get_with_hints(
+                cfg.linear_num_value_heads,
+                "dt_bias",
+                nn::Init::Const(1.0),
+            )?,
+            norm_weight: vb.get_with_hints(
+                cfg.linear_value_head_dim,
+                "norm.weight",
+                nn::Init::Const(1.0),
+            )?,
             out_proj: nn::linear_no_bias(value_dim, cfg.hidden_size, vb.pp("out_proj"))?,
             num_k_heads: cfg.linear_num_key_heads,
             num_v_heads: cfg.linear_num_value_heads,
@@ -392,7 +407,7 @@ impl GatedDeltaNet {
         let (b, s, _hidden) = (x.dim(0)?, x.dim(1)?, x.dim(2)?);
         let key_dim = self.num_k_heads * self.head_k_dim;
         let value_dim = self.num_v_heads * self.head_v_dim;
-        let conv_dim = 2 * key_dim + value_dim;
+        let _conv_dim = 2 * key_dim + value_dim;
 
         // Projections.
         let qkv = self.in_proj_qkv.forward(x)?.transpose(1, 2)?; // [B, conv_dim, S]
@@ -407,9 +422,21 @@ impl GatedDeltaNet {
         // Split + reshape to heads.
         let (q, k, v) = {
             let qkv = qkv.transpose(1, 2)?; // [B, S, conv_dim]
-            let q = qkv.narrow(2, 0, key_dim)?.reshape((b, s, self.num_k_heads, self.head_k_dim))?;
-            let k = qkv.narrow(2, key_dim, key_dim)?.reshape((b, s, self.num_k_heads, self.head_k_dim))?;
-            let v = qkv.narrow(2, 2 * key_dim, value_dim)?.reshape((b, s, self.num_v_heads, self.head_v_dim))?;
+            let q =
+                qkv.narrow(2, 0, key_dim)?
+                    .reshape((b, s, self.num_k_heads, self.head_k_dim))?;
+            let k = qkv.narrow(2, key_dim, key_dim)?.reshape((
+                b,
+                s,
+                self.num_k_heads,
+                self.head_k_dim,
+            ))?;
+            let v = qkv.narrow(2, 2 * key_dim, value_dim)?.reshape((
+                b,
+                s,
+                self.num_v_heads,
+                self.head_v_dim,
+            ))?;
             (q, k, v)
         };
 
@@ -451,9 +478,7 @@ impl GatedDeltaNet {
                 .to_dtype(DType::F32)?
         };
         let gated = normed.broadcast_mul(&nn::ops::silu(&z_flat)?)?;
-        let gated = gated
-            .to_dtype(dtype)?
-            .reshape((b, s, value_dim))?;
+        let gated = gated.to_dtype(dtype)?.reshape((b, s, value_dim))?;
         self.out_proj.forward(&gated)
     }
 }
@@ -543,15 +568,11 @@ impl FullAttention {
             .map(|i| (1.0 / self.rope_theta.powf(2.0 * i as f64 / rotary_dim as f64)) as f32)
             .collect();
         let positions: Vec<f32> = (0..positions as i32).map(|p| p as f32).collect();
-        let freqs =
-            Tensor::from_vec(positions, (1, s, 1, 1), device)?.broadcast_mul(&Tensor::from_vec(
-                inv_freq,
-                (1, 1, 1, half),
-                device,
-            )?)?; // [1,S,1,half]
+        let freqs = Tensor::from_vec(positions, (1, s, 1, 1), device)?
+            .broadcast_mul(&Tensor::from_vec(inv_freq, (1, 1, 1, half), device)?)?; // [1,S,1,half]
         let rope_dtype = q.dtype();
         let doubled = |t: &Tensor| -> Result<Tensor> {
-            Ok(Tensor::cat(&[t, t], D::Minus1)?.to_dtype(rope_dtype)?)
+            Tensor::cat(&[t, t], D::Minus1)?.to_dtype(rope_dtype)
         };
         let cos = doubled(&freqs.cos()?)?; // [1,S,1,rotary_dim]
         let sin = doubled(&freqs.sin()?)?;
@@ -566,18 +587,19 @@ impl FullAttention {
                 + rotated.broadcast_mul(&sin)?.contiguous()?)?;
             Tensor::cat(&[&out, &pass], D::Minus1)?.contiguous()
         };
-    let q = apply_rope(&q)?;
-    let k = apply_rope(&k)?;
+        let q = apply_rope(&q)?;
+        let k = apply_rope(&k)?;
 
-    // GQA: [B, kv, S, hd] → [B, H, S, hd].
-    let rep = h / self.num_kv_heads;
-    let expand_kv = |t: &Tensor| -> Result<Tensor> {
-        let te = t.reshape((b, s, self.num_kv_heads, hd))?
-            .transpose(1, 2)? // [B, kv, S, hd]
-            .unsqueeze(2)?
-            .repeat((1, 1, rep, 1, 1))?;
-        te.reshape((b, h, s, hd))
-    };
+        // GQA: [B, kv, S, hd] → [B, H, S, hd].
+        let rep = h / self.num_kv_heads;
+        let expand_kv = |t: &Tensor| -> Result<Tensor> {
+            let te = t
+                .reshape((b, s, self.num_kv_heads, hd))?
+                .transpose(1, 2)? // [B, kv, S, hd]
+                .unsqueeze(2)?
+                .repeat((1, 1, rep, 1, 1))?;
+            te.reshape((b, h, s, hd))
+        };
         let k = expand_kv(&k)?;
         let v = expand_kv(&v)?;
         let q = q.reshape((b, s, h, hd))?.transpose(1, 2)?;
@@ -639,7 +661,11 @@ impl DecoderLayer {
             _ => TokenMixer::Linear(GatedDeltaNet::new(vb.pp("linear_attn"), cfg)?),
         };
         Ok(Self {
-            input_layernorm: OnePlusRmsNorm::new(vb.pp("input_layernorm"), cfg.hidden_size, cfg.rms_norm_eps)?,
+            input_layernorm: OnePlusRmsNorm::new(
+                vb.pp("input_layernorm"),
+                cfg.hidden_size,
+                cfg.rms_norm_eps,
+            )?,
             mixer,
             post_attention_layernorm: OnePlusRmsNorm::new(
                 vb.pp("post_attention_layernorm"),
@@ -691,7 +717,7 @@ impl Qwen35TextModel {
     /// `token_ids`: `[S]` (single unpadded prompt, matching the
     /// reference's per-prompt forward). Returns `[1, S, hidden]` fp32.
     pub fn forward_hidden(&self, token_ids: &Tensor) -> Result<Tensor> {
-        let s = token_ids.dim(0)?;
+        let _s = token_ids.dim(0)?;
         let x = self.embed_tokens.forward(token_ids)?.unsqueeze(0)?; // [1,S,H]
         let mut x = x;
         for layer in &self.layers {
@@ -746,35 +772,115 @@ mod tests {
         let key_dim = cfg.linear_num_key_heads * cfg.linear_key_head_dim;
         let value_dim = cfg.linear_num_value_heads * cfg.linear_value_head_dim;
         let conv_dim = 2 * key_dim + value_dim;
-        put(&mut ts, "embed_tokens.weight", &[cfg.vocab_size, cfg.hidden_size]);
+        put(
+            &mut ts,
+            "embed_tokens.weight",
+            &[cfg.vocab_size, cfg.hidden_size],
+        );
         for l in 0..cfg.num_hidden_layers {
             let p = format!("layers.{l}");
-            put(&mut ts, &format!("{p}.input_layernorm.weight"), &[cfg.hidden_size]);
-            put(&mut ts, &format!("{p}.post_attention_layernorm.weight"), &[cfg.hidden_size]);
-            put(&mut ts, &format!("{p}.mlp.gate_proj.weight"), &[cfg.intermediate_size, cfg.hidden_size]);
-            put(&mut ts, &format!("{p}.mlp.up_proj.weight"), &[cfg.intermediate_size, cfg.hidden_size]);
-            put(&mut ts, &format!("{p}.mlp.down_proj.weight"), &[cfg.hidden_size, cfg.intermediate_size]);
+            put(
+                &mut ts,
+                &format!("{p}.input_layernorm.weight"),
+                &[cfg.hidden_size],
+            );
+            put(
+                &mut ts,
+                &format!("{p}.post_attention_layernorm.weight"),
+                &[cfg.hidden_size],
+            );
+            put(
+                &mut ts,
+                &format!("{p}.mlp.gate_proj.weight"),
+                &[cfg.intermediate_size, cfg.hidden_size],
+            );
+            put(
+                &mut ts,
+                &format!("{p}.mlp.up_proj.weight"),
+                &[cfg.intermediate_size, cfg.hidden_size],
+            );
+            put(
+                &mut ts,
+                &format!("{p}.mlp.down_proj.weight"),
+                &[cfg.hidden_size, cfg.intermediate_size],
+            );
             if cfg.layer_types[l] == "full_attention" {
-                put(&mut ts, &format!("{p}.self_attn.q_proj.weight"),
-                    &[cfg.num_attention_heads * cfg.head_dim * 2, cfg.hidden_size]);
-                put(&mut ts, &format!("{p}.self_attn.k_proj.weight"),
-                    &[cfg.num_key_value_heads * cfg.head_dim, cfg.hidden_size]);
-                put(&mut ts, &format!("{p}.self_attn.v_proj.weight"),
-                    &[cfg.num_key_value_heads * cfg.head_dim, cfg.hidden_size]);
-                put(&mut ts, &format!("{p}.self_attn.o_proj.weight"),
-                    &[cfg.hidden_size, cfg.num_attention_heads * cfg.head_dim]);
-                put(&mut ts, &format!("{p}.self_attn.q_norm.weight"), &[cfg.head_dim]);
-                put(&mut ts, &format!("{p}.self_attn.k_norm.weight"), &[cfg.head_dim]);
+                put(
+                    &mut ts,
+                    &format!("{p}.self_attn.q_proj.weight"),
+                    &[cfg.num_attention_heads * cfg.head_dim * 2, cfg.hidden_size],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.self_attn.k_proj.weight"),
+                    &[cfg.num_key_value_heads * cfg.head_dim, cfg.hidden_size],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.self_attn.v_proj.weight"),
+                    &[cfg.num_key_value_heads * cfg.head_dim, cfg.hidden_size],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.self_attn.o_proj.weight"),
+                    &[cfg.hidden_size, cfg.num_attention_heads * cfg.head_dim],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.self_attn.q_norm.weight"),
+                    &[cfg.head_dim],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.self_attn.k_norm.weight"),
+                    &[cfg.head_dim],
+                );
             } else {
-                put(&mut ts, &format!("{p}.linear_attn.conv1d.weight"), &[conv_dim, 1, cfg.linear_conv_kernel_dim]);
-                put(&mut ts, &format!("{p}.linear_attn.in_proj_qkv.weight"), &[conv_dim, cfg.hidden_size]);
-                put(&mut ts, &format!("{p}.linear_attn.in_proj_z.weight"), &[value_dim, cfg.hidden_size]);
-                put(&mut ts, &format!("{p}.linear_attn.in_proj_b.weight"), &[cfg.linear_num_value_heads, cfg.hidden_size]);
-                put(&mut ts, &format!("{p}.linear_attn.in_proj_a.weight"), &[cfg.linear_num_value_heads, cfg.hidden_size]);
-                put(&mut ts, &format!("{p}.linear_attn.A_log"), &[cfg.linear_num_value_heads]);
-                put(&mut ts, &format!("{p}.linear_attn.dt_bias"), &[cfg.linear_num_value_heads]);
-                put(&mut ts, &format!("{p}.linear_attn.norm.weight"), &[cfg.linear_value_head_dim]);
-                put(&mut ts, &format!("{p}.linear_attn.out_proj.weight"), &[cfg.hidden_size, value_dim]);
+                put(
+                    &mut ts,
+                    &format!("{p}.linear_attn.conv1d.weight"),
+                    &[conv_dim, 1, cfg.linear_conv_kernel_dim],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.linear_attn.in_proj_qkv.weight"),
+                    &[conv_dim, cfg.hidden_size],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.linear_attn.in_proj_z.weight"),
+                    &[value_dim, cfg.hidden_size],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.linear_attn.in_proj_b.weight"),
+                    &[cfg.linear_num_value_heads, cfg.hidden_size],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.linear_attn.in_proj_a.weight"),
+                    &[cfg.linear_num_value_heads, cfg.hidden_size],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.linear_attn.A_log"),
+                    &[cfg.linear_num_value_heads],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.linear_attn.dt_bias"),
+                    &[cfg.linear_num_value_heads],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.linear_attn.norm.weight"),
+                    &[cfg.linear_value_head_dim],
+                );
+                put(
+                    &mut ts,
+                    &format!("{p}.linear_attn.out_proj.weight"),
+                    &[cfg.hidden_size, value_dim],
+                );
             }
         }
         put(&mut ts, "norm.weight", &[cfg.hidden_size]);
@@ -792,7 +898,12 @@ mod tests {
         let ids: Vec<u32> = (0..80u32).map(|i| i % 512).collect();
         let tokens = Tensor::from_vec(ids, 80, &dev).unwrap();
         // Per-layer probe: find where non-finite values first appear.
-        let x0 = model.embed_tokens.forward(&tokens).unwrap().unsqueeze(0).unwrap();
+        let x0 = model
+            .embed_tokens
+            .forward(&tokens)
+            .unwrap()
+            .unsqueeze(0)
+            .unwrap();
         let mut x = x0;
         for layer in model.layers.iter() {
             x = layer.forward(&x).unwrap();
@@ -848,7 +959,13 @@ mod tests {
         let beta2 = beta.narrow(1, 0, 50).unwrap();
         let g2 = g.narrow(1, 0, 50).unwrap();
         let out2 = chunk_gated_delta_rule(&q2, &k2, &v2, &g2, &beta2).expect("gdn truncated");
-        let f = out.narrow(1, 0, 50).unwrap().flatten_all().unwrap().to_vec1::<f32>().unwrap();
+        let f = out
+            .narrow(1, 0, 50)
+            .unwrap()
+            .flatten_all()
+            .unwrap()
+            .to_vec1::<f32>()
+            .unwrap();
         let t = out2.flatten_all().unwrap().to_vec1::<f32>().unwrap();
         let mut max_diff = 0.0f32;
         for (x, y) in f.iter().zip(t.iter()) {
@@ -872,12 +989,7 @@ mod tests {
         let v = Tensor::randn(0f32, 1f32, (1, 1, hv, dv), &dev).unwrap();
         // beta != 1 so the value transform is observable.
         let beta_val = 0.5f32;
-        let beta = Tensor::from_vec(
-            vec![beta_val; hv],
-            (1, 1, hv),
-            &dev,
-        )
-        .unwrap();
+        let beta = Tensor::from_vec(vec![beta_val; hv], (1, 1, hv), &dev).unwrap();
         let g = Tensor::zeros((1, 1, hv), DType::F32, &dev).unwrap();
 
         let out = chunk_gated_delta_rule(&q, &k, &v, &g, &beta).expect("gdn 1 token");

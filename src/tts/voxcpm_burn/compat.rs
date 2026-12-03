@@ -25,7 +25,7 @@ pub trait SliceCompat {
     fn s_idx(&self, indices: &[usize]) -> Self::Output;
 }
 
-use burn::tensor::{backend::Backend, Int, Tensor};
+use burn::tensor::{Int, Tensor, backend::Backend};
 
 impl<T: Backend> SliceCompat for Tensor<T, 2> {
     type Output = Self;

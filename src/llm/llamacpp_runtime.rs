@@ -62,8 +62,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
-use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::context::LlamaContext;
+use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::params::LlamaModelParams;
@@ -171,8 +171,14 @@ impl LlamaCppLlmRuntime {
         // 决策到不了物化权重的那一行，就只是「计划」。
         //
         // ⚠ **这一格只到「专家全在内存」** —— 「显存里再留一份热的」那一半
-        // （上游 master 的 llama_model_params.moe_cache_size）**在 neuron's
-        // 钉版上不存在**（钉版整棵子树 moe_cache 命中 0）⇒ ⇒ 那是版本债。
+        // （上游 master 的 llama_model_params.moe_cache_size ⇒ Task 2 把执行面
+        // pin 到 PR #1198 head（llama.cpp v1.0.0 bump）后，字段实为
+        // `llama_context_params.moe_cache_size` + `moe_cache_cpu_share`；llama.cpp
+        // ≥ v1.0.0：`moe_cache_size > 0` 即建 `llama_moe_cache`，misses 走 CPU share）在
+        // **safe binding 侧不可写**（wrapper 内层字段 pub(crate)，无 with_* builder；
+        // C 层 struct 字段 pub 但安全层不暴露）⇒ ⇒ 执行层只可走可达的
+        // `add_cpu_moe_override`（专家→CPU buffer type，等价 --cpu-moe）把「专家全在内存」
+        // 钉下来；原生 cache knob 收口在 binding 侧 follow-up。
         // ⚠⚠️ **刀 17：执行者自己报的能力**（**读回**，不是推断）—— llama.cpp
         // ⇒ ⇒ 「此刻能不能真的把层卸到加速设备」⇒ ⇒ 「其余在显存」那一半有没有落点。
         // ⇒ ⇒ ⚠ 读回点在**物化权重之前**（与 G24 同纪律：前提必须在决策之前
@@ -525,11 +531,11 @@ impl LlamaCppLlmRuntime {
             // apply a 1.05 repeat penalty to nudge the model off any
             // stop-aligned output).
             let _ = stops; // suppress unused warning; string-level stop is
-                           // handled in the decode loop.
-                           // ⚠ **语义映射点（刀 15）** —— 0.1.161 的 `penalties` 多了
-                           // `penalty_last_n`（往上数多少个 token 参与重复惩罚）⇒ ⇒ 旧代码
-                           // 的 4 个实参在新签名下会**错位** ⇒ ⇒ 这里补上游默认的 64
-                           // （llama.cpp 的 `--repeat-last-n` 默认也是 64）。
+            // handled in the decode loop.
+            // ⚠ **语义映射点（刀 15）** —— 0.1.161 的 `penalties` 多了
+            // `penalty_last_n`（往上数多少个 token 参与重复惩罚）⇒ ⇒ 旧代码
+            // 的 4 个实参在新签名下会**错位** ⇒ ⇒ 这里补上游默认的 64
+            // （llama.cpp 的 `--repeat-last-n` 默认也是 64）。
             samplers.push(LlamaSampler::penalties(64, 64, 1.05, 0.0, 0.0));
         }
         if top_k > 0 {

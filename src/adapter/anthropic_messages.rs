@@ -106,7 +106,9 @@ pub enum AnthropicContentBlock {
     },
 }
 
-fn is_error_some(b: &Option<bool>) -> bool { b.is_some() }
+fn is_error_some(b: &Option<bool>) -> bool {
+    b.is_some()
+}
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -184,14 +186,28 @@ pub struct AnthropicUsage {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AnthropicStreamEvent {
-    MessageStart { message: AnthropicMessagesResponse },
-    ContentBlockStart { index: u32, content_block: AnthropicContentBlock },
-    ContentBlockDelta { index: u32, delta: AnthropicContentDelta },
-    ContentBlockStop { index: u32 },
-    MessageDelta { delta: AnthropicMessageDelta },
+    MessageStart {
+        message: AnthropicMessagesResponse,
+    },
+    ContentBlockStart {
+        index: u32,
+        content_block: AnthropicContentBlock,
+    },
+    ContentBlockDelta {
+        index: u32,
+        delta: AnthropicContentDelta,
+    },
+    ContentBlockStop {
+        index: u32,
+    },
+    MessageDelta {
+        delta: AnthropicMessageDelta,
+    },
     MessageStop,
     Ping,
-    Error { error: AnthropicErrorBody },
+    Error {
+        error: AnthropicErrorBody,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -217,20 +233,29 @@ pub struct AnthropicErrorBody {
 }
 
 use crate::canonical::{
-    CanonicalLlmRequest, CanonicalLlmResponse, CanonicalMessage,
-    ContentBlock, ImageBlock, ImageSource, MessageRole,
-    SamplingParams, StopReason, SystemBlock, TextBlock, ToolCall,
-    ToolDefinition, ToolResultBlock, ToolUseBlock, ReasoningBlock,
+    CanonicalLlmRequest, CanonicalLlmResponse, CanonicalMessage, ContentBlock, ImageBlock,
+    ImageSource, MessageRole, ReasoningBlock, SamplingParams, StopReason, SystemBlock, TextBlock,
+    ToolCall, ToolDefinition, ToolResultBlock, ToolUseBlock,
 };
 use bytes::Bytes;
 
-pub fn anthropic_to_canonical(req: AnthropicMessagesRequest) -> Result<crate::canonical::CanonicalRequest, String> {
+pub fn anthropic_to_canonical(
+    req: AnthropicMessagesRequest,
+) -> Result<crate::canonical::CanonicalRequest, String> {
     let system = match req.system {
-        Some(AnthropicSystem::String(s)) => vec![SystemBlock { text: s, cache_control: None }],
-        Some(AnthropicSystem::Blocks(blocks)) => blocks.into_iter().map(|b| Ok(SystemBlock {
-            text: b.text,
-            cache_control: b.cache_control.map(convert_cache_control).transpose()?,
-        })).collect::<Result<_, String>>()?,
+        Some(AnthropicSystem::String(s)) => vec![SystemBlock {
+            text: s,
+            cache_control: None,
+        }],
+        Some(AnthropicSystem::Blocks(blocks)) => blocks
+            .into_iter()
+            .map(|b| {
+                Ok(SystemBlock {
+                    text: b.text,
+                    cache_control: b.cache_control.map(convert_cache_control).transpose()?,
+                })
+            })
+            .collect::<Result<_, String>>()?,
         None => vec![],
     };
 
@@ -277,11 +302,15 @@ pub fn anthropic_to_canonical(req: AnthropicMessagesRequest) -> Result<crate::ca
         });
     }
 
-    let tools: Vec<ToolDefinition> = req.tools.into_iter().map(|t| ToolDefinition {
-        name: t.name,
-        description: t.description,
-        input_schema: t.input_schema,
-    }).collect();
+    let tools: Vec<ToolDefinition> = req
+        .tools
+        .into_iter()
+        .map(|t| ToolDefinition {
+            name: t.name,
+            description: t.description,
+            input_schema: t.input_schema,
+        })
+        .collect();
 
     let stop_sequences = req.stop_sequences;
 
@@ -314,20 +343,33 @@ fn convert_content_block(b: AnthropicContentBlock) -> Result<ContentBlock, Strin
         AnthropicContentBlock::Text { text, .. } => Ok(ContentBlock::Text(TextBlock { text })),
         AnthropicContentBlock::Image { source, .. } => {
             let src = match source {
-                AnthropicImageSource::Base64 { media_type, data } =>
-                    ImageSource::Base64 { media_type, data },
+                AnthropicImageSource::Base64 { media_type, data } => {
+                    ImageSource::Base64 { media_type, data }
+                }
                 AnthropicImageSource::Url { url } => ImageSource::Url(url),
             };
-            Ok(ContentBlock::Image(ImageBlock { source: src, detail: None }))
+            Ok(ContentBlock::Image(ImageBlock {
+                source: src,
+                detail: None,
+            }))
         }
-        AnthropicContentBlock::ToolUse { id, name, input, .. } =>
-            Ok(ContentBlock::ToolUse(ToolUseBlock { id, name, input })),
-        AnthropicContentBlock::ToolResult { tool_use_id, content, is_error, .. } => {
+        AnthropicContentBlock::ToolUse {
+            id, name, input, ..
+        } => Ok(ContentBlock::ToolUse(ToolUseBlock { id, name, input })),
+        AnthropicContentBlock::ToolResult {
+            tool_use_id,
+            content,
+            is_error,
+            ..
+        } => {
             let inner: Vec<ContentBlock> = match content {
-                AnthropicToolResultContent::String(s) => vec![ContentBlock::Text(TextBlock { text: s })],
-                AnthropicToolResultContent::Blocks(blocks) => {
-                    blocks.into_iter().map(convert_content_block).collect::<Result<Vec<_>, _>>()?
+                AnthropicToolResultContent::String(s) => {
+                    vec![ContentBlock::Text(TextBlock { text: s })]
                 }
+                AnthropicToolResultContent::Blocks(blocks) => blocks
+                    .into_iter()
+                    .map(convert_content_block)
+                    .collect::<Result<Vec<_>, _>>()?,
             };
             Ok(ContentBlock::ToolResult(ToolResultBlock {
                 tool_use_id,
@@ -335,8 +377,13 @@ fn convert_content_block(b: AnthropicContentBlock) -> Result<ContentBlock, Strin
                 is_error,
             }))
         }
-        AnthropicContentBlock::Thinking { thinking, signature } =>
-            Ok(ContentBlock::Reasoning(ReasoningBlock { text: thinking, signature })),
+        AnthropicContentBlock::Thinking {
+            thinking,
+            signature,
+        } => Ok(ContentBlock::Reasoning(ReasoningBlock {
+            text: thinking,
+            signature,
+        })),
         // ⚠ **文档 ⇒ ContentBlock::Document**（附件，不折 JSON）⇒ ⇒ 与
         // OpenAI 那张脸**同一个块类型** ⇒ ⇒ 两个协议面不许各说各话。
         AnthropicContentBlock::Document { source, .. } => {
@@ -354,7 +401,9 @@ fn convert_content_block(b: AnthropicContentBlock) -> Result<ContentBlock, Strin
     }
 }
 
-fn convert_cache_control(c: AnthropicCacheControl) -> Result<crate::canonical::CacheControl, String> {
+fn convert_cache_control(
+    c: AnthropicCacheControl,
+) -> Result<crate::canonical::CacheControl, String> {
     let cache_type = match c.cache_type.as_str() {
         "ephemeral" => crate::canonical::CacheType::Ephemeral,
         "persistent" => crate::canonical::CacheType::Persistent,
@@ -364,8 +413,13 @@ fn convert_cache_control(c: AnthropicCacheControl) -> Result<crate::canonical::C
     Ok(crate::canonical::CacheControl { cache_type, ttl })
 }
 
-pub fn canonical_to_anthropic(model_id: &str, resp: &CanonicalLlmResponse) -> AnthropicMessagesResponse {
-    let content: Vec<AnthropicContentBlock> = resp.content.iter()
+pub fn canonical_to_anthropic(
+    model_id: &str,
+    resp: &CanonicalLlmResponse,
+) -> AnthropicMessagesResponse {
+    let content: Vec<AnthropicContentBlock> = resp
+        .content
+        .iter()
         .map(|b| match b {
             ContentBlock::Text(t) => AnthropicContentBlock::Text {
                 text: t.text.clone(),
@@ -396,7 +450,11 @@ pub fn canonical_to_anthropic(model_id: &str, resp: &CanonicalLlmResponse) -> An
         response_type: "message".to_string(),
         role: "assistant".to_string(),
         content,
-        model: if resp.model.is_empty() { model_id.to_string() } else { resp.model.clone() },
+        model: if resp.model.is_empty() {
+            model_id.to_string()
+        } else {
+            resp.model.clone()
+        },
         stop_reason,
         stop_sequence: None,
         usage: AnthropicUsage {
@@ -411,14 +469,22 @@ pub fn canonical_to_anthropic(model_id: &str, resp: &CanonicalLlmResponse) -> An
 pub fn anthropic_event_to_sse(event: &AnthropicStreamEvent) -> Result<Bytes, String> {
     use serde_json::json;
     let (event_name, data) = match event {
-        AnthropicStreamEvent::MessageStart { message } =>
-            ("message_start", serde_json::to_string(message).map_err(|e| e.to_string())?),
-        AnthropicStreamEvent::ContentBlockStart { index, content_block } =>
-            ("content_block_start", serde_json::to_string(&json!({
+        AnthropicStreamEvent::MessageStart { message } => (
+            "message_start",
+            serde_json::to_string(message).map_err(|e| e.to_string())?,
+        ),
+        AnthropicStreamEvent::ContentBlockStart {
+            index,
+            content_block,
+        } => (
+            "content_block_start",
+            serde_json::to_string(&json!({
                 "type": "content_block_start",
                 "index": index,
                 "content_block": content_block,
-            })).map_err(|e| e.to_string())?),
+            }))
+            .map_err(|e| e.to_string())?,
+        ),
         AnthropicStreamEvent::ContentBlockDelta { index, delta } => {
             let delta_json = match delta {
                 AnthropicContentDelta::TextDelta { text } => json!({
@@ -438,51 +504,66 @@ pub fn anthropic_event_to_sse(event: &AnthropicStreamEvent) -> Result<Bytes, Str
                     "signature": signature
                 }),
             };
-            ("content_block_delta", serde_json::to_string(&json!({
-                "type": "content_block_delta",
-                "index": index,
-                "delta": delta_json,
-            })).map_err(|e| e.to_string())?)
+            (
+                "content_block_delta",
+                serde_json::to_string(&json!({
+                    "type": "content_block_delta",
+                    "index": index,
+                    "delta": delta_json,
+                }))
+                .map_err(|e| e.to_string())?,
+            )
         }
-        AnthropicStreamEvent::ContentBlockStop { index } =>
-            ("content_block_stop", serde_json::to_string(&json!({
+        AnthropicStreamEvent::ContentBlockStop { index } => (
+            "content_block_stop",
+            serde_json::to_string(&json!({
                 "type": "content_block_stop",
                 "index": index,
-            })).map_err(|e| e.to_string())?),
-        AnthropicStreamEvent::MessageDelta { delta } =>
-            ("message_delta", serde_json::to_string(&json!({
+            }))
+            .map_err(|e| e.to_string())?,
+        ),
+        AnthropicStreamEvent::MessageDelta { delta } => (
+            "message_delta",
+            serde_json::to_string(&json!({
                 "type": "message_delta",
                 "delta": delta,
-            })).map_err(|e| e.to_string())?),
-        AnthropicStreamEvent::MessageStop =>
-            ("message_stop", r#"{"type":"message_stop"}"#.to_string()),
-        AnthropicStreamEvent::Ping =>
-            ("ping", r#"{"type":"ping"}"#.to_string()),
-        AnthropicStreamEvent::Error { error } =>
-            ("error", serde_json::to_string(&json!({
+            }))
+            .map_err(|e| e.to_string())?,
+        ),
+        AnthropicStreamEvent::MessageStop => {
+            ("message_stop", r#"{"type":"message_stop"}"#.to_string())
+        }
+        AnthropicStreamEvent::Ping => ("ping", r#"{"type":"ping"}"#.to_string()),
+        AnthropicStreamEvent::Error { error } => (
+            "error",
+            serde_json::to_string(&json!({
                 "type": "error",
                 "error": error,
-            })).map_err(|e| e.to_string())?),
+            }))
+            .map_err(|e| e.to_string())?,
+        ),
     };
     let line = format!("event: {event_name}\ndata: {data}\n\n");
     Ok(Bytes::from(line))
 }
 
-use async_trait::async_trait;
 use super::ApiAdapter;
 use crate::api_error::{ApiError, ApiResult};
-use crate::canonical::{
-    CanonicalRequest, CanonicalResponse, CanonicalStreamEvent,
-};
+use crate::canonical::{CanonicalRequest, CanonicalResponse, CanonicalStreamEvent};
 use crate::capabilities::AdapterCapabilities;
+use async_trait::async_trait;
 
 pub struct AnthropicMessagesAdapter;
 
 #[async_trait]
 impl ApiAdapter for AnthropicMessagesAdapter {
-    fn name(&self) -> &str { "anthropic-messages" }
+    fn name(&self) -> &str {
+        "anthropic-messages"
+    }
 
-    fn paths(&self) -> &[&'static str] { &["/v1/messages"] }
+    fn paths(&self) -> &[&'static str] {
+        &["/v1/messages"]
+    }
 
     fn parse(&self, body: &Bytes, _headers: &axum::http::HeaderMap) -> ApiResult<CanonicalRequest> {
         let req: AnthropicMessagesRequest = serde_json::from_slice(body)
@@ -522,25 +603,45 @@ impl ApiAdapter for AnthropicMessagesAdapter {
                 AnthropicStreamEvent::ContentBlockDelta {
                     index: *index,
                     delta: match delta {
-                        crate::canonical::ContentDelta::TextDelta(t) => AnthropicContentDelta::TextDelta { text: t.clone() },
-                        crate::canonical::ContentDelta::InputJsonDelta(s) => AnthropicContentDelta::InputJsonDelta { partial_json: s.clone() },
-                        crate::canonical::ContentDelta::ReasoningDelta(t) => AnthropicContentDelta::ThinkingDelta { thinking: t.clone() },
-                        crate::canonical::ContentDelta::SignatureDelta(s) => AnthropicContentDelta::SignatureDelta { signature: s.clone() },
+                        crate::canonical::ContentDelta::TextDelta(t) => {
+                            AnthropicContentDelta::TextDelta { text: t.clone() }
+                        }
+                        crate::canonical::ContentDelta::InputJsonDelta(s) => {
+                            AnthropicContentDelta::InputJsonDelta {
+                                partial_json: s.clone(),
+                            }
+                        }
+                        crate::canonical::ContentDelta::ReasoningDelta(t) => {
+                            AnthropicContentDelta::ThinkingDelta {
+                                thinking: t.clone(),
+                            }
+                        }
+                        crate::canonical::ContentDelta::SignatureDelta(s) => {
+                            AnthropicContentDelta::SignatureDelta {
+                                signature: s.clone(),
+                            }
+                        }
                     },
                 }
             }
             crate::canonical::CanonicalLlmStreamEvent::ContentBlockStop { index } => {
                 AnthropicStreamEvent::ContentBlockStop { index: *index }
             }
-            crate::canonical::CanonicalLlmStreamEvent::MessageDelta { stop_reason, usage: _ } => {
-                let stop_str = stop_reason.as_ref().map(|sr| match sr {
-                    StopReason::EndTurn => "end_turn",
-                    StopReason::MaxTokens => "max_tokens",
-                    StopReason::StopSequence => "stop_sequence",
-                    StopReason::ToolUse => "tool_use",
-                    StopReason::Refusal => "refusal",
-                    StopReason::Other(s) => s.as_str(),
-                }.to_string());
+            crate::canonical::CanonicalLlmStreamEvent::MessageDelta {
+                stop_reason,
+                usage: _,
+            } => {
+                let stop_str = stop_reason.as_ref().map(|sr| {
+                    match sr {
+                        StopReason::EndTurn => "end_turn",
+                        StopReason::MaxTokens => "max_tokens",
+                        StopReason::StopSequence => "stop_sequence",
+                        StopReason::ToolUse => "tool_use",
+                        StopReason::Refusal => "refusal",
+                        StopReason::Other(s) => s.as_str(),
+                    }
+                    .to_string()
+                });
                 AnthropicStreamEvent::MessageDelta {
                     delta: AnthropicMessageDelta {
                         stop_reason: stop_str,
@@ -551,9 +652,7 @@ impl ApiAdapter for AnthropicMessagesAdapter {
             crate::canonical::CanonicalLlmStreamEvent::MessageStop => {
                 AnthropicStreamEvent::MessageStop
             }
-            crate::canonical::CanonicalLlmStreamEvent::Ping => {
-                AnthropicStreamEvent::Ping
-            }
+            crate::canonical::CanonicalLlmStreamEvent::Ping => AnthropicStreamEvent::Ping,
             crate::canonical::CanonicalLlmStreamEvent::Error { message } => {
                 AnthropicStreamEvent::Error {
                     error: AnthropicErrorBody {
@@ -568,9 +667,13 @@ impl ApiAdapter for AnthropicMessagesAdapter {
             .map_err(ApiError::Serialize)
     }
 
-    fn response_content_type(&self) -> &'static str { "application/json" }
+    fn response_content_type(&self) -> &'static str {
+        "application/json"
+    }
 
-    fn stream_content_type(&self) -> &'static str { "text/event-stream" }
+    fn stream_content_type(&self) -> &'static str {
+        "text/event-stream"
+    }
 
     fn capabilities(&self) -> AdapterCapabilities {
         AdapterCapabilities {
@@ -606,8 +709,8 @@ fn convert_canonical_to_anthropic_block(b: &ContentBlock) -> AnthropicContentBlo
 mod tests {
     use super::*;
     use crate::canonical::{
-        CanonicalLlmResponse, CanonicalLlmStreamEvent, ContentDelta,
-        CanonicalRequest, MessageRole, UsageInfo,
+        CanonicalLlmResponse, CanonicalLlmStreamEvent, CanonicalRequest, ContentDelta, MessageRole,
+        UsageInfo,
     };
 
     #[test]
@@ -618,9 +721,12 @@ mod tests {
             "messages": [
                 {"role": "user", "content": "hi"}
             ]
-        })).unwrap();
+        }))
+        .unwrap();
         let adapter = AnthropicMessagesAdapter;
-        let req = adapter.parse(&Bytes::from(body), &axum::http::HeaderMap::new()).expect("parse");
+        let req = adapter
+            .parse(&Bytes::from(body), &axum::http::HeaderMap::new())
+            .expect("parse");
         match req {
             CanonicalRequest::Llm(llm) => {
                 assert_eq!(llm.model, "claude-3-5-sonnet");
@@ -644,7 +750,9 @@ mod tests {
             ]
         })).unwrap();
         let adapter = AnthropicMessagesAdapter;
-        let req = adapter.parse(&Bytes::from(body), &axum::http::HeaderMap::new()).expect("parse");
+        let req = adapter
+            .parse(&Bytes::from(body), &axum::http::HeaderMap::new())
+            .expect("parse");
         match req {
             CanonicalRequest::Llm(llm) => {
                 let content = &llm.messages[0].content;
@@ -673,13 +781,18 @@ mod tests {
             "tools": [{"name": "get_weather", "description": "x", "input_schema": {"type": "object"}}]
         })).unwrap();
         let adapter = AnthropicMessagesAdapter;
-        let req = adapter.parse(&Bytes::from(body), &axum::http::HeaderMap::new()).expect("parse");
+        let req = adapter
+            .parse(&Bytes::from(body), &axum::http::HeaderMap::new())
+            .expect("parse");
         match req {
             CanonicalRequest::Llm(llm) => {
                 assert_eq!(llm.messages.len(), 3);
                 assert_eq!(llm.messages[1].tool_calls.len(), 1);
                 assert_eq!(llm.messages[1].tool_calls[0].name, "get_weather");
-                assert!(matches!(llm.messages[2].content[0], ContentBlock::ToolResult(_)));
+                assert!(matches!(
+                    llm.messages[2].content[0],
+                    ContentBlock::ToolResult(_)
+                ));
                 assert_eq!(llm.tools.len(), 1);
             }
             _ => panic!("expected LLM"),
@@ -692,8 +805,14 @@ mod tests {
             id: "msg_1".into(),
             model: "claude-3-5-sonnet".into(),
             stop_reason: StopReason::EndTurn,
-            content: vec![ContentBlock::Text(TextBlock { text: "hello".into() })],
-            usage: UsageInfo { input_tokens: 10, output_tokens: 5, ..Default::default() },
+            content: vec![ContentBlock::Text(TextBlock {
+                text: "hello".into(),
+            })],
+            usage: UsageInfo {
+                input_tokens: 10,
+                output_tokens: 5,
+                ..Default::default()
+            },
             extensions: Default::default(),
         });
         let adapter = AnthropicMessagesAdapter;
@@ -713,9 +832,12 @@ mod tests {
             "max_tokens": 1024,
             "system": "You are a helpful assistant.",
             "messages": [{"role": "user", "content": "hi"}]
-        })).unwrap();
+        }))
+        .unwrap();
         let adapter = AnthropicMessagesAdapter;
-        let req = adapter.parse(&Bytes::from(body), &axum::http::HeaderMap::new()).expect("parse");
+        let req = adapter
+            .parse(&Bytes::from(body), &axum::http::HeaderMap::new())
+            .expect("parse");
         match req {
             CanonicalRequest::Llm(llm) => {
                 assert_eq!(llm.system.len(), 1);
@@ -732,9 +854,12 @@ mod tests {
             "max_tokens": 4096,
             "thinking": {"type": "enabled", "budget_tokens": 2048},
             "messages": [{"role": "user", "content": "think hard"}]
-        })).unwrap();
+        }))
+        .unwrap();
         let adapter = AnthropicMessagesAdapter;
-        let req = adapter.parse(&Bytes::from(body), &axum::http::HeaderMap::new()).expect("parse");
+        let req = adapter
+            .parse(&Bytes::from(body), &axum::http::HeaderMap::new())
+            .expect("parse");
         match req {
             CanonicalRequest::Llm(llm) => {
                 assert_eq!(llm.sampling.thinking_budget, Some(2048));
@@ -761,8 +886,12 @@ mod tests {
             }]
         })).unwrap();
         let adapter = AnthropicMessagesAdapter;
-        let req = adapter.parse(&Bytes::from(body), &axum::http::HeaderMap::new()).expect("parse");
-        let CanonicalRequest::Llm(llm) = req else { panic!("expected LLM") };
+        let req = adapter
+            .parse(&Bytes::from(body), &axum::http::HeaderMap::new())
+            .expect("parse");
+        let CanonicalRequest::Llm(llm) = req else {
+            panic!("expected LLM")
+        };
         let content = &llm.messages[0].content;
         assert_eq!(content.len(), 2);
         match &content[0] {
@@ -785,9 +914,12 @@ mod tests {
             "messages": [{"role": "user", "content": [
                 {"type": "image", "source": {"type": "url", "url": "https://example.com/cat.png"}}
             ]}]
-        })).unwrap();
+        }))
+        .unwrap();
         let adapter = AnthropicMessagesAdapter;
-        let req = adapter.parse(&Bytes::from(body), &axum::http::HeaderMap::new()).expect("parse");
+        let req = adapter
+            .parse(&Bytes::from(body), &axum::http::HeaderMap::new())
+            .expect("parse");
         match req {
             CanonicalRequest::Llm(llm) => {
                 if let ContentBlock::Image(img) = &llm.messages[0].content[0] {
@@ -809,8 +941,14 @@ mod tests {
             id: "msg_1".into(),
             model: "claude".into(),
             stop_reason: StopReason::MaxTokens,
-            content: vec![ContentBlock::Text(TextBlock { text: "truncated".into() })],
-            usage: UsageInfo { input_tokens: 100, output_tokens: 4096, ..Default::default() },
+            content: vec![ContentBlock::Text(TextBlock {
+                text: "truncated".into(),
+            })],
+            usage: UsageInfo {
+                input_tokens: 100,
+                output_tokens: 4096,
+                ..Default::default()
+            },
             extensions: Default::default(),
         });
         let adapter = AnthropicMessagesAdapter;
@@ -826,7 +964,9 @@ mod tests {
             id: "msg_1".into(),
             model: "claude".into(),
             stop_reason: StopReason::EndTurn,
-            content: vec![ContentBlock::Text(TextBlock { text: "cached".into() })],
+            content: vec![ContentBlock::Text(TextBlock {
+                text: "cached".into(),
+            })],
             usage: UsageInfo {
                 input_tokens: 100,
                 output_tokens: 5,
@@ -850,7 +990,10 @@ mod tests {
             delta: ContentDelta::TextDelta("hello".into()),
         });
         let adapter = AnthropicMessagesAdapter;
-        let bytes = adapter.serialize_stream_event(&event).expect("serialize").expect("not none");
+        let bytes = adapter
+            .serialize_stream_event(&event)
+            .expect("serialize")
+            .expect("not none");
         let s = String::from_utf8_lossy(&bytes);
         assert!(s.starts_with("event: content_block_delta\n"));
         assert!(s.contains(r#""type":"text_delta""#));
@@ -862,16 +1005,25 @@ mod tests {
     fn test_serialize_message_stop_event() {
         let event = CanonicalStreamEvent::Llm(CanonicalLlmStreamEvent::MessageStop);
         let adapter = AnthropicMessagesAdapter;
-        let bytes = adapter.serialize_stream_event(&event).expect("serialize").expect("not none");
+        let bytes = adapter
+            .serialize_stream_event(&event)
+            .expect("serialize")
+            .expect("not none");
         let s = String::from_utf8_lossy(&bytes);
-        assert_eq!(s, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
+        assert_eq!(
+            s,
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+        );
     }
 
     #[test]
     fn test_serialize_ping_event() {
         let event = CanonicalStreamEvent::Llm(CanonicalLlmStreamEvent::Ping);
         let adapter = AnthropicMessagesAdapter;
-        let bytes = adapter.serialize_stream_event(&event).expect("serialize").expect("not none");
+        let bytes = adapter
+            .serialize_stream_event(&event)
+            .expect("serialize")
+            .expect("not none");
         let s = String::from_utf8_lossy(&bytes);
         assert_eq!(s, "event: ping\ndata: {\"type\":\"ping\"}\n\n");
     }

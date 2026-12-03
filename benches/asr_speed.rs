@@ -47,13 +47,13 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use neuron_lib::asr::wav::decode_wav;
 use neuron_lib::asr::AsrRuntime;
+use neuron_lib::asr::wav::decode_wav;
 
-#[cfg(feature = "tract")]
-use neuron_lib::asr::TractSenseVoiceRuntime;
 #[cfg(feature = "sherpa")]
 use neuron_lib::asr::SherpaAsrRuntime;
+#[cfg(feature = "tract")]
+use neuron_lib::asr::TractSenseVoiceRuntime;
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -79,11 +79,17 @@ impl Knobs {
 }
 
 fn env_usize(key: &str, default: usize) -> usize {
-    std::env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn env_or(key: &str, default: &str) -> String {
-    std::env::var(key).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_string())
+    std::env::var(key)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -132,7 +138,10 @@ impl Engine {
 
     /// One full audio -> text pass. Returns the wall time, the stage
     /// split (zeros for engines that cannot report one) and the text.
-    async fn transcribe_once(&self, wav: &WavFile) -> Result<(Duration, StageSplit, String), String> {
+    async fn transcribe_once(
+        &self,
+        wav: &WavFile,
+    ) -> Result<(Duration, StageSplit, String), String> {
         match self {
             #[cfg(feature = "tract")]
             Engine::Tract { rt, .. } => {
@@ -143,14 +152,21 @@ impl Engine {
                 let wall = t0.elapsed();
                 Ok((
                     wall,
-                    StageSplit { feature_us: st.feature_us, forward_us: st.forward_us, decode_us: st.decode_us },
+                    StageSplit {
+                        feature_us: st.feature_us,
+                        forward_us: st.forward_us,
+                        decode_us: st.decode_us,
+                    },
                     out.text,
                 ))
             }
             #[cfg(feature = "sherpa")]
             Engine::Sherpa { rt, .. } => {
                 let t0 = Instant::now();
-                let out = rt.transcribe(&wav.bytes, None).await.map_err(|e| e.message)?;
+                let out = rt
+                    .transcribe(&wav.bytes, None)
+                    .await
+                    .map_err(|e| e.message)?;
                 Ok((t0.elapsed(), StageSplit::default(), out.text))
             }
         }
@@ -173,7 +189,10 @@ impl Engine {
             match TractSenseVoiceRuntime::from_dir("sensevoice-small", model_dir) {
                 Ok(rt) => {
                     let load = t0.elapsed();
-                    println!("[asr-speed] tract: loaded {} in {load:.1?}", rt.onnx_file.display());
+                    println!(
+                        "[asr-speed] tract: loaded {} in {load:.1?}",
+                        rt.onnx_file.display()
+                    );
                     engines.push(Engine::Tract { rt, load });
                 }
                 Err(e) => println!("[asr-speed] tract: NOT AVAILABLE ({})", e.message),
@@ -245,7 +264,11 @@ async fn measure(engine: &Engine, wav: &WavFile, knobs: &Knobs) -> Result<Measur
         stages.push(st);
         text = tx;
     }
-    Ok(Measurement { samples, stages, text })
+    Ok(Measurement {
+        samples,
+        stages,
+        text,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -261,7 +284,10 @@ struct WavFile {
 
 fn load_wavs(model_dir: &PathBuf) -> Result<Vec<WavFile>, String> {
     let list = match std::env::var("NEURON_ASR_BENCH_WAVS") {
-        Ok(v) if !v.is_empty() => v.split(',').map(|s| PathBuf::from(s.trim())).collect::<Vec<_>>(),
+        Ok(v) if !v.is_empty() => v
+            .split(',')
+            .map(|s| PathBuf::from(s.trim()))
+            .collect::<Vec<_>>(),
         _ => {
             let mut found: Vec<PathBuf> = std::fs::read_dir(model_dir)
                 .map_err(|e| format!("read {}: {e}", model_dir.display()))?
@@ -276,7 +302,8 @@ fn load_wavs(model_dir: &PathBuf) -> Result<Vec<WavFile>, String> {
     let mut wavs = Vec::new();
     for path in list {
         let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-        let (samples, sample_rate) = decode_wav(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        let (samples, sample_rate) =
+            decode_wav(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         let duration_secs = samples.len() as f64 / sample_rate as f64;
         wavs.push(WavFile {
             name: path
@@ -298,7 +325,9 @@ fn load_wavs(model_dir: &PathBuf) -> Result<Vec<WavFile>, String> {
 }
 
 fn normalize_for_parity(text: &str) -> String {
-    text.chars().filter(|c| !c.is_whitespace() && *c != '\u{2581}').collect()
+    text.chars()
+        .filter(|c| !c.is_whitespace() && *c != '\u{2581}')
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -319,7 +348,9 @@ fn main() {
         Ok(w) => w,
         Err(e) => {
             eprintln!("[asr-speed] {e}");
-            eprintln!("[asr-speed] run scripts/run-asr-speed-compare.sh first, or set NEURON_ASR_MODEL_PATH");
+            eprintln!(
+                "[asr-speed] run scripts/run-asr-speed-compare.sh first, or set NEURON_ASR_MODEL_PATH"
+            );
             std::process::exit(2);
         }
     };
@@ -364,7 +395,10 @@ fn main() {
     let mut report = String::new();
     let _ = writeln!(report, "# ASR speed compare — SenseVoiceSmall");
     let _ = writeln!(report);
-    let _ = writeln!(report, "Engine-by-engine: `tract` runs `model.prepped.onnx` (dynamic PE moved out by `scripts/prep-sensevoice-onnx.py` into a `pe` graph input), `sherpa` runs the original `model.onnx`.");
+    let _ = writeln!(
+        report,
+        "Engine-by-engine: `tract` runs `model.prepped.onnx` (dynamic PE moved out by `scripts/prep-sensevoice-onnx.py` into a `pe` graph input), `sherpa` runs the original `model.onnx`."
+    );
     let _ = writeln!(report);
     let _ = writeln!(report, "## Load time");
     let _ = writeln!(report);
@@ -396,7 +430,9 @@ fn main() {
                 let _ = writeln!(
                     report,
                     "| {} | {:.2} | {} | FAILED | | | | | | |",
-                    wav.name, wav.duration_secs, engine.name()
+                    wav.name,
+                    wav.duration_secs,
+                    engine.name()
                 );
                 continue;
             };
@@ -420,7 +456,10 @@ fn main() {
 
     // ---- parity check ----------------------------------------------------
     let _ = writeln!(report);
-    let _ = writeln!(report, "## Transcription parity (whitespace- and ▁-insensitive)");
+    let _ = writeln!(
+        report,
+        "## Transcription parity (whitespace- and ▁-insensitive)"
+    );
     let _ = writeln!(report);
     let _ = writeln!(report, "| wav | verdict | tract text | sherpa text |");
     let _ = writeln!(report, "|---|---|---|---|");
@@ -434,10 +473,22 @@ fn main() {
         let (a, b) = (get("tract"), get("sherpa"));
         match (a, b) {
             (Some(a), Some(b)) if a == b => {
-                let _ = writeln!(report, "| {} | MATCH | `{}` | `{}` |", wav.name, truncate(&a, 60), truncate(&b, 60));
+                let _ = writeln!(
+                    report,
+                    "| {} | MATCH | `{}` | `{}` |",
+                    wav.name,
+                    truncate(&a, 60),
+                    truncate(&b, 60)
+                );
             }
             (Some(a), Some(b)) => {
-                let _ = writeln!(report, "| {} | **MISMATCH** | `{}` | `{}` |", wav.name, truncate(&a, 60), truncate(&b, 60));
+                let _ = writeln!(
+                    report,
+                    "| {} | **MISMATCH** | `{}` | `{}` |",
+                    wav.name,
+                    truncate(&a, 60),
+                    truncate(&b, 60)
+                );
             }
             _ => {
                 let _ = writeln!(report, "| {} | SKIPPED (an engine failed) | | |", wav.name);

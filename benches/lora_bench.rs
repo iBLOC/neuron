@@ -4,12 +4,12 @@
 //! (merge_lora_delta + apply_lora_delta). Validates that the
 //! `wide::f32x8` SIMD path delivers the expected speedup.
 
-use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 
 #[cfg(feature = "candle")]
-use neuron_lib::vision::lora_weights::{merge_lora_delta, apply_lora_delta};
-#[cfg(feature = "candle")]
 use neuron_lib::vision::LoraTensor;
+#[cfg(feature = "candle")]
+use neuron_lib::vision::lora_weights::{apply_lora_delta, merge_lora_delta};
 
 #[cfg(feature = "candle")]
 fn bench_lora_merge(c: &mut Criterion) {

@@ -44,7 +44,7 @@ use std::path::Path;
 
 use candle::{DType, Device, Tensor};
 use candle_nn::Module;
-use candle_nn::{linear, linear_no_bias, rms_norm, Linear, RmsNorm, VarBuilder};
+use candle_nn::{Linear, RmsNorm, VarBuilder, linear, linear_no_bias, rms_norm};
 use serde_json::Value;
 
 use super::{Chronos2Error, Chronos2Runtime, ForecastMethod, ForecastRequest, ForecastResponse};
@@ -85,8 +85,7 @@ fn field_usize(v: &Value, key: &str) -> Result<usize, BoltError> {
 impl BoltConfig {
     /// Parse the upstream `config.json`.
     pub fn parse(raw: &str) -> Result<Self, BoltError> {
-        let v: Value =
-            serde_json::from_str(raw).map_err(|e| BoltError::Config(e.to_string()))?;
+        let v: Value = serde_json::from_str(raw).map_err(|e| BoltError::Config(e.to_string()))?;
         let cc = v
             .get("chronos_config")
             .ok_or_else(|| BoltError::Config("config.json: missing 'chronos_config'".into()))?;
@@ -123,10 +122,7 @@ impl BoltConfig {
                 .and_then(|x| x.as_bool())
                 .unwrap_or(false),
             decoder_start_token_id: field_usize(&v, "decoder_start_token_id")? as u32,
-            reg_token_id: v
-                .get("reg_token_id")
-                .and_then(|x| x.as_u64())
-                .unwrap_or(1) as u32,
+            reg_token_id: v.get("reg_token_id").and_then(|x| x.as_u64()).unwrap_or(1) as u32,
         })
     }
 }
@@ -195,11 +191,7 @@ impl T5Attention {
     /// asking for the wrong name either fails the load or (worse) picks up
     /// the wrong tensor ⇒ ⇒ the module name is a *fact about the
     /// checkpoint*, not a style choice.
-    fn load(
-        vb: &VarBuilder<'_>,
-        cfg: &BoltConfig,
-        attn_name: &str,
-    ) -> Result<Self, BoltError> {
+    fn load(vb: &VarBuilder<'_>, cfg: &BoltConfig, attn_name: &str) -> Result<Self, BoltError> {
         let attn = vb.pp(attn_name);
         // ⚠️ candle's `VarBuilder::get(shape, name)` takes the **name**, not a
         // prefix — the suffix (`.weight`) is part of it.
@@ -342,7 +334,8 @@ impl T5Attention {
                 } else {
                     let ratio = (max_distance as f64 / max_exact as f64).ln();
                     let large = max_exact
-                        + ((rel as f64 / max_exact as f64).ln() / ratio * (nb - max_exact) as f64) as i64;
+                        + ((rel as f64 / max_exact as f64).ln() / ratio * (nb - max_exact) as f64)
+                            as i64;
                     large.min(nb - 1)
                 };
                 buckets[qi * kv_len + ki] = base + bucket;
@@ -447,9 +440,8 @@ impl BoltRuntime {
     ) -> Result<Self, BoltError> {
         let dir = model_dir.as_ref();
         let config_path = dir.join("config.json");
-        let raw = std::fs::read_to_string(&config_path).map_err(|_| {
-            BoltError::ConfigMissing(config_path.display().to_string())
-        })?;
+        let raw = std::fs::read_to_string(&config_path)
+            .map_err(|_| BoltError::ConfigMissing(config_path.display().to_string()))?;
         let cfg = BoltConfig::parse(&raw)?;
 
         let weights_path = std::fs::read_dir(dir)
@@ -457,11 +449,7 @@ impl BoltRuntime {
             .and_then(|rd| {
                 rd.flatten()
                     .map(|e| e.path())
-                    .filter(|p| {
-                        p.extension()
-                            .map(|x| x == "safetensors")
-                            .unwrap_or(false)
-                    })
+                    .filter(|p| p.extension().map(|x| x == "safetensors").unwrap_or(false))
                     .next()
             })
             .ok_or_else(|| BoltError::WeightsMissing(dir.display().to_string()))?;
@@ -582,11 +570,8 @@ impl BoltRuntime {
             ));
         }
         let loc = observed.iter().sum::<f64>() / observed.len() as f64;
-        let var = observed
-            .iter()
-            .map(|v| (v - loc) * (v - loc))
-            .sum::<f64>()
-            / observed.len() as f64;
+        let var =
+            observed.iter().map(|v| (v - loc) * (v - loc)).sum::<f64>() / observed.len() as f64;
         let mut scale = var.sqrt();
         if scale == 0.0 {
             scale = 1e-5;
@@ -692,16 +677,16 @@ impl BoltRuntime {
         let mut dec = start;
         for block in &self.decoder {
             let normed = block.self_attn_norm.forward(&dec)?;
-            let attn_out = block.self_attn.forward(&normed, dec_bias.as_ref(), None, cfg)?;
+            let attn_out = block
+                .self_attn
+                .forward(&normed, dec_bias.as_ref(), None, cfg)?;
             dec = (&dec + &attn_out)?;
 
             let cross_normed = block.cross_attn_norm.forward(&dec)?;
-            let cross_out = block.cross_attn.forward_cross(
-                &cross_normed,
-                &hidden,
-                Some(&mask_tensor),
-                cfg,
-            )?;
+            let cross_out =
+                block
+                    .cross_attn
+                    .forward_cross(&cross_normed, &hidden, Some(&mask_tensor), cfg)?;
             dec = (&dec + &cross_out)?;
 
             let ff_out = block.ffn.forward(&dec)?;
@@ -737,11 +722,7 @@ impl BoltRuntime {
 }
 
 /// Pick the requested curve out of the model's quantile curves.
-pub fn select_curve(
-    levels: &[f64],
-    curves: &[Vec<f64>],
-    method: &ForecastMethod,
-) -> Vec<f64> {
+pub fn select_curve(levels: &[f64], curves: &[Vec<f64>], method: &ForecastMethod) -> Vec<f64> {
     match method {
         ForecastMethod::Mean => {
             let mut out = vec![0.0; curves[0].len()];
@@ -795,10 +776,7 @@ impl Chronos2Runtime for BoltRuntime {
         &self.model_id
     }
 
-    async fn forecast(
-        &self,
-        request: ForecastRequest,
-    ) -> Result<ForecastResponse, Chronos2Error> {
+    async fn forecast(&self, request: ForecastRequest) -> Result<ForecastResponse, Chronos2Error> {
         let started = std::time::Instant::now();
         let horizon = request.horizon as usize;
         let curves = self

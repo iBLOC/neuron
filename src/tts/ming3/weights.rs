@@ -31,7 +31,7 @@ use std::path::Path;
 use burn::prelude::Backend;
 use burn_store::ModuleSnapshot;
 
-use crate::tts::weights::{transform_snapshots, LoadReport};
+use crate::tts::weights::{LoadReport, transform_snapshots};
 
 /// Rewrite one upstream checkpoint key into the burn module tree.
 pub(crate) fn remap_ming_path(name: &str) -> String {
@@ -127,8 +127,8 @@ mod tests {
     #[test]
     fn remap_loads_every_ming3_tensor() {
         let device = NdArrayDevice::default();
-        let config: crate::tts::ming3::config::Ming3Config = serde_json::from_value(
-            serde_json::json!({
+        let config: crate::tts::ming3::config::Ming3Config =
+            serde_json::from_value(serde_json::json!({
                 "model_type": "dense",
                 "llm_config": {
                     "hidden_size": 32, "intermediate_size": 64,
@@ -158,12 +158,10 @@ mod tests {
                     "mlp_ratio": 4, "patch_size": 1, "history_patch_size": 1 },
                 "aggregator_config": { "depth": 1, "hidden_size": 32, "num_heads": 4,
                     "mlp_ratio": 4 }
-            }),
-        )
-        .expect("tiny config");
+            }))
+            .expect("tiny config");
 
-        let mut model =
-            crate::tts::ming3::model::Ming3Model::<TestBackend>::init(&config, &device);
+        let mut model = crate::tts::ming3::model::Ming3Model::<TestBackend>::init(&config, &device);
 
         // Invert the burn tree into the upstream PyTorch layout.
         let burn_snapshots = model.collect(None, None, true);
@@ -179,7 +177,10 @@ mod tests {
                 &burn_name,
                 data.shape.rank(),
             ) {
-                (burn_name.clone(), crate::tts::weights::transpose_2d(&data).unwrap())
+                (
+                    burn_name.clone(),
+                    crate::tts::weights::transpose_2d(&data).unwrap(),
+                )
             } else {
                 (burn_name.clone(), data)
             };
@@ -259,7 +260,10 @@ mod tests {
 
     #[test]
     fn remap_rules_match_the_upstream_tree() {
-        assert_eq!(remap_ming_path("model.model.norm.weight"), "backbone.norm.weight");
+        assert_eq!(
+            remap_ming_path("model.model.norm.weight"),
+            "backbone.norm.weight"
+        );
         assert_eq!(
             remap_ming_path("audio.encoder.encoder.layers.3.self_attn.q_proj.bias"),
             "encoder.backbone.layers.3.self_attn.q_proj.bias"
@@ -281,15 +285,11 @@ mod tests {
             "decoder.head.out.bias"
         );
         assert_eq!(
-            remap_ming_path(
-                "flowloss.cfm.model.t_embedder.time_mlp.0.weight"
-            ),
+            remap_ming_path("flowloss.cfm.model.t_embedder.time_mlp.0.weight"),
             "flowloss.t_embedder.fc_in.weight"
         );
         assert_eq!(
-            remap_ming_path(
-                "flowloss.cfm.model.c_embedder.cond_embedder.weight"
-            ),
+            remap_ming_path("flowloss.cfm.model.c_embedder.cond_embedder.weight"),
             "flowloss.c_embedder.weight"
         );
         assert_eq!(
@@ -297,15 +297,10 @@ mod tests {
             "flowloss.blocks.0.attn.to_q.bias"
         );
         assert_eq!(
-            remap_ming_path(
-                "linear_proj_audio.blocks.2.mlp.ff.0.0.weight"
-            ),
+            remap_ming_path("linear_proj_audio.blocks.2.mlp.ff.0.0.weight"),
             "linear_proj_audio.blocks.2.mlp.project_in.weight"
         );
-        assert_eq!(
-            remap_ming_path("stop_head.weight"),
-            "stop_head.weight"
-        );
+        assert_eq!(remap_ming_path("stop_head.weight"), "stop_head.weight");
         assert_eq!(
             remap_ming_path("audio.encoder.norm.weight"),
             "encoder.norm.weight"

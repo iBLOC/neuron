@@ -82,13 +82,11 @@ pub fn causal_mask(t: usize, device: &candle::Device) -> Result<Tensor> {
 /// with `to_device`, so the same seed produces the same noise on
 /// every backend — including CUDA, whose native RNG is not seeded the
 /// same way.
-pub fn seeded_randn(
-    n: usize,
-    seed: u64,
-    dtype: DType,
-    device: &candle::Device,
-) -> Result<Tensor> {
-    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(0x1234_5678_9ABC_DEF0) | 1;
+pub fn seeded_randn(n: usize, seed: u64, dtype: DType, device: &candle::Device) -> Result<Tensor> {
+    let mut state = seed
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .wrapping_add(0x1234_5678_9ABC_DEF0)
+        | 1;
     let mut next_u64 = move || {
         let mut x = state;
         x ^= x >> 12;
@@ -175,8 +173,7 @@ mod tests {
             }
             for (j, m) in mean.iter().enumerate() {
                 let expected =
-                    (h as f32 * t as f32 * 16.0 + (t as f32 - 1.0) / 2.0 * 16.0 + j as f32)
-                        * 0.01;
+                    (h as f32 * t as f32 * 16.0 + (t as f32 - 1.0) / 2.0 * 16.0 + j as f32) * 0.01;
                 assert!(
                     (m / t as f32 - expected).abs() < 0.02,
                     "head {h} ch {j}: {} vs {expected}",
@@ -188,7 +185,10 @@ mod tests {
 
     #[test]
     fn test_causal_mask_shape_and_values() {
-        let m = causal_mask(4, &candle::Device::Cpu).unwrap().to_vec2::<f32>().unwrap();
+        let m = causal_mask(4, &candle::Device::Cpu)
+            .unwrap()
+            .to_vec2::<f32>()
+            .unwrap();
         assert_eq!(m.len(), 4);
         for (i, row) in m.iter().enumerate() {
             for (j, &v) in row.iter().enumerate() {

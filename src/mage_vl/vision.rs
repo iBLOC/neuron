@@ -14,7 +14,7 @@
 //! specific delta is the 3D rotary table (4:6:6 split on
 //! `head_dim//2`).
 
-use candle::{DType, Device, IndexOp, Module, Result, Tensor, D};
+use candle::{D, DType, Device, IndexOp, Module, Result, Tensor};
 use candle_nn::{Conv2d, Conv2dConfig, VarBuilder};
 
 use super::config::MageVlVisionConfig;
@@ -131,9 +131,15 @@ impl VisionRotaryEmbedding {
         let arange_h = Tensor::arange(0u32, h as u32, device)?.to_dtype(DType::F32)?;
         let arange_w = Tensor::arange(0u32, w as u32, device)?.to_dtype(DType::F32)?;
 
-        let ft = arange_t.unsqueeze(D::Minus1)?.matmul(&inv_t.unsqueeze(0)?)?;
-        let fh = arange_h.unsqueeze(D::Minus1)?.matmul(&inv_h.unsqueeze(0)?)?;
-        let fw = arange_w.unsqueeze(D::Minus1)?.matmul(&inv_w.unsqueeze(0)?)?;
+        let ft = arange_t
+            .unsqueeze(D::Minus1)?
+            .matmul(&inv_t.unsqueeze(0)?)?;
+        let fh = arange_h
+            .unsqueeze(D::Minus1)?
+            .matmul(&inv_h.unsqueeze(0)?)?;
+        let fw = arange_w
+            .unsqueeze(D::Minus1)?
+            .matmul(&inv_w.unsqueeze(0)?)?;
 
         let n = t * h * w;
         let mut t_ids_storage = Vec::with_capacity(n);
@@ -203,13 +209,22 @@ impl PatchEmbed {
         // ships a bias-less Conv2d.
         let proj_vb = vb.pp("embeddings").pp("patch_embedding");
         let w = proj_vb.get(
-            (cfg.hidden_size, cfg.num_channels, cfg.patch_size, cfg.patch_size),
+            (
+                cfg.hidden_size,
+                cfg.num_channels,
+                cfg.patch_size,
+                cfg.patch_size,
+            ),
             "weight",
         )?;
-        let proj = Conv2d::new(w, None, Conv2dConfig {
-            stride: cfg.patch_size,
-            ..Default::default()
-        });
+        let proj = Conv2d::new(
+            w,
+            None,
+            Conv2dConfig {
+                stride: cfg.patch_size,
+                ..Default::default()
+            },
+        );
         Ok(Self {
             proj,
             in_channels: cfg.num_channels,
@@ -452,11 +467,8 @@ pub struct MageViT {
 impl MageViT {
     pub fn new(cfg: MageVlVisionConfig, vb: VarBuilder, device: &Device) -> Result<Self> {
         let patch_embed = PatchEmbed::new(&cfg, vb.pp("visual"))?;
-        let layernorm_pre = candle_nn::layer_norm(
-            cfg.hidden_size,
-            1e-6,
-            vb.pp("visual").pp("layernorm_pre"),
-        )?;
+        let layernorm_pre =
+            candle_nn::layer_norm(cfg.hidden_size, 1e-6, vb.pp("visual").pp("layernorm_pre"))?;
         let rotary = VisionRotaryEmbedding::new(&cfg, device)?;
         let encoder = VisionEncoder::new(&cfg, vb.pp("visual"))?;
         let merger = VisionPatchMerger::new(&cfg, vb.pp("visual").pp("merger"))?;
@@ -580,7 +592,11 @@ impl MageViT {
             let w0 = w / merge;
             let p_per_t = h0 * w0;
             let n = t * p_per_t;
-            out.push(merged.i(cursor..cursor + n)?.reshape((t, p_per_t, self.cfg.out_hidden_size))?);
+            out.push(merged.i(cursor..cursor + n)?.reshape((
+                t,
+                p_per_t,
+                self.cfg.out_hidden_size,
+            ))?);
             cursor += n;
         }
         Ok(out)
@@ -591,11 +607,7 @@ impl MageViT {
     /// the exact layout the StreamMind gate consumes in
     /// `gate.score_segments`. Mirrors the reference
     /// `MageVLModel._streammind_vision_tokens`.
-    pub fn encode_for_gate(
-        &self,
-        pixels: &Tensor,
-        grid_thw: &Tensor,
-    ) -> Result<Vec<Tensor>> {
+    pub fn encode_for_gate(&self, pixels: &Tensor, grid_thw: &Tensor) -> Result<Vec<Tensor>> {
         let merged = self.forward_pixels(pixels, grid_thw)?;
         let merge = self.cfg.spatial_merge_size;
         let n_samples = grid_thw.dim(0)?;
@@ -722,9 +734,12 @@ mod tests {
         let w = 4;
         let t = 1;
         let tokens = Tensor::zeros((t * h * w, cfg.hidden_size), DType::F32, &Device::Cpu).unwrap();
-        let grid =
-            Tensor::from_slice(&[t as u32, h as u32, w as u32], (1usize, 3usize), &Device::Cpu)
-                .unwrap();
+        let grid = Tensor::from_slice(
+            &[t as u32, h as u32, w as u32],
+            (1usize, 3usize),
+            &Device::Cpu,
+        )
+        .unwrap();
         let merged = merger.forward(&tokens, &grid).unwrap();
         let h0 = h / cfg.spatial_merge_size;
         let w0 = w / cfg.spatial_merge_size;
@@ -741,7 +756,13 @@ mod tests {
         let h = 4usize;
         let w = 4usize;
         let pixels = Tensor::zeros(
-            (1usize, cfg.num_channels, t, cfg.patch_size * h, cfg.patch_size * w),
+            (
+                1usize,
+                cfg.num_channels,
+                t,
+                cfg.patch_size * h,
+                cfg.patch_size * w,
+            ),
             DType::F32,
             &Device::Cpu,
         )
@@ -768,7 +789,13 @@ mod tests {
         let h = 4usize;
         let w = 4usize;
         let pixels = Tensor::zeros(
-            (2usize, cfg.num_channels, t1, cfg.patch_size * h, cfg.patch_size * w),
+            (
+                2usize,
+                cfg.num_channels,
+                t1,
+                cfg.patch_size * h,
+                cfg.patch_size * w,
+            ),
             DType::F32,
             &Device::Cpu,
         )
@@ -811,7 +838,13 @@ mod tests {
         let h = 4usize;
         let w = 4usize;
         let pixels = Tensor::zeros(
-            (2usize, cfg.num_channels, t1, cfg.patch_size * h, cfg.patch_size * w),
+            (
+                2usize,
+                cfg.num_channels,
+                t1,
+                cfg.patch_size * h,
+                cfg.patch_size * w,
+            ),
             DType::F32,
             &Device::Cpu,
         )
@@ -830,7 +863,10 @@ mod tests {
             // the pipeline produces *something* per segment rather
             // than panicking. Allow NaN for the synthetic-only case
             // — a real-checkpoint test gates the numeric range.
-            assert!(p.is_nan() || (0.0..=1.0).contains(&p), "p_speak {p} outside [0,1]");
+            assert!(
+                p.is_nan() || (0.0..=1.0).contains(&p),
+                "p_speak {p} outside [0,1]"
+            );
         }
     }
 
@@ -860,7 +896,13 @@ mod tests {
         let h = 4usize;
         let w = 4usize;
         let pixels = Tensor::zeros(
-            (1usize, cfg.num_channels, t, cfg.patch_size * h, cfg.patch_size * w),
+            (
+                1usize,
+                cfg.num_channels,
+                t,
+                cfg.patch_size * h,
+                cfg.patch_size * w,
+            ),
             DType::F32,
             &Device::Cpu,
         )
@@ -877,7 +919,14 @@ mod tests {
         // by stripping the [N, C, T, H, W] batch frame into per-patch
         // rows and feeding the encoder through forward_patches.
         let total_patches = t * h * w;
-        let flat = pixels.reshape((total_patches, cfg.num_channels, cfg.patch_size, cfg.patch_size)).unwrap();
+        let flat = pixels
+            .reshape((
+                total_patches,
+                cfg.num_channels,
+                cfg.patch_size,
+                cfg.patch_size,
+            ))
+            .unwrap();
         let positions = Tensor::from_slice(
             &(0..total_patches as u32)
                 .flat_map(|i| {
@@ -928,33 +977,27 @@ mod tests {
         let ph = cfg.patch_size;
         let total = 8usize;
         let flat: Vec<f32> = vec![0.0; total * cfg.num_channels * ph * ph];
-        let pixels = Tensor::from_slice(
-            &flat,
-            (total, cfg.num_channels, ph, ph),
-            &Device::Cpu,
-        )
-        .unwrap();
+        let pixels =
+            Tensor::from_slice(&flat, (total, cfg.num_channels, ph, ph), &Device::Cpu).unwrap();
         let positions = Tensor::from_slice(
             &[
-                0u32, 0, 0, 0u32, 0, 1, 0u32, 1, 0, 0u32, 1, 1,
-                1u32, 0, 0, 1u32, 0, 1, 1u32, 1, 0, 1u32, 1, 1,
+                0u32, 0, 0, 0u32, 0, 1, 0u32, 1, 0, 0u32, 1, 1, 1u32, 0, 0, 1u32, 0, 1, 1u32, 1, 0,
+                1u32, 1, 1,
             ],
             (total, 3usize),
             &Device::Cpu,
         )
         .unwrap();
-        let grid = Tensor::from_slice(
-            &[2u32, 2u32, 2u32],
-            (1usize, 3usize),
-            &Device::Cpu,
-        )
-        .unwrap();
+        let grid = Tensor::from_slice(&[2u32, 2u32, 2u32], (1usize, 3usize), &Device::Cpu).unwrap();
         let probs = vit
             .score_patches(&pixels, &grid, Some(&positions), &gate)
             .unwrap();
         assert_eq!(probs.len(), 1);
         let p = probs[0];
-        assert!(p.is_nan() || (0.0..=1.0).contains(&p), "p_speak {p} outside [0,1]");
+        assert!(
+            p.is_nan() || (0.0..=1.0).contains(&p),
+            "p_speak {p} outside [0,1]"
+        );
     }
 
     /// End-to-end test against the real `microsoft/Mage-VL`
@@ -965,9 +1008,8 @@ mod tests {
     #[test]
     #[ignore = "requires the ~2GB microsoft/Mage-VL checkpoint on disk"]
     fn real_checkpoint_forward_pixels_produces_merged_tokens() -> Result<()> {
-        let shard_dir = std::path::Path::new(
-            "/home/ibloc/Projects/OpenSourceProjects/mage/mage-vl-checkpoint",
-        );
+        let shard_dir =
+            std::path::Path::new("/home/ibloc/Projects/OpenSourceProjects/mage/mage-vl-checkpoint");
         let shard1 = shard_dir.join("model-00001-of-00002.safetensors");
         let shard2 = shard_dir.join("model-00002-of-00002.safetensors");
         if !shard1.exists() || !shard2.exists() {
@@ -1027,17 +1069,22 @@ mod tests {
         let mean_norm = norms.mean_all()?.to_scalar::<f32>()?;
         let max_norm = norms.max_all()?.to_scalar::<f32>()?;
         eprintln!("real-checkpoint forward: mean_norm={mean_norm} max_norm={max_norm}");
-        assert!(mean_norm > 0.1, "mean L2 norm {mean_norm} too small — weights may not have loaded");
-        assert!(mean_norm.is_finite(), "mean L2 norm {mean_norm} is non-finite — check for NaN/inf");
+        assert!(
+            mean_norm > 0.1,
+            "mean L2 norm {mean_norm} too small — weights may not have loaded"
+        );
+        assert!(
+            mean_norm.is_finite(),
+            "mean L2 norm {mean_norm} is non-finite — check for NaN/inf"
+        );
         Ok(())
     }
 
     #[test]
     #[ignore = "requires the ~2GB microsoft/Mage-VL checkpoint on disk"]
     fn real_checkpoint_score_video_returns_p_speak_per_segment() -> Result<()> {
-        let shard_dir = std::path::Path::new(
-            "/home/ibloc/Projects/OpenSourceProjects/mage/mage-vl-checkpoint",
-        );
+        let shard_dir =
+            std::path::Path::new("/home/ibloc/Projects/OpenSourceProjects/mage/mage-vl-checkpoint");
         let shard1 = shard_dir.join("model-00001-of-00002.safetensors");
         let shard2 = shard_dir.join("model-00002-of-00002.safetensors");
         if !shard1.exists() || !shard2.exists() {
@@ -1058,12 +1105,14 @@ mod tests {
             "/home/ibloc/Projects/OpenSourceProjects/mage/hf-model-code/streammind_gate.safetensors",
         );
         if !gate_path.exists() {
-            eprintln!("skipping: streammind_gate.safetensors not at {}", gate_path.display());
+            eprintln!(
+                "skipping: streammind_gate.safetensors not at {}",
+                gate_path.display()
+            );
             return Ok(());
         }
-        let gate =
-            crate::mage_vl::gate::StreamMindGate::load_safetensors(gate_path, &device)
-                .expect("load StreamMindGate");
+        let gate = crate::mage_vl::gate::StreamMindGate::load_safetensors(gate_path, &device)
+            .expect("load StreamMindGate");
 
         // 2 contiguous frames → 2 segments of p_speak each. 224×224
         // pixels per frame → 14×14 patches → 49 merged tokens per

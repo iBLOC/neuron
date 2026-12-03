@@ -12,7 +12,7 @@
 //! trade-off is that text forward goes through candle's vision
 //! encoder; MageVLModel is kept for vision-only / gate work.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -22,8 +22,8 @@ use tokenizers::Tokenizer;
 use tokio::sync::OnceCell;
 
 use crate::canonical::{
-    CanonicalLlmRequest, CanonicalLlmResponse, CanonicalLlmStreamEvent, ContentBlock,
-    StopReason, TextBlock, UsageInfo,
+    CanonicalLlmRequest, CanonicalLlmResponse, CanonicalLlmStreamEvent, ContentBlock, StopReason,
+    TextBlock, UsageInfo,
 };
 use crate::capabilities::{Modality, ModelCapabilities};
 use crate::config::DeviceSelection;
@@ -83,8 +83,7 @@ impl MageVlWorker {
                 for job in rx {
                     match job {
                         Job::Execute { req, reply } => {
-                            let result =
-                                run_request(&config, &shard_dir, &mut loaded, *req);
+                            let result = run_request(&config, &shard_dir, &mut loaded, *req);
                             let _ = reply.send(result);
                         }
                     }
@@ -100,7 +99,7 @@ impl MageVlWorker {
 /// later request can retry (e.g. shards appear on disk).
 fn run_request(
     config: &MageVLConfig,
-    shard_dir: &PathBuf,
+    shard_dir: &Path,
     loaded: &mut Option<Arc<MageVlCachedModel>>,
     req: CanonicalLlmRequest,
 ) -> crate::llm::ChatResult<CanonicalLlmResponse> {
@@ -117,12 +116,9 @@ fn run_request(
     // Safe to call before the first request (no-op on an empty
     // cache).
     cached.model.reset_cache();
-    let (input_ids, pixel_values, image_grid_thw) = build_qwen3_inputs(
-        &req,
-        &cached.device,
-        &cached.tokenizer,
-    )
-    .map_err(|e| NeuronError::new(format!("build mage-vl inputs: {e}")))?;
+    let (input_ids, pixel_values, image_grid_thw) =
+        build_qwen3_inputs(&req, &cached.device, &cached.tokenizer)
+            .map_err(|e| NeuronError::new(format!("build mage-vl inputs: {e}")))?;
 
     // `<|im_end|>` is Qwen3's EOS. Fall back to the known id if
     // the tokenizer is absent.
@@ -177,7 +173,7 @@ fn run_request(
 /// one every later forward runs on.
 fn load_model(
     config: &MageVLConfig,
-    shard_dir: &PathBuf,
+    shard_dir: &Path,
 ) -> std::result::Result<MageVlCachedModel, NeuronError> {
     let (device, dtype) = resolve_device();
     let shard1 = shard_dir.join("model-00001-of-00002.safetensors");
@@ -354,12 +350,11 @@ fn build_qwen3_inputs(
             for block in &msg.content {
                 match block {
                     ContentBlock::Text(t) => user_texts.push(&t.text),
-                    ContentBlock::Image(img) => {
+                    ContentBlock::Image(img)
                         // Mage-VL v1 path: one image per request.
-                        if image.is_none() {
+                        if image.is_none() => {
                             image = Some(img.clone());
                         }
-                    }
                     _ => {}
                 }
             }
@@ -386,7 +381,11 @@ fn build_qwen3_inputs(
         .unwrap_or(0);
 
     let prompt = render_chat_template(
-        if system_text.is_empty() { "You are a helpful assistant." } else { &system_text },
+        if system_text.is_empty() {
+            "You are a helpful assistant."
+        } else {
+            &system_text
+        },
         &user_texts,
         n_pad_tokens,
     );
@@ -474,9 +473,7 @@ fn expand_image_pad_token(mut ids: Vec<u32>, pad_id: u32, n: usize) -> Vec<u32> 
         // Defensive: caller forgot the template marker. Refuse to
         // silently produce a token sequence that has zero placeholders
         // — every request needs them in lockstep with merged tokens.
-        tracing::warn!(
-            "mage-vl: prompt has zero <|image_pad|>; expected 1 (expanding to {n})"
-        );
+        tracing::warn!("mage-vl: prompt has zero <|image_pad|>; expected 1 (expanding to {n})");
     }
     out
 }
@@ -520,7 +517,7 @@ const PATCH_SIZE: usize = 16;
 const SPATIAL_MERGE: usize = 2;
 // CLIP stats used by every Qwen-VL-family image processor.
 const PIXEL_MEAN: [f32; 3] = [0.481_454_66, 0.457_827_5, 0.408_210_73];
-const PIXEL_STD: [f32; 3] = [0.268_629_54, 0.261_302_58, 0.275_777_11];
+const PIXEL_STD: [f32; 3] = [0.268_629_54, 0.261_302_6, 0.275_777_1];
 
 fn preprocess_image_qwen(bytes: &[u8], device: &Device) -> Result<(Tensor, Tensor)> {
     use image::ImageReader;
@@ -543,7 +540,12 @@ fn preprocess_image_qwen(bytes: &[u8], device: &Device) -> Result<(Tensor, Tenso
     let round_to_unit = |v: usize| ((v.max(unit) / unit).max(1)) * unit;
     let target_w = round_to_unit(raw_w);
     let target_h = round_to_unit(raw_h);
-    let resized = image::imageops::resize(&rgb, target_w as u32, target_h as u32, image::imageops::FilterType::Lanczos3);
+    let resized = image::imageops::resize(
+        &rgb,
+        target_w as u32,
+        target_h as u32,
+        image::imageops::FilterType::Lanczos3,
+    );
 
     let gh = target_h / PATCH_SIZE;
     let gw = target_w / PATCH_SIZE;
@@ -671,16 +673,22 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         let (pixels, grid) = preprocess_image_qwen(&png, &Device::Cpu).unwrap();
-        let g = grid
-            .flatten_all()
-            .and_then(|t| t.to_vec1::<u32>())
-            .unwrap();
+        let g = grid.flatten_all().and_then(|t| t.to_vec1::<u32>()).unwrap();
         let (_t, gh, gw) = (g[0], g[1], g[2]);
         assert_eq!(gh * PATCH_SIZE as u32 % 32, 0);
         assert_eq!(gw * PATCH_SIZE as u32 % 32, 0);
         // 5D image tensor: [n=1, c=3, t=1, H, W] — MageViT's
         // PatchEmbed consumes this and does the patchify itself.
-        assert_eq!(pixels.dims(), &[1usize, 3usize, 1usize, gh as usize * PATCH_SIZE, gw as usize * PATCH_SIZE]);
+        assert_eq!(
+            pixels.dims(),
+            &[
+                1usize,
+                3usize,
+                1usize,
+                gh as usize * PATCH_SIZE,
+                gw as usize * PATCH_SIZE
+            ]
+        );
         let v = pixels
             .flatten_all()
             .and_then(|t| t.to_vec1::<f32>())
@@ -735,7 +743,7 @@ mod tests {
         // template still opens the assistant turn for generation.
         assert!(pixels.is_none());
         assert!(grid.is_none());
-        let (seq_len, ) = (ids.dims()[1],);
+        let (seq_len,) = (ids.dims()[1],);
         assert!(seq_len > 0);
     }
 }

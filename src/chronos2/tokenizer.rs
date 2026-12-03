@@ -63,7 +63,10 @@ impl QuantileTokenizerConfig {
     /// Create a new config with the given vocabulary size.
     /// Quantiles will be computed from the input series.
     pub fn new(vocab_size: usize) -> Self {
-        assert!(vocab_size >= 4, "vocab_size must be >= 4 (3 special + at least 1 bin)");
+        assert!(
+            vocab_size >= 4,
+            "vocab_size must be >= 4 (3 special + at least 1 bin)"
+        );
         Self {
             vocab_size,
             num_bins: vocab_size - special_tokens::FIRST_BIN as usize,
@@ -105,14 +108,19 @@ impl QuantileTokenizerConfig {
     /// The file should contain a tensor named "quantile_boundaries"
     /// with shape [num_bins + 1].
     #[cfg(feature = "chronos2")]
-    pub fn load_from_safetensors(path: impl AsRef<Path>, vocab_size: usize) -> std::io::Result<Self> {
+    pub fn load_from_safetensors(
+        path: impl AsRef<Path>,
+        vocab_size: usize,
+    ) -> std::io::Result<Self> {
         let path = path.as_ref();
         let data = std::fs::read(path)?;
         let tensors = safetensors::SafeTensors::deserialize(&data)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        let tensor = tensors.tensor("quantile_boundaries")
+        let tensor = tensors
+            .tensor("quantile_boundaries")
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        let boundaries: Vec<f64> = tensor.data()
+        let boundaries: Vec<f64> = tensor
+            .data()
             .chunks_exact(8)
             .map(|chunk| f64::from_le_bytes(chunk.try_into().unwrap()))
             .collect();
@@ -441,7 +449,11 @@ mod tests {
 
         // All tokens should be valid (in range).
         for &t in &tokens[1..] {
-            assert!(t >= special_tokens::FIRST_BIN && t < 8, "token {} out of range", t);
+            assert!(
+                t >= special_tokens::FIRST_BIN && t < 8,
+                "token {} out of range",
+                t
+            );
         }
         // Should have BOS at start.
         assert_eq!(tokens[0], special_tokens::BOS);

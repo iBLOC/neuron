@@ -22,9 +22,10 @@ fn copy_weights(src: &Path, dst: &Path) {
 }
 
 fn main() {
-    let ck = PathBuf::from(std::env::var("FACE_CKPT_DIR").unwrap_or_else(|_| {
-        "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()
-    }));
+    let ck = PathBuf::from(
+        std::env::var("FACE_CKPT_DIR")
+            .unwrap_or_else(|_| "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()),
+    );
     let weights = ck.join("builtin");
     let root = ck.join("layout-probe");
     let exe_dir = root.join("bin");
@@ -51,14 +52,14 @@ fn main() {
         match neuron_lib::face::resolve_face_models(None, Some(&exe_dir), None) {
             Ok(paths) => {
                 let picked = paths.detector.parent().expect("parent");
-                println!(
-                    "OK   {name} => picked {}",
-                    picked.display()
-                );
+                println!("OK   {name} => picked {}", picked.display());
                 println!("     detector={}", paths.detector.display());
                 println!(
                     "     embedder_data={:?}",
-                    paths.embedder_data.as_ref().map(|p| p.display().to_string())
+                    paths
+                        .embedder_data
+                        .as_ref()
+                        .map(|p| p.display().to_string())
                 );
             }
             Err(e) => println!("FAIL {name} => {e}"),

@@ -13,9 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use candle::{Device, DType, IndexOp, Tensor};
-use candle_nn::VarBuilder;
-use candle_transformers::models::whisper::{self as m, audio, Config};
+use candle::{DType, Device, IndexOp, Tensor};
+use candle_transformers::models::whisper::{self as m, Config, audio};
 use tokenizers::Tokenizer;
 
 use crate::config::DeviceSelection;
@@ -144,16 +143,10 @@ impl WhisperAsrRuntime {
             return Err(format!("config.json not found in {}", path.display()));
         }
         if !tokenizer_path.exists() {
-            return Err(format!(
-                "tokenizer.json not found in {}",
-                path.display()
-            ));
+            return Err(format!("tokenizer.json not found in {}", path.display()));
         }
         if !has_weights {
-            return Err(format!(
-                "No .safetensors files found in {}",
-                path.display()
-            ));
+            return Err(format!("No .safetensors files found in {}", path.display()));
         }
         Ok(path.to_path_buf())
     }
@@ -201,7 +194,11 @@ impl WhisperAsrRuntime {
             safetensors_files.iter().map(|p| p.as_path()).collect();
 
         let vb = unsafe {
-            crate::candle_compat::from_mmaped_safetensors(safetensors_paths.as_slice(), DType::F32, &dev)
+            crate::candle_compat::from_mmaped_safetensors(
+                safetensors_paths.as_slice(),
+                DType::F32,
+                &dev,
+            )
         }
         .map_err(|e| NeuronError::not_implemented(format!("load safetensors: {}", e)))?;
 
@@ -280,7 +277,8 @@ impl WhisperAsrRuntime {
         use std::io::Read;
         let mut file = File::open(path).map_err(|e| format!("open mel_filters: {}", e))?;
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes).map_err(|e| format!("read mel_filters: {}", e))?;
+        file.read_to_end(&mut bytes)
+            .map_err(|e| format!("read mel_filters: {}", e))?;
         Self::load_mel_safetensors_bytes(&bytes, num_mel_bins)
     }
 
@@ -363,7 +361,8 @@ impl WhisperAsrRuntime {
         use std::io::Read;
         let mut file = File::open(path).map_err(|e| format!("open mel_filters.npz: {}", e))?;
         let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes).map_err(|e| format!("read mel_filters.npz: {}", e))?;
+        file.read_to_end(&mut bytes)
+            .map_err(|e| format!("read mel_filters.npz: {}", e))?;
         let mut pos = 0;
         while pos + 115 <= bytes.len() {
             let sig = &bytes[pos..pos + 4];
@@ -371,14 +370,22 @@ impl WhisperAsrRuntime {
                 break;
             }
             let name_len = u16::from_le_bytes([bytes[pos + 28], bytes[pos + 29]]) as usize;
-            let data_len = u32::from_le_bytes([bytes[pos + 32], bytes[pos + 33], bytes[pos + 34], bytes[pos + 35]]) as usize;
+            let data_len = u32::from_le_bytes([
+                bytes[pos + 32],
+                bytes[pos + 33],
+                bytes[pos + 34],
+                bytes[pos + 35],
+            ]) as usize;
             let header_pos = pos + 30 + name_len;
             let data_pos = header_pos + (header_pos % 2);
             if data_pos + data_len > bytes.len() {
                 break;
             }
             let name_bytes = &bytes[pos + 30..pos + 30 + name_len];
-            if name_bytes.ends_with(b"mel") || name_bytes.ends_with(b"fbank_matrix") || name_bytes.ends_with(b"/mel") {
+            if name_bytes.ends_with(b"mel")
+                || name_bytes.ends_with(b"fbank_matrix")
+                || name_bytes.ends_with(b"/mel")
+            {
                 let expected = num_mel_bins * N_MELS * 4;
                 if data_len != expected {
                     return Err(format!(
@@ -389,7 +396,12 @@ impl WhisperAsrRuntime {
                 let mut filters = vec![0f32; num_mel_bins * N_MELS];
                 for (i, filter) in filters.iter_mut().enumerate() {
                     let offset = data_pos + i * 4;
-                    *filter = f32::from_le_bytes([bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]]);
+                    *filter = f32::from_le_bytes([
+                        bytes[offset],
+                        bytes[offset + 1],
+                        bytes[offset + 2],
+                        bytes[offset + 3],
+                    ]);
                 }
                 return Ok(filters);
             }
@@ -641,7 +653,13 @@ impl AsrRuntime for WhisperAsrRuntime {
                         .to_string(),
                 )
             })?;
-            (loaded.model.clone(), loaded.tokenizer.clone(), loaded.config.clone(), loaded.mel_filters.clone(), loaded.device.clone())
+            (
+                loaded.model.clone(),
+                loaded.tokenizer.clone(),
+                loaded.config.clone(),
+                loaded.mel_filters.clone(),
+                loaded.device.clone(),
+            )
         };
 
         let (pcm_data, _sample_rate) = decode_wav(audio)

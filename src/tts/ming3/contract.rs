@@ -125,7 +125,8 @@ pub(crate) mod tests_stub {
 
 // --- Dense (Qwen2-based 0.5b) -------------------------------------------
 
-pub const DENSE_SYSTEM_PREFIX: &str = "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n";
+pub const DENSE_SYSTEM_PREFIX: &str =
+    "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n";
 pub const DENSE_USER_PREFIX: &str = "<|im_start|>user\n";
 pub const DENSE_USER_SUFFIX: &str = "<|im_end|>\n";
 pub const DENSE_ASSISTANT_PREFIX: &str = "<|im_start|>assistant\n";
@@ -270,12 +271,10 @@ pub fn build_input_ids<T: ContractTokenizer + ?Sized>(
     if prompt_latent_steps > 0 {
         if let Some(prompt_text) = prompt_text {
             prompt_text_block = tokenizer.encode_text(prompt_text);
-            latent_block = std::iter::repeat_n(
-                tokenizer.encode_text(AUDIO_PATCH),
-                prompt_latent_steps,
-            )
-            .flatten()
-            .collect();
+            latent_block =
+                std::iter::repeat_n(tokenizer.encode_text(AUDIO_PATCH), prompt_latent_steps)
+                    .flatten()
+                    .collect();
         }
     }
 
@@ -340,8 +339,8 @@ pub fn build_input_ids<T: ContractTokenizer + ?Sized>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::tests_stub::StubTokenizer;
+    use super::*;
 
     #[test]
     fn validate_tokenizer_accepts_a_trained_shape() {
@@ -427,7 +426,9 @@ mod tests {
         // head(system+user+prompt) + text_prefix + text + turn_end + <audio>
         let expected_len = tokenizer.encode_text(DENSE_SYSTEM_PREFIX).len()
             + tokenizer.encode_text(DENSE_USER_PREFIX).len()
-            + tokenizer.encode_text("Please generate speech based on the following description.\n").len()
+            + tokenizer
+                .encode_text("Please generate speech based on the following description.\n")
+                .len()
             + tokenizer.encode_text(TEXT_INPUT_PREFIX).len()
             + tokenizer.encode_text("你好。").len()
             + tokenizer.encode_text(DENSE_USER_SUFFIX).len()
@@ -467,9 +468,11 @@ mod tests {
         let patch_id = tokenizer.token_id(AUDIO_PATCH).unwrap();
         let latent_start = built.latent_position.expect("latent block present");
         assert_eq!(built.input_ids.len() - latent_start, prompt_latent_steps);
-        assert!(built.input_ids[latent_start..]
-            .iter()
-            .all(|id| *id == patch_id));
+        assert!(
+            built.input_ids[latent_start..]
+                .iter()
+                .all(|id| *id == patch_id)
+        );
         let audio_id = tokenizer.token_id(AUDIO_START).unwrap();
         assert_eq!(built.input_ids[latent_start - 1], audio_id);
     }
@@ -486,14 +489,16 @@ mod tests {
         let prefix_ids = tokenizer.encode_text(TEXT_INPUT_PREFIX);
         let plain_ids = tokenizer.encode_text(plain);
         let bgm_ids = tokenizer.encode_text(bgm);
-        let expected_len = built_plain.input_ids.len() - plain_ids.len() + bgm_ids.len()
-            - prefix_ids.len();
+        let expected_len =
+            built_plain.input_ids.len() - plain_ids.len() + bgm_ids.len() - prefix_ids.len();
         assert_eq!(built_bgm.input_ids.len(), expected_len);
         // And nowhere in the BGM sequence does the prefix appear.
-        assert!(built_bgm
-            .input_ids
-            .windows(prefix_ids.len())
-            .all(|w| w != prefix_ids.as_slice()));
+        assert!(
+            built_bgm
+                .input_ids
+                .windows(prefix_ids.len())
+                .all(|w| w != prefix_ids.as_slice())
+        );
     }
 
     #[test]

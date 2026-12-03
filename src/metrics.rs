@@ -4,7 +4,6 @@
 //! for all model types (LLM, TTS, ASR, Rerank, Embedding, Vision).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -89,7 +88,6 @@ impl LatencyHistogram {
 struct MetricsCollector {
     start_time: Instant,
     operations: Mutex<HashMap<String, LatencyHistogram>>,
-    counters: HashMap<String, AtomicU64>,
 }
 
 impl MetricsCollector {
@@ -97,7 +95,6 @@ impl MetricsCollector {
         Self {
             start_time: Instant::now(),
             operations: Mutex::new(HashMap::new()),
-            counters: HashMap::new(),
         }
     }
 
@@ -122,8 +119,16 @@ impl MetricsCollector {
             }
 
             let total: f64 = histogram.samples.iter().sum();
-            let min = histogram.samples.iter().cloned().fold(f64::INFINITY, f64::min);
-            let max = histogram.samples.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let min = histogram
+                .samples
+                .iter()
+                .cloned()
+                .fold(f64::INFINITY, f64::min);
+            let max = histogram
+                .samples
+                .iter()
+                .cloned()
+                .fold(f64::NEG_INFINITY, f64::max);
             let avg = total / count as f64;
             let (p50, p95, p99) = histogram.percentiles();
 

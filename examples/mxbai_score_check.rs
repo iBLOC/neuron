@@ -57,10 +57,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // message when absent) — this shape is KNOWN to answer "Paris".
     let prompt_for = |doc: &str| {
         if generative_check {
-            format!("<|im_start|>user
+            format!(
+                "<|im_start|>user
 What is the capital of France? Answer in one word.<|im_end|>
 <|im_start|>assistant
-")
+"
+            )
         } else {
             mxbai_prompt(query, doc)
         }
@@ -73,7 +75,9 @@ What is the capital of France? Answer in one word.<|im_end|>
             prompt_for(doc)
         };
         // The server encodes with add_special_tokens=true.
-        let enc = tok.encode(prompt.as_str(), true).map_err(|e| format!("{e}"))?;
+        let enc = tok
+            .encode(prompt.as_str(), true)
+            .map_err(|e| format!("{e}"))?;
         let ids: Vec<u32> = enc.get_ids().to_vec();
 
         // 1. Greedy generation probe: is the forward healthy?
@@ -87,7 +91,10 @@ What is the capital of France? Answer in one word.<|im_end|>
             // ModelForCausalLM::forward returns [batch, 1, vocab] —
             // already sliced to the last position.
             let logits = qwen.forward(&input, 0)?;
-            logits.i((0, 0))?.argmax(candle::D::Minus1)?.to_scalar::<u32>()?
+            logits
+                .i((0, 0))?
+                .argmax(candle::D::Minus1)?
+                .to_scalar::<u32>()?
         };
         for _ in 0..4 {
             out.push_str(&tok.id_to_token(next).unwrap_or("?".into()));
@@ -97,7 +104,10 @@ What is the capital of France? Answer in one word.<|im_end|>
             let input = Tensor::new(&[next], &dev)?.unsqueeze(0)?;
             let logits = qwen.forward(&input, offset)?;
             offset += 1;
-            next = logits.i((0, 0))?.argmax(candle::D::Minus1)?.to_scalar::<u32>()?;
+            next = logits
+                .i((0, 0))?
+                .argmax(candle::D::Minus1)?
+                .to_scalar::<u32>()?;
         }
         qwen.clear_kv_cache();
 

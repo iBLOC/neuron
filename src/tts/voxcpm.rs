@@ -34,7 +34,7 @@ use burn::prelude::Backend;
 #[cfg(feature = "voxcpm")]
 use burn_store::{BurnpackStore, ModuleSnapshot};
 
-use crate::config::{ensure_dir, DeviceSelection};
+use crate::config::{DeviceSelection, ensure_dir};
 use crate::llm::{ChatResult, NeuronError};
 
 #[cfg(feature = "voxcpm")]
@@ -97,10 +97,7 @@ impl VoxCpmTtsRuntime {
             return Err(format!("config.json not found in {}", path.display()));
         }
         if !tokenizer_path.exists() {
-            return Err(format!(
-                "tokenizer.json not found in {}",
-                path.display()
-            ));
+            return Err(format!("tokenizer.json not found in {}", path.display()));
         }
         if !model_path.exists() {
             return Err(format!(
@@ -143,17 +140,19 @@ impl TtsRuntime for VoxCpmTtsRuntime {
     where
         Self: Sized,
     {
-        let path = Self::resolve_model_path(model)
-            .map_err(|e| NeuronError::not_implemented(e))?;
+        let path = Self::resolve_model_path(model).map_err(|e| NeuronError::not_implemented(e))?;
 
         let dev = Self::map_device(device);
 
         let config_path = path.join("config.json");
-        let config_json = std::fs::read_to_string(&config_path)
-            .map_err(|e| NeuronError::not_implemented(format!("failed to read config.json: {}", e)))?;
+        let config_json = std::fs::read_to_string(&config_path).map_err(|e| {
+            NeuronError::not_implemented(format!("failed to read config.json: {}", e))
+        })?;
 
         let config: voxcpm_burn::voxcpm_model::VoxCPMConfig = serde_json::from_str(&config_json)
-            .map_err(|e| NeuronError::not_implemented(format!("failed to parse config.json: {}", e)))?;
+            .map_err(|e| {
+                NeuronError::not_implemented(format!("failed to parse config.json: {}", e))
+            })?;
 
         let mut model: voxcpm_burn::voxcpm_model::VoxCPM<NdArray> = config.init(&dev);
 
@@ -207,14 +206,11 @@ impl TtsRuntime for VoxCpmTtsRuntime {
         // Validate the env-var / path so misconfiguration surfaces
         // even without the voxcpm feature compiled in. The resolved
         // path is unused by the stub but checked for presence.
-        let _path = Self::resolve_model_path(model)
-            .map_err(NeuronError::not_implemented)?;
+        let _path = Self::resolve_model_path(model).map_err(NeuronError::not_implemented)?;
 
         let sample_rate = 24_000u32;
 
-        let loaded = LoadedVoxCpm {
-            sample_rate,
-        };
+        let loaded = LoadedVoxCpm { sample_rate };
 
         let runtime = VoxCpmTtsRuntime::new();
         *runtime.inner.lock().unwrap() = Some(loaded);
@@ -265,7 +261,10 @@ impl TtsRuntime for VoxCpmTtsRuntime {
             &device,
         );
 
-        let samples: Vec<f32> = audio_tensor.to_data().to_vec().unwrap_or_else(|_| vec![0.0]);
+        let samples: Vec<f32> = audio_tensor
+            .to_data()
+            .to_vec()
+            .unwrap_or_else(|_| vec![0.0]);
 
         let spec = hound::WavSpec {
             channels: 1,
@@ -275,8 +274,9 @@ impl TtsRuntime for VoxCpmTtsRuntime {
         };
         let mut cursor = std::io::Cursor::new(Vec::new());
         {
-            let mut writer = hound::WavWriter::new(&mut cursor, spec)
-                .map_err(|e| NeuronError::not_implemented(format!("failed to create WAV: {}", e)))?;
+            let mut writer = hound::WavWriter::new(&mut cursor, spec).map_err(|e| {
+                NeuronError::not_implemented(format!("failed to create WAV: {}", e))
+            })?;
             for &sample in samples.iter() {
                 let s16 = (sample.clamp(-1.0, 1.0) * 32767.0) as i16;
                 writer.write_sample(s16).map_err(|e| {
@@ -355,10 +355,8 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_resolve_model_path_with_valid_env_path_returns_ok() {
-        let dir = std::env::temp_dir().join(format!(
-            "neuron-voxcpm-resolve-ok-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("neuron-voxcpm-resolve-ok-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("create temp dir");
         std::fs::write(dir.join("config.json"), b"{}").expect("write config");
         std::fs::write(dir.join("tokenizer.json"), b"{}").expect("write tokenizer");
@@ -379,10 +377,8 @@ mod tests {
     fn test_resolve_model_path_rejects_missing_audiovae_mpk() {
         // Tightened filename check: `audiovae.mpk` (not `*_audiovae.mpk`) is required.
         // Files that match the old loose pattern (`foo_audiovae.mpk`) must now fail.
-        let dir = std::env::temp_dir().join(format!(
-            "neuron-voxcpm-reject-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("neuron-voxcpm-reject-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("create temp dir");
         std::fs::write(dir.join("config.json"), b"{}").expect("write config");
         std::fs::write(dir.join("tokenizer.json"), b"{}").expect("write tokenizer");
@@ -394,7 +390,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
 
-        assert!(result.is_err(), "expected Err for non-canonical audiovae filename");
+        assert!(
+            result.is_err(),
+            "expected Err for non-canonical audiovae filename"
+        );
         let err = result.err().unwrap();
         assert!(
             err.contains("audiovae.mpk"),
@@ -441,10 +440,7 @@ mod tests {
         // Set NEURON_TTS_MODEL_PATH to a temp dir with config.json + tokenizer.json
         // + a .safetensors file but NO .mpk files. The error must point the user
         // to download pre-converted weights, not to a "conversion utility".
-        let dir = std::env::temp_dir().join(format!(
-            "neuron-voxcpm-test-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let dir = std::env::temp_dir().join(format!("neuron-voxcpm-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("create temp dir");
         std::fs::write(dir.join("config.json"), b"{}").expect("write config");
         std::fs::write(dir.join("tokenizer.json"), b"{}").expect("write tokenizer");

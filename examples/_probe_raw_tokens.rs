@@ -38,7 +38,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let rows = v.len() / vocab.max(1);
         let last = &v[(rows - 1) * vocab..rows * vocab];
         let mut idx: Vec<usize> = (0..last.len()).collect();
-        idx.sort_by(|a, b| last[*b].partial_cmp(&last[*a]).unwrap_or(std::cmp::Ordering::Equal));
+        idx.sort_by(|a, b| {
+            last[*b]
+                .partial_cmp(&last[*a])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         println!("chunk shape={:?} rows={} vocab={}", shape, rows, vocab);
         println!("top-10 at the LAST position:");
         for i in idx.iter().take(10) {
@@ -47,7 +51,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
         let ref_id = 152670u32;
         let pos = last[ref_id as usize];
-        println!("  <ref>(152670) logit={:.4} rank={:?}", pos, idx.iter().position(|x| *x == ref_id as usize));
+        println!(
+            "  <ref>(152670) logit={:.4} rank={:?}",
+            pos,
+            idx.iter().position(|x| *x == ref_id as usize)
+        );
     }
     Ok(())
 }

@@ -23,6 +23,9 @@ fn main() {
 
     let official = "<ref>dog</ref><box><13><274><399><949>,<379><222><620><954>,<581><489><996><997>,<637><61><834><539></box>, <ref>chair</ref><box><416><0><586><208>,<708><0><832><139></box>, <ref>bush</ref><box><0><0><327><259></box>";
     let enc = tok.encode(official, false).expect("encode official");
-    println!("official raw response token count = {}", enc.get_ids().len());
+    println!(
+        "official raw response token count = {}",
+        enc.get_ids().len()
+    );
     println!("official ids = {:?}", enc.get_ids());
 }

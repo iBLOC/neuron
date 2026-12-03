@@ -6,7 +6,11 @@ use tract_onnx::prelude::*;
 
 macro_rules! flat {
     ($o:expr) => {
-        $o.to_array_view::<f32>().expect("view").iter().copied().collect::<Vec<f32>>()
+        $o.to_array_view::<f32>()
+            .expect("view")
+            .iter()
+            .copied()
+            .collect::<Vec<f32>>()
     };
 }
 
@@ -14,8 +18,16 @@ fn build(raw: &[u8], w: u32, h: u32, nhwc: bool, bgr: bool, scaled: bool) -> Vec
     let mut data = vec![0.0f32; 3 * 640 * 640];
     let px = |x: u32, y: u32, ch: usize| -> f32 {
         let base = ((y * w + x) * 3) as usize;
-        let v = if bgr { raw[base + 2 - ch] } else { raw[base + ch] } as f32;
-        if scaled { (v - 127.5) / 128.0 } else { v / 255.0 }
+        let v = if bgr {
+            raw[base + 2 - ch]
+        } else {
+            raw[base + ch]
+        } as f32;
+        if scaled {
+            (v - 127.5) / 128.0
+        } else {
+            v / 255.0
+        }
     };
     for oy in 0..640usize {
         let sy = (((oy as f32 + 0.5) * h as f32 / 640.0).floor().max(0.0) as u32).min(h - 1);
@@ -36,9 +48,10 @@ fn build(raw: &[u8], w: u32, h: u32, nhwc: bool, bgr: bool, scaled: bool) -> Vec
 }
 
 fn main() {
-    let dir = PathBuf::from(std::env::var("FACE_CKPT_DIR").unwrap_or_else(|_| {
-        "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()
-    }));
+    let dir = PathBuf::from(
+        std::env::var("FACE_CKPT_DIR")
+            .unwrap_or_else(|_| "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()),
+    );
     let model = tract_onnx::onnx()
         .model_for_path(dir.join("builtin").join("yunet.onnx"))
         .expect("load")
@@ -89,9 +102,14 @@ fn main() {
                 }
                 let median = sorted[sorted.len() / 2];
                 let g2max = g2.iter().copied().fold(f32::MIN, f32::max);
-                println!("nhwc={nhwc} bgr={bgr} scaled={scaled}: g1 max={best_v:.4} @row={} col={} | median={median:.4} | g2max={g2max:.4} | top3={:?}",
-                    best / 80, best % 80,
-                    (0..3).map(|k| format!("{:.3}", sorted[k])).collect::<Vec<_>>());
+                println!(
+                    "nhwc={nhwc} bgr={bgr} scaled={scaled}: g1 max={best_v:.4} @row={} col={} | median={median:.4} | g2max={g2max:.4} | top3={:?}",
+                    best / 80,
+                    best % 80,
+                    (0..3)
+                        .map(|k| format!("{:.3}", sorted[k]))
+                        .collect::<Vec<_>>()
+                );
             }
         }
     }

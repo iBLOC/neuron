@@ -235,7 +235,10 @@ mod tests {
     #[test]
     fn test_parse_float_and_int_helpers() {
         let mut buf = Vec::new();
-        buf.extend(encode_len(14, &entry("neg_mean", "-8.311879,-8.600912, 0.5")));
+        buf.extend(encode_len(
+            14,
+            &entry("neg_mean", "-8.311879,-8.600912, 0.5"),
+        ));
         buf.extend(encode_len(14, &entry("vocab_size", "25055")));
 
         let meta = OnnxMetadata::parse(&buf).unwrap();

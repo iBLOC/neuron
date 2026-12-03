@@ -36,8 +36,9 @@ struct CohereConfig {
 
 impl CohereConfig {
     fn from_env_or(req_model: &str) -> Result<Self, String> {
-        let api_key = crate::config::env_var_result("COHERE_API_KEY")
-            .map_err(|_| "CohereRerankRuntime: set NEURON_COHERE_API_KEY to your Cohere API key".to_string())?;
+        let api_key = crate::config::env_var_result("COHERE_API_KEY").map_err(|_| {
+            "CohereRerankRuntime: set NEURON_COHERE_API_KEY to your Cohere API key".to_string()
+        })?;
         if api_key.is_empty() {
             return Err("CohereRerankRuntime: NEURON_COHERE_API_KEY is empty".to_string());
         }
@@ -45,12 +46,16 @@ impl CohereConfig {
             .unwrap_or_else(|_| DEFAULT_ENDPOINT.to_string())
             .trim_end_matches('/')
             .to_string();
-        let model = crate::config::env_var_result("COHERE_MODEL")
-            .unwrap_or_else(|_| req_model.to_string());
+        let model =
+            crate::config::env_var_result("COHERE_MODEL").unwrap_or_else(|_| req_model.to_string());
         if model.is_empty() {
             return Err("CohereRerankRuntime: model name is empty".to_string());
         }
-        Ok(Self { api_key, endpoint, model })
+        Ok(Self {
+            api_key,
+            endpoint,
+            model,
+        })
     }
 }
 
@@ -110,7 +115,10 @@ impl CohereRerankRuntime {
             .timeout(std::time::Duration::from_secs(60))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
-        Self { config: Arc::new(config), http }
+        Self {
+            config: Arc::new(config),
+            http,
+        }
     }
 
     fn rerank_url(&self) -> String {
@@ -164,7 +172,11 @@ impl RerankRuntime for CohereRerankRuntime {
             return Err(NeuronError::new(format!(
                 "Cohere API error (HTTP {}): {}",
                 status.as_u16(),
-                if text.is_empty() { "<no body>" } else { text.as_str() }
+                if text.is_empty() {
+                    "<no body>"
+                } else {
+                    text.as_str()
+                }
             )));
         }
 
@@ -215,7 +227,7 @@ pub async fn spawn_mock(
     expected_top_n: Option<usize>,
     expected_return_documents: Option<bool>,
 ) -> String {
-    use axum::{routing::post, Json, Router};
+    use axum::{Json, Router, routing::post};
     use serde_json::json;
 
     let app = Router::new().route(
@@ -224,7 +236,10 @@ pub async fn spawn_mock(
             let top_n = expected_top_n;
             let return_documents = expected_return_documents;
             async move {
-                assert!(payload["query"].as_str().is_some(), "query must be a string");
+                assert!(
+                    payload["query"].as_str().is_some(),
+                    "query must be a string"
+                );
                 assert_eq!(payload["model"].as_str(), Some("rerank-english-v3.0"));
                 let docs = payload["documents"].as_array().expect("documents array");
                 let n_docs = docs.len();
@@ -250,7 +265,9 @@ pub async fn spawn_mock(
             }
         }),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
     let addr = listener.local_addr().expect("addr");
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("serve");
@@ -301,7 +318,10 @@ mod tests {
         assert!((resp.data[1].relevance_score - 0.9).abs() < 1e-4);
         assert!((resp.data[2].relevance_score - 0.8).abs() < 1e-4);
         assert!(resp.data[0].document.is_some());
-        assert_eq!(resp.data[0].document.as_deref(), Some("Paris is the capital of France."));
+        assert_eq!(
+            resp.data[0].document.as_deref(),
+            Some("Paris is the capital of France.")
+        );
         unsafe {
             std::env::remove_var("NEURON_COHERE_API_KEY");
             std::env::remove_var("NEURON_COHERE_ENDPOINT");

@@ -141,8 +141,7 @@ pub struct TtsAudio {
 
 impl TtsAudio {
     pub fn new(audio: Vec<u8>, sample_rate: u32) -> Self {
-        let duration_secs =
-            audio.len() as f32 / (sample_rate as f32 * 2.0);
+        let duration_secs = audio.len() as f32 / (sample_rate as f32 * 2.0);
         Self {
             audio,
             sample_rate,
@@ -151,7 +150,6 @@ impl TtsAudio {
             duration_secs,
         }
     }
-
 }
 
 /// Container format of a streamed TTS response.
@@ -587,10 +585,6 @@ mod stream_format_tests {
     }
 }
 
-
-
-
-
 #[cfg(all(test, feature = "candle"))]
 mod voxcpm_tests {
     use super::voxcpm::VoxCpmTtsRuntime;
@@ -628,4 +622,3 @@ mod voxcpm_tests {
         assert_eq!(runtime.name(), "voxcpm-tts");
     }
 }
-

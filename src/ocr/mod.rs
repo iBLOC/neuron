@@ -32,18 +32,18 @@ pub mod db_postprocess;
 pub mod lang_route;
 #[cfg(feature = "ort")]
 pub mod layout;
+#[cfg(feature = "ort")]
+pub mod ort_session;
 #[cfg(any(feature = "tract", feature = "ort"))]
 pub mod paddle_runtime;
 #[cfg(feature = "ocr")]
 pub mod preprocess;
 #[cfg(feature = "ort")]
-pub mod ort_session;
-#[cfg(feature = "ort")]
 pub mod table;
-#[cfg(any(feature = "tract", feature = "ort"))]
-pub use paddle_runtime::PaddleOcrRuntime;
 #[cfg(feature = "ort")]
 pub use layout::LayoutSession;
+#[cfg(any(feature = "tract", feature = "ort"))]
+pub use paddle_runtime::PaddleOcrRuntime;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -188,10 +188,7 @@ pub struct LayoutRegion {
 /// The layout region containing a text line's center, if any — smallest
 /// container wins. Pure data helper so text regions can be stamped with
 /// their `kind` in every executor build.
-pub fn containing_kind<'a>(
-    regions: &'a [LayoutRegion],
-    bbox: &BBox,
-) -> Option<&'a LayoutRegion> {
+pub fn containing_kind<'a>(regions: &'a [LayoutRegion], bbox: &BBox) -> Option<&'a LayoutRegion> {
     let cx = bbox.x + bbox.w / 2.0;
     let cy = bbox.y + bbox.h / 2.0;
     regions
@@ -251,7 +248,10 @@ mod tests {
         let json = serde_json::to_string(&req).unwrap();
         let back: OcrRequest = serde_json::from_str(&json).unwrap();
         assert_eq!(back.model, "ppocrv5-mobile");
-        assert_eq!(back.languages.as_deref(), Some(&["zh".to_string(), "en".to_string()][..]));
+        assert_eq!(
+            back.languages.as_deref(),
+            Some(&["zh".to_string(), "en".to_string()][..])
+        );
         assert_eq!(back.det_thresh, Some(0.2));
         assert_eq!(back.det_box_thresh, None);
     }
@@ -277,14 +277,24 @@ mod tests {
             text: "Quarterly Report\n净利润: ¥31.4M".into(),
             regions: vec![
                 OcrTextRegion {
-                    bbox: BBox { x: 120.0, y: 88.0, w: 420.0, h: 44.0 },
+                    bbox: BBox {
+                        x: 120.0,
+                        y: 88.0,
+                        w: 420.0,
+                        h: 44.0,
+                    },
                     text: "Quarterly Report".into(),
                     confidence: 0.984,
                     line: 0,
                     kind: None,
                 },
                 OcrTextRegion {
-                    bbox: BBox { x: 120.0, y: 220.0, w: 260.0, h: 40.0 },
+                    bbox: BBox {
+                        x: 120.0,
+                        y: 220.0,
+                        w: 260.0,
+                        h: 40.0,
+                    },
                     text: "净利润: ¥31.4M".into(),
                     confidence: 0.951,
                     line: 1,

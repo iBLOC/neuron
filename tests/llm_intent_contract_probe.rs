@@ -30,9 +30,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use neuron_lib::NeuronConfig;
 use neuron_lib::config::DeviceSelection;
 use neuron_lib::llm::{ChatMessage, ChatRequest, LlmImpl, LlmRuntimeRegistry};
-use neuron_lib::NeuronConfig;
 
 /// 本机那个小模型的**注册名**（也是 `~/.neuron/models/llm/<id>` 的目录名）。
 const LOCAL_MODEL: &str = "qwen3-0.6b";

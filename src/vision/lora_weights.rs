@@ -32,8 +32,8 @@
 
 use std::path::Path;
 
-use crate::llm::NeuronError;
 use super::lora::LoraTensor;
+use crate::llm::NeuronError;
 
 /// Parse a LoRA safetensors file into `LoraTensor` entries.
 ///
@@ -45,9 +45,7 @@ use super::lora::LoraTensor;
 /// `lora_A.` / `lora_B.` prefix so consumers see clean module paths
 /// (e.g. `head.cls.cv3.conv`).
 #[cfg(feature = "candle")]
-pub fn parse_safetensors_lora(
-    path: &Path,
-) -> Result<Vec<LoraTensor>, NeuronError> {
+pub fn parse_safetensors_lora(path: &Path) -> Result<Vec<LoraTensor>, NeuronError> {
     // Read the raw bytes
     let bytes = std::fs::read(path).map_err(|e| {
         NeuronError::invalid_input(format!(
@@ -92,19 +90,25 @@ pub fn parse_safetensors_lora(
         // whichever is smaller (typically the inner dim) — but we can
         // also let the consumer detect it from context.
         let (in_dim, out_dim, rank) = match kind {
-            "A" => (cols, 0, rows),  // A: [rank, in_dim] -> rank=rows, in_dim=cols
-            "B" => (0, rows, cols),  // B: [out_dim, rank] -> rank=cols, out_dim=rows
+            "A" => (cols, 0, rows), // A: [rank, in_dim] -> rank=rows, in_dim=cols
+            "B" => (0, rows, cols), // B: [out_dim, rank] -> rank=cols, out_dim=rows
             _ => unreachable!(),
         };
 
         // Read the f32 data — safetensors guarantees contiguous f32 storage
         let data: Vec<f32> = view
             .data()
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
 
-        result.push(LoraTensor { name, in_dim, out_dim, rank, data });
+        result.push(LoraTensor {
+            name,
+            in_dim,
+            out_dim,
+            rank,
+            data,
+        });
     }
 
     Ok(result)
@@ -114,9 +118,7 @@ pub fn parse_safetensors_lora(
 /// `candle` feature, the `safetensors` crate is not available; we
 /// return an empty tensor list (the metadata-only path still works).
 #[cfg(not(feature = "candle"))]
-pub fn parse_safetensors_lora(
-    _path: &Path,
-) -> Result<Vec<LoraTensor>, NeuronError> {
+pub fn parse_safetensors_lora(_path: &Path) -> Result<Vec<LoraTensor>, NeuronError> {
     Ok(Vec::new())
 }
 
@@ -288,10 +290,22 @@ mod tests {
     use super::*;
 
     fn make_a(rank: u32, in_dim: u32, values: Vec<f32>) -> LoraTensor {
-        LoraTensor { name: "test.A".into(), in_dim, out_dim: 0, rank, data: values }
+        LoraTensor {
+            name: "test.A".into(),
+            in_dim,
+            out_dim: 0,
+            rank,
+            data: values,
+        }
     }
     fn make_b(out_dim: u32, rank: u32, values: Vec<f32>) -> LoraTensor {
-        LoraTensor { name: "test.B".into(), in_dim: 0, out_dim, rank, data: values }
+        LoraTensor {
+            name: "test.B".into(),
+            in_dim: 0,
+            out_dim,
+            rank,
+            data: values,
+        }
     }
 
     #[test]
@@ -319,7 +333,7 @@ mod tests {
     #[test]
     fn test_merge_lora_delta_rank_mismatch() {
         let a = make_a(2, 4, vec![0.0; 8]);
-        let b = make_b(4, 3, vec![0.0; 12]);  // rank 3 != 2
+        let b = make_b(4, 3, vec![0.0; 12]); // rank 3 != 2
         let result = merge_lora_delta(&a, &b, 1.0);
         assert!(result.is_err());
         assert!(result.unwrap_err().message.contains("rank"));
@@ -338,7 +352,7 @@ mod tests {
     #[test]
     fn test_merge_lora_delta_wrong_b_size() {
         let a = make_a(2, 4, vec![0.0; 8]);
-        let b = make_b(4, 2, vec![0.0; 6]);  // 6 != 4*2=8
+        let b = make_b(4, 2, vec![0.0; 6]); // 6 != 4*2=8
         let result = merge_lora_delta(&a, &b, 1.0);
         assert!(result.is_err());
         assert!(result.unwrap_err().message.contains("B has 6"));
@@ -368,19 +382,22 @@ mod tests {
         // Then * (alpha=1 / rank=2) = 0.5 * above
         let delta = merge_lora_delta(&a, &b, 1.0).unwrap();
         let expected: Vec<f32> = vec![
-            0.5, 1.0, 1.5,    // row 0
-            2.0, 2.5, 3.0,    // row 1
-            2.5, 3.5, 4.5,    // row 2
-            3.0, 4.5, 6.0,    // row 3
+            0.5, 1.0, 1.5, // row 0
+            2.0, 2.5, 3.0, // row 1
+            2.5, 3.5, 4.5, // row 2
+            3.0, 4.5, 6.0, // row 3
         ];
         for (i, (&got, &exp)) in delta.iter().zip(expected.iter()).enumerate() {
-            assert!((got - exp).abs() < 1e-6, "delta[{i}] = {got}, expected {exp}");
+            assert!(
+                (got - exp).abs() < 1e-6,
+                "delta[{i}] = {got}, expected {exp}"
+            );
         }
     }
 
     #[test]
     fn test_apply_lora_delta() {
-        let base = vec![1.0, 0.0, 0.0, 1.0];  // 2x2 identity
+        let base = vec![1.0, 0.0, 0.0, 1.0]; // 2x2 identity
         let delta = vec![0.1, 0.2, 0.3, 0.4];
         let result = apply_lora_delta(&base, &delta, 2, 2).unwrap();
         assert_eq!(result, vec![1.1, 0.2, 0.3, 1.4]);
@@ -388,7 +405,7 @@ mod tests {
 
     #[test]
     fn test_apply_lora_delta_wrong_base_size() {
-        let base = vec![1.0; 5];  // should be 4
+        let base = vec![1.0; 5]; // should be 4
         let delta = vec![0.1; 4];
         let result = apply_lora_delta(&base, &delta, 2, 2);
         assert!(result.is_err());
@@ -397,7 +414,7 @@ mod tests {
     #[test]
     fn test_apply_lora_delta_wrong_delta_size() {
         let base = vec![1.0; 4];
-        let delta = vec![0.1; 3];  // should be 4
+        let delta = vec![0.1; 3]; // should be 4
         let result = apply_lora_delta(&base, &delta, 2, 2);
         assert!(result.is_err());
     }
@@ -433,7 +450,11 @@ mod tests {
 
         // Both tensors should have their lora_A. / lora_B. prefix stripped
         for t in &parsed {
-            assert!(!t.name.starts_with("lora_"), "name still has prefix: {}", t.name);
+            assert!(
+                !t.name.starts_with("lora_"),
+                "name still has prefix: {}",
+                t.name
+            );
             assert!(t.name.contains("head.cls.cv3.conv"));
         }
     }

@@ -134,28 +134,31 @@ impl RerankRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RerankResult {
-    pub index: usize,                // Position in the original documents array
-    pub relevance_score: f32,        // [0.0, 1.0], normalized by each runtime
-    pub document: Option<String>,    // Only present when return_documents=true
+    pub index: usize,             // Position in the original documents array
+    pub relevance_score: f32,     // [0.0, 1.0], normalized by each runtime
+    pub document: Option<String>, // Only present when return_documents=true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RerankUsage {
-    pub prompt_tokens: u32,  // Estimated: approx (query.len() + sum(docs.len())) / 4
-    pub total_tokens: u32,   // Same as prompt_tokens (rerank does not generate new tokens)
+    pub prompt_tokens: u32, // Estimated: approx (query.len() + sum(docs.len())) / 4
+    pub total_tokens: u32,  // Same as prompt_tokens (rerank does not generate new tokens)
 }
 
 impl RerankUsage {
     pub fn estimate(query: &str, documents: &[String]) -> Self {
         let total_chars = query.len() + documents.iter().map(|d| d.len()).sum::<usize>();
         let tokens = (total_chars / 4) as u32;
-        Self { prompt_tokens: tokens, total_tokens: tokens }
+        Self {
+            prompt_tokens: tokens,
+            total_tokens: tokens,
+        }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RerankResponse {
-    pub object: String,          // Fixed: "list"
+    pub object: String, // Fixed: "list"
     pub model: String,
     pub data: Vec<RerankResult>, // Sorted by relevance_score descending
     pub usage: RerankUsage,
@@ -163,14 +166,18 @@ pub struct RerankResponse {
 
 impl RerankResponse {
     pub fn new(model: impl Into<String>, data: Vec<RerankResult>, usage: RerankUsage) -> Self {
-        Self { object: "list".to_string(), model: model.into(), data, usage }
+        Self {
+            object: "list".to_string(),
+            model: model.into(),
+            data,
+            usage,
+        }
     }
 }
 
 #[async_trait]
 pub trait RerankRuntime: Send + Sync {
-    async fn load(model: &str, device: &DeviceSelection)
-        -> ChatResult<Box<dyn RerankRuntime>>
+    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn RerankRuntime>>
     where
         Self: Sized;
 
@@ -181,10 +188,6 @@ pub trait RerankRuntime: Send + Sync {
     fn name(&self) -> &str;
 }
 
-
-
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,7 +197,9 @@ mod tests {
     #[serial_test::serial]
     async fn test_candle_rerank_load_without_env_returns_useful_error() {
         unsafe { std::env::remove_var("NEURON_RERANK_MODEL_PATH") };
-        let result = super::candle::CandleRerankRuntime::load("bge-reranker-base", &DeviceSelection::Cpu).await;
+        let result =
+            super::candle::CandleRerankRuntime::load("bge-reranker-base", &DeviceSelection::Cpu)
+                .await;
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert_eq!(err.error_type, "not_implemented");
@@ -263,7 +268,10 @@ mod tests {
                 relevance_score: 0.9,
                 document: Some("d".to_string()),
             }],
-            usage: RerankUsage { prompt_tokens: 5, total_tokens: 5 },
+            usage: RerankUsage {
+                prompt_tokens: 5,
+                total_tokens: 5,
+            },
         };
         let value = serde_json::to_value(&resp).unwrap();
         assert_eq!(value["object"], "list");
@@ -276,7 +284,10 @@ mod tests {
 
     #[test]
     fn test_rerank_usage_estimate() {
-        let usage = RerankUsage::estimate("hello world", &["foo bar".to_string(), "baz qux".to_string()]);
+        let usage = RerankUsage::estimate(
+            "hello world",
+            &["foo bar".to_string(), "baz qux".to_string()],
+        );
         assert_eq!(usage.prompt_tokens, 6);
         assert_eq!(usage.total_tokens, 6);
     }
@@ -314,7 +325,10 @@ mod tests {
     #[serial_test::serial]
     async fn test_rerank_impl_parse_candle_deprecated_alias() {
         let result = RerankImpl::parse("candle");
-        assert!(result.is_ok(), "parse should accept 'candle' for backward compatibility");
+        assert!(
+            result.is_ok(),
+            "parse should accept 'candle' for backward compatibility"
+        );
         assert_eq!(result.unwrap(), RerankImpl::Bge);
     }
 

@@ -120,7 +120,10 @@ impl LoraRegistry {
         meta.class_id_start = start;
         meta.class_id_end = end;
         meta.status = LoraAdapterStatus::Loaded;
-        let adapter = LoraAdapter { meta, tensors: adapter.tensors };
+        let adapter = LoraAdapter {
+            meta,
+            tensors: adapter.tensors,
+        };
         by_id.insert(adapter.meta.id.clone(), Arc::new(adapter));
         Ok((start, end))
     }
@@ -184,7 +187,9 @@ impl LoraRegistry {
 }
 
 impl Default for LoraRegistry {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// HTTP request DTO for `POST /v1/vision/lora/register`.
@@ -249,12 +254,10 @@ pub fn load_lora_from_path<P: AsRef<Path>>(
     }
 
     // Read metadata.json
-    let meta_bytes = std::fs::read(&meta_path).map_err(|e| {
-        NeuronError::invalid_input(format!("failed to read metadata: {e}"))
-    })?;
-    let mut meta: LoraAdapterMeta = serde_json::from_slice(&meta_bytes).map_err(|e| {
-        NeuronError::invalid_input(format!("invalid metadata.json: {e}"))
-    })?;
+    let meta_bytes = std::fs::read(&meta_path)
+        .map_err(|e| NeuronError::invalid_input(format!("failed to read metadata: {e}")))?;
+    let mut meta: LoraAdapterMeta = serde_json::from_slice(&meta_bytes)
+        .map_err(|e| NeuronError::invalid_input(format!("invalid metadata.json: {e}")))?;
     meta.id = request.id.clone();
     meta.name = request.name.clone();
     meta.base_model = request.base_model.clone();
@@ -280,8 +283,7 @@ pub fn load_lora_from_path<P: AsRef<Path>>(
 /// actual byte parsing + tensor decoding.
 #[cfg(feature = "candle")]
 pub fn parse_safetensors_lora(path: &Path) -> ChatResult<Vec<LoraTensor>> {
-    super::lora_weights::parse_safetensors_lora(path)
-        .map_err(|e| NeuronError::new(e.message))
+    super::lora_weights::parse_safetensors_lora(path).map_err(|e| NeuronError::new(e.message))
 }
 
 /// LoRA safetensors parsing stub when the `candle` feature is off
@@ -323,7 +325,8 @@ mod tests {
     #[test]
     fn test_lora_registry_register_allocates_class_ids() {
         let reg = LoraRegistry::new();
-        let (start, end) = reg.register(make_adapter("v1", vec!["pallet", "forklift"]))
+        let (start, end) = reg
+            .register(make_adapter("v1", vec!["pallet", "forklift"]))
             .expect("register");
         assert_eq!(start, 80);
         assert_eq!(end, 82);
@@ -333,8 +336,12 @@ mod tests {
     #[test]
     fn test_lora_registry_class_ids_increment() {
         let reg = LoraRegistry::new();
-        let (s1, e1) = reg.register(make_adapter("v1", vec!["a", "b"])).expect("register");
-        let (s2, e2) = reg.register(make_adapter("v2", vec!["c", "d", "e"])).expect("register");
+        let (s1, e1) = reg
+            .register(make_adapter("v1", vec!["a", "b"]))
+            .expect("register");
+        let (s2, e2) = reg
+            .register(make_adapter("v2", vec!["c", "d", "e"]))
+            .expect("register");
         assert_eq!((s1, e1), (80, 82));
         assert_eq!((s2, e2), (82, 85));
         assert_eq!(reg.num_classes(), 85);
@@ -343,7 +350,8 @@ mod tests {
     #[test]
     fn test_lora_registry_duplicate_id_rejected() {
         let reg = LoraRegistry::new();
-        reg.register(make_adapter("v1", vec!["a"])).expect("register");
+        reg.register(make_adapter("v1", vec!["a"]))
+            .expect("register");
         let result = reg.register(make_adapter("v1", vec!["b"]));
         assert!(result.is_err());
         assert!(result.unwrap_err().message.contains("LoraAdapterExists"));
@@ -358,7 +366,8 @@ mod tests {
     #[test]
     fn test_lora_registry_get_many_with_missing_errors() {
         let reg = LoraRegistry::new();
-        reg.register(make_adapter("v1", vec!["a"])).expect("register");
+        reg.register(make_adapter("v1", vec!["a"]))
+            .expect("register");
         let result = reg.get_many(&["v1".into(), "missing".into()]);
         assert!(result.is_err());
         assert!(result.unwrap_err().message.contains("LoraAdapterNotFound"));
@@ -367,8 +376,10 @@ mod tests {
     #[test]
     fn test_lora_registry_unregister_keeps_class_id_allocation() {
         let reg = LoraRegistry::new();
-        reg.register(make_adapter("v1", vec!["a", "b"])).expect("register");
-        reg.register(make_adapter("v2", vec!["c"])).expect("register");
+        reg.register(make_adapter("v1", vec!["a", "b"]))
+            .expect("register");
+        reg.register(make_adapter("v2", vec!["c"]))
+            .expect("register");
         reg.unregister("v1");
         // v1 is gone but its class IDs (80-82) are not reclaimed
         assert!(reg.get("v1").is_none());
@@ -379,8 +390,10 @@ mod tests {
     #[test]
     fn test_lora_registry_list_returns_all() {
         let reg = LoraRegistry::new();
-        reg.register(make_adapter("a", vec!["x"])).expect("register");
-        reg.register(make_adapter("b", vec!["y"])).expect("register");
+        reg.register(make_adapter("a", vec!["x"]))
+            .expect("register");
+        reg.register(make_adapter("b", vec!["y"]))
+            .expect("register");
         let list = reg.list();
         assert_eq!(list.len(), 2);
     }
@@ -405,7 +418,8 @@ mod tests {
     #[test]
     fn test_lora_registry_class_name_lora_class() {
         let reg = LoraRegistry::new();
-        reg.register(make_adapter("v1", vec!["pallet", "forklift"])).expect("register");
+        reg.register(make_adapter("v1", vec!["pallet", "forklift"]))
+            .expect("register");
         let (name, lora) = reg.class_name(80);
         assert_eq!(name, "pallet");
         assert_eq!(lora, Some("v1".into()));
@@ -417,7 +431,8 @@ mod tests {
     #[test]
     fn test_lora_registry_class_name_after_unregister_falls_back() {
         let reg = LoraRegistry::new();
-        reg.register(make_adapter("v1", vec!["pallet"])).expect("register");
+        reg.register(make_adapter("v1", vec!["pallet"]))
+            .expect("register");
         // After unregister, class_id 80's class is gone but the id is not reclaimed
         reg.unregister("v1");
         let (name, lora) = reg.class_name(80);
@@ -428,13 +443,18 @@ mod tests {
     #[test]
     fn test_lora_registry_class_name_multiple_adapters() {
         let reg = LoraRegistry::new();
-        reg.register(make_adapter("a", vec!["x", "y"])).expect("register");
-        reg.register(make_adapter("b", vec!["z"])).expect("register");
+        reg.register(make_adapter("a", vec!["x", "y"]))
+            .expect("register");
+        reg.register(make_adapter("b", vec!["z"]))
+            .expect("register");
         let (n0, l0) = reg.class_name(80);
-        assert_eq!(n0, "x"); assert_eq!(l0, Some("a".into()));
+        assert_eq!(n0, "x");
+        assert_eq!(l0, Some("a".into()));
         let (n1, l1) = reg.class_name(81);
-        assert_eq!(n1, "y"); assert_eq!(l1, Some("a".into()));
+        assert_eq!(n1, "y");
+        assert_eq!(l1, Some("a".into()));
         let (n2, l2) = reg.class_name(82);
-        assert_eq!(n2, "z"); assert_eq!(l2, Some("b".into()));
+        assert_eq!(n2, "z");
+        assert_eq!(l2, Some("b".into()));
     }
 }

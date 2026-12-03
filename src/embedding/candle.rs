@@ -12,11 +12,10 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use candle::{DType, Device, Tensor};
-use candle_nn::VarBuilder;
 use candle_transformers::models::bert::{BertModel, Config as BertConfig};
 use tokenizers::{PaddingDirection, PaddingParams, PaddingStrategy, Tokenizer};
 
-use crate::config::{ensure_dir, DeviceSelection};
+use crate::config::{DeviceSelection, ensure_dir};
 use crate::embedding::{
     EmbeddingData, EmbeddingRequest, EmbeddingResponse, EmbeddingRuntime, EmbeddingUsage,
     EmbeddingVector, EncodingFormat,
@@ -77,10 +76,7 @@ impl MiniLmL6V2EmbeddingRuntime {
             return Err(format!("tokenizer.json not found in {}", path.display()));
         }
         if !has_weights {
-            return Err(format!(
-                "No .safetensors files found in {}",
-                path.display()
-            ));
+            return Err(format!("No .safetensors files found in {}", path.display()));
         }
         Ok(path)
     }
@@ -118,10 +114,7 @@ impl MiniLmL6V2EmbeddingRuntime {
     /// Mean-pool the last hidden state with the attention mask, then
     /// L2-normalize — the standard sentence-transformers pipeline
     /// for all-MiniLM-L6-v2. Returns a `[batch, hidden]` tensor.
-    fn mean_pool(
-        last_hidden: &Tensor,
-        attention_mask: &Tensor,
-    ) -> Result<Tensor, String> {
+    fn mean_pool(last_hidden: &Tensor, attention_mask: &Tensor) -> Result<Tensor, String> {
         // Expand [batch, seq] mask to [batch, seq, 1] for broadcast
         // mul against [batch, seq, hidden] hidden states.
         let mask3d = attention_mask
@@ -132,9 +125,7 @@ impl MiniLmL6V2EmbeddingRuntime {
         let masked = last_hidden
             .broadcast_mul(&mask3d)
             .map_err(|e| format!("apply mask: {e}"))?;
-        let summed = masked
-            .sum(1)
-            .map_err(|e| format!("sum over seq: {e}"))?;
+        let summed = masked.sum(1).map_err(|e| format!("sum over seq: {e}"))?;
         let counts = attention_mask
             .sum(1)
             .map_err(|e| format!("sum mask: {e}"))?
@@ -160,7 +151,8 @@ impl MiniLmL6V2EmbeddingRuntime {
             .map_err(|e| format!("clamp norm: {e}"))?
             .unsqueeze(1)
             .map_err(|e| format!("unsqueeze norm: {e}"))?;
-        mean.broadcast_div(&norm).map_err(|e| format!("l2 div: {e}"))
+        mean.broadcast_div(&norm)
+            .map_err(|e| format!("l2 div: {e}"))
     }
 }
 
@@ -172,10 +164,7 @@ impl Default for MiniLmL6V2EmbeddingRuntime {
 
 #[async_trait]
 impl EmbeddingRuntime for MiniLmL6V2EmbeddingRuntime {
-    async fn load(
-        model: &str,
-        device: &DeviceSelection,
-    ) -> ChatResult<Box<dyn EmbeddingRuntime>>
+    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn EmbeddingRuntime>>
     where
         Self: Sized,
     {
@@ -204,11 +193,7 @@ impl EmbeddingRuntime for MiniLmL6V2EmbeddingRuntime {
         let dtype = DType::F32;
         let weights_path = path.join("model.safetensors");
         let vb = unsafe {
-            crate::candle_compat::from_mmaped_safetensors(
-                &[weights_path],
-                dtype,
-                &device,
-            )
+            crate::candle_compat::from_mmaped_safetensors(&[weights_path], dtype, &device)
         }
         .map_err(|e| NeuronError::new(format!("load weights: {e}")))?;
         let bert = BertModel::load(vb, &config)
@@ -353,8 +338,7 @@ mod tests {
     #[test]
     fn test_resolve_model_path_missing_env() {
         unsafe { std::env::remove_var("NEURON_EMBEDDING_MODEL_PATH") };
-        let err = MiniLmL6V2EmbeddingRuntime::resolve_model_path("all-minilm-l6-v2")
-            .unwrap_err();
+        let err = MiniLmL6V2EmbeddingRuntime::resolve_model_path("all-minilm-l6-v2").unwrap_err();
         assert!(err.contains("NEURON_EMBEDDING_MODEL_PATH"));
     }
 
@@ -366,8 +350,7 @@ mod tests {
                 "/this/path/does/not/exist/12345",
             );
         }
-        let err = MiniLmL6V2EmbeddingRuntime::resolve_model_path("all-minilm-l6-v2")
-            .unwrap_err();
+        let err = MiniLmL6V2EmbeddingRuntime::resolve_model_path("all-minilm-l6-v2").unwrap_err();
         assert!(err.contains("does not exist"));
         unsafe { std::env::remove_var("NEURON_EMBEDDING_MODEL_PATH") };
     }

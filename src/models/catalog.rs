@@ -852,10 +852,12 @@ impl Catalog {
                         capabilities: vec![m.engine.as_str().to_string()],
                         // ⚠️ **盘上有、但不在下载清单里**的那几枚 ⇒ ⇒ 模态照样
                         // 查引擎自报（查不到 ⇒ ⇒ 空＝没说 ⇒ ⇒ 不许编）。
-                        input_modalities: crate::capabilities::catalog::default_input_modalities(&m.id)
-                            .into_iter()
-                            .map(|s| s.to_string())
-                            .collect(),
+                        input_modalities: crate::capabilities::catalog::default_input_modalities(
+                            &m.id,
+                        )
+                        .into_iter()
+                        .map(|s| s.to_string())
+                        .collect(),
                         available: true,
                         path: Some(m.path.to_string_lossy().to_string()),
                         size_bytes: Some(m.size_bytes),
@@ -988,7 +990,11 @@ mod tests {
         assert_eq!(minicpm, vec!["text"]);
         // ⚠️ **「引擎没说」那一枚**（盘上有、能力目录里没有）⇒ ⇒ **空**
         // （**不是** text！）⇒ ⇒ 消费方才敢说「不知道」。
-        assert!(entry_of("totally-unknown-model").input_modalities.is_empty());
+        assert!(
+            entry_of("totally-unknown-model")
+                .input_modalities
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1195,7 +1201,10 @@ mod tests {
             .iter()
             .find(|e| e.id == "llm/qwen2.5-0.5b")
             .expect("qwen2.5-0.5b must be in the catalog");
-        assert!(!qwen25.recommended, "qwen2.5 must land in the legacy library");
+        assert!(
+            !qwen25.recommended,
+            "qwen2.5 must land in the legacy library"
+        );
 
         let qwen3 = entries
             .iter()
@@ -1207,9 +1216,9 @@ mod tests {
         let all_ids: std::collections::HashSet<&str> =
             entries.iter().map(|e| e.id.as_str()).collect();
         for legacy in LEGACY_MODEL_IDS {
-            let matched = all_ids.iter().any(|id| {
-                id.split_once('/').map(|(_, rest)| rest) == Some(*legacy)
-            });
+            let matched = all_ids
+                .iter()
+                .any(|id| id.split_once('/').map(|(_, rest)| rest) == Some(*legacy));
             assert!(
                 matched,
                 "LEGACY_MODEL_IDS contains {legacy:?} but no catalog entry carries it — a typo would silently disable the flag"

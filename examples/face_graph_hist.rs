@@ -1,12 +1,13 @@
 //! tract 性能体检：算子分布 + YuNet/MobileFaceNet 耗时。
-use std::path::PathBuf;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use tract_onnx::prelude::*;
 
 fn main() {
-    let ck = PathBuf::from(std::env::var("FACE_CKPT_DIR").unwrap_or_else(|_| {
-        "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()
-    }));
+    let ck = PathBuf::from(
+        std::env::var("FACE_CKPT_DIR")
+            .unwrap_or_else(|_| "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()),
+    );
     let bk = ck.join("builtin");
 
     for name in ["yunet.onnx", "mobile_facenet.onnx"] {
@@ -29,7 +30,12 @@ fn main() {
                 *m.entry(k).or_insert(0) += 1;
                 m
             });
-        println!("== {} raw_nodes={} opt_nodes={}", name, raw_hist.values().sum::<usize>(), hist.values().sum::<usize>());
+        println!(
+            "== {} raw_nodes={} opt_nodes={}",
+            name,
+            raw_hist.values().sum::<usize>(),
+            hist.values().sum::<usize>()
+        );
         println!("   raw: {:?}", raw_hist);
         println!("   opt: {:?}", hist);
     }

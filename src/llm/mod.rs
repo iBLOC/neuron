@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::config::DeviceSelection;
 
 pub mod registry;
-pub use registry::{LlmRuntimeRegistry, TryRegisterDownloaded};
 pub use ChatLlmRuntime as LlmRuntime;
+pub use registry::{LlmRuntimeRegistry, TryRegisterDownloaded};
 
 #[cfg(feature = "candle")]
 mod candle_runtime;
@@ -406,8 +406,6 @@ pub trait ChatLlmRuntime: Send + Sync {
     fn name(&self) -> &str;
 }
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -556,7 +554,10 @@ mod tests {
         assert_eq!(value["object"].as_str().unwrap(), "chat.completion");
         assert_eq!(value["model"].as_str().unwrap(), "gpt-4");
         assert!(value["choices"].is_array());
-        assert_eq!(value["choices"][0]["finish_reason"].as_str().unwrap(), "stop");
+        assert_eq!(
+            value["choices"][0]["finish_reason"].as_str().unwrap(),
+            "stop"
+        );
     }
 
     #[test]
@@ -675,8 +676,14 @@ mod tests {
         let err = NeuronError::new("something went wrong");
         let value = serde_json::to_value(&err).unwrap();
 
-        assert_eq!(value.get("message").and_then(|v| v.as_str()), Some("something went wrong"));
-        assert_eq!(value.get("error_type").and_then(|v| v.as_str()), Some("neuron_error"));
+        assert_eq!(
+            value.get("message").and_then(|v| v.as_str()),
+            Some("something went wrong")
+        );
+        assert_eq!(
+            value.get("error_type").and_then(|v| v.as_str()),
+            Some("neuron_error")
+        );
     }
 
     #[test]
@@ -720,5 +727,4 @@ mod tests {
         let parsed: LlmImpl = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, LlmImpl::Candle);
     }
-
 }

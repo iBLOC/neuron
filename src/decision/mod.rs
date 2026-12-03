@@ -178,12 +178,18 @@ impl<'de> Deserialize<'de> for CriteriaValue {
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
                 f.write_str("a JSON object or array")
             }
-            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> Result<Self::Value, A::Error> {
                 Ok(CriteriaValue::Rubric(OrderedMap::deserialize(
                     serde::de::value::MapAccessDeserializer::new(map),
                 )?))
             }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
                 let mut out = Vec::new();
                 while let Some(v) = seq.next_element::<serde_json::Value>()? {
                     out.push(v);
@@ -242,7 +248,7 @@ impl DecisionQuestion {
 
     /// Encode against a loaded tokenizer. `state` is shared across questions
     /// and `state_ids` lets the caller tokenize it once.
-#[cfg(any(feature = "candle", feature = "tract"))]
+    #[cfg(any(feature = "candle", feature = "tract"))]
     pub fn encode(
         &self,
         tok: &tokenizers::Tokenizer,
@@ -293,7 +299,13 @@ impl DecisionRequest {
         state: serde_json::Value,
         questions: Vec<DecisionQuestion>,
     ) -> Self {
-        Self { model: model.into(), state, questions, max_len: None, head_max_len: None }
+        Self {
+            model: model.into(),
+            state,
+            questions,
+            max_len: None,
+            head_max_len: None,
+        }
     }
 }
 
@@ -346,7 +358,10 @@ impl DecisionUsage {
     /// Built from the collated batch's attention-mask sum, matching upstream
     /// `usage.input_tokens = int(b["attention_mask"].sum())`.
     pub fn from_tokens(prompt_tokens: u32) -> Self {
-        Self { prompt_tokens, total_tokens: prompt_tokens }
+        Self {
+            prompt_tokens,
+            total_tokens: prompt_tokens,
+        }
     }
 }
 
@@ -359,12 +374,13 @@ pub struct DecisionResponse {
 }
 
 impl DecisionResponse {
-    pub fn new(
-        model: impl Into<String>,
-        data: Vec<DecisionResult>,
-        usage: DecisionUsage,
-    ) -> Self {
-        Self { object: "list".to_string(), model: model.into(), data, usage }
+    pub fn new(model: impl Into<String>, data: Vec<DecisionResult>, usage: DecisionUsage) -> Self {
+        Self {
+            object: "list".to_string(),
+            model: model.into(),
+            data,
+            usage,
+        }
     }
 }
 
@@ -414,7 +430,10 @@ pub fn score_question(
         temperature_bucket: bucket,
         act: act_logits.map(|a| {
             let p = postprocess::act_probs(a);
-            ActProbabilities { act: p[0], escalate: p[1] }
+            ActProbabilities {
+                act: p[0],
+                escalate: p[1],
+            }
         }),
     }
 }
@@ -430,7 +449,9 @@ impl DecisionResult {
     /// gets attached to the wrong label. Identity order -- the only case the
     /// upstream agent exercises -- is a no-op.
     pub fn unpermute(&mut self, option_order: Option<&[usize]>) -> Result<(), NeuronError> {
-        let Some(order) = option_order else { return Ok(()) };
+        let Some(order) = option_order else {
+            return Ok(());
+        };
         if order.len() != self.probabilities.len() {
             return Err(NeuronError::invalid_input(format!(
                 "option_order has {} entries for {} options",
@@ -545,19 +566,16 @@ mod tests {
 
     #[test]
     fn test_decision_question_instructions_json_dumps_structured_values() {
-        let q: DecisionQuestion = serde_json::from_str(
-            r#"{"type":"noul","instructions":{"goal":"ship"}}"#,
-        )
-        .unwrap();
+        let q: DecisionQuestion =
+            serde_json::from_str(r#"{"type":"noul","instructions":{"goal":"ship"}}"#).unwrap();
         assert_eq!(q.instruction_text(), "{\"goal\": \"ship\"}");
     }
 
     #[test]
     fn test_decision_question_options_override_bypasses_criteria() {
-        let q: DecisionQuestion = serde_json::from_str(
-            r#"{"type":"choice","instructions":"q","options":["x","y"]}"#,
-        )
-        .unwrap();
+        let q: DecisionQuestion =
+            serde_json::from_str(r#"{"type":"choice","instructions":"q","options":["x","y"]}"#)
+                .unwrap();
         assert_eq!(q.rendered_options().unwrap(), vec!["x", "y"]);
     }
 
@@ -572,7 +590,10 @@ mod tests {
     fn test_ordered_map_keeps_json_input_order() {
         let m: OrderedMap =
             serde_json::from_str(r#"{"zebra":null,"apple":null,"mango":null}"#).unwrap();
-        assert_eq!(m.keys().collect::<Vec<_>>(), vec!["zebra", "apple", "mango"]);
+        assert_eq!(
+            m.keys().collect::<Vec<_>>(),
+            vec!["zebra", "apple", "mango"]
+        );
     }
 
     #[test]
@@ -612,9 +633,15 @@ mod tests {
                 confidence: 0.5,
                 temperature_scale: 0.5,
                 temperature_bucket: "choice:2".to_string(),
-                act: Some(ActProbabilities { act: 0.9, escalate: 0.1 }),
+                act: Some(ActProbabilities {
+                    act: 0.9,
+                    escalate: 0.1,
+                }),
             }],
-            DecisionUsage { prompt_tokens: 4, total_tokens: 4 },
+            DecisionUsage {
+                prompt_tokens: 4,
+                total_tokens: 4,
+            },
         );
         let value = serde_json::to_value(&resp).unwrap();
         assert_eq!(value["object"], "list");
@@ -674,7 +701,11 @@ mod tests {
         // the model saw [c, a, b]; give back [a, b, c]
         r.unpermute(Some(&[2, 0, 1])).unwrap();
         assert_eq!(r.chosen_index, 2);
-        assert!((r.probabilities[2] - 0.0).abs() > 0.5, "{:?}", r.probabilities);
+        assert!(
+            (r.probabilities[2] - 0.0).abs() > 0.5,
+            "{:?}",
+            r.probabilities
+        );
     }
 
     #[test]

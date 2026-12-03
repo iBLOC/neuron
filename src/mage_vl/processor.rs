@@ -9,7 +9,7 @@
 //! do with the vision / language model internals — splitting it out
 //! keeps the surface testable without spinning up a full model.
 
-use candle::{DType, Device, IndexOp, Result, Tensor};
+use candle::{DType, IndexOp, Result, Tensor};
 
 use super::config::PlaceholderTokens;
 
@@ -52,8 +52,10 @@ pub fn placeholder_positions(
             cols.push((idx % l) as u32);
         }
     }
-    let rows = Tensor::from_vec(rows.clone(), (rows.len(),), input_ids.device())?.to_dtype(DType::I64)?;
-    let cols = Tensor::from_vec(cols.clone(), (cols.len(),), input_ids.device())?.to_dtype(DType::I64)?;
+    let rows =
+        Tensor::from_vec(rows.clone(), (rows.len(),), input_ids.device())?.to_dtype(DType::I64)?;
+    let cols =
+        Tensor::from_vec(cols.clone(), (cols.len(),), input_ids.device())?.to_dtype(DType::I64)?;
     Tensor::stack(&[&rows, &cols], 1)
 }
 
@@ -80,9 +82,9 @@ pub fn scatter_merged(
     let _ = total;
     // merged as [B, D, L] view — start from a zero-filled [B, D, L]
     // and use candle's `index_add` equivalent via `scatter`.
-let mut out = flat.clone();
+    let mut out = flat.clone();
     for i in 0..n {
-        let b = positions_flat.i(i)?.to_scalar::<i64>()? as usize;
+        let _b = positions_flat.i(i)?.to_scalar::<i64>()? as usize;
         let c = positions_col.i(i)?.to_scalar::<i64>()? as usize;
         let src = merged.i(i)?.reshape((d, 1))?.unsqueeze(0)?; // [1, D, 1]
         // The scatter is column-wise in the seq axis, so concat
@@ -111,8 +113,7 @@ mod tests {
             image_token_id: placeholder_id,
             ..PlaceholderTokens::default()
         };
-        let positions =
-            placeholder_positions(&ids, &placeholders, PlaceholderKind::Image)?;
+        let positions = placeholder_positions(&ids, &placeholders, PlaceholderKind::Image)?;
         assert_eq!(positions.dim(0).unwrap(), 2);
         assert_eq!(positions.dim(1).unwrap(), 2);
         let r0 = positions.i(0)?.to_vec1::<i64>()?;
@@ -130,11 +131,8 @@ mod tests {
             (2usize, 4usize),
             &Device::Cpu,
         )?;
-        let positions = Tensor::from_slice(
-            &[0i64, 1i64, 0i64, 2i64],
-            (2usize, 2usize),
-            &Device::Cpu,
-        )?;
+        let positions =
+            Tensor::from_slice(&[0i64, 1i64, 0i64, 2i64], (2usize, 2usize), &Device::Cpu)?;
         let out = scatter_merged(&embeds, &merged, &positions)?;
         assert_eq!(out.shape(), embeds.shape());
         // out is [B, L, D] = [1, 3, 4]. Read as a flat row-major slice.

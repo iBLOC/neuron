@@ -24,15 +24,15 @@
 
 use std::path::Path;
 
-use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
+use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
 
 use crate::llm::NeuronError;
 use crate::vision::BBox;
 
-use super::ort_session::SessionPool;
 use super::LayoutRegion;
+use super::ort_session::SessionPool;
 
 /// Region classes, indexed by the export's class id (`inference.yml`
 /// `label_list`, order-sensitive).
@@ -82,14 +82,13 @@ impl LayoutSession {
                 .map_err(|e| NeuronError::invalid_input(format!("ort optimization level: {e}")))?
                 .commit_from_file(model_path)
                 .map_err(|e| {
-                    NeuronError::invalid_input(format!(
-                        "ort load {}: {e}",
-                        model_path.display()
-                    ))
+                    NeuronError::invalid_input(format!("ort load {}: {e}", model_path.display()))
                 })?;
             sessions.push(session);
         }
-        Ok(Self { pool: SessionPool::new(sessions) })
+        Ok(Self {
+            pool: SessionPool::new(sessions),
+        })
     }
 
     /// Detect layout regions for one image. `rgb`, `w`, `h` describe the
@@ -217,8 +216,8 @@ pub(crate) fn layout_model_path(dir: &Path) -> Option<std::path::PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::containing_kind;
+    use super::*;
 
     #[test]
     fn decode_filters_by_score_and_scales_to_source() {
@@ -264,22 +263,45 @@ mod tests {
         let regions = vec![
             LayoutRegion {
                 kind: "text".into(),
-                bbox: BBox { x: 0.0, y: 0.0, w: 800.0, h: 600.0 },
+                bbox: BBox {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 800.0,
+                    h: 600.0,
+                },
                 score: 0.9,
                 html: None,
             },
             LayoutRegion {
                 kind: "paragraph_title".into(),
-                bbox: BBox { x: 10.0, y: 10.0, w: 300.0, h: 50.0 },
+                bbox: BBox {
+                    x: 10.0,
+                    y: 10.0,
+                    w: 300.0,
+                    h: 50.0,
+                },
                 score: 0.9,
                 html: None,
             },
         ];
         // line inside the title block → the smaller region wins
-        let line = BBox { x: 20.0, y: 20.0, w: 100.0, h: 20.0 };
-        assert_eq!(containing_kind(&regions, &line).unwrap().kind, "paragraph_title");
+        let line = BBox {
+            x: 20.0,
+            y: 20.0,
+            w: 100.0,
+            h: 20.0,
+        };
+        assert_eq!(
+            containing_kind(&regions, &line).unwrap().kind,
+            "paragraph_title"
+        );
         // line outside both → None
-        let outside = BBox { x: 700.0, y: 700.0, w: 50.0, h: 20.0 };
+        let outside = BBox {
+            x: 700.0,
+            y: 700.0,
+            w: 50.0,
+            h: 20.0,
+        };
         assert!(containing_kind(&regions, &outside).is_none());
     }
 
@@ -292,7 +314,10 @@ mod tests {
         // First pixel (0,0) is px0 → R=0, and px1 dominates the right half.
         let plane = 800 * 800;
         assert!(chw[0] < 0.01, "R(0,0)={}", chw[0]);
-        assert!((chw[2 * plane + plane - 1] - 0.0).abs() < 0.01, "B(bottom-right)");
+        assert!(
+            (chw[2 * plane + plane - 1] - 0.0).abs() < 0.01,
+            "B(bottom-right)"
+        );
         assert!(chw[plane] > 0.4, "G mid-plane should be substantial");
         assert_eq!(chw.len(), 3 * plane);
     }

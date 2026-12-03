@@ -29,24 +29,24 @@ use std::sync::{Arc, Mutex};
 #[cfg(feature = "voxcpm")]
 use burn::backend::ndarray::{NdArray, NdArrayDevice};
 #[cfg(feature = "voxcpm-cuda")]
-use burn::backend::{cuda::CudaDevice, cuda::Cuda as CudaBackend};
-#[cfg(feature = "voxcpm-cuda")]
-use burn::tensor::f16;
+use burn::backend::{cuda::Cuda as CudaBackend, cuda::CudaDevice};
 #[cfg(feature = "voxcpm")]
 use burn::prelude::Backend;
+#[cfg(feature = "voxcpm-cuda")]
+use burn::tensor::f16;
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::stream::BoxStream;
 
-use crate::config::{ensure_dir, DeviceSelection};
+use crate::config::{DeviceSelection, ensure_dir};
 use crate::llm::{ChatResult, NeuronError};
 
 #[cfg(feature = "voxcpm")]
 use super::voxcpm_burn::{
     audiovae_v2::AudioVaeV2,
     audiovae_v2_stream::StreamingVaeDecoder,
-    voxcpm2_model::{ClonePrompt, GenerationOptions, VoxCpm2Tokenizer, VoxCPM2, VoxCPM2Config},
+    voxcpm2_model::{ClonePrompt, GenerationOptions, VoxCPM2, VoxCPM2Config, VoxCpm2Tokenizer},
     weights::load_checkpoint_into,
     weights::load_checkpoint_into_with_dtype,
 };
@@ -250,12 +250,10 @@ impl TtsRuntime for VoxCpm2TtsRuntime {
     where
         Self: Sized,
     {
-        let path = Self::resolve_model_path(model)
-            .map_err(|e| NeuronError::not_implemented(e))?;
+        let path = Self::resolve_model_path(model).map_err(|e| NeuronError::not_implemented(e))?;
         let backend = Self::pick_backend(device).map_err(NeuronError::not_implemented)?;
 
-        let config = VoxCPM2Config::from_dir(&path)
-            .map_err(|e| NeuronError::not_implemented(e))?;
+        let config = VoxCPM2Config::from_dir(&path).map_err(|e| NeuronError::not_implemented(e))?;
         if config.architecture != "voxcpm2" {
             return Err(NeuronError::not_implemented(format!(
                 "unexpected architecture {:?} in {}/config.json (expected \"voxcpm2\")",
@@ -263,10 +261,7 @@ impl TtsRuntime for VoxCpm2TtsRuntime {
                 path.display()
             )));
         }
-        let audio_vae_config = config
-            .audio_vae_config
-            .clone()
-            .unwrap_or_default();
+        let audio_vae_config = config.audio_vae_config.clone().unwrap_or_default();
 
         let tokenizer = Arc::new(
             VoxCpm2Tokenizer::from_file(&path.join("tokenizer.json"))
@@ -342,7 +337,9 @@ impl TtsRuntime for VoxCpm2TtsRuntime {
         // voxcpm feature compiled in.
         let _ = Self::resolve_model_path(model).map_err(NeuronError::not_implemented)?;
         let runtime = VoxCpm2TtsRuntime::new();
-        *runtime.inner.lock().unwrap() = Some(LoadedVoxCpm2 { sample_rate: 48_000 });
+        *runtime.inner.lock().unwrap() = Some(LoadedVoxCpm2 {
+            sample_rate: 48_000,
+        });
         Ok(Box::new(runtime))
     }
 
@@ -606,10 +603,7 @@ impl TtsRuntime for VoxCpm2TtsRuntime {
 
 /// The 16 kHz mono reference waveform as a `[1, T]` tensor on the device.
 #[cfg(feature = "voxcpm")]
-fn reference_tensor<B: Backend>(
-    samples: &[f32],
-    device: &B::Device,
-) -> burn::tensor::Tensor<B, 2> {
+fn reference_tensor<B: Backend>(samples: &[f32], device: &B::Device) -> burn::tensor::Tensor<B, 2> {
     burn::tensor::Tensor::from_data(
         burn::tensor::TensorData::new(
             samples.to_vec(),
@@ -651,9 +645,9 @@ fn synthesize_generic<B: Backend>(
     prompt: ClonePrompt<B>,
 ) -> Result<Vec<f32>, String> {
     // A poisoned lock means an earlier synthesis panicked inside the model.
-    let mut model = model
-        .lock()
-        .map_err(|_| "VoxCPM2 model lock is poisoned (an earlier synthesis panicked)".to_string())?;
+    let mut model = model.lock().map_err(|_| {
+        "VoxCPM2 model lock is poisoned (an earlier synthesis panicked)".to_string()
+    })?;
     let out = model.generate(
         text,
         prompt,
@@ -692,7 +686,9 @@ fn stream_generic<B: Backend>(
     // stops emitting patches, so the header carries placeholder sizes.
     if format == crate::tts::TtsStreamFormat::Wav {
         let _ = tx.send(Ok(Bytes::from(crate::tts::wav_header(
-            sample_rate, 1, None,
+            sample_rate,
+            1,
+            None,
         ))));
     }
 
@@ -706,18 +702,17 @@ fn stream_generic<B: Backend>(
                 "VoxCPM2 model lock is poisoned (an earlier synthesis panicked)".to_string()
             })?;
             let mut decoder = StreamingVaeDecoder::new(&*audio_vae);
-            let mut on_patch =
-                |patch: burn::tensor::Tensor<B, 3>| -> Result<(), String> {
-                    let audio = decoder.decode_chunk(patch);
-                    let samples = read_f32(&audio)?;
-                    // Both containers carry the same samples: the WAV header
-                    // was already emitted above, PCM needs no header.
-                    let bytes = crate::tts::pcm_i16_bytes(&samples);
-                    // A send failure means the client hung up: abort the
-                    // generation instead of synthesizing into the void.
-                    tx.send(Ok(Bytes::from(bytes)))
-                        .map_err(|_| "stream consumer went away".to_string())
-                };
+            let mut on_patch = |patch: burn::tensor::Tensor<B, 3>| -> Result<(), String> {
+                let audio = decoder.decode_chunk(patch);
+                let samples = read_f32(&audio)?;
+                // Both containers carry the same samples: the WAV header
+                // was already emitted above, PCM needs no header.
+                let bytes = crate::tts::pcm_i16_bytes(&samples);
+                // A send failure means the client hung up: abort the
+                // generation instead of synthesizing into the void.
+                tx.send(Ok(Bytes::from(bytes)))
+                    .map_err(|_| "stream consumer went away".to_string())
+            };
 
             let prompt = match reference {
                 Some(audio) => ClonePrompt::Reference { audio },
@@ -762,9 +757,9 @@ fn wav_response(samples: Vec<f32>, sample_rate: u32) -> Result<TtsAudio, NeuronE
         let mut writer = writer;
         for &sample in samples.iter() {
             let s16 = (sample.clamp(-1.0, 1.0) * 32767.0) as i16;
-            writer
-                .write_sample(s16)
-                .map_err(|e| NeuronError::not_implemented(format!("failed to write sample: {e}")))?;
+            writer.write_sample(s16).map_err(|e| {
+                NeuronError::not_implemented(format!("failed to write sample: {e}"))
+            })?;
         }
         writer
             .finalize()
@@ -799,8 +794,8 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_resolve_model_path_with_all_files_ok() {
-        let dir = std::env::temp_dir()
-            .join(format!("neuron-voxcpm2-resolve-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("neuron-voxcpm2-resolve-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("create temp dir");
         for file in [
             "config.json",
@@ -820,8 +815,8 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_resolve_model_path_missing_audiovae_pth() {
-        let dir = std::env::temp_dir()
-            .join(format!("neuron-voxcpm2-partial-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("neuron-voxcpm2-partial-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("create temp dir");
         std::fs::write(dir.join("config.json"), b"{}").expect("write");
         std::fs::write(dir.join("tokenizer.json"), b"{}").expect("write");
@@ -850,7 +845,9 @@ mod tests {
     async fn test_voxcpm2_stream_incremental_without_load_returns_not_initialized() {
         let runtime = VoxCpm2TtsRuntime::new();
         let options = crate::tts::TtsStreamOptions::default();
-        let result = runtime.synthesize_stream_incremental("hello", options).await;
+        let result = runtime
+            .synthesize_stream_incremental("hello", options)
+            .await;
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert_eq!(err.error_type, "not_initialized");
@@ -880,6 +877,12 @@ mod tests {
         unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
         let result = VoxCpm2TtsRuntime::load("voxcpm2", &DeviceSelection::Cpu).await;
         assert!(result.is_err());
-        assert!(result.err().unwrap().message.contains("NEURON_TTS_MODEL_PATH"));
+        assert!(
+            result
+                .err()
+                .unwrap()
+                .message
+                .contains("NEURON_TTS_MODEL_PATH")
+        );
     }
 }

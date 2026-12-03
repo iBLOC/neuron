@@ -3,7 +3,9 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
-use super::{NeuronError, RegisteredRerank, RerankImpl, RerankRegistryKey, RerankRequest, RerankResponse};
+use super::{
+    NeuronError, RegisteredRerank, RerankImpl, RerankRegistryKey, RerankRequest, RerankResponse,
+};
 use crate::config::{DeviceSelection, NeuronConfig, ResourceTracker};
 use crate::llm::ModelInfo;
 use crate::rerank::RerankRuntime;
@@ -69,9 +71,7 @@ impl RerankRuntimeRegistry {
                 .iter()
                 .find(|r| r.model_id == model_id)
                 .cloned()
-                .ok_or_else(|| {
-                NeuronError::new(format!("ModelNotRegistered: {model_id}"))
-            })?
+                .ok_or_else(|| NeuronError::new(format!("ModelNotRegistered: {model_id}")))?
         };
 
         let key = RerankRegistryKey {
@@ -90,27 +90,24 @@ impl RerankRuntimeRegistry {
             RerankImpl::Bge | RerankImpl::Candle => {
                 let loaded = super::CandleRerankRuntime::load(&entry.model_id, &entry.device)
                     .await
-                    .map_err(|e| {
-                        NeuronError::new(format!("BgeRerankRuntime load failed: {e}"))
-                    })?;
+                    .map_err(|e| NeuronError::new(format!("BgeRerankRuntime load failed: {e}")))?;
                 Arc::from(loaded)
             }
             #[cfg(feature = "candle")]
             RerankImpl::Mxbai => {
-                let loaded: Box<dyn RerankRuntime> = super::MxbaiRerankRuntime::load(&entry.model_id, &entry.device)
-                    .await
-                    .map_err(|e| {
-                        NeuronError::new(format!("MxbaiRerankRuntime load failed: {e}"))
-                    })?;
+                let loaded: Box<dyn RerankRuntime> =
+                    super::MxbaiRerankRuntime::load(&entry.model_id, &entry.device)
+                        .await
+                        .map_err(|e| {
+                            NeuronError::new(format!("MxbaiRerankRuntime load failed: {e}"))
+                        })?;
                 Arc::from(loaded)
             }
             #[cfg(feature = "candle")]
             RerankImpl::Jina => {
                 let loaded = super::JinaRerankRuntime::load(&entry.model_id, &entry.device)
                     .await
-                    .map_err(|e| {
-                        NeuronError::new(format!("JinaRerankRuntime load failed: {e}"))
-                    })?;
+                    .map_err(|e| NeuronError::new(format!("JinaRerankRuntime load failed: {e}")))?;
                 Arc::from(loaded)
             }
             RerankImpl::Cohere => {
@@ -145,7 +142,9 @@ impl RerankRuntimeRegistry {
                     Ok(handle) => match handle.block_on(async { self.runtime_for(&id).await }) {
                         Ok(rt) => rt,
                         Err(e) => {
-                            eprintln!("[neuron] rerank: failed to load default runtime for {id}: {e}");
+                            eprintln!(
+                                "[neuron] rerank: failed to load default runtime for {id}: {e}"
+                            );
                             Arc::new(UnavailableRerankRuntime)
                         }
                     },
@@ -165,10 +164,14 @@ impl RerankRuntime for UnavailableRerankRuntime {
     where
         Self: Sized,
     {
-        Err(NeuronError::new("NoRegisteredModel: register at least one Rerank model"))
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one Rerank model",
+        ))
     }
     async fn rerank(&self, _req: RerankRequest) -> crate::llm::ChatResult<RerankResponse> {
-        Err(NeuronError::new("NoRegisteredModel: register at least one Rerank model"))
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one Rerank model",
+        ))
     }
     fn list_models(&self) -> Vec<ModelInfo> {
         vec![]
@@ -177,4 +180,3 @@ impl RerankRuntime for UnavailableRerankRuntime {
         "unavailable"
     }
 }
-

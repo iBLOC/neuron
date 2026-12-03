@@ -28,8 +28,8 @@
 
 use std::collections::HashMap;
 
-use candle::{DType, Device, Result, Tensor};
 use candle::safetensors::Load as _;
+use candle::{DType, Device, Result, Tensor};
 use candle_nn::VarBuilder;
 
 use super::config::{MageVLConfig, PlaceholderTokens};
@@ -40,7 +40,6 @@ pub struct MageVLModel {
     text: Option<super::text_tower::MageVlTextModel>,
     placeholders: PlaceholderTokens,
     text_dtype: DType,
-    text_device: Device,
 }
 
 impl MageVLModel {
@@ -68,7 +67,6 @@ impl MageVLModel {
             text: Some(text),
             placeholders: cfg.placeholders,
             text_dtype: dtype,
-            text_device: device.clone(),
         })
     }
 
@@ -82,7 +80,6 @@ impl MageVLModel {
             text: None,
             placeholders: cfg.placeholders,
             text_dtype: DType::F32,
-            text_device: device.clone(),
         })
     }
 
@@ -226,12 +223,7 @@ fn argmax_last(logits: &Tensor) -> Result<u32> {
             let seq_len = logits.dim(1)?;
             logits.get(0)?.get(seq_len - 1)?
         }
-        r => {
-            return Err(candle::Error::msg(format!(
-                "argmax_last: unexpected rank {r}"
-            ))
-            .into())
-        }
+        r => return Err(candle::Error::msg(format!("argmax_last: unexpected rank {r}"))),
     };
     let v = last.to_vec1::<f32>()?;
     let (best_idx, _) = v
@@ -242,7 +234,9 @@ fn argmax_last(logits: &Tensor) -> Result<u32> {
     Ok(best_idx as u32)
 }
 
-fn build_text_config(cfg: &MageVLConfig) -> candle_transformers::models::qwen3_vl::config::TextConfig {
+fn build_text_config(
+    cfg: &MageVLConfig,
+) -> candle_transformers::models::qwen3_vl::config::TextConfig {
     use candle_nn::Activation;
     // Values mirror the Qwen3-4B text tower inside microsoft/Mage-VL,
     // verified against the checkpoint's tensor shapes: q_proj is

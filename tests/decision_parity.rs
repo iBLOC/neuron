@@ -184,19 +184,25 @@ fn test_numerics_match_ort_reference() {
         }
     };
 
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../tests/fixtures/laya_decision_golden.json"
-    ))
-    .expect("fixture parses");
-    let tol = fixture["tolerance"].as_f64().expect("fixture has a tolerance");
-    let numerics = fixture["numerics"].as_array().expect("fixture has numerics");
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../tests/fixtures/laya_decision_golden.json"))
+            .expect("fixture parses");
+    let tol = fixture["tolerance"]
+        .as_f64()
+        .expect("fixture has a tolerance");
+    let numerics = fixture["numerics"]
+        .as_array()
+        .expect("fixture has numerics");
     assert!(!numerics.is_empty(), "fixture has no numerics cases");
 
-    let rt = neuron_lib::decision::tract_session::TractDecisionRuntime::from_dir(
-        "parity",
-        &model_dir,
-    )
-    .unwrap_or_else(|e| panic!("cannot load {} as a decision model: {e}", model_dir.display()));
+    let rt =
+        neuron_lib::decision::tract_session::TractDecisionRuntime::from_dir("parity", &model_dir)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "cannot load {} as a decision model: {e}",
+                    model_dir.display()
+                )
+            });
 
     // One forward per case: the export hardcodes `act_logits` to `f32[1, 2]`,
     // so the graph is batch-1 and a multi-row batch will not unify.
@@ -235,9 +241,7 @@ fn test_numerics_match_ort_reference() {
             let rel = (got - want).abs() / want.abs().max(1.0);
             local_worst = local_worst.max(rel);
             worst = worst.max(rel);
-            println!(
-                "  {name} {field:12} tract={got:>14.8} ort={want:>14.8}  rel={rel:.3e}"
-            );
+            println!("  {name} {field:12} tract={got:>14.8} ort={want:>14.8}  rel={rel:.3e}");
         }
         for (field, got, want) in &rows {
             assert!(
@@ -323,16 +327,20 @@ fn test_multiquestion_batch_matches_single_row_runs() {
             return;
         }
     };
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../tests/fixtures/laya_decision_golden.json"
-    ))
-    .expect("fixture parses");
-    let numerics = fixture["numerics"].as_array().expect("fixture has numerics");
-    let rt = neuron_lib::decision::tract_session::TractDecisionRuntime::from_dir(
-        "parity",
-        &model_dir,
-    )
-    .unwrap_or_else(|e| panic!("cannot load {} as a decision model: {e}", model_dir.display()));
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../tests/fixtures/laya_decision_golden.json"))
+            .expect("fixture parses");
+    let numerics = fixture["numerics"]
+        .as_array()
+        .expect("fixture has numerics");
+    let rt =
+        neuron_lib::decision::tract_session::TractDecisionRuntime::from_dir("parity", &model_dir)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "cannot load {} as a decision model: {e}",
+                    model_dir.display()
+                )
+            });
 
     let items: Vec<_> = numerics.iter().map(case_item).collect();
     assert!(
@@ -343,8 +351,9 @@ fn test_multiquestion_batch_matches_single_row_runs() {
     // Reference: one forward per row.
     let mut singles = Vec::with_capacity(items.len());
     for item in &items {
-        let b = neuron_lib::decision::tract_session::collate(std::slice::from_ref(item), rt.pad_id())
-            .expect("collate a single case");
+        let b =
+            neuron_lib::decision::tract_session::collate(std::slice::from_ref(item), rt.pad_id())
+                .expect("collate a single case");
         singles.push(rt.forward(&b).expect("single-row forward"));
     }
 

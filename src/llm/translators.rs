@@ -7,7 +7,11 @@ use crate::llm::{ChatMessage, ChatRequest, ChatResponse};
 pub fn canonical_to_chat_request(req: &CanonicalLlmRequest) -> Result<ChatRequest, String> {
     let mut messages = Vec::new();
     for sb in &req.system {
-        messages.push(ChatMessage { role: "system".into(), content: sb.text.clone(), reasoning_content: None });
+        messages.push(ChatMessage {
+            role: "system".into(),
+            content: sb.text.clone(),
+            reasoning_content: None,
+        });
     }
     for m in &req.messages {
         let role = match m.role {
@@ -16,14 +20,17 @@ pub fn canonical_to_chat_request(req: &CanonicalLlmRequest) -> Result<ChatReques
             MessageRole::Tool => "tool",
             MessageRole::System => "system",
         };
-        let content = blocks_to_text(&m.content)
-            .map_err(|e| format!("canonical->chat: {e}"))?;
+        let content = blocks_to_text(&m.content).map_err(|e| format!("canonical->chat: {e}"))?;
         // The canonical message's reasoning slot carries a prior
         // assistant turn's chain-of-thought; forward it so the backend
         // can re-wrap it per its own template. (Reasoning that arrived
         // as a ContentBlock::Reasoning stays inline via blocks_to_text
         // — the two slots never double up.)
-        messages.push(ChatMessage { role: role.into(), content, reasoning_content: m.reasoning_content.clone() });
+        messages.push(ChatMessage {
+            role: role.into(),
+            content,
+            reasoning_content: m.reasoning_content.clone(),
+        });
     }
     Ok(ChatRequest {
         model: req.model.clone(),
@@ -33,7 +40,11 @@ pub fn canonical_to_chat_request(req: &CanonicalLlmRequest) -> Result<ChatReques
         top_p: req.sampling.top_p,
         top_k: req.sampling.top_k,
         stream: req.stream,
-        stop: if req.stop_sequences.is_empty() { None } else { Some(req.stop_sequences.clone()) },
+        stop: if req.stop_sequences.is_empty() {
+            None
+        } else {
+            Some(req.stop_sequences.clone())
+        },
     })
 }
 
@@ -54,7 +65,11 @@ pub fn canonical_to_chat_request_with_media(
     let marker = crate::canonical::mtmd_marker();
 
     for sb in &req.system {
-        messages.push(ChatMessage { role: "system".into(), content: sb.text.clone(), reasoning_content: None });
+        messages.push(ChatMessage {
+            role: "system".into(),
+            content: sb.text.clone(),
+            reasoning_content: None,
+        });
     }
     for m in &req.messages {
         let role = match m.role {
@@ -97,12 +112,10 @@ pub fn canonical_to_chat_request_with_media(
                 // 胡言乱语（而不是读文档）⇒ ⇒ **失败长得像成功** ⇒ ⇒
                 // 明确拒绝（与音频／视频同一条纪律）。
                 ContentBlock::Document(_) => {
-                    return Err(
-                        "document input only works on a backend that can read \
+                    return Err("document input only works on a backend that can read \
                          documents (none today) - refusing to fold it into the \
                          prompt as JSON"
-                            .to_string(),
-                    );
+                        .to_string());
                 }
                 other => {
                     if let Ok(j) = serde_json::to_string(other) {
@@ -111,7 +124,11 @@ pub fn canonical_to_chat_request_with_media(
                 }
             }
         }
-        messages.push(ChatMessage { role: role.into(), content: text, reasoning_content: m.reasoning_content.clone() });
+        messages.push(ChatMessage {
+            role: role.into(),
+            content: text,
+            reasoning_content: m.reasoning_content.clone(),
+        });
     }
     Ok((
         ChatRequest {
@@ -122,7 +139,11 @@ pub fn canonical_to_chat_request_with_media(
             top_p: req.sampling.top_p,
             top_k: req.sampling.top_k,
             stream: req.stream,
-            stop: if req.stop_sequences.is_empty() { None } else { Some(req.stop_sequences.clone()) },
+            stop: if req.stop_sequences.is_empty() {
+                None
+            } else {
+                Some(req.stop_sequences.clone())
+            },
         },
         media,
     ))
@@ -219,25 +240,25 @@ fn blocks_to_text(blocks: &[ContentBlock]) -> Result<String, String> {
                 );
             }
             ContentBlock::Video(_) => {
-                return Err(
-                    "video input only works on a backend that can decode video \
+                return Err("video input only works on a backend that can decode video \
                      (there is none today) - refusing to fold it into the prompt \
                      as JSON"
-                        .to_string(),
-                );
+                    .to_string());
             }
             // ⚠️ **文档与音频／视频是**同一族**问题** —— 折成 JSON 塞进 prompt
             // ⇒ ⇒ 模型会**对着那堆引号胡言乱语**（而不是读文档）⇒ ⇒
             // **失败长得像成功** ⇒ ⇒ 明确拒绝（**不许**折）。
             ContentBlock::Document(_) => {
-                return Err(
-                    "document input only works on a backend that can read \
+                return Err("document input only works on a backend that can read \
                      documents (none today) - refusing to fold it into the \
                      prompt as JSON"
-                        .to_string(),
-                );
+                    .to_string());
             }
-            other => { if let Ok(j) = serde_json::to_string(other) { out.push_str(&j); } }
+            other => {
+                if let Ok(j) = serde_json::to_string(other) {
+                    out.push_str(&j);
+                }
+            }
         }
     }
     Ok(out)
@@ -251,7 +272,8 @@ pub fn chat_response_to_canonical(model_id: &str, resp: ChatResponse) -> Canonic
     // this block to a `thinking` content block; the OpenAI face maps
     // it to `reasoning_content` on the response message.
     let mut content: Vec<ContentBlock> = Vec::new();
-    if let Some(reasoning) = first_choice.as_ref()
+    if let Some(reasoning) = first_choice
+        .as_ref()
         .and_then(|c| c.message.reasoning_content.as_ref())
         .filter(|r| !r.trim().is_empty())
     {
@@ -260,7 +282,8 @@ pub fn chat_response_to_canonical(model_id: &str, resp: ChatResponse) -> Canonic
             signature: None,
         }));
     }
-    let answer = first_choice.as_ref()
+    let answer = first_choice
+        .as_ref()
         .map(|c| c.message.content.clone())
         .unwrap_or_default();
     content.push(ContentBlock::Text(TextBlock { text: answer }));
@@ -278,13 +301,17 @@ pub fn chat_response_to_canonical(model_id: &str, resp: ChatResponse) -> Canonic
         model: model_id.to_string(),
         stop_reason,
         content,
-        usage: resp.usage.map(|u| UsageInfo {
-            input_tokens: u.prompt_tokens,
-            output_tokens: u.completion_tokens,
-            extensions: [("total_tokens".to_string(), u.total_tokens.into())]
-                .into_iter().collect(),
-            ..Default::default()
-        }).unwrap_or_default(),
+        usage: resp
+            .usage
+            .map(|u| UsageInfo {
+                input_tokens: u.prompt_tokens,
+                output_tokens: u.completion_tokens,
+                extensions: [("total_tokens".to_string(), u.total_tokens.into())]
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            })
+            .unwrap_or_default(),
         extensions: Default::default(),
     }
 }
@@ -293,8 +320,8 @@ pub fn chat_response_to_canonical(model_id: &str, resp: ChatResponse) -> Canonic
 mod tests {
     use super::*;
     use crate::canonical::{
-        CanonicalLlmRequest, ContentBlock, ImageBlock, ImageSource, MediaAttachment,
-        MessageRole, SamplingParams, SystemBlock, TextBlock,
+        CanonicalLlmRequest, ContentBlock, ImageBlock, ImageSource, MediaAttachment, MessageRole,
+        SamplingParams, SystemBlock, TextBlock,
     };
 
     fn make_request_with_audio() -> CanonicalLlmRequest {
@@ -304,7 +331,9 @@ mod tests {
             messages: vec![crate::canonical::CanonicalMessage {
                 role: MessageRole::User,
                 content: vec![
-                    ContentBlock::Text(TextBlock { text: "listen".into() }),
+                    ContentBlock::Text(TextBlock {
+                        text: "listen".into(),
+                    }),
                     ContentBlock::Audio(crate::canonical::AudioBlock {
                         source: crate::canonical::AudioSource::Base64 {
                             media_type: "audio/wav".into(),
@@ -333,8 +362,7 @@ mod tests {
     #[test]
     fn an_audio_block_becomes_a_media_attachment_not_a_json_blob() {
         let req = make_request_with_audio();
-        let (chat_req, media) =
-            canonical_to_chat_request_with_media(&req).expect("media path");
+        let (chat_req, media) = canonical_to_chat_request_with_media(&req).expect("media path");
         assert_eq!(media.len(), 1);
         assert_eq!(media[0].bytes, b"hello".to_vec());
         assert_eq!(media[0].mime_type, "audio/wav");
@@ -349,7 +377,6 @@ mod tests {
         );
     }
 
-
     /// 一份**文档载荷**（PDF）—— 与视频／音频同一族形状。
     fn make_request_with_document() -> CanonicalLlmRequest {
         CanonicalLlmRequest {
@@ -358,7 +385,9 @@ mod tests {
             messages: vec![crate::canonical::CanonicalMessage {
                 role: MessageRole::User,
                 content: vec![
-                    ContentBlock::Text(TextBlock { text: "总结这份 PDF".into() }),
+                    ContentBlock::Text(TextBlock {
+                        text: "总结这份 PDF".into(),
+                    }),
                     ContentBlock::Document(crate::canonical::DocumentBlock {
                         source: crate::canonical::ImageSource::Base64 {
                             media_type: "application/pdf".into(),
@@ -387,7 +416,9 @@ mod tests {
             messages: vec![crate::canonical::CanonicalMessage {
                 role: MessageRole::User,
                 content: vec![
-                    ContentBlock::Text(TextBlock { text: "watch".into() }),
+                    ContentBlock::Text(TextBlock {
+                        text: "watch".into(),
+                    }),
                     ContentBlock::Video(crate::canonical::VideoBlock {
                         source: crate::canonical::VideoSource::Base64 {
                             media_type: "video/mp4".into(),
@@ -416,8 +447,7 @@ mod tests {
     #[test]
     fn a_video_block_becomes_a_media_attachment_not_a_json_blob() {
         let req = make_request_with_video();
-        let (chat_req, media) =
-            canonical_to_chat_request_with_media(&req).expect("media path");
+        let (chat_req, media) = canonical_to_chat_request_with_media(&req).expect("media path");
         assert_eq!(media.len(), 1);
         assert_eq!(media[0].bytes, b"hello".to_vec());
         assert_eq!(media[0].mime_type, "video/mp4");
@@ -436,14 +466,13 @@ mod tests {
     #[test]
     fn the_text_only_path_refuses_video_outright() {
         let req = make_request_with_video();
-        let err = canonical_to_chat_request(&req)
-            .expect_err("the text-only path must refuse video");
+        let err =
+            canonical_to_chat_request(&req).expect_err("the text-only path must refuse video");
         assert!(
             err.contains("video"),
             "the error must name the culprit, got {err}"
         );
     }
-
 
     /// 纯文本腿**拒绝**文档 —— 与音频／视频同一条纪律：不能吃就说，不许折。
     ///
@@ -453,8 +482,8 @@ mod tests {
     #[test]
     fn the_text_only_path_refuses_document_outright() {
         let req = make_request_with_document();
-        let err = canonical_to_chat_request(&req)
-            .expect_err("the text-only path must refuse document");
+        let err =
+            canonical_to_chat_request(&req).expect_err("the text-only path must refuse document");
         assert!(
             err.contains("document"),
             "the error must name the culprit, got {err}"
@@ -477,8 +506,8 @@ mod tests {
     #[test]
     fn the_text_only_path_refuses_audio_outright() {
         let req = make_request_with_audio();
-        let err = canonical_to_chat_request(&req)
-            .expect_err("the text-only path must refuse audio");
+        let err =
+            canonical_to_chat_request(&req).expect_err("the text-only path must refuse audio");
         assert!(
             err.contains("audio"),
             "the error must name the culprit, got {err}"
@@ -494,11 +523,16 @@ mod tests {
         let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
         CanonicalLlmRequest {
             model: "minicpm-v-4.7".into(),
-            system: vec![SystemBlock { text: "You are terse.".into(), cache_control: None }],
+            system: vec![SystemBlock {
+                text: "You are terse.".into(),
+                cache_control: None,
+            }],
             messages: vec![crate::canonical::CanonicalMessage {
                 role: MessageRole::User,
                 content: vec![
-                    ContentBlock::Text(TextBlock { text: "What is this?".into() }),
+                    ContentBlock::Text(TextBlock {
+                        text: "What is this?".into(),
+                    }),
                     ContentBlock::Image(ImageBlock {
                         source: ImageSource::Base64 {
                             media_type: "image/png".into(),
@@ -524,8 +558,7 @@ mod tests {
     #[test]
     fn test_canonical_to_chat_request_with_media_extracts_image_bytes() {
         let req = make_request_with_image();
-        let (chat_req, media) =
-            canonical_to_chat_request_with_media(&req).expect("translate ok");
+        let (chat_req, media) = canonical_to_chat_request_with_media(&req).expect("translate ok");
 
         // The user message should have the marker inserted, and the
         // text preserved verbatim.
@@ -666,7 +699,11 @@ mod tests {
             usage: None,
         };
         let got = chat_response_to_canonical("m", resp);
-        assert_eq!(got.content.len(), 1, "no reasoning must mean no Reasoning block");
+        assert_eq!(
+            got.content.len(),
+            1,
+            "no reasoning must mean no Reasoning block"
+        );
         assert!(matches!(&got.content[0], ContentBlock::Text(t) if t.text == "plain answer"));
     }
 }

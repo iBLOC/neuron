@@ -10,7 +10,7 @@
 
 use candle::{DType, Device, Result, Tensor};
 use candle_nn::Module;
-use candle_nn::{linear, Linear, RmsNorm, VarBuilder};
+use candle_nn::{Linear, RmsNorm, VarBuilder, linear};
 
 use super::T5BlockConfig;
 
@@ -38,9 +38,8 @@ impl T5Block {
     /// from the safetensors checkpoint by the runtime commit;
     /// this method is a thin wrapper around `candle_nn`.
     pub fn new(cfg: T5BlockConfig, vb: VarBuilder) -> Result<Self> {
-        cfg.validate().map_err(|e| {
-            candle::Error::Msg(format!("T5BlockConfig invalid: {e}"))
-        })?;
+        cfg.validate()
+            .map_err(|e| candle::Error::Msg(format!("T5BlockConfig invalid: {e}")))?;
         let d = cfg.d_model;
         let dff = cfg.d_ff;
         let q = linear(d, d, vb.pp("q"))?;
@@ -94,11 +93,7 @@ impl T5Block {
     /// softmax pre-softmax add uses). The architecture injects
     /// the mask before this method; `None` is fine for fully
     /// visible sequences (e.g. the encoder).
-    pub fn forward(
-        &self,
-        x: &Tensor,
-        mask: Option<&Tensor>,
-    ) -> Result<T5BlockOutput> {
+    pub fn forward(&self, x: &Tensor, mask: Option<&Tensor>) -> Result<T5BlockOutput> {
         // Pre-attention RMSNorm + residual.
         let x_norm = self.attn_norm.forward(x)?;
         let attn_out = self.self_attention(&x_norm, mask)?;
@@ -116,11 +111,7 @@ impl T5Block {
     /// `(num_heads, head_dim)`, transposes to `(batch, num_heads,
     /// seq_len, head_dim)`, computes scaled-dot-product attention,
     /// merges heads, and applies the output projection.
-    fn self_attention(
-        &self,
-        x_norm: &Tensor,
-        mask: Option<&Tensor>,
-    ) -> Result<Tensor> {
+    fn self_attention(&self, x_norm: &Tensor, mask: Option<&Tensor>) -> Result<Tensor> {
         let (batch, seq_len, _d) = x_norm.dims3()?;
         let q = self.q.forward(x_norm)?;
         let k = self.k.forward(x_norm)?;
@@ -140,20 +131,13 @@ impl T5Block {
     /// Scaled dot-product. `q` and `k` are `[batch, num_heads,
     /// seq_len, head_dim]`. Returns `[batch, num_heads,
     /// seq_len, seq_len]` (before softmax).
-    fn attention_scores(
-        &self,
-        q: &Tensor,
-        k: &Tensor,
-        mask: Option<&Tensor>,
-    ) -> Result<Tensor> {
+    fn attention_scores(&self, q: &Tensor, k: &Tensor, mask: Option<&Tensor>) -> Result<Tensor> {
         let head_dim = self.head_dim();
         let scale = (head_dim as f32).sqrt();
         let k_t = k.transpose(2, 3)?.contiguous()?;
-        let mut scores = q.matmul(&k_t)?.broadcast_mul(&Tensor::full(
-            scale,
-            (1, 1, 1, 1),
-            q.device(),
-        )?)?;
+        let mut scores =
+            q.matmul(&k_t)?
+                .broadcast_mul(&Tensor::full(scale, (1, 1, 1, 1), q.device())?)?;
         if let Some(m) = mask {
             // Mask shape: [batch, num_heads, seq_q, seq_k]. We
             // trust the architecture to pass a broadcastable
@@ -187,12 +171,7 @@ impl T5Block {
     /// `batch` and `seq` so the inverse reshape has the right
     /// static dims (Tensor's `reshape` only accepts a static
     /// shape).
-    fn merge_heads(
-        &self,
-        x: Tensor,
-        batch: usize,
-        seq: usize,
-    ) -> Result<Tensor> {
+    fn merge_heads(&self, x: Tensor, batch: usize, seq: usize) -> Result<Tensor> {
         x.transpose(1, 2)?
             .reshape((batch, seq, self.num_heads() * self.head_dim()))
     }
@@ -262,7 +241,14 @@ mod tests {
         let split = block.split_heads(&x).unwrap();
         assert_eq!(split.dims4().unwrap(), (2, 2, 5, 4));
         let merged = block.merge_heads(split, 2, 5).unwrap();
-        let diff_v: Vec<f32> = (merged - x).unwrap().abs().unwrap().flatten_all().unwrap().to_vec1().unwrap();
+        let diff_v: Vec<f32> = (merged - x)
+            .unwrap()
+            .abs()
+            .unwrap()
+            .flatten_all()
+            .unwrap()
+            .to_vec1()
+            .unwrap();
         let diff: f32 = diff_v.iter().sum();
         assert!(diff < 1e-3, "split/merge roundtrip drift: {diff}");
     }

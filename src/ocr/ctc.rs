@@ -31,10 +31,7 @@ impl Vocab {
     /// UTF-8 string, including punctuation-only).
     pub fn load(path: &Path) -> Result<Self, NeuronError> {
         let text = std::fs::read_to_string(path).map_err(|e| {
-            NeuronError::invalid_input(format!(
-                "cannot read OCR vocab {}: {e}",
-                path.display()
-            ))
+            NeuronError::invalid_input(format!("cannot read OCR vocab {}: {e}", path.display()))
         })?;
         let lines: Vec<String> = text
             .split('\n')
@@ -85,7 +82,11 @@ impl Vocab {
             }
             last = idx;
         }
-        let conf = if conf_n > 0 { conf_sum / conf_n as f32 } else { 0.0 };
+        let conf = if conf_n > 0 {
+            conf_sum / conf_n as f32
+        } else {
+            0.0
+        };
         (out, conf)
     }
 }

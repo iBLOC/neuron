@@ -23,17 +23,24 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 }
 
 fn main() {
-    let ck = PathBuf::from(std::env::var("FACE_CKPT_DIR").unwrap_or_else(|_| {
-        "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()
-    }));
-    let model_dir = std::env::var("FACE_MODEL_DIR").unwrap_or_else(|_| {
-        ck.join("builtin").display().to_string()
-    });
+    let ck = PathBuf::from(
+        std::env::var("FACE_CKPT_DIR")
+            .unwrap_or_else(|_| "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()),
+    );
+    let model_dir = std::env::var("FACE_MODEL_DIR")
+        .unwrap_or_else(|_| ck.join("builtin").display().to_string());
 
-    let paths = neuron_lib::face::resolve_face_models(Some(&model_dir), None, None).expect("resolve models");
+    let paths = neuron_lib::face::resolve_face_models(Some(&model_dir), None, None)
+        .expect("resolve models");
     println!("detector = {}", paths.detector.display());
     println!("embedder = {}", paths.embedder.display());
-    println!("ext-data  = {:?}", paths.embedder_data.as_ref().map(|p| p.display().to_string()));
+    println!(
+        "ext-data  = {:?}",
+        paths
+            .embedder_data
+            .as_ref()
+            .map(|p| p.display().to_string())
+    );
 
     let rt = neuron_lib::face::FaceRuntime::open(&paths).expect("open runtime");
 
@@ -47,12 +54,24 @@ fn main() {
         let t0 = std::time::Instant::now();
         let res = rt.embed_faces_sync(&bytes).expect("embed");
         let ms = t0.elapsed().as_millis();
-        println!("== {label} ({file}) faces={} elapsed={ms}ms", res.faces.len());
+        println!(
+            "== {label} ({file}) faces={} elapsed={ms}ms",
+            res.faces.len()
+        );
         for f in &res.faces {
             let norm = f.embedding.iter().map(|v| v * v).sum::<f32>().sqrt();
-            println!("   score={:.3} bbox=({:.1},{:.1},{:.1},{:.1}) lm0={:?} dim={} l2={:.4} head={:?}",
-                f.score, f.bbox.x, f.bbox.y, f.bbox.w, f.bbox.h, &f.landmarks[0], f.embedding.len(), norm,
-                &f.embedding[..5.min(f.embedding.len())]);
+            println!(
+                "   score={:.3} bbox=({:.1},{:.1},{:.1},{:.1}) lm0={:?} dim={} l2={:.4} head={:?}",
+                f.score,
+                f.bbox.x,
+                f.bbox.y,
+                f.bbox.w,
+                f.bbox.h,
+                &f.landmarks[0],
+                f.embedding.len(),
+                norm,
+                &f.embedding[..5.min(f.embedding.len())]
+            );
             all.push((label.to_string(), f.embedding.clone()));
         }
     }
@@ -60,7 +79,12 @@ fn main() {
     println!("-- 不同人之间的余弦（应当**低**）--");
     for i in 0..all.len() {
         for j in (i + 1)..all.len() {
-            println!("   {} vs {} = {:.4}", all[i].0, all[j].0, cosine(&all[i].1, &all[j].1));
+            println!(
+                "   {} vs {} = {:.4}",
+                all[i].0,
+                all[j].0,
+                cosine(&all[i].1, &all[j].1)
+            );
         }
     }
 
@@ -92,7 +116,10 @@ fn main() {
     println!("   cropped faces={}", res.faces.len());
     for f in &res.faces {
         if let Some((_, orig)) = all.iter().find(|(l, _)| l == "selfie") {
-            println!("   selfie(full) vs selfie(crop) = {:.4}", cosine(orig, &f.embedding));
+            println!(
+                "   selfie(full) vs selfie(crop) = {:.4}",
+                cosine(orig, &f.embedding)
+            );
         }
     }
     println!("PROBE DONE");

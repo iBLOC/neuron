@@ -317,9 +317,7 @@ fn chat_request(model: &str) -> neuron_lib::llm::ChatRequest {
 fn rerank_documents() -> Vec<String> {
     (0..8)
         .map(|i| {
-            format!(
-                "Neuron 是一个用 Rust 编写的本地推理服务，支持 OpenAI 兼容接口。文档段落 {i}。"
-            )
+            format!("Neuron 是一个用 Rust 编写的本地推理服务，支持 OpenAI 兼容接口。文档段落 {i}。")
         })
         .collect()
 }
@@ -445,9 +443,9 @@ async fn run_llm(
     let dir = dir.ok_or_else(|| "weights not found on this machine".to_string())?;
     unsafe { std::env::set_var("NEURON_LLM_MODEL_PATH", &dir) };
 
-    let mut registry = neuron_lib::llm::registry::LlmRuntimeRegistry::new(
-        std::sync::Arc::new(neuron_lib::config::NeuronConfig::default()),
-    );
+    let mut registry = neuron_lib::llm::registry::LlmRuntimeRegistry::new(std::sync::Arc::new(
+        neuron_lib::config::NeuronConfig::default(),
+    ));
     let impl_id = neuron_lib::llm::LlmImpl::parse(engine).map_err(|e| e.to_string())?;
     registry
         .register(model_id.to_string(), impl_id, device, 0)
@@ -511,8 +509,9 @@ async fn run_asr(
     unsafe { std::env::set_var("NEURON_ASR_MODEL_PATH", &dir) };
     let audio = audio_fixture();
 
-    let mut registry =
-        neuron_lib::asr::registry::AsrRuntimeRegistry::new(std::sync::Arc::new(neuron_lib::config::NeuronConfig::default()));
+    let mut registry = neuron_lib::asr::registry::AsrRuntimeRegistry::new(std::sync::Arc::new(
+        neuron_lib::config::NeuronConfig::default(),
+    ));
     let impl_id = neuron_lib::asr::AsrImpl::parse(engine).map_err(|e| e.to_string())?;
     registry
         .register(model_id.to_string(), impl_id, device, 0)
@@ -525,7 +524,9 @@ async fn run_asr(
     let mut samples: Vec<(f64, f64)> = Vec::new();
     for i in 0..(warmup + repeats) {
         let t0 = Instant::now();
-        rt.transcribe(&audio, None).await.map_err(|e| e.to_string())?;
+        rt.transcribe(&audio, None)
+            .await
+            .map_err(|e| e.to_string())?;
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         if i >= warmup {
             // RTF: audio seconds (2 s fixture) per wall second.
@@ -567,11 +568,7 @@ async fn run_rerank(
     let docs = rerank_documents();
     let mut samples: Vec<(f64, f64)> = Vec::new();
     for i in 0..(warmup + repeats) {
-        let req = neuron_lib::rerank::RerankRequest::new(
-            model_id,
-            "What is neuron?",
-            docs.clone(),
-        );
+        let req = neuron_lib::rerank::RerankRequest::new(model_id, "What is neuron?", docs.clone());
         let t0 = Instant::now();
         rt.rerank(req).await.map_err(|e| e.to_string())?;
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -633,8 +630,9 @@ async fn run_tts(
     let dir = dir.ok_or_else(|| "weights not found on this machine".to_string())?;
     unsafe { std::env::set_var("NEURON_TTS_MODEL_PATH", &dir) };
 
-    let mut registry =
-        neuron_lib::tts::registry::TtsRuntimeRegistry::new(std::sync::Arc::new(neuron_lib::config::NeuronConfig::default()));
+    let mut registry = neuron_lib::tts::registry::TtsRuntimeRegistry::new(std::sync::Arc::new(
+        neuron_lib::config::NeuronConfig::default(),
+    ));
     let impl_id = neuron_lib::tts::TtsImpl::parse(engine).map_err(|e| e.to_string())?;
     registry
         .register(model_id.to_string(), impl_id, device, 0)
@@ -670,9 +668,9 @@ async fn run_vision(
     let dir = dir.ok_or_else(|| "weights not found on this machine".to_string())?;
     unsafe { std::env::set_var("NEURON_VISION_MODEL_PATH", &dir) };
 
-    let mut registry = neuron_lib::vision::VisionRuntimeRegistry::new(
-        std::sync::Arc::new(neuron_lib::config::NeuronConfig::default()),
-    );
+    let mut registry = neuron_lib::vision::VisionRuntimeRegistry::new(std::sync::Arc::new(
+        neuron_lib::config::NeuronConfig::default(),
+    ));
     let impl_id = neuron_lib::vision::VisionImpl::parse(engine).map_err(|e| e.to_string())?;
     registry
         .register(model_id.to_string(), impl_id, device, 0)
@@ -720,8 +718,9 @@ async fn run_ocr(
     let dir = dir.ok_or_else(|| "weights not found on this machine".to_string())?;
     unsafe { std::env::set_var("NEURON_OCR_MODEL_PATH", &dir) };
 
-    let mut registry =
-        neuron_lib::ocr::registry::OcrRuntimeRegistry::new(std::sync::Arc::new(neuron_lib::config::NeuronConfig::default()));
+    let mut registry = neuron_lib::ocr::registry::OcrRuntimeRegistry::new(std::sync::Arc::new(
+        neuron_lib::config::NeuronConfig::default(),
+    ));
     let impl_id = neuron_lib::ocr::OcrImpl::parse(engine).map_err(|e| e.to_string())?;
     registry
         .register(model_id.to_string(), impl_id, device, 0)
@@ -953,7 +952,9 @@ fn write_report(rows: &[Row], device: &str, path: &Path) -> std::io::Result<()> 
         rows.iter().filter(|r| r.status == Status::Skipped).count(),
         rows.iter().filter(|r| r.status == Status::Failed).count(),
     ));
-    out.push_str("Warmup iterations are excluded from p50/p95. `metric` is the capability-specific\n");
+    out.push_str(
+        "Warmup iterations are excluded from p50/p95. `metric` is the capability-specific\n",
+    );
     out.push_str("headline number; `p50`/`p95` are wall-clock milliseconds per iteration.\n\n");
 
     // Group by capability.
@@ -965,7 +966,9 @@ fn write_report(rows: &[Row], device: &str, path: &Path) -> std::io::Result<()> 
     for (cap, mut group) in by_cap {
         group.sort_by(|a, b| a.model.cmp(&b.model));
         out.push_str(&format!("## {cap}\n\n"));
-        out.push_str("| model | engine | status | metric | value | p50 ms | p95 ms | VRAM MiB | note |\n");
+        out.push_str(
+            "| model | engine | status | metric | value | p50 ms | p95 ms | VRAM MiB | note |\n",
+        );
         out.push_str("|---|---|---|---|---|---|---|---|---|\n");
         for r in group {
             out.push_str(&format!(
@@ -1027,9 +1030,9 @@ async fn main() {
         .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
         .unwrap_or_default();
 
-    let out_path = PathBuf::from(env("NEURON_BENCH_OUT").unwrap_or_else(|| {
-        format!("target/model-bench-{device_name}.md")
-    }));
+    let out_path = PathBuf::from(
+        env("NEURON_BENCH_OUT").unwrap_or_else(|| format!("target/model-bench-{device_name}.md")),
+    );
 
     println!(
         "[model-bench] device={device_name} warmup={warmup} repeats={repeats} gpu={}",
@@ -1081,53 +1084,106 @@ async fn main() {
         let case_capability = capability.clone();
         let joined = tokio::spawn(async move {
             match case_capability.as_str() {
-                "llm" => run_llm(&case_model, &case_engine, dir.clone(), device, warmup, repeats)
-                    .await
-                    .map(|t| (Status::Ok, Some(t), String::new()))
-                    .map_err(|e| (Status::Skipped, None, e)),
-                "asr" => run_asr(&case_model, &case_engine, dir.clone(), device, warmup, repeats)
-                    .await
-                    .map(|t| (Status::Ok, Some(t), String::new()))
-                    .map_err(|e| (Status::Skipped, None, e)),
-                "rerank" => {
-                    run_rerank(&case_model, &case_engine, dir.clone(), device, warmup, repeats)
-                        .await
-                        .map(|t| (Status::Ok, Some(t), String::new()))
-                        .map_err(|e| (Status::Skipped, None, e))
-                }
-                "embedding" => {
-                    run_embedding(&case_model, &case_engine, dir.clone(), device, warmup, repeats)
-                        .await
-                        .map(|t| (Status::Ok, Some(t), String::new()))
-                        .map_err(|e| (Status::Skipped, None, e))
-                }
-                "tts" => run_tts(&case_model, &case_engine, dir.clone(), device, warmup, repeats)
-                    .await
-                    .map(|t| (Status::Ok, Some(t), String::new()))
-                    .map_err(|e| (Status::Skipped, None, e)),
-                "vision" => {
-                    run_vision(&case_model, &case_engine, dir.clone(), device, warmup, repeats)
-                        .await
-                        .map(|t| (Status::Ok, Some(t), String::new()))
-                        .map_err(|e| (Status::Skipped, None, e))
-                }
-                "ocr" => run_ocr(&case_model, &case_engine, dir.clone(), device, warmup, repeats)
-                    .await
-                    .map(|t| (Status::Ok, Some(t), String::new()))
-                    .map_err(|e| (Status::Skipped, None, e)),
-                "decision" => {
-                    run_decision(&case_model, &case_engine, dir.clone(), device, warmup, repeats)
-                        .await
-                        .map(|t| (Status::Ok, Some(t), String::new()))
-                        .map_err(|e| (Status::Skipped, None, e))
-                }
+                "llm" => run_llm(
+                    &case_model,
+                    &case_engine,
+                    dir.clone(),
+                    device,
+                    warmup,
+                    repeats,
+                )
+                .await
+                .map(|t| (Status::Ok, Some(t), String::new()))
+                .map_err(|e| (Status::Skipped, None, e)),
+                "asr" => run_asr(
+                    &case_model,
+                    &case_engine,
+                    dir.clone(),
+                    device,
+                    warmup,
+                    repeats,
+                )
+                .await
+                .map(|t| (Status::Ok, Some(t), String::new()))
+                .map_err(|e| (Status::Skipped, None, e)),
+                "rerank" => run_rerank(
+                    &case_model,
+                    &case_engine,
+                    dir.clone(),
+                    device,
+                    warmup,
+                    repeats,
+                )
+                .await
+                .map(|t| (Status::Ok, Some(t), String::new()))
+                .map_err(|e| (Status::Skipped, None, e)),
+                "embedding" => run_embedding(
+                    &case_model,
+                    &case_engine,
+                    dir.clone(),
+                    device,
+                    warmup,
+                    repeats,
+                )
+                .await
+                .map(|t| (Status::Ok, Some(t), String::new()))
+                .map_err(|e| (Status::Skipped, None, e)),
+                "tts" => run_tts(
+                    &case_model,
+                    &case_engine,
+                    dir.clone(),
+                    device,
+                    warmup,
+                    repeats,
+                )
+                .await
+                .map(|t| (Status::Ok, Some(t), String::new()))
+                .map_err(|e| (Status::Skipped, None, e)),
+                "vision" => run_vision(
+                    &case_model,
+                    &case_engine,
+                    dir.clone(),
+                    device,
+                    warmup,
+                    repeats,
+                )
+                .await
+                .map(|t| (Status::Ok, Some(t), String::new()))
+                .map_err(|e| (Status::Skipped, None, e)),
+                "ocr" => run_ocr(
+                    &case_model,
+                    &case_engine,
+                    dir.clone(),
+                    device,
+                    warmup,
+                    repeats,
+                )
+                .await
+                .map(|t| (Status::Ok, Some(t), String::new()))
+                .map_err(|e| (Status::Skipped, None, e)),
+                "decision" => run_decision(
+                    &case_model,
+                    &case_engine,
+                    dir.clone(),
+                    device,
+                    warmup,
+                    repeats,
+                )
+                .await
+                .map(|t| (Status::Ok, Some(t), String::new()))
+                .map_err(|e| (Status::Skipped, None, e)),
                 #[cfg(feature = "chronos2")]
-                "chronos2" => {
-                    run_chronos2(&case_model, &case_engine, dir.clone(), device, warmup, repeats)
-                        .await
-                        .map(|t| (Status::Ok, Some(t), String::new()))
-                        .map_err(|e| (Status::Skipped, None, e))
-                }
+                "chronos2" => run_chronos2(
+                    &case_model,
+                    &case_engine,
+                    dir.clone(),
+                    device,
+                    warmup,
+                    repeats,
+                )
+                .await
+                .map(|t| (Status::Ok, Some(t), String::new()))
+                .map_err(|e| (Status::Skipped, None, e)),
                 _ => Err((
                     Status::Skipped,
                     None,
@@ -1166,7 +1222,10 @@ async fn main() {
             engine: engine.clone(),
             capability: capability.clone(),
             status,
-            metric: timing.as_ref().map(|t| t.metric.clone()).unwrap_or_default(),
+            metric: timing
+                .as_ref()
+                .map(|t| t.metric.clone())
+                .unwrap_or_default(),
             value: timing.as_ref().map(|t| t.value),
             warmup_ms: None,
             p50_ms: timing.as_ref().map(|t| t.p50_ms),
@@ -1233,7 +1292,10 @@ async fn main() {
             engine: "candle".to_string(),
             capability: "chronos2".to_string(),
             status,
-            metric: timing.as_ref().map(|t| t.metric.clone()).unwrap_or_default(),
+            metric: timing
+                .as_ref()
+                .map(|t| t.metric.clone())
+                .unwrap_or_default(),
             value: timing.as_ref().map(|t| t.value),
             warmup_ms: None,
             p50_ms: timing.as_ref().map(|t| t.p50_ms),
@@ -1287,7 +1349,8 @@ fn capability_of(cap: &neuron_lib::capabilities::model_caps::ModelCapabilities) 
         // The rerank/embedding split is by the API style the entry
         // declares, NOT by engine_impl — the three reranker families
         // run on three different engines (candle / mxbai / jina).
-        if has(Modality::TextInput) && cap.api_styles.iter().any(|s| s.as_str() == "openai-rerank") {
+        if has(Modality::TextInput) && cap.api_styles.iter().any(|s| s.as_str() == "openai-rerank")
+        {
             "rerank".to_string()
         } else {
             "embedding".to_string()

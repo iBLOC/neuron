@@ -40,7 +40,7 @@ mod vae;
 mod weight_names;
 
 pub use dit::MossDit;
-pub use scheduler::{euler_step, set_timesteps, MossSchedule, MossSchedulerConfig};
+pub use scheduler::{MossSchedule, MossSchedulerConfig, euler_step, set_timesteps};
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -53,7 +53,6 @@ use crate::llm::{ChatResult, ModelInfo, NeuronError};
 
 use super::{GeneratedImage, ImageGenParams, ImageGenRuntime};
 use config::MossModelConfigs;
-use scheduler::MossSchedulerConfig as SchedCfg;
 use text_encoder::Qwen35TextModel;
 use util::{fresh_seed, seeded_randn};
 use vae::Flux2Vae;
@@ -142,9 +141,7 @@ impl Components {
 /// `<|im_end|>` markers are part of the rendered text and must not be
 /// dropped: without them the model sees a malformed conversation.
 fn render_prompt(prompt: &str) -> String {
-    format!(
-        "<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n<think>\n"
-    )
+    format!("<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n<think>\n")
 }
 
 /// The text encoder + tokenizer, used to turn a prompt into the
@@ -176,7 +173,6 @@ impl TextEncoder {
         self.model.forward_hidden(&tokens)
     }
 }
-
 
 fn candle_err(msg: impl Into<String>) -> candle::Error {
     candle::Error::Msg(msg.into())
@@ -286,7 +282,13 @@ impl MossImageRuntime {
     }
 
     fn validate_model_dir(path: &Path) -> Result<(), String> {
-        for sub in ["transformer", "text_encoder", "vae", "tokenizer", "scheduler"] {
+        for sub in [
+            "transformer",
+            "text_encoder",
+            "vae",
+            "tokenizer",
+            "scheduler",
+        ] {
             if !path.join(sub).is_dir() {
                 return Err(format!(
                     "model dir {} is missing the '{}' subdirectory (expected the \
@@ -314,10 +316,9 @@ impl MossImageRuntime {
         let device = map_device(device_sel)?;
         let dtype = parse_dtype();
         let residency = parse_residency();
-        let tokenizer = tokenizers::Tokenizer::from_file(
-            dir.join("tokenizer").join("tokenizer.json"),
-        )
-        .map_err(|e| format!("tokenizer: {e}"))?;
+        let tokenizer =
+            tokenizers::Tokenizer::from_file(dir.join("tokenizer").join("tokenizer.json"))
+                .map_err(|e| format!("tokenizer: {e}"))?;
         let mut guard = self.ctx.lock().unwrap();
         *guard = Some(Arc::new(RuntimeContext {
             dir: dir.to_path_buf(),
@@ -419,7 +420,9 @@ fn image_to_png(img: &Tensor) -> CandleResult<Vec<u8>> {
     let mut rgb = Vec::with_capacity(hw * 3);
     for p in 0..hw {
         for c in 0..3 {
-            let v = ((pixels[c * hw + p] + 1.0) * 127.5).round().clamp(0.0, 255.0);
+            let v = ((pixels[c * hw + p] + 1.0) * 127.5)
+                .round()
+                .clamp(0.0, 255.0);
             rgb.push(v as u8);
         }
     }
@@ -427,7 +430,10 @@ fn image_to_png(img: &Tensor) -> CandleResult<Vec<u8>> {
         .ok_or_else(|| candle_err("png buffer size mismatch"))?;
     let mut bytes = Vec::new();
     image::DynamicImage::ImageRgb8(buffer)
-        .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
         .map_err(|e| candle_err(format!("png encode: {e}")))?;
     Ok(bytes)
 }
@@ -444,9 +450,7 @@ impl ImageGenRuntime for MossImageRuntime {
             model_id: model.to_string(),
         };
         let dir = Self::resolve_model_dir(model).map_err(NeuronError::new)?;
-        runtime
-            .prepare(&dir, device)
-            .map_err(NeuronError::new)?;
+        runtime.prepare(&dir, device).map_err(NeuronError::new)?;
         eprintln!(
             "[neuron] moss-image: prepared {} from {} ({:?} device, {:?} residency)",
             model,
@@ -521,8 +525,7 @@ impl ImageGenRuntime for MossImageRuntime {
                     let scaled = diff
                         .affine(params.guidance_scale as f64, 0.0)
                         .map_err(|e| NeuronError::new(format!("cfg scale: {e}")))?;
-                    (scaled + uncond)
-                        .map_err(|e| NeuronError::new(format!("cfg combine: {e}")))?
+                    (scaled + uncond).map_err(|e| NeuronError::new(format!("cfg combine: {e}")))?
                 }
                 None => cond,
             };
@@ -598,7 +601,6 @@ mod tests {
         components.release_dit();
     }
 
-
     #[test]
     fn test_unresolved_model_dir_error_mentions_both_paths() {
         // No env var set and (in CI) no downloaded model: the error
@@ -607,7 +609,10 @@ mod tests {
         let err = MossImageRuntime::resolve_model_dir("definitely-missing-model")
             .expect_err("should fail");
         assert!(err.contains("NEURON_IMAGEGEN_MODEL_PATH"), "got: {err}");
-        assert!(err.contains("imagegen/definitely-missing-model"), "got: {err}");
+        assert!(
+            err.contains("imagegen/definitely-missing-model"),
+            "got: {err}"
+        );
     }
 
     #[test]

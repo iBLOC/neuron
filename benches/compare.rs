@@ -24,15 +24,15 @@
 //! also written to `target/compare-summary.md` for quick inclusion
 //! in PRs and design docs.
 
-use criterion::{criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, criterion_group, criterion_main};
 use std::time::Duration;
 
-#[path = "backends/ort_compare.rs"]
-mod ort_compare;
-#[path = "backends/mnn_compare.rs"]
-mod mnn_compare;
 #[path = "backends/llama_cpp_compare.rs"]
 mod llama_cpp_compare;
+#[path = "backends/mnn_compare.rs"]
+mod mnn_compare;
+#[path = "backends/ort_compare.rs"]
+mod ort_compare;
 
 #[path = "memory.rs"]
 mod memory;
@@ -45,7 +45,11 @@ fn platform_info() -> String {
         "{} ({}) build, RSS ceiling query = {}\n",
         std::env::consts::OS,
         std::env::consts::ARCH,
-        if cfg!(target_pointer_width = "64") { "64-bit" } else { "32-bit" }
+        if cfg!(target_pointer_width = "64") {
+            "64-bit"
+        } else {
+            "32-bit"
+        }
     )
 }
 
@@ -59,7 +63,7 @@ fn platform_info() -> String {
 fn yolov8_detection_throughput(c: &mut Criterion) {
     let mut group = c.benchmark_group("yolov8_detection_640x640");
     group
-        .sample_size(20)            // one forward pass is heavy
+        .sample_size(20) // one forward pass is heavy
         .measurement_time(Duration::from_secs(5));
     // Custom measurement: time + RSS delta in one go.
     group.bench_function("neuron-candle", |b| {
@@ -102,5 +106,9 @@ fn llm_single_token_forward(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(compare, yolov8_detection_throughput, llm_single_token_forward);
+criterion_group!(
+    compare,
+    yolov8_detection_throughput,
+    llm_single_token_forward
+);
 criterion_main!(compare);

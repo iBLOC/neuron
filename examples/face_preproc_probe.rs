@@ -6,7 +6,11 @@ use tract_onnx::prelude::*;
 
 macro_rules! flat {
     ($o:expr) => {
-        $o.to_array_view::<f32>().expect("view").iter().copied().collect::<Vec<f32>>()
+        $o.to_array_view::<f32>()
+            .expect("view")
+            .iter()
+            .copied()
+            .collect::<Vec<f32>>()
     };
 }
 
@@ -46,16 +50,25 @@ fn report(tag: &str, model: &TypedRunnableModel<TypedModel>, data: Vec<f32>) {
         }
     }
     let mut idx: Vec<usize> = (0..g1.len()).collect();
-    idx.sort_by(|a, b| g1[*b].partial_cmp(&g1[*a]).unwrap_or(std::cmp::Ordering::Equal));
-    let top: Vec<String> = idx.iter().take(3).map(|i| format!("{i}:{:.3}", g1[*i])).collect();
+    idx.sort_by(|a, b| {
+        g1[*b]
+            .partial_cmp(&g1[*a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let top: Vec<String> = idx
+        .iter()
+        .take(3)
+        .map(|i| format!("{i}:{:.3}", g1[*i]))
+        .collect();
     println!("{tag}: best={best_v:.4} @{best}  top=[{}]", top.join(", "));
     println!("      bbox@best={:?}", &bbox[best * 4..best * 4 + 4]);
 }
 
 fn main() {
-    let dir = PathBuf::from(std::env::var("FACE_CKPT_DIR").unwrap_or_else(|_| {
-        "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()
-    }));
+    let dir = PathBuf::from(
+        std::env::var("FACE_CKPT_DIR")
+            .unwrap_or_else(|_| "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()),
+    );
     let model = tract_onnx::onnx()
         .model_for_path(dir.join("builtin").join("yunet.onnx"))
         .expect("load")

@@ -147,7 +147,9 @@ pub struct SourceRegistry {
 
 impl SourceRegistry {
     pub fn new() -> Self {
-        Self { sources: HashMap::new() }
+        Self {
+            sources: HashMap::new(),
+        }
     }
 
     pub fn with_defaults() -> Self {
@@ -162,18 +164,18 @@ impl SourceRegistry {
     /// - `huggingface`  → https://huggingface.co (default)
     /// - `hf-mirror`    → https://hf-mirror.com (China-friendly CDN)
     /// - `modelscope`   → https://modelscope.cn (Chinese repo)
-    pub fn with_endpoints(
-        endpoints: &std::collections::HashMap<String, String>,
-    ) -> Self {
+    pub fn with_endpoints(endpoints: &std::collections::HashMap<String, String>) -> Self {
         let mut r = Self::new();
 
         // Primary HuggingFace — `https://huggingface.co` by default,
         // override via `endpoints["huggingface"]`.
         let hf_endpoint = endpoints.get("huggingface").cloned();
-        r.register(Arc::new(super::huggingface::HuggingFaceSource::with_endpoint(
-            std::path::PathBuf::from("huggingface-cli"),
-            hf_endpoint,
-        )));
+        r.register(Arc::new(
+            super::huggingface::HuggingFaceSource::with_endpoint(
+                std::path::PathBuf::from("huggingface-cli"),
+                hf_endpoint,
+            ),
+        ));
 
         // HF mirror at hf-mirror.com — same protocol as HF, just a
         // CDN-fronted endpoint. Falls back to the user-supplied
@@ -182,19 +184,23 @@ impl SourceRegistry {
             .get("hf-mirror")
             .cloned()
             .or_else(|| Some("https://hf-mirror.com".to_string()));
-        r.register(Arc::new(super::huggingface::HuggingFaceSource::with_identity(
-            std::path::PathBuf::from("huggingface-cli"),
-            mirror_endpoint,
-            "hf-mirror",
-            "HF Mirror",
-        )));
+        r.register(Arc::new(
+            super::huggingface::HuggingFaceSource::with_identity(
+                std::path::PathBuf::from("huggingface-cli"),
+                mirror_endpoint,
+                "hf-mirror",
+                "HF Mirror",
+            ),
+        ));
 
         // ModelScope — Chinese alternative.
         let ms_endpoint = endpoints.get("modelscope").cloned();
-        r.register(Arc::new(super::modelscope::ModelScopeSource::with_endpoint(
-            std::path::PathBuf::from("modelscope-cli"),
-            ms_endpoint,
-        )));
+        r.register(Arc::new(
+            super::modelscope::ModelScopeSource::with_endpoint(
+                std::path::PathBuf::from("modelscope-cli"),
+                ms_endpoint,
+            ),
+        ));
         r
     }
 
@@ -225,7 +231,10 @@ impl SourceRegistry {
         out
     }
 
-    pub fn parse_reference(&self, ref_str: &str) -> Result<(Arc<dyn Source>, ParsedReference), String> {
+    pub fn parse_reference(
+        &self,
+        ref_str: &str,
+    ) -> Result<(Arc<dyn Source>, ParsedReference), String> {
         let (source_id, rest) = if let Some((src, rest)) = ref_str.split_once(':') {
             (src, rest)
         } else {
@@ -276,10 +285,17 @@ mod tests {
 
     #[async_trait]
     impl Source for DummySource {
-        fn id(&self) -> &str { &self.id }
-        fn name(&self) -> &str { &self.id }
+        fn id(&self) -> &str {
+            &self.id
+        }
+        fn name(&self) -> &str {
+            &self.id
+        }
         fn parse_reference(&self, r: &str) -> Result<ParsedReference, String> {
-            Ok(ParsedReference { model_id: r.to_string(), revision: None })
+            Ok(ParsedReference {
+                model_id: r.to_string(),
+                revision: None,
+            })
         }
         async fn download(
             &self,
@@ -348,8 +364,8 @@ mod tests {
 
     #[test]
     fn test_resolve_for_returns_engine_override() {
-        use crate::models::catalog::CatalogConfig;
         use crate::models::EngineType;
+        use crate::models::catalog::CatalogConfig;
         use std::collections::HashMap;
 
         let mut r = SourceRegistry::new();
@@ -368,8 +384,8 @@ mod tests {
 
     #[test]
     fn test_resolve_for_returns_err_for_missing_source() {
-        use crate::models::catalog::CatalogConfig;
         use crate::models::EngineType;
+        use crate::models::catalog::CatalogConfig;
         use std::collections::HashMap;
 
         let r = SourceRegistry::new();
@@ -389,20 +405,32 @@ mod tests {
     fn test_with_endpoints_passes_hf_endpoint_to_registered_source() {
         use std::collections::HashMap;
         let mut endpoints = HashMap::new();
-        endpoints.insert("huggingface".to_string(), "https://hf-mirror.com".to_string());
+        endpoints.insert(
+            "huggingface".to_string(),
+            "https://hf-mirror.com".to_string(),
+        );
         let r = SourceRegistry::with_endpoints(&endpoints);
         let endpoints_listed = r.list_endpoints();
         // Three sources: huggingface, hf-mirror (always has a default
         // URL), and modelscope.
         assert_eq!(endpoints_listed.len(), 3);
         // huggingface should carry the custom endpoint.
-        let hf = endpoints_listed.iter().find(|(id, _)| id == "huggingface").unwrap();
+        let hf = endpoints_listed
+            .iter()
+            .find(|(id, _)| id == "huggingface")
+            .unwrap();
         assert_eq!(hf.1.as_deref(), Some("https://hf-mirror.com"));
         // hf-mirror always has a default URL.
-        let mirror = endpoints_listed.iter().find(|(id, _)| id == "hf-mirror").unwrap();
+        let mirror = endpoints_listed
+            .iter()
+            .find(|(id, _)| id == "hf-mirror")
+            .unwrap();
         assert_eq!(mirror.1.as_deref(), Some("https://hf-mirror.com"));
         // modelscope has no custom endpoint → None.
-        let ms = endpoints_listed.iter().find(|(id, _)| id == "modelscope").unwrap();
+        let ms = endpoints_listed
+            .iter()
+            .find(|(id, _)| id == "modelscope")
+            .unwrap();
         assert_eq!(ms.1, None);
     }
 
@@ -423,7 +451,10 @@ mod tests {
         r.register(dummy("aaa"));
         r.register(dummy("mmm"));
         let ids: Vec<String> = r.list_endpoints().into_iter().map(|(id, _)| id).collect();
-        assert_eq!(ids, vec!["aaa".to_string(), "mmm".to_string(), "zzz".to_string()]);
+        assert_eq!(
+            ids,
+            vec!["aaa".to_string(), "mmm".to_string(), "zzz".to_string()]
+        );
     }
 
     /// ⚠️⚠️ **同一个仓里的多套权重格式 ⇒ ⇒ 只留引擎要的那套**（2026-11-26）

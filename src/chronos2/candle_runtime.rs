@@ -24,7 +24,7 @@ use candle_nn::VarBuilder;
 use thiserror::Error;
 
 use super::mask;
-use super::output::{OutputHeadConfig, Chronos2OutputHead, take_horizon};
+use super::output::{Chronos2OutputHead, OutputHeadConfig, take_horizon};
 use super::tokenizer::{QuantileTokenizer, QuantileTokenizerConfig};
 use super::vendor::T5BlockConfig;
 use super::vendor::T5EncoderDecoder;
@@ -177,16 +177,22 @@ impl CandleChronos2Runtime {
                 max_seq_len: config.max_seq_len,
                 learned: true,
             },
-            token: vb.pp("token_emb").get_with_hints(
-                (config.vocab_size, config.d_model),
-                "weight",
-                candle_nn::init::ZERO,
-            ).map_err(CandleChronos2Error::Candle)?,
-            position: vb.pp("pos_emb").get_with_hints(
-                (config.max_seq_len, config.d_model),
-                "weight",
-                candle_nn::init::ZERO,
-            ).map_err(CandleChronos2Error::Candle)?,
+            token: vb
+                .pp("token_emb")
+                .get_with_hints(
+                    (config.vocab_size, config.d_model),
+                    "weight",
+                    candle_nn::init::ZERO,
+                )
+                .map_err(CandleChronos2Error::Candle)?,
+            position: vb
+                .pp("pos_emb")
+                .get_with_hints(
+                    (config.max_seq_len, config.d_model),
+                    "weight",
+                    candle_nn::init::ZERO,
+                )
+                .map_err(CandleChronos2Error::Candle)?,
         };
 
         let arch = T5EncoderDecoder {
@@ -292,37 +298,46 @@ impl CandleChronos2Runtime {
         let enc_flat: Vec<u32> = all_encoder_ids.into_iter().flatten().collect();
         let dec_flat: Vec<u32> = all_decoder_ids.into_iter().flatten().collect();
 
-        let encoder_tensor = Tensor::from_vec(
-            enc_flat,
-            (batch_size, max_enc_len),
-            &self.device,
-        ).map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
-
-        let decoder_tensor = Tensor::from_vec(
-            dec_flat,
-            (batch_size, max_dec_len),
-            &self.device,
-        ).map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
-
-        let enc_out = self.architecture.encoder.forward(&encoder_tensor)
+        let encoder_tensor = Tensor::from_vec(enc_flat, (batch_size, max_enc_len), &self.device)
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
-        let dec_out = self.architecture.decoder.forward(&decoder_tensor, &enc_out.hidden_states)
+
+        let decoder_tensor = Tensor::from_vec(dec_flat, (batch_size, max_dec_len), &self.device)
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
-        let cdf = self.head.forward(&dec_out.hidden_states)
+
+        let enc_out = self
+            .architecture
+            .encoder
+            .forward(&encoder_tensor)
+            .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
+        let dec_out = self
+            .architecture
+            .decoder
+            .forward(&decoder_tensor, &enc_out.hidden_states)
+            .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
+        let cdf = self
+            .head
+            .forward(&dec_out.hidden_states)
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
         let horizon_cdf = take_horizon(&cdf, horizon as u32)
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
 
         let forecast_tensor = match method {
-            ForecastMethod::Mean => self.head.extract_mean(&horizon_cdf)
+            ForecastMethod::Mean => self
+                .head
+                .extract_mean(&horizon_cdf)
                 .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?,
-            ForecastMethod::Median => self.head.extract_median(&horizon_cdf)
+            ForecastMethod::Median => self
+                .head
+                .extract_median(&horizon_cdf)
                 .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?,
-            ForecastMethod::Quantile(_) => self.head.extract_median(&horizon_cdf)
+            ForecastMethod::Quantile(_) => self
+                .head
+                .extract_median(&horizon_cdf)
                 .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?,
         };
 
-        let flat: Vec<f32> = forecast_tensor.flatten_all()
+        let flat: Vec<f32> = forecast_tensor
+            .flatten_all()
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?
             .to_vec1()
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
@@ -355,40 +370,51 @@ impl Chronos2Runtime for CandleChronos2Runtime {
         let encoder_ids = self.build_encoder_ids(&request.series);
         let decoder_ids = self.build_decoder_ids(&request.series, horizon);
 
-        let encoder_tensor = Tensor::from_vec(
-            encoder_ids.clone(),
-            (1, encoder_ids.len()),
-            &self.device,
-        ).map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
+        let encoder_tensor =
+            Tensor::from_vec(encoder_ids.clone(), (1, encoder_ids.len()), &self.device)
+                .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
 
-        let decoder_tensor = Tensor::from_vec(
-            decoder_ids.clone(),
-            (1, decoder_ids.len()),
-            &self.device,
-        ).map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
+        let decoder_tensor =
+            Tensor::from_vec(decoder_ids.clone(), (1, decoder_ids.len()), &self.device)
+                .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
 
         let method = request.method;
         let model_id = self.model_id.clone();
 
-        let enc_out = self.architecture.encoder.forward(&encoder_tensor)
+        let enc_out = self
+            .architecture
+            .encoder
+            .forward(&encoder_tensor)
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
-        let dec_out = self.architecture.decoder.forward(&decoder_tensor, &enc_out.hidden_states)
+        let dec_out = self
+            .architecture
+            .decoder
+            .forward(&decoder_tensor, &enc_out.hidden_states)
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
-        let cdf = self.head.forward(&dec_out.hidden_states)
+        let cdf = self
+            .head
+            .forward(&dec_out.hidden_states)
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
         let horizon_cdf = take_horizon(&cdf, horizon as u32)
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
 
         let forecast = match method {
-            ForecastMethod::Mean => self.head.extract_mean(&horizon_cdf)
+            ForecastMethod::Mean => self
+                .head
+                .extract_mean(&horizon_cdf)
                 .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?,
-            ForecastMethod::Median => self.head.extract_median(&horizon_cdf)
+            ForecastMethod::Median => self
+                .head
+                .extract_median(&horizon_cdf)
                 .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?,
-            ForecastMethod::Quantile(_) => self.head.extract_median(&horizon_cdf)
+            ForecastMethod::Quantile(_) => self
+                .head
+                .extract_median(&horizon_cdf)
                 .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?,
         };
 
-        let v: Vec<f32> = forecast.flatten_all()
+        let v: Vec<f32> = forecast
+            .flatten_all()
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?
             .to_vec1()
             .map_err(|e| super::Chronos2Error::Runtime(e.to_string()))?;
@@ -410,24 +436,22 @@ fn parse_config(raw: &serde_json::Value) -> Result<Chronos2Config, CandleChronos
     // flattened layout the port's synthetic fixtures write. Accept both
     // (first match wins): max_seq_len ← n_positions, n_enc ← num_layers,
     // n_dec ← num_decoder_layers, layer_norm_eps ← layer_norm_epsilon.
-    let require_usize_alias =
-        |keys: &[&'static str]| -> Result<usize, CandleChronos2Error> {
-            for key in keys {
-                if let Some(v) = raw.get(*key).and_then(|v| v.as_u64()) {
-                    return Ok(v as usize);
-                }
+    let require_usize_alias = |keys: &[&'static str]| -> Result<usize, CandleChronos2Error> {
+        for key in keys {
+            if let Some(v) = raw.get(*key).and_then(|v| v.as_u64()) {
+                return Ok(v as usize);
             }
-            Err(CandleChronos2Error::ConfigField(keys[0]))
-        };
-    let require_f64_alias =
-        |keys: &[&'static str]| -> Result<f64, CandleChronos2Error> {
-            for key in keys {
-                if let Some(v) = raw.get(*key).and_then(|v| v.as_f64()) {
-                    return Ok(v);
-                }
+        }
+        Err(CandleChronos2Error::ConfigField(keys[0]))
+    };
+    let require_f64_alias = |keys: &[&'static str]| -> Result<f64, CandleChronos2Error> {
+        for key in keys {
+            if let Some(v) = raw.get(*key).and_then(|v| v.as_f64()) {
+                return Ok(v);
             }
-            Err(CandleChronos2Error::ConfigField(keys[0]))
-        };
+        }
+        Err(CandleChronos2Error::ConfigField(keys[0]))
+    };
 
     Ok(Chronos2Config {
         d_model: require_usize_alias(&["d_model"])?,
@@ -437,7 +461,8 @@ fn parse_config(raw: &serde_json::Value) -> Result<Chronos2Config, CandleChronos
         max_seq_len: require_usize_alias(&["max_seq_len", "n_positions"])?,
         n_enc: require_usize_alias(&["n_enc", "num_layers"])?,
         n_dec: require_usize_alias(&["n_dec", "num_decoder_layers"])?,
-        layer_norm_eps: require_f64_alias(&["layer_norm_eps", "layer_norm_epsilon"]).unwrap_or(1e-6),
+        layer_norm_eps: require_f64_alias(&["layer_norm_eps", "layer_norm_epsilon"])
+            .unwrap_or(1e-6),
         num_quantiles: raw
             .get("num_quantiles")
             .and_then(|v| v.as_u64())
@@ -506,29 +531,61 @@ mod tests {
             insert(&format!("{p}.ffn_norm.weight"), &[cfg.d_model], 1.0);
             insert(&format!("{p}.ffn_up.weight"), &[cfg.d_ff, cfg.d_model], 0.0);
             insert(&format!("{p}.ffn_up.bias"), &[cfg.d_ff], 0.0);
-            insert(&format!("{p}.ffn_down.weight"), &[cfg.d_model, cfg.d_ff], 0.0);
+            insert(
+                &format!("{p}.ffn_down.weight"),
+                &[cfg.d_model, cfg.d_ff],
+                0.0,
+            );
             insert(&format!("{p}.ffn_down.bias"), &[cfg.d_model], 0.0);
         }
 
         for dec in 0..cfg.n_dec {
             let p = format!("decoder.block_{dec}");
-            insert(&format!("{p}.self_q.weight"), &[cfg.d_model, cfg.d_model], 0.0);
+            insert(
+                &format!("{p}.self_q.weight"),
+                &[cfg.d_model, cfg.d_model],
+                0.0,
+            );
             insert(&format!("{p}.self_q.bias"), &[cfg.d_model], 0.0);
-            insert(&format!("{p}.self_k.weight"), &[cfg.d_model, cfg.d_model], 0.0);
+            insert(
+                &format!("{p}.self_k.weight"),
+                &[cfg.d_model, cfg.d_model],
+                0.0,
+            );
             insert(&format!("{p}.self_k.bias"), &[cfg.d_model], 0.0);
-            insert(&format!("{p}.self_v.weight"), &[cfg.d_model, cfg.d_model], 0.0);
+            insert(
+                &format!("{p}.self_v.weight"),
+                &[cfg.d_model, cfg.d_model],
+                0.0,
+            );
             insert(&format!("{p}.self_v.bias"), &[cfg.d_model], 0.0);
-            insert(&format!("{p}.self_o.weight"), &[cfg.d_model, cfg.d_model], 0.0);
+            insert(
+                &format!("{p}.self_o.weight"),
+                &[cfg.d_model, cfg.d_model],
+                0.0,
+            );
             insert(&format!("{p}.self_o.bias"), &[cfg.d_model], 0.0);
             insert(&format!("{p}.self_attn_norm.weight"), &[cfg.d_model], 1.0);
             insert(&format!("{p}.ffn_norm.weight"), &[cfg.d_model], 1.0);
             insert(&format!("{p}.ffn_up.weight"), &[cfg.d_ff, cfg.d_model], 0.0);
             insert(&format!("{p}.ffn_up.bias"), &[cfg.d_ff], 0.0);
-            insert(&format!("{p}.ffn_down.weight"), &[cfg.d_model, cfg.d_ff], 0.0);
+            insert(
+                &format!("{p}.ffn_down.weight"),
+                &[cfg.d_model, cfg.d_ff],
+                0.0,
+            );
             insert(&format!("{p}.ffn_down.bias"), &[cfg.d_model], 0.0);
-            insert(&format!("{p}.k_enc.weight"), &[cfg.d_model, cfg.d_model], 0.0);
+            insert(
+                &format!("{p}.k_enc.weight"),
+                &[cfg.d_model, cfg.d_model],
+                0.0,
+            );
             insert(&format!("{p}.k_enc.bias"), &[cfg.d_model], 0.0);
-            insert(&format!("{p}.v_enc.weight"), &[cfg.d_model, cfg.d_model], 0.0);
+            insert(
+                &format!("{p}.v_enc.weight"),
+                &[cfg.d_model, cfg.d_model],
+                0.0,
+            );
             insert(&format!("{p}.v_enc.bias"), &[cfg.d_model], 0.0);
             insert(&format!("{p}.cross_attn_norm.weight"), &[cfg.d_model], 1.0);
         }
@@ -548,7 +605,10 @@ mod tests {
                         data.len() * std::mem::size_of::<f32>(),
                     )
                 };
-                (name.as_str(), TensorView::new(SD::F32, shape.clone(), bytes).unwrap())
+                (
+                    name.as_str(),
+                    TensorView::new(SD::F32, shape.clone(), bytes).unwrap(),
+                )
             })
             .collect();
         let serialized = safetensors::serialize(views, &None).unwrap();
@@ -810,7 +870,10 @@ mod tests {
             vec![4.0, 5.0, 6.0],
             vec![7.0, 8.0, 9.0],
         ];
-        let results = rt.forecast_batch(&series_list, 2, ForecastMethod::Mean).await.expect("batch");
+        let results = rt
+            .forecast_batch(&series_list, 2, ForecastMethod::Mean)
+            .await
+            .expect("batch");
         assert_eq!(results.len(), 3);
         for forecast in &results {
             assert_eq!(forecast.len(), 2);
@@ -829,7 +892,10 @@ mod tests {
         .expect("load");
 
         let series_list: Vec<Vec<f64>> = vec![];
-        let results = rt.forecast_batch(&series_list, 2, ForecastMethod::Mean).await.expect("batch");
+        let results = rt
+            .forecast_batch(&series_list, 2, ForecastMethod::Mean)
+            .await
+            .expect("batch");
         assert_eq!(results.len(), 0);
     }
 
@@ -844,11 +910,11 @@ mod tests {
         .unwrap()
         .expect("load");
 
-        let series_list = vec![
-            vec![1.0],
-            vec![1.0, 2.0, 3.0, 4.0, 5.0],
-        ];
-        let results = rt.forecast_batch(&series_list, 3, ForecastMethod::Median).await.expect("batch");
+        let series_list = vec![vec![1.0], vec![1.0, 2.0, 3.0, 4.0, 5.0]];
+        let results = rt
+            .forecast_batch(&series_list, 3, ForecastMethod::Median)
+            .await
+            .expect("batch");
         assert_eq!(results.len(), 2);
         for forecast in &results {
             assert_eq!(forecast.len(), 3);

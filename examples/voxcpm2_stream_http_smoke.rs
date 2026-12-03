@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 
-use neuron_lib::{run_embedded, NeuronConfig, NeuronEmbedConfig};
+use neuron_lib::{NeuronConfig, NeuronEmbedConfig, run_embedded};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `run_embedded` builds its own current-thread runtime — calling it from
@@ -56,15 +56,19 @@ async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
     let port = handle.addr.port();
     eprintln!("[smoke:voxcpm2-stream] server bound on 127.0.0.1:{port}");
 
-    let input = std::env::var("NEURON_SMOKE_INPUT")
-        .unwrap_or_else(|_| "今天天气真不错。".to_string());
+    let input =
+        std::env::var("NEURON_SMOKE_INPUT").unwrap_or_else(|_| "今天天气真不错。".to_string());
 
     // ---- 1. the streaming endpoint ---------------------------------------
     let (ttfb, first_audio, total, chunks, bytes, header) = streaming_request(port, &input).await?;
     eprintln!(
         "[smoke:voxcpm2-stream] /v1/audio/speech/stream: ttfb(header)={:?} first_audio={:?} \
          total={:?} chunks={} bytes={}",
-        ttfb, first_audio, total, chunks, bytes.len()
+        ttfb,
+        first_audio,
+        total,
+        chunks,
+        bytes.len()
     );
     eprintln!("[smoke:voxcpm2-stream] response head: {header:?}");
 
@@ -103,7 +107,9 @@ async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
     let (legacy_ttfb, legacy_total, legacy_bytes) = legacy_request(port, &input).await?;
     eprintln!(
         "[smoke:voxcpm2-stream] /v1/audio/speech:  ttfb={:?} total={:?} bytes={}",
-        legacy_ttfb, legacy_total, legacy_bytes.len()
+        legacy_ttfb,
+        legacy_total,
+        legacy_bytes.len()
     );
 
     let legacy_path = out_dir.join(format!("{tag}-legacy.wav"));
@@ -133,10 +139,7 @@ async fn async_main() -> Result<(), Box<dyn std::error::Error>> {
 async fn streaming_request(
     port: u16,
     input: &str,
-) -> Result<
-    (Duration, Duration, Duration, usize, Vec<u8>, String),
-    Box<dyn std::error::Error>,
-> {
+) -> Result<(Duration, Duration, Duration, usize, Vec<u8>, String), Box<dyn std::error::Error>> {
     let client = reqwest::Client::new();
     let body = serde_json::json!({
         "model": "voxcpm2",

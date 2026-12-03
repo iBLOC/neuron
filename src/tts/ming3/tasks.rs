@@ -55,8 +55,19 @@ pub const DIALECT_VALUES: [&str; 2] = ["chuanyu dialect", "cantonese"];
 /// the upstream cookbooks.
 pub const EN_IP_VOICES: [&str; 3] = ["US_Emma", "UK_George", "UK_Charlotte"];
 
-const ZH_FIELDS: [&str; 8] = ["序号", "说话人", "方言", "风格", "语速", "基频", "音量", "情感"];
-const EN_FIELDS: [&str; 8] = ["id", "speaker", "dialect", "style", "speed", "pitch", "volume", "emotion"];
+const ZH_FIELDS: [&str; 8] = [
+    "序号",
+    "说话人",
+    "方言",
+    "风格",
+    "语速",
+    "基频",
+    "音量",
+    "情感",
+];
+const EN_FIELDS: [&str; 8] = [
+    "id", "speaker", "dialect", "style", "speed", "pitch", "volume", "emotion",
+];
 const BGM_FIELDS: [&str; 6] = ["Genre", "Mood", "Instrument", "Theme", "ENV", "SNR"];
 
 /// Task aliases: request name → runtime task.
@@ -110,7 +121,10 @@ pub fn preserve_multilingual_text(language_id: Option<&str>) -> bool {
         None => false,
         Some(language) => {
             let lowered = language.trim().to_ascii_lowercase().replace('_', "-");
-            !matches!(lowered.as_str(), "zh" | "zh-cn" | "chinese" | "en" | "english")
+            !matches!(
+                lowered.as_str(),
+                "zh" | "zh-cn" | "chinese" | "en" | "english"
+            )
         }
     }
 }
@@ -160,7 +174,11 @@ pub fn build_structured_instruction(
     let (fields, ip_key) = match schema.as_str() {
         "zh" | "chinese" => (ZH_FIELDS.as_slice(), "IP"),
         "en" | "english" => (EN_FIELDS.as_slice(), "ip"),
-        other => return Err(format!("Unsupported structured instruction schema: {other:?}")),
+        other => {
+            return Err(format!(
+                "Unsupported structured instruction schema: {other:?}"
+            ));
+        }
     };
 
     let values: [Option<String>; 8] = [
@@ -277,11 +295,12 @@ pub fn build_task_instruction(
         .filter(|name| !allowed.contains(name))
         .collect();
     if !unknown.is_empty() {
-        return Err(format!("{task} does not accept control fields: {unknown:?}"));
+        return Err(format!(
+            "{task} does not accept control fields: {unknown:?}"
+        ));
     }
 
-    let resolved_schema =
-        schema.unwrap_or(if task == "DIALECT" { "en" } else { "zh" });
+    let resolved_schema = schema.unwrap_or(if task == "DIALECT" { "en" } else { "zh" });
     build_structured_instruction(
         controls.dialect.as_deref(),
         controls.style.as_deref(),
@@ -377,10 +396,7 @@ pub fn build_task_generation_kwargs(
     if use_spk_emb && use_zero_spk_emb {
         return Err("use_spk_emb and use_zero_spk_emb cannot both be true".to_string());
     }
-    if use_spk_emb
-        && prompt_wav_path.is_none()
-        && spk_emb_path.is_none()
-    {
+    if use_spk_emb && prompt_wav_path.is_none() && spk_emb_path.is_none() {
         return Err("use_spk_emb requires a prompt wav or a speaker embedding".to_string());
     }
 
@@ -402,7 +418,11 @@ pub fn build_task_generation_kwargs(
         if controls.is_empty() {
             return Err(format!("{task} requires task controls"));
         }
-        let prompt_task = if task == "STYLE" { "VOICE_DESIGN" } else { task.as_str() };
+        let prompt_task = if task == "STYLE" {
+            "VOICE_DESIGN"
+        } else {
+            task.as_str()
+        };
         task_instruction = Some(build_task_instruction(
             prompt_task,
             controls,
@@ -437,7 +457,10 @@ pub fn build_tts_prompt(target_language: Option<&str>) -> String {
     match target_language.map(str::trim).filter(|v| !v.is_empty()) {
         None => DEFAULT_TTS_PROMPT.to_string(),
         Some(language) => {
-            format!("{DEFAULT_TTS_PROMPT}Target language: {}.\n", target_language_name(language))
+            format!(
+                "{DEFAULT_TTS_PROMPT}Target language: {}.\n",
+                target_language_name(language)
+            )
         }
     }
 }
@@ -477,17 +500,9 @@ mod tests {
         //   "音量": None, "情感": None, "BGM": {"Genre": None, "Mood": None,
         //   "Instrument": None, "Theme": None, "ENV": None, "SNR": None},
         //   "IP": None}]}, ensure_ascii=False)
-        let caption = build_structured_instruction(
-            None,
-            None,
-            Some("快速"),
-            None,
-            None,
-            None,
-            None,
-            "zh",
-        )
-        .expect("caption");
+        let caption =
+            build_structured_instruction(None, None, Some("快速"), None, None, None, None, "zh")
+                .expect("caption");
         let expected = "{\"audio_sequence\": [{\"序号\": 1, \"说话人\": \"speaker_1\", \
             \"方言\": null, \"风格\": null, \"语速\": \"快速\", \"基频\": null, \
             \"音量\": null, \"情感\": null, \"BGM\": {\"Genre\": null, \"Mood\": null, \
@@ -509,12 +524,27 @@ mod tests {
 
     #[test]
     fn dialect_caption_uses_the_en_schema_by_default() {
-        let instruction =
-            build_task_instruction("DIALECT", &Controls { dialect: Some("cantonese".into()), ..Default::default() }, None)
-                .expect("caption");
-        assert!(instruction.contains("\"id\": 1"), "en fields: {instruction}");
-        assert!(instruction.contains("\"dialect\": \"cantonese\""), "got: {instruction}");
-        assert!(instruction.contains("\"ip\": null"), "lower-case ip key: {instruction}");
+        let instruction = build_task_instruction(
+            "DIALECT",
+            &Controls {
+                dialect: Some("cantonese".into()),
+                ..Default::default()
+            },
+            None,
+        )
+        .expect("caption");
+        assert!(
+            instruction.contains("\"id\": 1"),
+            "en fields: {instruction}"
+        );
+        assert!(
+            instruction.contains("\"dialect\": \"cantonese\""),
+            "got: {instruction}"
+        );
+        assert!(
+            instruction.contains("\"ip\": null"),
+            "lower-case ip key: {instruction}"
+        );
         assert!(!instruction.contains("序号"), "no zh fields: {instruction}");
     }
 
@@ -522,7 +552,10 @@ mod tests {
     fn unrelated_controls_are_refused() {
         let err = build_task_instruction(
             "BASIC",
-            &Controls { emotion: Some("高兴".into()), ..Default::default() },
+            &Controls {
+                emotion: Some("高兴".into()),
+                ..Default::default()
+            },
             None,
         )
         .unwrap_err();
@@ -532,7 +565,20 @@ mod tests {
     #[test]
     fn task_aliases_resolve_like_the_reference() {
         let request = |task| {
-            build_task_generation_kwargs(task, " hello ", None, None, None, &Controls::default(), None, None, None, None, false, false)
+            build_task_generation_kwargs(
+                task,
+                " hello ",
+                None,
+                None,
+                None,
+                &Controls::default(),
+                None,
+                None,
+                None,
+                None,
+                false,
+                false,
+            )
         };
         assert_eq!(request("tts").expect("tts").taskname, "TTS");
         assert_eq!(request("SEED").expect("seed").taskname, "TTS");
@@ -545,25 +591,23 @@ mod tests {
         assert!(err.contains("non-empty instruction"), "freeform: {err}");
         let request_with = |task: &str, controls: Controls| {
             build_task_generation_kwargs(
-                task,
-                " hello ",
-                None,
-                None,
-                None,
-                &controls,
-                None,
-                None,
-                None,
-                None,
-                false,
-                true,
+                task, " hello ", None, None, None, &controls, None, None, None, None, false, true,
             )
         };
-        let ip = request_with("IP", Controls { ip: Some("UK_George".into()), ..Default::default() });
+        let ip = request_with(
+            "IP",
+            Controls {
+                ip: Some("UK_George".into()),
+                ..Default::default()
+            },
+        );
         assert_eq!(ip.expect("ip").taskname, "IP");
         let style = request_with(
             "STYLE",
-            Controls { style: Some("成熟沉稳的男声".into()), ..Default::default() },
+            Controls {
+                style: Some("成熟沉稳的男声".into()),
+                ..Default::default()
+            },
         );
         assert_eq!(style.expect("style").taskname, "STYLE");
         let err = request("PODCAST").unwrap_err();
@@ -572,7 +616,10 @@ mod tests {
         // alias to plain TTS (upstream checks before dispatching).
         for task in ["MULTILINGUAL", "MULTILINGUAL_TTS"] {
             let err = request(task).unwrap_err();
-            assert!(err.contains("MULTILINGUAL requires language_id"), "{task}: {err}");
+            assert!(
+                err.contains("MULTILINGUAL requires language_id"),
+                "{task}: {err}"
+            );
         }
     }
 
@@ -593,7 +640,10 @@ mod tests {
             false,
         )
         .unwrap_err();
-        assert!(err.contains("MULTILINGUAL requires language_id"), "got: {err}");
+        assert!(
+            err.contains("MULTILINGUAL requires language_id"),
+            "got: {err}"
+        );
     }
 
     #[test]
@@ -621,7 +671,10 @@ mod tests {
             None,
             None,
             Some("warm voice"),
-            &Controls { ip: Some("UK_George".into()), ..Default::default() },
+            &Controls {
+                ip: Some("UK_George".into()),
+                ..Default::default()
+            },
             None,
             None,
             None,
@@ -667,7 +720,10 @@ mod tests {
             false,
         )
         .unwrap_err();
-        assert!(err.contains("requires a prompt wav or a speaker embedding"), "got: {err}");
+        assert!(
+            err.contains("requires a prompt wav or a speaker embedding"),
+            "got: {err}"
+        );
     }
 
     #[test]
@@ -678,7 +734,10 @@ mod tests {
             Some("Japanese"),
             None,
             None,
-            &Controls { dialect: Some("cantonese".into()), ..Default::default() },
+            &Controls {
+                dialect: Some("cantonese".into()),
+                ..Default::default()
+            },
             None,
             None,
             None,
@@ -700,7 +759,10 @@ mod tests {
             None,
             None,
             None,
-            &Controls { ip: Some("UK_George".into()), ..Default::default() },
+            &Controls {
+                ip: Some("UK_George".into()),
+                ..Default::default()
+            },
             None,
             None,
             None,
@@ -713,7 +775,10 @@ mod tests {
         assert!(request.use_zero_spk_emb);
         let caption = request.instruction.expect("caption");
         assert!(caption.contains("\"IP\": \"UK_George\""), "got: {caption}");
-        assert!(caption.starts_with("{\"audio_sequence\": [{"), "got: {caption}");
+        assert!(
+            caption.starts_with("{\"audio_sequence\": [{"),
+            "got: {caption}"
+        );
     }
 
     #[test]

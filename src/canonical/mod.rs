@@ -5,9 +5,8 @@ pub mod types;
 pub mod usage;
 
 pub use content::{
-    AudioBlock, AudioSource, ContentBlock, DocumentBlock,
-    ImageBlock, ImageSource, MediaAttachment, ReasoningBlock, TextBlock,
-    ToolResultBlock, ToolUseBlock, VideoBlock, VideoSource,
+    AudioBlock, AudioSource, ContentBlock, DocumentBlock, ImageBlock, ImageSource, MediaAttachment,
+    ReasoningBlock, TextBlock, ToolResultBlock, ToolUseBlock, VideoBlock, VideoSource,
 };
 
 /// The default media marker llama.cpp's `mtmd` module uses
@@ -25,10 +24,10 @@ pub use sampling::{CacheControl, CacheType, SamplingParams};
 pub use tool::{ToolCall, ToolDefinition};
 pub use types::{
     CanonicalAsrRequest, CanonicalAsrResponse, CanonicalEmbeddingRequest,
-    CanonicalEmbeddingResponse, CanonicalLlmRequest, CanonicalLlmResponse,
-    CanonicalLlmStreamEvent, CanonicalRequest, CanonicalResponse,
-    CanonicalRerankRequest, CanonicalRerankResponse, CanonicalStreamEvent,
-    CanonicalTtsRequest, CanonicalTtsResponse, ContentDelta, MessageRole, SystemBlock,
+    CanonicalEmbeddingResponse, CanonicalLlmRequest, CanonicalLlmResponse, CanonicalLlmStreamEvent,
+    CanonicalRequest, CanonicalRerankRequest, CanonicalRerankResponse, CanonicalResponse,
+    CanonicalStreamEvent, CanonicalTtsRequest, CanonicalTtsResponse, ContentDelta, MessageRole,
+    SystemBlock,
 };
 pub use usage::{StopReason, UsageInfo};
 

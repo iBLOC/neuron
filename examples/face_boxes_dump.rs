@@ -8,16 +8,17 @@
 use std::path::PathBuf;
 
 fn main() {
-    let ck = PathBuf::from(std::env::var("FACE_CKPT_DIR").unwrap_or_else(|_| {
-        "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()
-    }));
-    let model_dir = std::env::var("FACE_MODEL_DIR").unwrap_or_else(|_| {
-        ck.join("builtin").display().to_string()
-    });
-    let paths =
-        neuron_lib::face::resolve_face_models(Some(&model_dir), None, None).expect("resolve models");
+    let ck = PathBuf::from(
+        std::env::var("FACE_CKPT_DIR")
+            .unwrap_or_else(|_| "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()),
+    );
+    let model_dir = std::env::var("FACE_MODEL_DIR")
+        .unwrap_or_else(|_| ck.join("builtin").display().to_string());
+    let paths = neuron_lib::face::resolve_face_models(Some(&model_dir), None, None)
+        .expect("resolve models");
 
-    let detector = neuron_lib::face::yunet::YunetDetector::open(&paths.detector).expect("open yunet");
+    let detector =
+        neuron_lib::face::yunet::YunetDetector::open(&paths.detector).expect("open yunet");
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let files: Vec<PathBuf> = if args.is_empty() {

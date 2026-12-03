@@ -20,15 +20,17 @@
 //! Set `NEURON_RERANK_MODEL_PATH` to override the default model location.
 //! Set `NEURON_PORT=0` (default) to bind to a random free port.
 
-use neuron_lib::{run_embedded, NeuronConfig, NeuronEmbedConfig};
+use neuron_lib::{NeuronConfig, NeuronEmbedConfig, run_embedded};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model_path = std::env::var("NEURON_RERANK_MODEL_PATH").unwrap_or_else(|_| {
-        "/tmp/neuron-smoke/models/rerank/bge-reranker-base".to_string()
-    });
+    let model_path = std::env::var("NEURON_RERANK_MODEL_PATH")
+        .unwrap_or_else(|_| "/tmp/neuron-smoke/models/rerank/bge-reranker-base".to_string());
     eprintln!("[smoke] loading rerank model from {model_path}");
-    if !std::path::Path::new(&model_path).join("model.safetensors").exists() {
+    if !std::path::Path::new(&model_path)
+        .join("model.safetensors")
+        .exists()
+    {
         eprintln!(
             "[smoke] FATAL: model.safetensors not found in {model_path}. \
              Download BAAI/bge-reranker-base first."
@@ -118,9 +120,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .json()
         .await?;
     let data = r["data"].as_array().expect("data array");
-    assert_eq!(data.len(), 1, "expected top_n=1 to return 1 result, got {}", data.len());
-    assert_eq!(data[0]["index"].as_u64().unwrap(), 0, "Paris should still win");
-    eprintln!("[smoke 2]   truncated to top 1: index = {}", data[0]["index"]);
+    assert_eq!(
+        data.len(),
+        1,
+        "expected top_n=1 to return 1 result, got {}",
+        data.len()
+    );
+    assert_eq!(
+        data[0]["index"].as_u64().unwrap(),
+        0,
+        "Paris should still win"
+    );
+    eprintln!(
+        "[smoke 2]   truncated to top 1: index = {}",
+        data[0]["index"]
+    );
 
     // ---- 3. return_documents=false ----
     eprintln!("\n[smoke 3] return_documents=false");

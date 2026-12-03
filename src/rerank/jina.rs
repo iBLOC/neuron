@@ -25,14 +25,13 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use candle::{DType, Device, Tensor};
-use candle_nn::VarBuilder;
 use candle_transformers::models::xlm_roberta::{
     Config as XLMRobertaConfig, XLMRobertaForSequenceClassification,
 };
 use serde::Deserialize;
 use tokenizers::Tokenizer;
 
-use crate::config::{ensure_dir, DeviceSelection};
+use crate::config::{DeviceSelection, ensure_dir};
 use crate::llm::{ChatResult, ModelInfo, NeuronError};
 
 use super::{RerankRequest, RerankResponse, RerankResult, RerankRuntime, RerankUsage};
@@ -178,11 +177,13 @@ impl JinaRerankRuntime {
             // Rename first; the Wqkv split is handled after.
             let renamed = if let Some(rest) = name.strip_prefix("roberta.encoder.layers.") {
                 // encoder.layers.N.<sub>
-                let (idx, sub) = rest.split_once('.').ok_or_else(|| {
-                    format!("malformed encoder key {name:?}")
-                })?;
+                let (idx, sub) = rest
+                    .split_once('.')
+                    .ok_or_else(|| format!("malformed encoder key {name:?}"))?;
                 let layer_key = format!("roberta.encoder.layer.{idx}");
-                let sub = sub.strip_prefix("mixer.").map(|s| s.to_string())
+                let sub = sub
+                    .strip_prefix("mixer.")
+                    .map(|s| s.to_string())
                     .unwrap_or(sub.to_string());
                 match sub.as_str() {
                     "Wqkv.weight" | "Wqkv.bias" => {
@@ -352,7 +353,9 @@ impl RerankRuntime for JinaRerankRuntime {
             let token_type_tensor = Tensor::new(token_type_ids.as_slice(), &device)
                 .map_err(|e| NeuronError::not_implemented(format!("token_type tensor: {}", e)))?
                 .unsqueeze(0)
-                .map_err(|e| NeuronError::not_implemented(format!("unsqueeze token_type: {}", e)))?;
+                .map_err(|e| {
+                    NeuronError::not_implemented(format!("unsqueeze token_type: {}", e))
+                })?;
 
             let output = model
                 .forward(&input_tensor, &mask_tensor, &token_type_tensor)
@@ -382,11 +385,7 @@ impl RerankRuntime for JinaRerankRuntime {
             results.push(RerankResult {
                 index: i,
                 relevance_score: score,
-                document: if return_docs {
-                    Some(doc.clone())
-                } else {
-                    None
-                },
+                document: if return_docs { Some(doc.clone()) } else { None },
             });
         }
 

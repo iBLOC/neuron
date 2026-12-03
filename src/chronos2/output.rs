@@ -21,7 +21,7 @@
 //!    nearest quantile columns.
 
 use candle::{DType, Module, Result, Tensor};
-use candle_nn::{linear, Linear, RmsNorm, VarBuilder};
+use candle_nn::{Linear, RmsNorm, VarBuilder, linear};
 
 use super::vendor::T5BlockConfig;
 
@@ -80,17 +80,9 @@ pub struct Chronos2OutputHead {
 impl Chronos2OutputHead {
     pub fn new(cfg: OutputHeadConfig, vb: VarBuilder) -> Result<Self> {
         Ok(Self {
-            final_norm: candle_nn::rms_norm(
-                cfg.d_model,
-                cfg.layer_norm_eps,
-                vb.pp("final_norm"),
-            )?,
+            final_norm: candle_nn::rms_norm(cfg.d_model, cfg.layer_norm_eps, vb.pp("final_norm"))?,
             proj: linear(cfg.d_model, cfg.num_quantiles, vb.pp("proj"))?,
-            bias: vb.get_with_hints(
-                (cfg.num_quantiles,),
-                "bias",
-                candle_nn::init::ZERO,
-            )?,
+            bias: vb.get_with_hints((cfg.num_quantiles,), "bias", candle_nn::init::ZERO)?,
             num_quantiles: cfg.num_quantiles,
         })
     }
@@ -125,9 +117,7 @@ impl Chronos2OutputHead {
         let device = cdf.device();
 
         // Create quantile fraction weights: [0, 1/N, 2/N, ..., (N-1)/N]
-        let weights: Vec<f32> = (0..num_q)
-            .map(|i| i as f32 / num_q as f32)
-            .collect();
+        let weights: Vec<f32> = (0..num_q).map(|i| i as f32 / num_q as f32).collect();
         let weights = Tensor::from_vec(weights, (1, 1, num_q), device)?;
 
         // Weighted sum along quantile dimension.
@@ -179,7 +169,9 @@ impl Chronos2OutputHead {
             let upper_val = cdf.get_on_dim(2, upper)?;
             let one_minus = Tensor::full(1.0 - frac as f32, lower_val.shape(), device)?;
             let frac_tensor = Tensor::full(frac as f32, upper_val.shape(), device)?;
-            lower_val.broadcast_mul(&one_minus)?.add(&upper_val.broadcast_mul(&frac_tensor)?)
+            lower_val
+                .broadcast_mul(&one_minus)?
+                .add(&upper_val.broadcast_mul(&frac_tensor)?)
         }
     }
 
@@ -254,7 +246,8 @@ impl Chronos2OutputHead {
         cdf: &Tensor,
         levels: &[f64],
     ) -> Result<Vec<(Tensor, Tensor)>> {
-        levels.iter()
+        levels
+            .iter()
             .map(|&level| self.extract_confidence_interval(cdf, level))
             .collect()
     }
@@ -285,7 +278,7 @@ pub fn take_horizon(projections: &Tensor, horizon: u32) -> Result<Tensor> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use candle::{Device, DType};
+    use candle::{DType, Device};
 
     fn make_head(num_quantiles: usize) -> Chronos2OutputHead {
         let cfg = OutputHeadConfig::new(8, num_quantiles);
@@ -447,7 +440,9 @@ mod tests {
         let head = make_head(64);
         let dev = Device::Cpu;
         let cdf = Tensor::zeros((2, 5, 64), DType::F32, &dev).unwrap();
-        let q = head.extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Nearest).unwrap();
+        let q = head
+            .extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Nearest)
+            .unwrap();
         assert_eq!(q.dims2().unwrap(), (2, 5));
     }
 
@@ -456,7 +451,9 @@ mod tests {
         let head = make_head(64);
         let dev = Device::Cpu;
         let cdf = Tensor::zeros((2, 5, 64), DType::F32, &dev).unwrap();
-        let q = head.extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Cubic).unwrap();
+        let q = head
+            .extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Cubic)
+            .unwrap();
         assert_eq!(q.dims2().unwrap(), (2, 5));
     }
 
@@ -471,7 +468,9 @@ mod tests {
         let cdf = Tensor::from_vec(data, (1, 1, 10), &dev).unwrap();
 
         // q=0.5 should use index 5 (nearest to 4.5).
-        let q = head.extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Nearest).unwrap();
+        let q = head
+            .extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Nearest)
+            .unwrap();
         let val: f32 = q.flatten_all().unwrap().to_vec1().unwrap()[0];
         assert!((val - 5.0).abs() < 1e-6, "nearest value {}", val);
     }
@@ -482,9 +481,15 @@ mod tests {
         let dev = Device::Cpu;
         let cdf = Tensor::randn(0.0f32, 1.0f32, (1, 3, 64), &dev).unwrap();
 
-        let linear = head.extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Linear).unwrap();
-        let nearest = head.extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Nearest).unwrap();
-        let cubic = head.extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Cubic).unwrap();
+        let linear = head
+            .extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Linear)
+            .unwrap();
+        let nearest = head
+            .extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Nearest)
+            .unwrap();
+        let cubic = head
+            .extract_quantile_with_method(&cdf, 0.5, InterpolationMethod::Cubic)
+            .unwrap();
 
         // All methods should produce valid shapes.
         assert_eq!(linear.dims2().unwrap(), (1, 3));

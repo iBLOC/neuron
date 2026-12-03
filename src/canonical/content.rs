@@ -35,7 +35,9 @@ pub enum ImageSource {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AudioBlock { pub source: AudioSource }
+pub struct AudioBlock {
+    pub source: AudioSource,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -45,7 +47,9 @@ pub enum AudioSource {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VideoBlock { pub source: VideoSource }
+pub struct VideoBlock {
+    pub source: VideoSource,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -145,7 +149,11 @@ impl MediaAttachment {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(data)
                 .map_err(|e| format!("base64 decode failed: {e}"))?;
-            Ok(Self { bytes, mime_type, detail: None })
+            Ok(Self {
+                bytes,
+                mime_type,
+                detail: None,
+            })
         } else {
             Err(format!(
                 "URL-based image fetch not supported in v1 (set \
@@ -162,15 +170,25 @@ mod tests {
 
     #[test]
     fn test_input_modality_per_variant() {
-        assert_eq!(ContentBlock::Text(TextBlock { text: "hi".into() }).input_modality(), Modality::TextInput);
         assert_eq!(
-            ContentBlock::Image(ImageBlock { source: ImageSource::Url("u".into()), detail: None })
-                .input_modality(),
+            ContentBlock::Text(TextBlock { text: "hi".into() }).input_modality(),
+            Modality::TextInput
+        );
+        assert_eq!(
+            ContentBlock::Image(ImageBlock {
+                source: ImageSource::Url("u".into()),
+                detail: None
+            })
+            .input_modality(),
             Modality::ImageInput
         );
         assert_eq!(
-            ContentBlock::ToolUse(ToolUseBlock { id: "x".into(), name: "f".into(), input: Value::Null })
-                .input_modality(),
+            ContentBlock::ToolUse(ToolUseBlock {
+                id: "x".into(),
+                name: "f".into(),
+                input: Value::Null
+            })
+            .input_modality(),
             Modality::ToolInput
         );
         assert_eq!(
@@ -178,7 +196,8 @@ mod tests {
                 tool_use_id: "x".into(),
                 content: vec![],
                 is_error: None,
-            }).input_modality(),
+            })
+            .input_modality(),
             Modality::ToolInput
         );
     }
@@ -211,7 +230,10 @@ mod tests {
     fn test_media_attachment_rejects_non_data_uri_in_v1() {
         let err = MediaAttachment::from_image_url("https://example.com/img.png")
             .expect_err("URL-based fetch should be rejected in v1");
-        assert!(err.contains("NEURON_MEDIA_FETCH_HOST_ALLOWLIST"), "got: {err}");
+        assert!(
+            err.contains("NEURON_MEDIA_FETCH_HOST_ALLOWLIST"),
+            "got: {err}"
+        );
     }
 
     #[test]

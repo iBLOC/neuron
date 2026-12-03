@@ -87,11 +87,12 @@ struct Knobs {
 #[cfg(feature = "llamacpp")]
 impl Knobs {
     fn from_env() -> Self {
-        let (def_warmup, def_repeats) = match std::env::var("NEURON_LLAMACPP_BENCH_PROFILE").as_deref() {
-            Ok("quick") => (0, 1),
-            Ok("full") => (2, 7),
-            _ => (1, 3),
-        };
+        let (def_warmup, def_repeats) =
+            match std::env::var("NEURON_LLAMACPP_BENCH_PROFILE").as_deref() {
+                Ok("quick") => (0, 1),
+                Ok("full") => (2, 7),
+                _ => (1, 3),
+            };
         Self {
             warmup: env_usize("NEURON_LLAMACPP_BENCH_WARMUP", def_warmup),
             repeats: env_usize("NEURON_LLAMACPP_BENCH_REPEATS", def_repeats),
@@ -101,12 +102,18 @@ impl Knobs {
 
 #[cfg(feature = "llamacpp")]
 fn env_usize(key: &str, default: usize) -> usize {
-    std::env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 #[cfg(feature = "llamacpp")]
 fn env_or(key: &str, default: &str) -> String {
-    std::env::var(key).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_string())
+    std::env::var(key)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -144,8 +151,7 @@ const DEFAULT_PROMPTS: &[BenchPrompt] = &[
         name: "explanation",
         messages: vec![ChatMessage {
             role: "user".into(),
-            content: "Explain in 3-4 sentences why a barometer can be used as an altimeter."
-                .into(),
+            content: "Explain in 3-4 sentences why a barometer can be used as an altimeter.".into(),
         }],
         min_tokens: 64,
     },
@@ -241,7 +247,10 @@ fn percentile_us(sorted: &[Duration], pct: f64) -> f64 {
     let mut s: Vec<Duration> = sorted.to_vec();
     s.sort();
     let idx = ((pct / 100.0) * (s.len().saturating_sub(1)) as f64).round() as usize;
-    s.get(idx).copied().map(|d| d.as_micros() as f64).unwrap_or(0.0)
+    s.get(idx)
+        .copied()
+        .map(|d| d.as_micros() as f64)
+        .unwrap_or(0.0)
 }
 
 // ---------------------------------------------------------------------------
@@ -281,7 +290,9 @@ async fn setup() -> Result<Setup, String> {
 
     // Push the configured n_ctx into the env so LlamaCppLlmRuntime::load
     // picks it up. The runtime already documents this knob on its own.
-    let n_ctx: u32 = env_or("NEURON_LLAMACPP_N_CTX", "2048").parse().unwrap_or(2048);
+    let n_ctx: u32 = env_or("NEURON_LLAMACPP_N_CTX", "2048")
+        .parse()
+        .unwrap_or(2048);
     // edition 2024: env::set_var is unsafe
     unsafe { std::env::set_var("NEURON_LLAMA_CPP_N_CTX", n_ctx.to_string()) };
 
@@ -436,7 +447,11 @@ async fn main() {
         "[llamacpp-speed] profile: warmup={} repeats={}; prompts: {}",
         knobs.warmup,
         knobs.repeats,
-        prompts.iter().map(|p| p.name).collect::<Vec<_>>().join(", "),
+        prompts
+            .iter()
+            .map(|p| p.name)
+            .collect::<Vec<_>>()
+            .join(", "),
     );
 
     let mut rows: Vec<(&'static str, Sample)> = Vec::new();
@@ -543,7 +558,10 @@ async fn main() {
         let _ = std::fs::create_dir_all(parent);
     }
     std::fs::write(&out_path, &report).expect("write report");
-    println!("\n[llamacpp-speed] report written to {}", out_path.display());
+    println!(
+        "\n[llamacpp-speed] report written to {}",
+        out_path.display()
+    );
 }
 
 #[cfg(feature = "llamacpp")]

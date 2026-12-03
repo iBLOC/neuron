@@ -16,7 +16,7 @@
 //! Skips with a clear message when the env var or the image argument is
 //! absent, so it is safe in CI without model weights.
 
-use neuron_lib::{run_embedded, EngineType, NeuronConfig, NeuronEmbedConfig};
+use neuron_lib::{EngineType, NeuronConfig, NeuronEmbedConfig, run_embedded};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -100,14 +100,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let text = payload["text"].as_str().unwrap_or_default();
     let regions = payload["regions"].as_array().map(|a| a.len()).unwrap_or(0);
     let ms = payload["inference_time_ms"].as_u64().unwrap_or(0);
-    eprintln!(
-        "[smoke:ocr] OK: {regions} regions in {ms} ms\n--- text ---\n{text}\n------------"
-    );
+    eprintln!("[smoke:ocr] OK: {regions} regions in {ms} ms\n--- text ---\n{text}\n------------");
     if let Some(layout) = payload["layout"].as_array() {
-        let kinds: Vec<&str> = layout
-            .iter()
-            .filter_map(|r| r["kind"].as_str())
-            .collect();
+        let kinds: Vec<&str> = layout.iter().filter_map(|r| r["kind"].as_str()).collect();
         eprintln!("[smoke:ocr] layout: {} regions {kinds:?}", layout.len());
     }
 

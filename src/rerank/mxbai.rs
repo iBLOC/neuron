@@ -33,7 +33,7 @@ use candle::{DType, Device, Tensor};
 use candle_transformers::models::qwen2::{Config as Qwen2Config, ModelForCausalLM};
 use tokenizers::Tokenizer;
 
-use crate::config::{ensure_dir, DeviceSelection};
+use crate::config::{DeviceSelection, ensure_dir};
 use crate::llm::{ChatResult, ModelInfo, NeuronError};
 
 use super::{RerankRequest, RerankResponse, RerankResult, RerankRuntime, RerankUsage};
@@ -137,21 +137,19 @@ impl MxbaiRerankRuntime {
     /// finally to the documented constants.
     fn resolve_verdict_tokens(dir: &std::path::Path, tokenizer: &Tokenizer) -> (u32, u32) {
         let logit_cfg = dir.join("1_LogitScore").join("config.json");
-        if let Ok(bytes) = std::fs::read_to_string(&logit_cfg) {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&bytes) {
+        if let Ok(bytes) = std::fs::read_to_string(&logit_cfg)
+            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&bytes) {
                 let yes = v.get("true_token_id").and_then(|x| x.as_u64());
                 let no = v.get("false_token_id").and_then(|x| x.as_u64());
                 if let (Some(yes), Some(no)) = (yes, no) {
                     return (yes as u32, no as u32);
                 }
             }
-        }
-        let from_tok = |s: &str, fallback: u32| {
-            tokenizer
-                .token_to_id(s)
-                .unwrap_or(fallback)
-        };
-        (from_tok("1", FALLBACK_TOKEN_YES), from_tok("0", FALLBACK_TOKEN_NO))
+        let from_tok = |s: &str, fallback: u32| tokenizer.token_to_id(s).unwrap_or(fallback);
+        (
+            from_tok("1", FALLBACK_TOKEN_YES),
+            from_tok("0", FALLBACK_TOKEN_NO),
+        )
     }
 
     /// Score one (query, doc) pair. Pure sync — called inside the
@@ -233,9 +231,8 @@ impl RerankRuntime for MxbaiRerankRuntime {
         let config_path = dir.join("config.json");
         let config_data = std::fs::read_to_string(&config_path)
             .map_err(|e| NeuronError::not_implemented(format!("read config.json: {e}")))?;
-        let mut config: Qwen2Config = serde_json::from_str(&config_data)
+        let config: Qwen2Config = serde_json::from_str(&config_data)
             .map_err(|e| NeuronError::not_implemented(format!("parse config.json: {e}")))?;
-
 
         let tokenizer_path = dir.join("tokenizer.json");
         let tokenizer = Tokenizer::from_file(&tokenizer_path)
@@ -295,16 +292,14 @@ impl RerankRuntime for MxbaiRerankRuntime {
         for (i, doc) in req.documents.iter().enumerate() {
             // Clear KV cache between docs to prevent cross-doc attention bleed.
             model.clear_kv_cache();
-            let score = Self::score_pair(model, tokenizer, *token_yes, *token_no, device, &req.query, doc)
-                .map_err(NeuronError::not_implemented)?;
+            let score = Self::score_pair(
+                model, tokenizer, *token_yes, *token_no, device, &req.query, doc,
+            )
+            .map_err(NeuronError::not_implemented)?;
             results.push(RerankResult {
                 index: i,
                 relevance_score: score,
-                document: if return_docs {
-                    Some(doc.clone())
-                } else {
-                    None
-                },
+                document: if return_docs { Some(doc.clone()) } else { None },
             });
         }
         drop(guard);

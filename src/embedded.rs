@@ -5,7 +5,7 @@ use tokio::sync::watch;
 use tracing::{error, info};
 
 use crate::config::NeuronConfig;
-use crate::server::{create_router, ServerState};
+use crate::server::{ServerState, create_router};
 
 #[derive(Debug, Clone)]
 pub struct NeuronEmbedConfig {

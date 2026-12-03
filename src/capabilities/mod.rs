@@ -18,7 +18,7 @@ pub use audio_input::AudioInputState;
 /// **四种载荷**（文本／图片／音频／视频）的规范名与**协议层**口径
 /// （**单一真相源** ⇒ ⇒ 别处不许各写各的载荷清单）。
 pub mod payloads;
-pub use payloads::{PayloadSupport, PAYLOADS};
+pub use payloads::{PAYLOADS, PayloadSupport};
 
 pub mod api_style;
 pub use api_style::ApiStyle;

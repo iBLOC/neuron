@@ -35,7 +35,7 @@ use crate::llm::{ChatResult, ModelInfo, NeuronError};
 use crate::vision::{BBox, VisionImageSource};
 
 use super::ctc::Vocab;
-use super::db_postprocess::{extract_boxes, DbParams, DetBox};
+use super::db_postprocess::{DbParams, DetBox, extract_boxes};
 use super::lang_route::{self, RecPack};
 use super::preprocess::{
     decode_rgb, det_resize_dims, det_to_chw, rec_bucket_w, rec_needed_w, rec_to_chw,
@@ -75,8 +75,7 @@ fn build_session_for(
         )),
         #[cfg(feature = "ort")]
         OcrExecutor::Ort => Ok(Arc::new(super::ort_session::OrtGraphSession::open(
-            path,
-            pool_size,
+            path, pool_size,
         )?)),
         #[cfg(not(feature = "ort"))]
         OcrExecutor::Ort => Err(NeuronError::invalid_input(
@@ -90,8 +89,7 @@ fn build_session_for(
 /// [`TractPlanCache`] (per-shape compiled plans) and
 /// [`super::ort_session::OrtGraphSession`] (native dynamic shapes).
 pub trait OcrSession: Send + Sync {
-    fn run(&self, chw: Vec<f32>, h: u32, w: u32)
-        -> Result<(Vec<f32>, Vec<usize>), NeuronError>;
+    fn run(&self, chw: Vec<f32>, h: u32, w: u32) -> Result<(Vec<f32>, Vec<usize>), NeuronError>;
     fn name(&self) -> &'static str;
 }
 
@@ -213,7 +211,13 @@ fn discover_rec_packs(dir: &Path) -> HashMap<String, RecPackAssets> {
         );
         match (rec_path, dict_path) {
             (Some(rec_path), Some(dict_path)) => {
-                packs.insert(pack.to_string(), RecPackAssets { rec_path, dict_path });
+                packs.insert(
+                    pack.to_string(),
+                    RecPackAssets {
+                        rec_path,
+                        dict_path,
+                    },
+                );
             }
             _ => eprintln!(
                 "[neuron] ocr: language pack dir {} lacks a rec graph or dict; ignored",
@@ -283,12 +287,7 @@ impl TractPlanCache {
 
 #[cfg(feature = "tract")]
 impl OcrSession for TractPlanCache {
-    fn run(
-        &self,
-        chw: Vec<f32>,
-        h: u32,
-        w: u32,
-    ) -> Result<(Vec<f32>, Vec<usize>), NeuronError> {
+    fn run(&self, chw: Vec<f32>, h: u32, w: u32) -> Result<(Vec<f32>, Vec<usize>), NeuronError> {
         let plan = self.plan_for(h, w)?;
         let arr = ndarray::ArrayD::<f32>::from_shape_vec(
             ndarray::IxDyn(&[1usize, 3, h as usize, w as usize]),
@@ -311,7 +310,10 @@ impl OcrSession for TractPlanCache {
 }
 
 impl PaddleOcrRuntime {
-    pub async fn load(model_id: &str, _device: &DeviceSelection) -> ChatResult<Box<dyn OcrRuntime>> {
+    pub async fn load(
+        model_id: &str,
+        _device: &DeviceSelection,
+    ) -> ChatResult<Box<dyn OcrRuntime>> {
         let dir = resolve_model_dir(model_id).ok_or_else(|| {
             NeuronError::not_initialized(format!(
                 "OCR model '{model_id}' not found: set NEURON_OCR_MODEL_PATH to a directory \
@@ -321,7 +323,12 @@ impl PaddleOcrRuntime {
         })?;
         let det_path = find_file(
             &dir,
-            &["det.prepped.onnx", "det.onnx", "det_infer.onnx", "inference_det.onnx"],
+            &[
+                "det.prepped.onnx",
+                "det.onnx",
+                "det_infer.onnx",
+                "inference_det.onnx",
+            ],
         )
         .ok_or_else(|| {
             NeuronError::invalid_input(format!(
@@ -331,7 +338,12 @@ impl PaddleOcrRuntime {
         })?;
         let rec_path = find_file(
             &dir,
-            &["rec.prepped.onnx", "rec.onnx", "rec_infer.onnx", "inference_rec.onnx"],
+            &[
+                "rec.prepped.onnx",
+                "rec.onnx",
+                "rec_infer.onnx",
+                "inference_rec.onnx",
+            ],
         )
         .ok_or_else(|| {
             NeuronError::invalid_input(format!(
@@ -341,7 +353,12 @@ impl PaddleOcrRuntime {
         })?;
         let dict_path = find_file(
             &dir,
-            &["dict.txt", "ppocrv5_dict.txt", "ppocrv6_dict.txt", "keys.txt"],
+            &[
+                "dict.txt",
+                "ppocrv5_dict.txt",
+                "ppocrv6_dict.txt",
+                "keys.txt",
+            ],
         )
         .ok_or_else(|| {
             NeuronError::invalid_input(format!(
@@ -390,10 +407,7 @@ impl PaddleOcrRuntime {
         // Optional table structure model — needs layout to find the table
         // regions first.
         #[cfg(feature = "ort")]
-        let tables = match (
-            super::table::table_model_path(&dir),
-            cfg!(feature = "ort"),
-        ) {
+        let tables = match (super::table::table_model_path(&dir), cfg!(feature = "ort")) {
             (Some(path), true) => {
                 if crate::config::env_var("OCR_TABLES").as_deref() == Some("false") {
                     None
@@ -509,7 +523,7 @@ impl OcrRuntime for PaddleOcrRuntime {
             other => {
                 return Err(NeuronError::new(format!(
                     "unexpected detection output shape {other:?} (want [1,1,H,W])"
-                )))
+                )));
             }
         };
         let scale_x = map_w as f32 / src_w as f32;
@@ -530,7 +544,7 @@ impl OcrRuntime for PaddleOcrRuntime {
                 other => {
                     return Err(NeuronError::new(format!(
                         "unexpected recognition output shape {other:?} (want [1,T,vocab])"
-                    )))
+                    )));
                 }
             };
             if vocab != rec_vocab.tokens.len() {
@@ -673,9 +687,8 @@ async fn fetch_image(source: &VisionImageSource) -> Result<Vec<u8>, NeuronError>
             }
             let as_path = PathBuf::from(url);
             if as_path.is_file() {
-                return std::fs::read(&as_path).map_err(|e| {
-                    NeuronError::invalid_input(format!("cannot read {}: {e}", url))
-                });
+                return std::fs::read(&as_path)
+                    .map_err(|e| NeuronError::invalid_input(format!("cannot read {}: {e}", url)));
             }
             let resp = reqwest::get(url)
                 .await
@@ -719,12 +732,7 @@ pub fn crop_rgb(rgb: &[u8], w: u32, h: u32, b: &DetBox) -> (Vec<u8>, u32, u32) {
 pub fn sort_reading_order(regions: &mut [OcrTextRegion]) {
     let n = regions.len();
     let mut by_y: Vec<usize> = (0..n).collect();
-    by_y.sort_by(|&a, &b| {
-        regions[a]
-            .bbox
-            .y
-            .total_cmp(&regions[b].bbox.y)
-    });
+    by_y.sort_by(|&a, &b| regions[a].bbox.y.total_cmp(&regions[b].bbox.y));
 
     let mut rows: Vec<Vec<usize>> = Vec::new();
     let mut row_bottom = f32::NEG_INFINITY;
@@ -755,7 +763,11 @@ pub fn sort_reading_order(regions: &mut [OcrTextRegion]) {
 pub fn resolve_model_dir(model_id: &str) -> Option<PathBuf> {
     if let Ok(p) = std::env::var("NEURON_OCR_MODEL_PATH") {
         let path = PathBuf::from(&p);
-        return Some(if path.is_dir() { path } else { path.parent()?.to_path_buf() });
+        return Some(if path.is_dir() {
+            path
+        } else {
+            path.parent()?.to_path_buf()
+        });
     }
     let roots = std::env::var("NEURON_MODEL_DIRS")
         .or_else(|_| std::env::var("NEURON_MODEL_DIR"))
@@ -886,7 +898,13 @@ mod tests {
                 rgb[((4 + x) * 3 + c) as usize] = 20; // row 1
             }
         }
-        let b = DetBox { x0: -5.0, y0: 0.0, x1: 3.0, y1: 99.0, score: 1.0 };
+        let b = DetBox {
+            x0: -5.0,
+            y0: 0.0,
+            x1: 3.0,
+            y1: 99.0,
+            score: 1.0,
+        };
         let (crop, cw, ch) = crop_rgb(&rgb, 4, 2, &b);
         assert_eq!((cw, ch), (3, 2));
         assert_eq!(crop[0], 10);

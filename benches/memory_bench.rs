@@ -6,7 +6,7 @@
 //! Reports: rss_bytes, peak_rss_bytes, virtual_bytes, heap_in_use_bytes
 //! per benchmark.
 
-use criterion::{criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, criterion_group, criterion_main};
 
 #[path = "memory.rs"]
 mod memory;

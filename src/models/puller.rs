@@ -145,8 +145,7 @@ impl Puller {
     /// the manager's task list — both active downloads and recent
     /// completed / failed ones.
     pub fn list_all(&self) -> Vec<DownloadJob> {
-        let mut out: Vec<DownloadJob> =
-            self.jobs.lock().unwrap().values().cloned().collect();
+        let mut out: Vec<DownloadJob> = self.jobs.lock().unwrap().values().cloned().collect();
         out.sort_by_key(|b| std::cmp::Reverse(b.started_at));
         out
     }
@@ -161,21 +160,19 @@ impl Puller {
     pub fn cancel(&self, id: JobId) -> bool {
         let mut jobs = self.jobs.lock().unwrap();
         if let Some(job) = jobs.get_mut(&id)
-            && matches!(
-                job.status,
-                JobStatus::Pending | JobStatus::InProgress
-            ) {
-                job.status = JobStatus::Cancelled;
-                job.finished_at = Some(Utc::now());
-                if let Some(msg) = &job.error {
-                    if msg.is_empty() {
-                        job.error = Some("cancelled by user".to_string());
-                    }
-                } else {
+            && matches!(job.status, JobStatus::Pending | JobStatus::InProgress)
+        {
+            job.status = JobStatus::Cancelled;
+            job.finished_at = Some(Utc::now());
+            if let Some(msg) = &job.error {
+                if msg.is_empty() {
                     job.error = Some("cancelled by user".to_string());
                 }
-                return true;
+            } else {
+                job.error = Some("cancelled by user".to_string());
             }
+            return true;
+        }
         false
     }
 }
@@ -186,8 +183,8 @@ mod tests {
     use crate::models::source::{DownloadProgress, ParsedReference, Source};
     use async_trait::async_trait;
     use std::path::Path;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tempfile::TempDir;
     use tokio::sync::mpsc;
 
@@ -198,10 +195,17 @@ mod tests {
 
     #[async_trait]
     impl Source for DummySource {
-        fn id(&self) -> &str { "dummy" }
-        fn name(&self) -> &str { "Dummy" }
+        fn id(&self) -> &str {
+            "dummy"
+        }
+        fn name(&self) -> &str {
+            "Dummy"
+        }
         fn parse_reference(&self, r: &str) -> Result<ParsedReference, String> {
-            Ok(ParsedReference { model_id: r.to_string(), revision: None })
+            Ok(ParsedReference {
+                model_id: r.to_string(),
+                revision: None,
+            })
         }
         async fn download(
             &self,
@@ -229,10 +233,17 @@ mod tests {
 
     #[async_trait]
     impl Source for ProgressSource {
-        fn id(&self) -> &str { "progress" }
-        fn name(&self) -> &str { "Progress" }
+        fn id(&self) -> &str {
+            "progress"
+        }
+        fn name(&self) -> &str {
+            "Progress"
+        }
         fn parse_reference(&self, r: &str) -> Result<ParsedReference, String> {
-            Ok(ParsedReference { model_id: r.to_string(), revision: None })
+            Ok(ParsedReference {
+                model_id: r.to_string(),
+                revision: None,
+            })
         }
         async fn download(
             &self,
@@ -244,13 +255,15 @@ mod tests {
                 bytes_downloaded: 256,
                 total_bytes: Some(1024),
                 current_file: "config.json".to_string(),
-            }).unwrap();
+            })
+            .unwrap();
             self.sent.fetch_add(1, Ordering::SeqCst);
             tx.send(DownloadProgress {
                 bytes_downloaded: 1024,
                 total_bytes: Some(1024),
                 current_file: "model.safetensors".to_string(),
-            }).unwrap();
+            })
+            .unwrap();
             self.sent.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
@@ -326,10 +339,17 @@ mod tests {
 
     #[async_trait]
     impl Source for PartialThenFailSource {
-        fn id(&self) -> &str { "partial-fail" }
-        fn name(&self) -> &str { "PartialThenFail" }
+        fn id(&self) -> &str {
+            "partial-fail"
+        }
+        fn name(&self) -> &str {
+            "PartialThenFail"
+        }
         fn parse_reference(&self, r: &str) -> Result<ParsedReference, String> {
-            Ok(ParsedReference { model_id: r.to_string(), revision: None })
+            Ok(ParsedReference {
+                model_id: r.to_string(),
+                revision: None,
+            })
         }
         async fn download(
             &self,

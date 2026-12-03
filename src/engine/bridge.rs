@@ -15,11 +15,9 @@ use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 
 use super::LlmRuntime;
-use crate::canonical::{
-    CanonicalLlmRequest, CanonicalLlmResponse, CanonicalLlmStreamEvent,
-};
+use crate::canonical::{CanonicalLlmRequest, CanonicalLlmResponse, CanonicalLlmStreamEvent};
 use crate::capabilities::ModelCapabilities;
-use crate::llm::{translators, ChatLlmRuntime};
+use crate::llm::{ChatLlmRuntime, translators};
 
 pub struct LlmRuntimeBridge {
     inner: std::sync::Arc<dyn ChatLlmRuntime>,
@@ -58,8 +56,12 @@ impl LlmRuntimeBridge {
             engine_impl: "bridge".into(),
             model_id: model_id.into(),
             input_modalities,
-            output_modalities: [crate::capabilities::Modality::TextOutput].into_iter().collect(),
-            api_styles: [crate::capabilities::ApiStyle::openai_chat()].into_iter().collect(),
+            output_modalities: [crate::capabilities::Modality::TextOutput]
+                .into_iter()
+                .collect(),
+            api_styles: [crate::capabilities::ApiStyle::openai_chat()]
+                .into_iter()
+                .collect(),
             supports_streaming: true,
             supports_tools: true,
             ..Default::default()
@@ -74,18 +76,22 @@ impl LlmRuntimeBridge {
 
 #[async_trait]
 impl LlmRuntime for LlmRuntimeBridge {
-    async fn execute(&self, req: CanonicalLlmRequest)
-        -> crate::llm::ChatResult<CanonicalLlmResponse>
-    {
+    async fn execute(
+        &self,
+        req: CanonicalLlmRequest,
+    ) -> crate::llm::ChatResult<CanonicalLlmResponse> {
         let chat_req = translators::canonical_to_chat_request(&req)
             .map_err(|e| crate::llm::NeuronError::new(format!("bridge canonical→chat: {e}")))?;
         let chat_resp = self.inner.chat(chat_req).await?;
-        Ok(translators::chat_response_to_canonical(&req.model, chat_resp))
+        Ok(translators::chat_response_to_canonical(
+            &req.model, chat_resp,
+        ))
     }
 
-    async fn execute_stream(&self, req: CanonicalLlmRequest)
-        -> crate::llm::ChatResult<BoxStream<'static, CanonicalLlmStreamEvent>>
-    {
+    async fn execute_stream(
+        &self,
+        req: CanonicalLlmRequest,
+    ) -> crate::llm::ChatResult<BoxStream<'static, CanonicalLlmStreamEvent>> {
         use futures_util::StreamExt;
         let chat_req = translators::canonical_to_chat_request(&req)
             .map_err(|e| crate::llm::NeuronError::new(format!("bridge stream: {e}")))?;
@@ -133,10 +139,14 @@ impl LlmRuntime for LlmRuntimeBridge {
         media: Vec<crate::canonical::MediaAttachment>,
     ) -> crate::llm::ChatResult<CanonicalLlmResponse> {
         let (chat_req, translated) = translators::canonical_to_chat_request_with_media(&req)
-            .map_err(|e| crate::llm::NeuronError::new(format!("bridge canonical→chat (media): {e}")))?;
+            .map_err(|e| {
+                crate::llm::NeuronError::new(format!("bridge canonical→chat (media): {e}"))
+            })?;
         let media = if media.is_empty() { translated } else { media };
         let chat_resp = self.inner.chat_with_media(chat_req, media).await?;
-        Ok(translators::chat_response_to_canonical(&req.model, chat_resp))
+        Ok(translators::chat_response_to_canonical(
+            &req.model, chat_resp,
+        ))
     }
 
     /// Streaming variant of `execute_with_media`.
@@ -181,25 +191,28 @@ impl LlmRuntime for LlmRuntimeBridge {
         })))
     }
 
-    fn capabilities(&self) -> &ModelCapabilities { &self.capabilities }
+    fn capabilities(&self) -> &ModelCapabilities {
+        &self.capabilities
+    }
 
-    fn name(&self) -> &str { &self.name }
+    fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::canonical::{
-        CanonicalLlmRequest, CanonicalMessage,
-        ContentBlock, ImageBlock, ImageSource, MediaAttachment, MessageRole, TextBlock, SystemBlock,
+        CanonicalLlmRequest, CanonicalMessage, ContentBlock, ImageBlock, ImageSource,
+        MediaAttachment, MessageRole, SystemBlock, TextBlock,
     };
-    use std::sync::Arc;
     use crate::llm::{ChatMessage, ChatRequest, Choice, DeltaMessage, NeuronError, Usage};
+    use std::sync::Arc;
 
     /// 1×1 transparent PNG (base64) — the same fixture the canonical
     /// translator's test uses.
-    const PNG_1X1_B64: &str =
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    const PNG_1X1_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
     struct MockChatRuntime;
 
@@ -212,7 +225,10 @@ mod tests {
             Ok(Box::new(MockChatRuntime))
         }
 
-        async fn chat(&self, _req: ChatRequest) -> crate::llm::ChatResult<crate::llm::ChatResponse> {
+        async fn chat(
+            &self,
+            _req: ChatRequest,
+        ) -> crate::llm::ChatResult<crate::llm::ChatResponse> {
             Ok(crate::llm::ChatResponse {
                 id: "mock-chat".into(),
                 object: "chat.completion".into(),
@@ -286,7 +302,10 @@ mod tests {
             }))
         }
 
-        async fn chat(&self, _req: ChatRequest) -> crate::llm::ChatResult<crate::llm::ChatResponse> {
+        async fn chat(
+            &self,
+            _req: ChatRequest,
+        ) -> crate::llm::ChatResult<crate::llm::ChatResponse> {
             Ok(crate::llm::ChatResponse {
                 id: "mock-media-chat".into(),
                 object: "chat.completion".into(),
@@ -360,24 +379,21 @@ mod tests {
         }
     }
 
-    fn make_media_bridge(
-        seen: Arc<std::sync::Mutex<Vec<(String, usize)>>>,
-    ) -> LlmRuntimeBridge {
-        LlmRuntimeBridge::new(
-            Arc::new(MockMediaRuntime { seen }),
-            "test-model",
-        )
+    fn make_media_bridge(seen: Arc<std::sync::Mutex<Vec<(String, usize)>>>) -> LlmRuntimeBridge {
+        LlmRuntimeBridge::new(Arc::new(MockMediaRuntime { seen }), "test-model")
     }
 
     fn canonical_request_with_image() -> CanonicalLlmRequest {
         let mut req = minimal_canonical_request();
-        req.messages[0].content.push(ContentBlock::Image(ImageBlock {
-            source: ImageSource::Base64 {
-                media_type: "image/png".into(),
-                data: PNG_1X1_B64.into(),
-            },
-            detail: Some("high".into()),
-        }));
+        req.messages[0]
+            .content
+            .push(ContentBlock::Image(ImageBlock {
+                source: ImageSource::Base64 {
+                    media_type: "image/png".into(),
+                    data: PNG_1X1_B64.into(),
+                },
+                detail: Some("high".into()),
+            }));
         req
     }
 
@@ -467,12 +483,15 @@ mod tests {
     fn test_a_vision_only_backend_keeps_its_image_advertisement() {
         let bridge = make_media_bridge(Arc::new(std::sync::Mutex::new(Vec::new())));
         let caps = bridge.capabilities();
-        assert!(caps
-            .input_modalities
-            .contains(&crate::capabilities::Modality::ImageInput));
-        assert!(!caps
-            .input_modalities
-            .contains(&crate::capabilities::Modality::AudioInput));
+        assert!(
+            caps.input_modalities
+                .contains(&crate::capabilities::Modality::ImageInput)
+        );
+        assert!(
+            !caps
+                .input_modalities
+                .contains(&crate::capabilities::Modality::AudioInput)
+        );
     }
 
     fn minimal_canonical_request() -> CanonicalLlmRequest {
@@ -499,7 +518,10 @@ mod tests {
     #[tokio::test]
     async fn test_bridge_execute_roundtrip() {
         let bridge = make_bridge();
-        let resp = bridge.execute(minimal_canonical_request()).await.expect("execute");
+        let resp = bridge
+            .execute(minimal_canonical_request())
+            .await
+            .expect("execute");
         assert_eq!(resp.model, "test-model");
         let text = match &resp.content[0] {
             ContentBlock::Text(t) => t.text.clone(),
@@ -528,9 +550,15 @@ mod tests {
         let stream = bridge.execute_stream(req).await.expect("execute_stream");
         use futures_util::StreamExt;
         let events: Vec<CanonicalLlmStreamEvent> = stream.collect::<Vec<_>>().await;
-        let has_text_delta = events.iter().any(|e| matches!(e,
-            CanonicalLlmStreamEvent::ContentBlockDelta { delta: crate::canonical::ContentDelta::TextDelta(_), .. }
-        ));
+        let has_text_delta = events.iter().any(|e| {
+            matches!(
+                e,
+                CanonicalLlmStreamEvent::ContentBlockDelta {
+                    delta: crate::canonical::ContentDelta::TextDelta(_),
+                    ..
+                }
+            )
+        });
         assert!(has_text_delta, "expected at least one TextDelta event");
     }
 
@@ -550,7 +578,10 @@ mod tests {
             Ok(Box::new(ReasoningMockRuntime))
         }
 
-        async fn chat(&self, _req: ChatRequest) -> crate::llm::ChatResult<crate::llm::ChatResponse> {
+        async fn chat(
+            &self,
+            _req: ChatRequest,
+        ) -> crate::llm::ChatResult<crate::llm::ChatResponse> {
             Ok(crate::llm::ChatResponse {
                 id: "mock-reasoning".into(),
                 object: "chat.completion".into(),
@@ -594,7 +625,7 @@ mod tests {
                 chunk(Some(" prime; 7 is."), None),
                 chunk(None, Some("7")),
             ])
-                .boxed())
+            .boxed())
         }
 
         fn list_models(&self) -> Vec<crate::llm::ModelInfo> {
@@ -614,33 +645,64 @@ mod tests {
         let stream = bridge.execute_stream(req).await.expect("execute_stream");
         use futures_util::StreamExt;
         let events: Vec<CanonicalLlmStreamEvent> = stream.collect::<Vec<_>>().await;
-        let reasoning: Vec<&String> = events.iter().filter_map(|e| match e {
-            CanonicalLlmStreamEvent::ContentBlockDelta {
-                delta: crate::canonical::ContentDelta::ReasoningDelta(r),
-                ..
-            } => Some(r),
-            _ => None,
-        }).collect();
-        let text: Vec<&String> = events.iter().filter_map(|e| match e {
-            CanonicalLlmStreamEvent::ContentBlockDelta {
-                delta: crate::canonical::ContentDelta::TextDelta(t),
-                ..
-            } => Some(t),
-            _ => None,
-        }).collect();
+        let reasoning: Vec<&String> = events
+            .iter()
+            .filter_map(|e| match e {
+                CanonicalLlmStreamEvent::ContentBlockDelta {
+                    delta: crate::canonical::ContentDelta::ReasoningDelta(r),
+                    ..
+                } => Some(r),
+                _ => None,
+            })
+            .collect();
+        let text: Vec<&String> = events
+            .iter()
+            .filter_map(|e| match e {
+                CanonicalLlmStreamEvent::ContentBlockDelta {
+                    delta: crate::canonical::ContentDelta::TextDelta(t),
+                    ..
+                } => Some(t),
+                _ => None,
+            })
+            .collect();
         assert_eq!(
-            reasoning.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(""),
+            reasoning
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(""),
             "6 is not prime; 7 is.",
             "both reasoning deltas must arrive"
         );
-        assert_eq!(text.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(""), "7");
+        assert_eq!(
+            text.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(""),
+            "7"
+        );
         // Order matters: every reasoning event precedes every text event.
-        let first_text = events.iter().position(|e| matches!(e,
-            CanonicalLlmStreamEvent::ContentBlockDelta { delta: crate::canonical::ContentDelta::TextDelta(_), .. }
-        )).expect("a text event exists");
-        let last_reasoning = events.iter().rposition(|e| matches!(e,
-            CanonicalLlmStreamEvent::ContentBlockDelta { delta: crate::canonical::ContentDelta::ReasoningDelta(_), .. }
-        )).expect("a reasoning event exists");
+        let first_text = events
+            .iter()
+            .position(|e| {
+                matches!(
+                    e,
+                    CanonicalLlmStreamEvent::ContentBlockDelta {
+                        delta: crate::canonical::ContentDelta::TextDelta(_),
+                        ..
+                    }
+                )
+            })
+            .expect("a text event exists");
+        let last_reasoning = events
+            .iter()
+            .rposition(|e| {
+                matches!(
+                    e,
+                    CanonicalLlmStreamEvent::ContentBlockDelta {
+                        delta: crate::canonical::ContentDelta::ReasoningDelta(_),
+                        ..
+                    }
+                )
+            })
+            .expect("a reasoning event exists");
         assert!(
             last_reasoning < first_text,
             "reasoning must precede the answer text in the canonical stream"
@@ -650,7 +712,10 @@ mod tests {
     #[tokio::test]
     async fn test_bridge_execute_produces_a_reasoning_block() {
         let bridge = LlmRuntimeBridge::new(Arc::new(ReasoningMockRuntime), "test-model");
-        let resp = bridge.execute(minimal_canonical_request()).await.expect("execute");
+        let resp = bridge
+            .execute(minimal_canonical_request())
+            .await
+            .expect("execute");
         assert_eq!(resp.content.len(), 2, "reasoning block + text block");
         assert!(
             matches!(&resp.content[0], ContentBlock::Reasoning(r) if r.text == "6 is not prime; 7 is."),
@@ -659,15 +724,21 @@ mod tests {
         assert!(matches!(&resp.content[1], ContentBlock::Text(t) if t.text == "7"));
     }
 
-
     #[test]
     fn test_bridge_capabilities_advertise_openai_chat() {
         let bridge = make_bridge();
         let caps = bridge.capabilities();
         assert_eq!(caps.model_id, "test-model");
-        assert!(caps.api_styles.contains(&crate::capabilities::ApiStyle::openai_chat()));
-        assert!(!caps.api_styles.contains(&crate::capabilities::ApiStyle::anthropic_messages()),
-                "bridge advertises OpenAI only; Anthropic support is in the dedicated adapter");
+        assert!(
+            caps.api_styles
+                .contains(&crate::capabilities::ApiStyle::openai_chat())
+        );
+        assert!(
+            !caps
+                .api_styles
+                .contains(&crate::capabilities::ApiStyle::anthropic_messages()),
+            "bridge advertises OpenAI only; Anthropic support is in the dedicated adapter"
+        );
         assert!(caps.supports_streaming);
         assert!(caps.supports_tools);
     }
@@ -684,7 +755,11 @@ mod tests {
     fn test_bridge_rejects_canonical_with_image_input() {
         let bridge = make_bridge();
         let caps = bridge.capabilities();
-        assert!(!caps.input_modalities.contains(&crate::capabilities::Modality::ImageInput));
+        assert!(
+            !caps
+                .input_modalities
+                .contains(&crate::capabilities::Modality::ImageInput)
+        );
     }
 
     /// A media-capable inner flips the bridge to image input — the
@@ -694,7 +769,10 @@ mod tests {
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let bridge = make_media_bridge(seen);
         let caps = bridge.capabilities();
-        assert!(caps.input_modalities.contains(&crate::capabilities::Modality::ImageInput));
+        assert!(
+            caps.input_modalities
+                .contains(&crate::capabilities::Modality::ImageInput)
+        );
     }
 
     /// The bridge must hand the decoded attachment to the inner

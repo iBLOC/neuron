@@ -4,14 +4,14 @@ use burn::{
     config::Config,
     module::Module,
     nn::{
-        conv::{Conv1dConfig, ConvTranspose1dConfig},
         Tanh,
+        conv::{Conv1dConfig, ConvTranspose1dConfig},
     },
     prelude::Backend,
     tensor::{
-        module::{conv1d, conv_transpose1d},
-        ops::{ConvOptions, ConvTransposeOptions, PadMode},
         Tensor,
+        module::{conv_transpose1d, conv1d},
+        ops::{ConvOptions, ConvTransposeOptions, PadMode},
     },
 };
 
@@ -616,12 +616,7 @@ impl<B: Backend> WNCausalConv1d<B> {
             dilation: [self.dilation],
             groups: self.groups,
         };
-        conv1d(
-            x,
-            w,
-            self.bias.clone().map(|b| b.val()),
-            opts,
-        )
+        conv1d(x, w, self.bias.clone().map(|b| b.val()), opts)
     }
 }
 
@@ -852,7 +847,8 @@ mod tests {
         assert_eq!(z.dims()[1], vae.latent_dim, "latent dim matches config");
         let expected_latent_len = (n_samples + hop_length - 1) / hop_length; // ceil
         assert_eq!(
-            z.dims()[2], expected_latent_len,
+            z.dims()[2],
+            expected_latent_len,
             "latent time dim should be ceil(samples/hop_length)"
         );
 

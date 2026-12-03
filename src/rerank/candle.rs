@@ -10,14 +10,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use candle::{Device, DType, Tensor};
-use candle_nn::VarBuilder;
+use candle::{DType, Device, Tensor};
 use candle_transformers::models::xlm_roberta::{
     Config as XLMRobertaConfig, XLMRobertaForSequenceClassification,
 };
 use tokenizers::Tokenizer;
 
-use crate::config::{ensure_dir, DeviceSelection};
+use crate::config::{DeviceSelection, ensure_dir};
 use crate::llm::{ChatResult, ModelInfo, NeuronError};
 
 use super::{RerankRequest, RerankResponse, RerankResult, RerankRuntime, RerankUsage};
@@ -143,7 +142,11 @@ impl RerankRuntime for CandleRerankRuntime {
             .map_err(|e| NeuronError::not_implemented(format!("build model: {}", e)))?;
 
         let runtime = CandleRerankRuntime::new();
-        *runtime.inner.lock().unwrap() = Some(LoadedModel { model: Arc::new(model), tokenizer, device: dev });
+        *runtime.inner.lock().unwrap() = Some(LoadedModel {
+            model: Arc::new(model),
+            tokenizer,
+            device: dev,
+        });
         Ok(Box::new(runtime))
     }
 
@@ -157,7 +160,11 @@ impl RerankRuntime for CandleRerankRuntime {
             let loaded = inner.as_ref().ok_or_else(|| {
                 NeuronError::not_initialized("CandleRerankRuntime not loaded. Call load() first.")
             })?;
-            (Arc::clone(&loaded.model), loaded.tokenizer.clone(), loaded.device.clone())
+            (
+                Arc::clone(&loaded.model),
+                loaded.tokenizer.clone(),
+                loaded.device.clone(),
+            )
         };
 
         let return_docs = req.return_documents.unwrap_or(true);
@@ -196,7 +203,9 @@ impl RerankRuntime for CandleRerankRuntime {
             let token_type_tensor = Tensor::new(token_type_ids.as_slice(), &device)
                 .map_err(|e| NeuronError::not_implemented(format!("token_type tensor: {}", e)))?
                 .unsqueeze(0)
-                .map_err(|e| NeuronError::not_implemented(format!("unsqueeze token_type: {}", e)))?;
+                .map_err(|e| {
+                    NeuronError::not_implemented(format!("unsqueeze token_type: {}", e))
+                })?;
 
             let output = model
                 .forward(&input_tensor, &mask_tensor, &token_type_tensor)
@@ -210,7 +219,9 @@ impl RerankRuntime for CandleRerankRuntime {
                 .and_then(|row| row.first())
                 .copied()
                 .ok_or_else(|| {
-                    NeuronError::not_implemented(String::from("Failed to extract logit from model output"))
+                    NeuronError::not_implemented(String::from(
+                        "Failed to extract logit from model output",
+                    ))
                 })?;
 
             let score = 1.0 / (1.0 + (-logit).exp());
@@ -218,11 +229,7 @@ impl RerankRuntime for CandleRerankRuntime {
             results.push(RerankResult {
                 index: i,
                 relevance_score: score,
-                document: if return_docs {
-                    Some(doc.clone())
-                } else {
-                    None
-                },
+                document: if return_docs { Some(doc.clone()) } else { None },
             });
         }
 
@@ -273,10 +280,8 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_resolve_model_path_with_valid_env_path_returns_ok() {
-        let dir = std::env::temp_dir().join(format!(
-            "neuron-rerank-resolve-ok-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("neuron-rerank-resolve-ok-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("create temp dir");
         std::fs::write(dir.join("config.json"), b"{}").expect("write config");
         std::fs::write(dir.join("tokenizer.json"), b"{}").expect("write tokenizer");

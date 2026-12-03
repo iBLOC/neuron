@@ -20,19 +20,16 @@ mod integration {
     }
 
     fn model_dir() -> Option<PathBuf> {
-        let dir = home_dir()?
-            .join(".neuron/models/chronos2/chronos-bolt-small");
-        if dir.exists() {
-            Some(dir)
-        } else {
-            None
-        }
+        let dir = home_dir()?.join(".neuron/models/chronos2/chronos-bolt-small");
+        if dir.exists() { Some(dir) } else { None }
     }
 
     #[tokio::test]
     async fn test_chronos2_load_and_forecast() {
         let Some(dir) = model_dir() else {
-            eprintln!("Skipping test: chronos-bolt-small not found at ~/.neuron/models/chronos2/chronos-bolt-small");
+            eprintln!(
+                "Skipping test: chronos-bolt-small not found at ~/.neuron/models/chronos2/chronos-bolt-small"
+            );
             return;
         };
 
@@ -73,7 +70,12 @@ mod integration {
             vec![100.0, 200.0, 300.0, 400.0, 500.0],
         ];
 
-        let results = rt.forecast_batch(&series_list, 3, neuron_lib::chronos2::ForecastMethod::Median)
+        let results = rt
+            .forecast_batch(
+                &series_list,
+                3,
+                neuron_lib::chronos2::ForecastMethod::Median,
+            )
             .await
             .expect("batch forecast failed");
 

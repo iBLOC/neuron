@@ -31,18 +31,12 @@ pub enum ServerError {
 impl IntoResponse for ServerError {
     fn into_response(self) -> axum::response::Response {
         let (status, message, param, error_type) = match self {
-            ServerError::BadRequest(m) => (
-                StatusCode::BAD_REQUEST,
-                m,
-                None,
-                "invalid_request_error",
-            ),
-            ServerError::BadRequestWithParam(m, p) => (
-                StatusCode::BAD_REQUEST,
-                m,
-                Some(p),
-                "invalid_request_error",
-            ),
+            ServerError::BadRequest(m) => {
+                (StatusCode::BAD_REQUEST, m, None, "invalid_request_error")
+            }
+            ServerError::BadRequestWithParam(m, p) => {
+                (StatusCode::BAD_REQUEST, m, Some(p), "invalid_request_error")
+            }
             ServerError::NotImplemented(m) => (
                 StatusCode::NOT_IMPLEMENTED,
                 m,

@@ -89,9 +89,7 @@ pub fn set_timesteps(num_inference_steps: usize, config: &MossSchedulerConfig) -
     for &sigma in &sigmas {
         let upper = training.partition_point(|&t| t < sigma).min(total - 1);
         let lower = upper.saturating_sub(1);
-        let nearest = if (sigma - training[lower]).abs()
-            <= (training[upper] - sigma).abs()
-        {
+        let nearest = if (sigma - training[lower]).abs() <= (training[upper] - sigma).abs() {
             training[lower]
         } else {
             training[upper]
@@ -147,7 +145,11 @@ mod tests {
         let mut training = grid(1000, 1.0, 1000);
         training.reverse();
         assert!((training[0] - 0.001).abs() < 1e-12, "first {}", training[0]);
-        assert!((training[999] - 1.0).abs() < 1e-12, "last {}", training[999]);
+        assert!(
+            (training[999] - 1.0).abs() < 1e-12,
+            "last {}",
+            training[999]
+        );
         for w in training.windows(2) {
             assert!(w[0] <= w[1], "not ascending: {} > {}", w[0], w[1]);
         }
@@ -159,7 +161,11 @@ mod tests {
     fn test_inference_grid_bounds() {
         let sigmas = grid(50, 5.0, 1000);
         assert!((sigmas[0] - 1.0).abs() < 1e-12);
-        assert!((sigmas[49] - 0.024_414_062_5).abs() < 1e-9, "last {}", sigmas[49]);
+        assert!(
+            (sigmas[49] - 0.024_414_062_5).abs() < 1e-9,
+            "last {}",
+            sigmas[49]
+        );
         for w in sigmas.windows(2) {
             assert!(w[0] > w[1], "not descending");
         }

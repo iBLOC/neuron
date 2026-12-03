@@ -15,8 +15,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
-const DEFAULT_SHARD_DIR: &str =
-    "/home/ibloc/Projects/OpenSourceProjects/mage/mage-vl-checkpoint";
+const DEFAULT_SHARD_DIR: &str = "/home/ibloc/Projects/OpenSourceProjects/mage/mage-vl-checkpoint";
 const RED_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==";
 
 fn anthropic_multimodal_body() -> serde_json::Value {
@@ -38,8 +37,8 @@ fn anthropic_multimodal_body() -> serde_json::Value {
 }
 
 fn shards_available() -> bool {
-    let dir = std::env::var("NEURON_MAGE_VL_SHARD_DIR")
-        .unwrap_or_else(|_| DEFAULT_SHARD_DIR.to_string());
+    let dir =
+        std::env::var("NEURON_MAGE_VL_SHARD_DIR").unwrap_or_else(|_| DEFAULT_SHARD_DIR.to_string());
     std::path::Path::new(&dir)
         .join("model-00001-of-00002.safetensors")
         .exists()
@@ -71,7 +70,9 @@ async fn mage_vl_full_wire_image_anthropic_messages() {
         .uri("/v1/messages")
         .header("content-type", "application/json")
         .header("x-api-key", "test") // real Anthropic clients send one; ignored by the parser.
-        .body(Body::from(serde_json::to_vec(&anthropic_multimodal_body()).unwrap()))
+        .body(Body::from(
+            serde_json::to_vec(&anthropic_multimodal_body()).unwrap(),
+        ))
         .unwrap();
 
     let resp = app.oneshot(req).await.unwrap();

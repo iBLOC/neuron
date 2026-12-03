@@ -41,8 +41,8 @@
 //! embedding_projection}.weight` — verified against the real
 //! checkpoint header by `verify_weight_paths_against_upstream`.
 
-use candle::{DType, Device, IndexOp, Result, Tensor, D};
-use candle_nn::{ops::softmax, Activation, Linear, Module};
+use candle::{D, DType, Device, IndexOp, Result, Tensor};
+use candle_nn::{Activation, Linear, Module, ops::softmax};
 
 use super::config::TextConfig;
 
@@ -77,10 +77,7 @@ fn rms_norm(xs: &Tensor, weight: Option<&Tensor>, eps: f64) -> Result<Tensor> {
     let in_dtype = xs.dtype();
     let x = xs.to_dtype(DType::F32)?;
     let dim = x.dim(D::Minus1)? as f64;
-    let mean_sq = x
-        .sqr()?
-        .sum_keepdim(D::Minus1)?
-        .affine(1.0 / dim, 0.0)?;
+    let mean_sq = x.sqr()?.sum_keepdim(D::Minus1)?.affine(1.0 / dim, 0.0)?;
     let inv = (mean_sq + eps)?.sqrt()?.recip()?;
     let mut normed = x.broadcast_mul(&inv)?;
     if let Some(w) = weight {
@@ -127,12 +124,7 @@ impl PerLayerEmbeddings {
         let (b, t, _) = inputs_embeds.dims3()?;
         let projected = self.projection.forward(inputs_embeds)?;
         let scaled = projected.affine(self.scale, 0.0)?;
-        let shaped = scaled.reshape((
-            b,
-            t,
-            self.num_hidden_layers,
-            self.hidden_per_layer_input,
-        ))?;
+        let shaped = scaled.reshape((b, t, self.num_hidden_layers, self.hidden_per_layer_input))?;
         self.norm.forward(&shaped)
     }
 }
@@ -177,7 +169,7 @@ impl PleBlock {
         let residual = hidden_states;
         let gated = self.input_gate.forward(hidden_states)?;
         let gated = gated.apply(&self.act)?;
-        let mixed = gated.broadcast_mul(&per_layer_input)?;
+        let mixed = gated.broadcast_mul(per_layer_input)?;
         let projected = self.projection.forward(&mixed)?;
         let normed = self.norm.forward(&projected)?;
         residual + normed
@@ -209,7 +201,11 @@ impl Attention {
         let head_dim = cfg.layer_head_dim(layer_idx);
         let num_kv_heads = cfg.layer_num_kv_heads(layer_idx);
         let is_sliding = cfg.layer_is_sliding(layer_idx);
-        let layer_type = if is_sliding { "sliding_attention" } else { "full_attention" };
+        let layer_type = if is_sliding {
+            "sliding_attention"
+        } else {
+            "full_attention"
+        };
         // Validate this layer's rope flavor up front (the actual
         // cos/sin cache is built once per layer type in
         // `TextModel::forward` — the tower, not each attention, owns it).
@@ -220,16 +216,10 @@ impl Attention {
             cfg.num_attention_heads * head_dim,
             vb.pp("q_proj"),
         )?;
-        let k_proj = candle_nn::linear_no_bias(
-            cfg.hidden_size,
-            num_kv_heads * head_dim,
-            vb.pp("k_proj"),
-        )?;
-        let v_proj = candle_nn::linear_no_bias(
-            cfg.hidden_size,
-            num_kv_heads * head_dim,
-            vb.pp("v_proj"),
-        )?;
+        let k_proj =
+            candle_nn::linear_no_bias(cfg.hidden_size, num_kv_heads * head_dim, vb.pp("k_proj"))?;
+        let v_proj =
+            candle_nn::linear_no_bias(cfg.hidden_size, num_kv_heads * head_dim, vb.pp("v_proj"))?;
         let o_proj = candle_nn::linear_no_bias(
             cfg.num_attention_heads * head_dim,
             cfg.hidden_size,
@@ -307,7 +297,9 @@ impl Attention {
         let probs = softmax(&scores.to_dtype(DType::F32)?, D::Minus1)?
             .to_dtype(self.q_proj.weight().dtype())?;
         let out = probs.matmul(&v.contiguous()?)?; // [B, heads, T, hd]
-        let out = out.transpose(1, 2)?.reshape((b, t, self.num_heads * self.head_dim))?;
+        let out = out
+            .transpose(1, 2)?
+            .reshape((b, t, self.num_heads * self.head_dim))?;
         self.o_proj.forward(&out)
     }
 }
@@ -333,13 +325,30 @@ impl EncoderLayer {
     fn new(cfg: &TextConfig, layer_idx: usize, vb: candle_nn::VarBuilder) -> Result<Self> {
         let attention = Attention::new(cfg, layer_idx, vb.pp("self_attn"))?;
         let mlp = Mlp::new(cfg, vb.pp("mlp"))?;
-        let input_layernorm = RmsNorm::load(cfg.hidden_size, cfg.rms_norm_eps, true, vb.pp("input_layernorm"))?;
-        let post_attention_layernorm =
-            RmsNorm::load(cfg.hidden_size, cfg.rms_norm_eps, true, vb.pp("post_attention_layernorm"))?;
-        let pre_feedforward_layernorm =
-            RmsNorm::load(cfg.hidden_size, cfg.rms_norm_eps, true, vb.pp("pre_feedforward_layernorm"))?;
-        let post_feedforward_layernorm =
-            RmsNorm::load(cfg.hidden_size, cfg.rms_norm_eps, true, vb.pp("post_feedforward_layernorm"))?;
+        let input_layernorm = RmsNorm::load(
+            cfg.hidden_size,
+            cfg.rms_norm_eps,
+            true,
+            vb.pp("input_layernorm"),
+        )?;
+        let post_attention_layernorm = RmsNorm::load(
+            cfg.hidden_size,
+            cfg.rms_norm_eps,
+            true,
+            vb.pp("post_attention_layernorm"),
+        )?;
+        let pre_feedforward_layernorm = RmsNorm::load(
+            cfg.hidden_size,
+            cfg.rms_norm_eps,
+            true,
+            vb.pp("pre_feedforward_layernorm"),
+        )?;
+        let post_feedforward_layernorm = RmsNorm::load(
+            cfg.hidden_size,
+            cfg.rms_norm_eps,
+            true,
+            vb.pp("post_feedforward_layernorm"),
+        )?;
         let ple_block = PleBlock::new(cfg, vb.pp("ple_block"))?;
         let layer_scalar = vb.get_with_hints((1,), "layer_scalar", candle_nn::Init::Const(1.0))?;
         Ok(Self {
@@ -399,9 +408,12 @@ struct Mlp {
 
 impl Mlp {
     fn new(cfg: &TextConfig, vb: candle_nn::VarBuilder) -> Result<Self> {
-        let gate_proj = candle_nn::linear_no_bias(cfg.hidden_size, cfg.intermediate_size, vb.pp("gate_proj"))?;
-        let up_proj = candle_nn::linear_no_bias(cfg.hidden_size, cfg.intermediate_size, vb.pp("up_proj"))?;
-        let down_proj = candle_nn::linear_no_bias(cfg.intermediate_size, cfg.hidden_size, vb.pp("down_proj"))?;
+        let gate_proj =
+            candle_nn::linear_no_bias(cfg.hidden_size, cfg.intermediate_size, vb.pp("gate_proj"))?;
+        let up_proj =
+            candle_nn::linear_no_bias(cfg.hidden_size, cfg.intermediate_size, vb.pp("up_proj"))?;
+        let down_proj =
+            candle_nn::linear_no_bias(cfg.intermediate_size, cfg.hidden_size, vb.pp("down_proj"))?;
         Ok(Self {
             gate_proj,
             up_proj,
@@ -435,15 +447,19 @@ impl TextModel {
         cfg.validate()
             .map_err(|e| candle::Error::Msg(format!("invalid EmbeddingGemma2 config: {e}")))?;
 
-        let embed_tokens = candle_nn::embedding(cfg.vocab_size, cfg.hidden_size, vb.pp("embed_tokens"))?;
+        let embed_tokens =
+            candle_nn::embedding(cfg.vocab_size, cfg.hidden_size, vb.pp("embed_tokens"))?;
         let ple = PerLayerEmbeddings::new(cfg, vb.pp("ple"))?;
         let mut layers = Vec::with_capacity(cfg.num_hidden_layers);
         for idx in 0..cfg.num_hidden_layers {
             layers.push(EncoderLayer::new(cfg, idx, vb.pp(format!("layers.{idx}")))?);
         }
         let final_norm = RmsNorm::load(cfg.hidden_size, cfg.rms_norm_eps, true, vb.pp("norm"))?;
-        let embedding_projection =
-            candle_nn::linear_no_bias(cfg.hidden_size, cfg.embedding_dim, vb.pp("embedding_projection"))?;
+        let embedding_projection = candle_nn::linear_no_bias(
+            cfg.hidden_size,
+            cfg.embedding_dim,
+            vb.pp("embedding_projection"),
+        )?;
 
         Ok(Self {
             embed_tokens,
@@ -475,26 +491,24 @@ impl TextModel {
         // band. Fully-masked rows are finite: the mask value is a
         // large negative constant, so a padded query row (every column
         // blocked) produces uniform attention instead of NaN.
-        let full_mask = build_attention_mask(b, t, attention_mask, None, &device)?;
-        let sliding_mask = build_attention_mask(
-            b,
-            t,
-            attention_mask,
-            Some(self.cfg.sliding_window),
-            &device,
-        )?;
+        let full_mask = build_attention_mask(b, t, attention_mask, None, device)?;
+        let sliding_mask =
+            build_attention_mask(b, t, attention_mask, Some(self.cfg.sliding_window), device)?;
 
         // One RoPE cache per layer type — the head dims (and therefore
         // the cache widths) differ between full and sliding layers.
-        let mut cos_sin: std::collections::HashMap<&str, (Tensor, Tensor)> = std::collections::HashMap::new();
+        let mut cos_sin: std::collections::HashMap<&str, (Tensor, Tensor)> =
+            std::collections::HashMap::new();
         for lt in ["full_attention", "sliding_attention"] {
-            let idx = self.cfg.layer_types.iter().position(|ty| ty == lt).unwrap_or(0);
-            let hd = self.cfg.layer_head_dim(idx);
-            let theta = self
+            let idx = self
                 .cfg
-                .rope_theta_for(lt)
-                .map_err(candle::Error::Msg)?;
-            let cache = build_rope_cache(t, hd, theta, &device)?;
+                .layer_types
+                .iter()
+                .position(|ty| ty == lt)
+                .unwrap_or(0);
+            let hd = self.cfg.layer_head_dim(idx);
+            let theta = self.cfg.rope_theta_for(lt).map_err(candle::Error::Msg)?;
+            let cache = build_rope_cache(t, hd, theta, device)?;
             cos_sin.insert(lt, cache);
         }
 
@@ -537,7 +551,12 @@ pub fn build_inv_freq(dim: usize, theta: f64, device: &Device) -> Result<Tensor>
 
 /// cos/sin tables for positions `0..seq_len`, `[seq_len, head_dim]`
 /// each, built as `cat(freqs, freqs)` (the rotate-half convention).
-pub fn build_rope_cache(seq_len: usize, head_dim: usize, theta: f64, device: &Device) -> Result<(Tensor, Tensor)> {
+pub fn build_rope_cache(
+    seq_len: usize,
+    head_dim: usize,
+    theta: f64,
+    device: &Device,
+) -> Result<(Tensor, Tensor)> {
     let inv_freq = build_inv_freq(head_dim, theta, device)?; // [hd/2]
     let inv_freq = inv_freq.reshape((1, head_dim / 2))?;
     let positions: Vec<f32> = (0..seq_len).map(|p| p as f32).collect();
@@ -637,7 +656,7 @@ pub fn build_attention_mask(
                 let band_ok = match sliding_window {
                     None => true,
                     Some(w) => {
-                        let dist = if qi > kj { qi - kj } else { kj - qi };
+                        let dist = qi.abs_diff(kj);
                         dist <= w
                     }
                 };
@@ -645,7 +664,11 @@ pub fn build_attention_mask(
             }
         }
     }
-    Ok(Some(Tensor::from_vec(data, (batch, 1, seq_len, seq_len), device)?))
+    Ok(Some(Tensor::from_vec(
+        data,
+        (batch, 1, seq_len, seq_len),
+        device,
+    )?))
 }
 
 #[cfg(test)]
@@ -849,8 +872,10 @@ mod tests {
         let model = TextModel::new(&cfg, vb).unwrap();
 
         // [PAD] tokens in position 4 of row 0.
-        let ids = Tensor::from_vec(vec![5u32, 6, 7, 8, 0, 9, 10, 11, 12, 13], (2, 5), &device).unwrap();
-        let mask = Tensor::from_vec(vec![1u32, 1, 1, 1, 0, 1, 1, 1, 1, 1], (2, 5), &device).unwrap();
+        let ids =
+            Tensor::from_vec(vec![5u32, 6, 7, 8, 0, 9, 10, 11, 12, 13], (2, 5), &device).unwrap();
+        let mask =
+            Tensor::from_vec(vec![1u32, 1, 1, 1, 0, 1, 1, 1, 1, 1], (2, 5), &device).unwrap();
         let out = model.forward(&ids, Some(&mask)).unwrap();
         assert_eq!(
             out.dims(),
@@ -859,7 +884,10 @@ mod tests {
         );
         let rows = out.to_vec3::<f32>().unwrap();
         for row in rows.iter().flatten() {
-            assert!(row.iter().all(|v| v.is_finite()), "non-finite value in padded forward");
+            assert!(
+                row.iter().all(|v| v.is_finite()),
+                "non-finite value in padded forward"
+            );
         }
         // Un-padded path must also work (no mask → no bias tensor).
         let out2 = model.forward(&ids, None).unwrap();

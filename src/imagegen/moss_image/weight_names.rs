@@ -62,7 +62,13 @@ impl NameRecorder {
 
     /// The recorded paths, sorted and de-duplicated.
     pub fn names(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.seen.lock().unwrap().iter().map(|(n, _)| n.clone()).collect();
+        let mut v: Vec<String> = self
+            .seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(n, _)| n.clone())
+            .collect();
         v.sort();
         v.dedup();
         v
@@ -98,12 +104,7 @@ impl SimpleBackend for NameRecorder {
         Tensor::zeros(1, dtype, dev)
     }
 
-    fn get_unchecked(
-        &self,
-        name: &str,
-        _dtype: DType,
-        _dev: &Device,
-    ) -> candle::Result<Tensor> {
+    fn get_unchecked(&self, name: &str, _dtype: DType, _dev: &Device) -> candle::Result<Tensor> {
         self.seen
             .lock()
             .unwrap()
@@ -151,9 +152,7 @@ pub fn diff(requested: &[String], checkpoint: &BTreeSet<String>) -> WeightPathDi
             continue;
         }
         let expected = EXPECTED_UNUSED_EXACT.contains(&name.as_str())
-            || EXPECTED_UNUSED_PREFIXES
-                .iter()
-                .any(|p| name.starts_with(p));
+            || EXPECTED_UNUSED_PREFIXES.iter().any(|p| name.starts_with(p));
         if expected {
             diff.unused.push(name.clone());
         } else {
@@ -228,9 +227,7 @@ pub async fn upstream_tensor_names(repo: &str) -> Result<BTreeSet<String>, Strin
 /// carries its own header, so the shapes are collected from all of
 /// them (the manifests say which shard holds which tensor). The VAE
 /// is a single file.
-pub async fn upstream_shapes(
-    repo: &str,
-) -> Result<BTreeMap<String, Vec<usize>>, String> {
+pub async fn upstream_shapes(repo: &str) -> Result<BTreeMap<String, Vec<usize>>, String> {
     if !is_safe_repo_id(repo) {
         return Err(format!("unsafe repo id: {repo}"));
     }
@@ -548,7 +545,9 @@ mod tests {
     #[ignore = "needs network access to huggingface.co"]
     async fn verify_weight_shapes_against_upstream() {
         let repo = "OpenMOSS-Team/MOSS-Image-Base";
-        let upstream = upstream_shapes(repo).await.expect("fetch the upstream shapes");
+        let upstream = upstream_shapes(repo)
+            .await
+            .expect("fetch the upstream shapes");
 
         // Build the modules with the REAL config so the requested
         // shapes match the checkpoint's (the tiny-config probe would
@@ -629,7 +628,10 @@ mod tests {
             mismatches.len(),
             &mismatches[..mismatches.len().min(10)]
         );
-        println!("{} tensor shapes match the upstream checkpoint", entries.len());
+        println!(
+            "{} tensor shapes match the upstream checkpoint",
+            entries.len()
+        );
     }
 
     #[test]

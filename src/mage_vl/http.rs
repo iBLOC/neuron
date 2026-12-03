@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{Json, extract::State, http::StatusCode};
 use candle::{Device, Tensor};
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
@@ -129,9 +129,7 @@ pub async fn gate_score(
     }
     for (idx, seg) in req.segments.iter().enumerate() {
         if seg.t == 0 || seg.p == 0 || seg.d == 0 {
-            return Err(bad_request(format!(
-                "segment {idx}: t/p/d must all be > 0"
-            )));
+            return Err(bad_request(format!("segment {idx}: t/p/d must all be > 0")));
         }
         let expected = seg.t * seg.p * seg.d;
         if seg.tokens.len() != expected {

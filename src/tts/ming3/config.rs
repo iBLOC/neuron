@@ -231,8 +231,7 @@ mod tests {
 
     #[test]
     fn parses_the_released_checkpoint_config() {
-        let config: Ming3Config =
-            serde_json::from_str(CHECKPOINT_CONFIG).expect("config parses");
+        let config: Ming3Config = serde_json::from_str(CHECKPOINT_CONFIG).expect("config parses");
 
         assert_eq!(config.model_type(), "dense");
 
@@ -257,7 +256,10 @@ mod tests {
         assert_eq!(audio.dec_kwargs.output_dim, Some(882));
         assert!(audio.enc_kwargs.backbone.use_sliding_window);
         assert_eq!(audio.enc_kwargs.backbone.sliding_window, Some(64));
-        assert!(audio.semantic_module_kwargs.is_none(), "no semantic model in 0.5b");
+        assert!(
+            audio.semantic_module_kwargs.is_none(),
+            "no semantic model in 0.5b"
+        );
 
         // DiT + aggregator shapes.
         assert_eq!(config.ditar_config.depth, 8);

@@ -27,26 +27,23 @@ mod state;
 pub use dispatch::adapter_dispatch;
 pub use dispatch::adapter_dispatch_at;
 pub use error::ServerError;
-pub use handlers::{
-    audio_speech, audio_speech_stream, audio_transcriptions, chat_completions, decisions,
-    face_embeddings, speaker_embeddings,
-    embedding_handler, forecast, health_handler, images_generations, info_handler,
-    list_models, rerank, scheduler_evict,
-    ocr_recognize, scheduler_status, vision_classify, vision_detect, vision_lora_list,
-    vision_lora_register,
-    vision_lora_unregister, vision_pose, vision_segment, ChatCompletionsRequest,
-    DecisionHttpRequest, EmbeddingHttpRequest, ImagesGenerationsRequest, ImagesGenerationsResponse,
-    ModelList, RerankHttpRequest, SpeechRequest,
-    SpeechStreamRequest, TranscriptionResponse,
-};
 pub use handlers::gate_score;
+pub use handlers::{
+    ChatCompletionsRequest, DecisionHttpRequest, EmbeddingHttpRequest, ImagesGenerationsRequest,
+    ImagesGenerationsResponse, ModelList, RerankHttpRequest, SpeechRequest, SpeechStreamRequest,
+    TranscriptionResponse, audio_speech, audio_speech_stream, audio_transcriptions,
+    chat_completions, decisions, embedding_handler, face_embeddings, forecast, health_handler,
+    images_generations, info_handler, list_models, ocr_recognize, rerank, scheduler_evict,
+    scheduler_status, speaker_embeddings, vision_classify, vision_detect, vision_lora_list,
+    vision_lora_register, vision_lora_unregister, vision_pose, vision_segment,
+};
 pub use state::ServerState;
 
-use axum::{
-    routing::{delete, get, post},
-    Router,
-};
 use crate::config::NeuronConfig;
+use axum::{
+    Router,
+    routing::{delete, get, post},
+};
 
 /// Build the axum route table for the OpenAI-compatible surface.
 /// Hosts that already own a [`ServerState`] (built from
@@ -70,7 +67,10 @@ pub fn routes() -> Router<ServerState> {
             get(crate::server::capabilities::llm_capabilities),
         )
         .route("/v1/models", get(crate::models::handlers::list_models))
-        .route("/v1/models/pull", post(crate::models::handlers::pull_model).get(crate::models::handlers::list_pull_jobs))
+        .route(
+            "/v1/models/pull",
+            post(crate::models::handlers::pull_model).get(crate::models::handlers::list_pull_jobs),
+        )
         .route(
             "/v1/models/pull/{job_id}",
             get(crate::models::handlers::pull_status)
@@ -78,11 +78,16 @@ pub fn routes() -> Router<ServerState> {
         )
         .route(
             "/v1/models/{engine}/{id}",
-            get(crate::models::handlers::get_model)
-                .delete(crate::models::handlers::delete_model),
+            get(crate::models::handlers::get_model).delete(crate::models::handlers::delete_model),
         )
-        .route("/v1/catalog/sources", get(crate::models::handlers::list_sources))
-        .route("/v1/chat/completions", post(crate::server::dispatch::adapter_dispatch))
+        .route(
+            "/v1/catalog/sources",
+            get(crate::models::handlers::list_sources),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(crate::server::dispatch::adapter_dispatch),
+        )
         .route("/v1/audio/speech", post(audio_speech))
         .route("/v1/audio/speech/stream", post(audio_speech_stream))
         .route("/v1/audio/transcriptions", post(audio_transcriptions))
@@ -103,7 +108,10 @@ pub fn routes() -> Router<ServerState> {
             "/v1/vision/lora/{id}",
             get(vision_lora_list).delete(vision_lora_unregister),
         )
-        .route("/v1/messages", post(crate::server::dispatch::adapter_dispatch))
+        .route(
+            "/v1/messages",
+            post(crate::server::dispatch::adapter_dispatch),
+        )
         .route("/v1/forecast", post(forecast))
         .route("/v1/vision/gate/score", post(gate_score))
         .route("/v1/scheduler/status", get(handlers::scheduler_status))
@@ -143,8 +151,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_server_error_bad_request_maps_to_400() {
-        let resp =
-            ServerError::BadRequest("messages cannot be empty".to_string()).into_response();
+        let resp = ServerError::BadRequest("messages cannot be empty".to_string()).into_response();
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
         let bytes = to_bytes(resp.into_body(), 1024).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -169,8 +176,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_server_error_not_implemented_maps_to_501() {
-        let resp =
-            ServerError::NotImplemented("streaming not ready".to_string()).into_response();
+        let resp = ServerError::NotImplemented("streaming not ready".to_string()).into_response();
         assert_eq!(resp.status(), StatusCode::NOT_IMPLEMENTED);
         let bytes = to_bytes(resp.into_body(), 1024).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -304,7 +310,9 @@ mod tests {
     async fn test_info_handler_returns_version() {
         let config = crate::config::NeuronConfig::default();
         let state = ServerState::new(config);
-        let resp = handlers::info_handler(axum::extract::State(state)).await.into_response();
+        let resp = handlers::info_handler(axum::extract::State(state))
+            .await
+            .into_response();
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = to_bytes(resp.into_body(), 1024).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -323,7 +331,9 @@ mod tests {
     async fn test_list_models_returns_empty_list() {
         let config = crate::config::NeuronConfig::default();
         let state = ServerState::new(config);
-        let resp = handlers::list_models(axum::extract::State(state)).await.into_response();
+        let resp = handlers::list_models(axum::extract::State(state))
+            .await
+            .into_response();
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = to_bytes(resp.into_body(), 1024).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -346,10 +356,7 @@ mod tests {
             stop: None,
             top_k: None,
         };
-        let resp = handlers::chat_completions(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::chat_completions(axum::extract::State(state), axum::Json(req)).await;
         assert!(resp.is_err());
         let err = resp.unwrap_err();
         match err {
@@ -374,10 +381,7 @@ mod tests {
             reference_audio: None,
             prompt_text: None,
         };
-        let resp = handlers::audio_speech(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::audio_speech(axum::extract::State(state), axum::Json(req)).await;
         assert!(resp.is_err());
         let err = resp.unwrap_err();
         match err {
@@ -398,10 +402,7 @@ mod tests {
             horizon: 5,
             method: crate::chronos2::ForecastMethod::Mean,
         };
-        let resp = handlers::forecast(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::forecast(axum::extract::State(state), axum::Json(req)).await;
         assert!(resp.is_err());
         let err = resp.unwrap_err();
         match err {
@@ -423,10 +424,7 @@ mod tests {
             horizon: 0,
             method: crate::chronos2::ForecastMethod::Mean,
         };
-        let resp = handlers::forecast(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::forecast(axum::extract::State(state), axum::Json(req)).await;
         assert!(resp.is_err());
         let err = resp.unwrap_err();
         match err {
@@ -451,10 +449,7 @@ mod tests {
             encoding_format: None,
             dimensions: None,
         };
-        let resp = handlers::embedding_handler(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::embedding_handler(axum::extract::State(state), axum::Json(req)).await;
         assert!(resp.is_err());
     }
 
@@ -471,10 +466,7 @@ mod tests {
             top_n: None,
             return_documents: None,
         };
-        let resp = handlers::rerank(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::rerank(axum::extract::State(state), axum::Json(req)).await;
         assert!(resp.is_err());
     }
 
@@ -499,10 +491,7 @@ mod tests {
             classes: None,
             lora_adapters: None,
         };
-        let resp = handlers::vision_detect(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::vision_detect(axum::extract::State(state), axum::Json(req)).await;
         assert!(resp.is_err());
     }
 
@@ -528,10 +517,7 @@ mod tests {
             det_max_side: None,
             rec_batch_size: None,
         };
-        let resp = handlers::ocr_recognize(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::ocr_recognize(axum::extract::State(state), axum::Json(req)).await;
         let err = resp.err().expect("unavailable OCR runtime must error");
         assert!(
             matches!(err, crate::server::error::ServerError::NotImplemented(_)),
@@ -551,10 +537,7 @@ mod tests {
             gate_path: None,
             threshold: 0.5,
         };
-        let resp = handlers::gate_score(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::gate_score(axum::extract::State(state), axum::Json(req)).await;
         let err = resp.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
         assert!(err.1.contains("segments"));
@@ -575,10 +558,7 @@ mod tests {
             gate_path: None,
             threshold: 1.5,
         };
-        let resp = handlers::gate_score(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::gate_score(axum::extract::State(state), axum::Json(req)).await;
         let err = resp.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
         assert!(err.1.contains("threshold"));
@@ -599,10 +579,7 @@ mod tests {
             gate_path: None,
             threshold: 0.5,
         };
-        let resp = handlers::gate_score(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::gate_score(axum::extract::State(state), axum::Json(req)).await;
         let err = resp.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
         assert!(err.1.contains("> 0"));
@@ -623,10 +600,7 @@ mod tests {
             gate_path: None,
             threshold: 0.5,
         };
-        let resp = handlers::gate_score(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::gate_score(axum::extract::State(state), axum::Json(req)).await;
         let err = resp.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::BAD_REQUEST);
         assert!(err.1.contains("tokens.len"));
@@ -647,10 +621,7 @@ mod tests {
             gate_path: Some("/nonexistent/streammind_gate.safetensors".into()),
             threshold: 0.5,
         };
-        let resp = handlers::gate_score(
-            axum::extract::State(state),
-            axum::Json(req),
-        ).await;
+        let resp = handlers::gate_score(axum::extract::State(state), axum::Json(req)).await;
         let err = resp.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::SERVICE_UNAVAILABLE);
         assert!(err.1.contains("streammind_gate.safetensors"));
@@ -666,7 +637,8 @@ mod tests {
         let resp = handlers::gate_score(
             axum::extract::State(state),
             axum::Json(serde_json::json!({ "segments": [] })),
-        ).await;
+        )
+        .await;
         let err = resp.unwrap_err();
         assert_eq!(err.0, axum::http::StatusCode::SERVICE_UNAVAILABLE);
         assert!(err.1.contains("candle"));

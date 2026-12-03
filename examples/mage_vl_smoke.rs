@@ -17,8 +17,8 @@
 
 #[cfg(feature = "mistralrs")]
 use neuron_lib::{
-    run_embedded, NeuronConfig, NeuronEmbedConfig, NeuronHandle,
-    ChatMessage, ChatRequest, LlmRuntime, DeviceSelection,
+    ChatMessage, ChatRequest, DeviceSelection, LlmRuntime, NeuronConfig, NeuronEmbedConfig,
+    NeuronHandle, run_embedded,
 };
 
 #[cfg(not(feature = "mistralrs"))]
@@ -38,7 +38,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let handle = run_embedded(NeuronEmbedConfig {
         port: 0, // random port
         config,
-    }).await?;
+    })
+    .await?;
 
     let addr = handle.addr();
     println!("neuron started on {}", addr);

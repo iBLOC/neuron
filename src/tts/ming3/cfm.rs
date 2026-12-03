@@ -74,9 +74,7 @@ pub fn epss_timesteps(steps: usize) -> Vec<f32> {
     if let Some((_, table)) = tables.iter().find(|(n, _)| *n == steps) {
         return table.iter().map(|v| v * dt).collect();
     }
-    (0..=steps)
-        .map(|i| i as f32 / steps as f32)
-        .collect()
+    (0..=steps).map(|i| i as f32 / steps as f32).collect()
 }
 
 /// One Euler flow-matching solve from `noise` to a latent patch.
@@ -97,9 +95,8 @@ pub fn sample<B: Backend>(
     let steps = opts.steps;
     let [b, patch, latent] = noise.dims();
 
-    let sde = sde_noise.unwrap_or_else(|| {
-        Tensor::random([steps, b, patch, latent], Default::default(), &device)
-    });
+    let sde = sde_noise
+        .unwrap_or_else(|| Tensor::random([steps, b, patch, latent], Default::default(), &device));
 
     let timesteps: Vec<f32> = epss_timesteps(steps)
         .into_iter()
@@ -119,7 +116,9 @@ pub fn sample<B: Backend>(
         let pred = pred_cfg.clone().slice([0..b, 0..patch, 0..latent]);
         let null = pred_cfg.slice([b..2 * b, 0..patch, 0..latent]);
         // v = pred + (pred - null) * cfg_scale
-        let v = (pred.clone().sub(null)).mul_scalar(opts.cfg_scale).add(pred);
+        let v = (pred.clone().sub(null))
+            .mul_scalar(opts.cfg_scale)
+            .add(pred);
         y = y.add(v.mul_scalar(dt));
 
         // SDE term — vanishes at temperature 0 (the default).
@@ -183,7 +182,14 @@ mod tests {
         );
         let history = Tensor::<TestBackend, 3>::zeros([1, 1, latent], &device);
 
-        let out1 = sample(&dit, cond.clone(), history.clone(), noise.clone(), None, &opts);
+        let out1 = sample(
+            &dit,
+            cond.clone(),
+            history.clone(),
+            noise.clone(),
+            None,
+            &opts,
+        );
         let out2 = sample(&dit, cond.clone(), history, noise, None, &opts);
         assert_eq!(out1.dims(), [1, 1, latent]);
         let a = out1.to_data().to_vec::<f32>().expect("read run 1");

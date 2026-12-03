@@ -3,17 +3,17 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
-use super::{AsrImpl, RegisteredAsr, AsrRegistryKey, Transcription};
-use crate::config::{DeviceSelection, NeuronConfig, ResourceTracker};
+use super::{AsrImpl, AsrRegistryKey, RegisteredAsr, Transcription};
 use crate::asr::AsrRuntime;
+use crate::config::{DeviceSelection, NeuronConfig, ResourceTracker};
 use crate::llm::NeuronError;
 
 #[cfg(feature = "candle")]
 use crate::WhisperAsrRuntime;
-#[cfg(feature = "tract")]
-use crate::asr::TractSenseVoiceRuntime;
 #[cfg(feature = "sherpa")]
 use crate::asr::SherpaAsrRuntime;
+#[cfg(feature = "tract")]
+use crate::asr::TractSenseVoiceRuntime;
 
 pub struct AsrRuntimeRegistry {
     pub registered: Arc<Mutex<Vec<RegisteredAsr>>>,
@@ -201,10 +201,8 @@ impl AsrRuntimeRegistry {
                     &entry.device,
                     &self.config.model_dirs,
                 )
-                    .await
-                    .map_err(|e| {
-                        NeuronError::new(format!("WhisperAsrRuntime load failed: {e}"))
-                    })?;
+                .await
+                .map_err(|e| NeuronError::new(format!("WhisperAsrRuntime load failed: {e}")))?;
                 Arc::from(loaded)
             }
             #[cfg(feature = "tract")]
@@ -214,10 +212,10 @@ impl AsrRuntimeRegistry {
                     &entry.device,
                     &self.config.model_dirs,
                 )
-                    .await
-                    .map_err(|e| {
-                        NeuronError::new(format!("TractSenseVoiceRuntime load failed: {e}"))
-                    })?;
+                .await
+                .map_err(|e| {
+                    NeuronError::new(format!("TractSenseVoiceRuntime load failed: {e}"))
+                })?;
                 Arc::from(loaded)
             }
             #[cfg(feature = "sherpa")]
@@ -227,10 +225,8 @@ impl AsrRuntimeRegistry {
                     &entry.device,
                     &self.config.model_dirs,
                 )
-                    .await
-                    .map_err(|e| {
-                        NeuronError::new(format!("SherpaAsrRuntime load failed: {e}"))
-                    })?;
+                .await
+                .map_err(|e| NeuronError::new(format!("SherpaAsrRuntime load failed: {e}")))?;
                 Arc::from(loaded)
             }
         };
@@ -358,10 +354,18 @@ impl AsrRuntime for UnavailableAsrRuntime {
     where
         Self: Sized,
     {
-        Err(NeuronError::new("NoRegisteredModel: register at least one ASR model"))
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one ASR model",
+        ))
     }
-    async fn transcribe(&self, _audio: &[u8], _lang: Option<&str>) -> crate::llm::ChatResult<Transcription> {
-        Err(NeuronError::new("NoRegisteredModel: register at least one ASR model"))
+    async fn transcribe(
+        &self,
+        _audio: &[u8],
+        _lang: Option<&str>,
+    ) -> crate::llm::ChatResult<Transcription> {
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one ASR model",
+        ))
     }
     fn name(&self) -> &str {
         "unavailable"
@@ -578,4 +582,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
-

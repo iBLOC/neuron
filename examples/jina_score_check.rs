@@ -30,7 +30,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Python is a programming language.".to_string(),
     ];
     let resp = rt
-        .rerank(RerankRequest::new("jina-reranker-base-v2", query, docs.clone()))
+        .rerank(RerankRequest::new(
+            "jina-reranker-base-v2",
+            query,
+            docs.clone(),
+        ))
         .await?;
     println!("query: {query}");
     for r in &resp.data {

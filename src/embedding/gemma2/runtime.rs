@@ -26,9 +26,12 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use candle::{DType, Device, Tensor};
-use tokenizers::{PaddingDirection, PaddingParams, PaddingStrategy, TruncationDirection, TruncationParams, TruncationStrategy, Tokenizer};
+use tokenizers::{
+    PaddingDirection, PaddingParams, PaddingStrategy, Tokenizer, TruncationDirection,
+    TruncationParams, TruncationStrategy,
+};
 
-use crate::config::{ensure_dir, DeviceSelection};
+use crate::config::{DeviceSelection, ensure_dir};
 use crate::embedding::{
     EmbeddingData, EmbeddingRequest, EmbeddingResponse, EmbeddingRuntime, EmbeddingUsage,
     EmbeddingVector, EncodingFormat,
@@ -204,10 +207,7 @@ impl Default for EmbeddingGemma2Runtime {
 
 #[async_trait]
 impl EmbeddingRuntime for EmbeddingGemma2Runtime {
-    async fn load(
-        model: &str,
-        device: &DeviceSelection,
-    ) -> ChatResult<Box<dyn EmbeddingRuntime>>
+    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn EmbeddingRuntime>>
     where
         Self: Sized,
     {
@@ -218,17 +218,15 @@ impl EmbeddingRuntime for EmbeddingGemma2Runtime {
         // tower reads the text_config object.
         let raw = std::fs::read(path.join("config.json"))
             .map_err(|e| NeuronError::new(format!("read config.json: {e}")))?;
-        let json: serde_json::Value =
-            serde_json::from_slice(&raw).map_err(|e| NeuronError::new(format!("parse config.json: {e}")))?;
+        let json: serde_json::Value = serde_json::from_slice(&raw)
+            .map_err(|e| NeuronError::new(format!("parse config.json: {e}")))?;
         let text_config = json
             .get("text_config")
             .cloned()
             .ok_or_else(|| NeuronError::new("config.json has no text_config"))?;
         let config: TextConfig = serde_json::from_value(text_config)
             .map_err(|e| NeuronError::new(format!("parse EmbeddingGemma2 TextConfig: {e}")))?;
-        config
-            .validate()
-            .map_err(NeuronError::new)?;
+        config.validate().map_err(NeuronError::new)?;
 
         let mut tokenizer = Tokenizer::from_file(path.join("tokenizer.json"))
             .map_err(|e| NeuronError::new(format!("load tokenizer: {e}")))?;
@@ -283,11 +281,10 @@ impl EmbeddingRuntime for EmbeddingGemma2Runtime {
             None => EncodingFormat::Float,
             Some(s) => EncodingFormat::parse(s).map_err(NeuronError::invalid_input)?,
         };
-        if let Some(dims) = req.dimensions {
-            if dims == 0 {
+        if let Some(dims) = req.dimensions
+            && dims == 0 {
                 return Err(NeuronError::invalid_input("dimensions must be >= 1"));
             }
-        }
         let mut guard = self.inner.lock().unwrap();
         let loaded = match guard.as_mut() {
             Some(l) => l,
@@ -323,7 +320,7 @@ impl EmbeddingRuntime for EmbeddingGemma2Runtime {
             .reshape(&[batch, seq_len])
             .map_err(|e| NeuronError::new(format!("reshape mask: {e}")))?;
 
-        let has_pad = all_mask.iter().any(|m| *m == 0);
+        let has_pad = all_mask.contains(&0);
         let per_token = loaded
             .model
             .forward(&ids_t, if has_pad { Some(&mask_t) } else { None })
@@ -373,11 +370,18 @@ mod tests {
         // Force the env-var path to a nonexistent directory so the
         // test does not depend on whether the real checkpoint happens
         // to be downloaded on this machine.
-        unsafe { std::env::set_var("NEURON_EMBEDDING_MODEL_PATH", "/this/path/does/not/exist/eg2") };
-        let result =
-            EmbeddingGemma2Runtime::load("embeddinggemma-2", &DeviceSelection::Cpu).await;
+        unsafe {
+            std::env::set_var(
+                "NEURON_EMBEDDING_MODEL_PATH",
+                "/this/path/does/not/exist/eg2",
+            )
+        };
+        let result = EmbeddingGemma2Runtime::load("embeddinggemma-2", &DeviceSelection::Cpu).await;
         unsafe { std::env::remove_var("NEURON_EMBEDDING_MODEL_PATH") };
-        assert!(result.is_err(), "a nonexistent model dir must error cleanly");
+        assert!(
+            result.is_err(),
+            "a nonexistent model dir must error cleanly"
+        );
         let err = result.err().unwrap();
         assert_eq!(err.error_type, "not_implemented");
     }
@@ -412,7 +416,10 @@ mod tests {
 
     #[test]
     fn test_gemma2_compute_dtype_by_device() {
-        assert_eq!(EmbeddingGemma2Runtime::compute_dtype(&Device::Cpu), DType::F32);
+        assert_eq!(
+            EmbeddingGemma2Runtime::compute_dtype(&Device::Cpu),
+            DType::F32
+        );
     }
 
     #[test]
@@ -481,7 +488,10 @@ mod tests {
             related > unrelated,
             "related texts must embed closer: {related:.4} vs {unrelated:.4}"
         );
-        assert!(related > 0.3, "same-topic pair suspiciously far: {related:.4}");
+        assert!(
+            related > 0.3,
+            "same-topic pair suspiciously far: {related:.4}"
+        );
 
         // 2. MRL truncation via `dimensions`.
         let mut req = EmbeddingRequest::new("embeddinggemma-2", "The cat sat on the mat.");
@@ -493,7 +503,10 @@ mod tests {
         };
         assert_eq!(v.len(), 256);
         let norm: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
-        assert!((norm - 1.0).abs() < 1e-2, "re-normalized after truncation, got {norm}");
+        assert!(
+            (norm - 1.0).abs() < 1e-2,
+            "re-normalized after truncation, got {norm}"
+        );
 
         // 3. Padded batch member ≈ solo embedding (padding must not
         // pollute the bidirectional attention or the mean pool).

@@ -74,8 +74,7 @@ fn default_dir() -> String {
 /// The picture to ask about, and its mime type.
 fn picture() -> (Vec<u8>, String) {
     if let Ok(path) = std::env::var("NEURON_WEVISONE_IMAGE") {
-        let bytes =
-            std::fs::read(&path).unwrap_or_else(|e| panic!("reading {path} failed: {e}"));
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("reading {path} failed: {e}"));
         let mime = match path.to_ascii_lowercase().rsplit('.').next().unwrap_or("") {
             "jpg" | "jpeg" => "image/jpeg",
             "webp" => "image/webp",
@@ -95,10 +94,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = std::env::var("NEURON_WEVISONE_DIR").unwrap_or_else(|_| default_dir());
     println!("model dir : {dir}");
     if !std::path::Path::new(&dir).join("config.json").exists() {
-        return Err(
-            format!("no config.json under {dir} — point NEURON_WEVISONE_DIR at a local snapshot")
-                .into(),
-        );
+        return Err(format!(
+            "no config.json under {dir} — point NEURON_WEVISONE_DIR at a local snapshot"
+        )
+        .into());
     }
 
     let (bytes, mime) = picture();

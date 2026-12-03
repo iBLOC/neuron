@@ -141,7 +141,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // phase under test.
     drop(state1);
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    eprintln!("[smoke] phase-1 state dropped — RSS back to {:.0} MiB", rss_mib());
+    eprintln!(
+        "[smoke] phase-1 state dropped — RSS back to {:.0} MiB",
+        rss_mib()
+    );
 
     // ---- Phase 2: drain-then-swap (budget fits one) --------------------
     eprintln!("\n=== Phase 2: drain-then-swap ===");
@@ -213,8 +216,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             for (id, e) in entry {
                 eprintln!(
                     "[smoke] observed {id}: cpu={} bytes ({})",
-                    e["bytes"]["cpu"],
-                    e["source"]
+                    e["bytes"]["cpu"], e["source"]
                 );
             }
         }

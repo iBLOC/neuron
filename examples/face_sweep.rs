@@ -6,14 +6,19 @@ use tract_onnx::prelude::*;
 
 macro_rules! flat {
     ($o:expr) => {
-        $o.to_array_view::<f32>().expect("view").iter().copied().collect::<Vec<f32>>()
+        $o.to_array_view::<f32>()
+            .expect("view")
+            .iter()
+            .copied()
+            .collect::<Vec<f32>>()
     };
 }
 
 fn main() {
-    let dir = PathBuf::from(std::env::var("FACE_CKPT_DIR").unwrap_or_else(|_| {
-        "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()
-    }));
+    let dir = PathBuf::from(
+        std::env::var("FACE_CKPT_DIR")
+            .unwrap_or_else(|_| "C:\\Projects\\iBLOC\\neuron\\.local\\face-ckpt".to_string()),
+    );
     let model = tract_onnx::onnx()
         .model_for_path(dir.join("builtin").join("yunet.onnx"))
         .expect("load")
@@ -32,7 +37,8 @@ fn main() {
         for oy in 0..640u32 {
             let sy = (((oy as f32 + 0.5) * h as f32 / 640.0).floor().max(0.0) as u32).min(h - 1);
             for ox in 0..640u32 {
-                let sx = (((ox as f32 + 0.5) * w as f32 / 640.0).floor().max(0.0) as u32).min(w - 1);
+                let sx =
+                    (((ox as f32 + 0.5) * w as f32 / 640.0).floor().max(0.0) as u32).min(w - 1);
                 let base = ((sy * w + sx) * 3) as usize;
                 let o = (ox * 640 + oy) as usize;
                 data[o] = raw[base] as f32 / 255.0;
@@ -56,7 +62,10 @@ fn main() {
             }
         }
         let g2max = g2.iter().copied().fold(f32::MIN, f32::max);
-        println!("   g1.max={best_v:.4} @ anchor {best}   g2@same={:.4}  g2.max={g2max:.4}", g2[best]);
+        println!(
+            "   g1.max={best_v:.4} @ anchor {best}   g2@same={:.4}  g2.max={g2max:.4}",
+            g2[best]
+        );
         println!("   bbox@anchor = {:?}", &bbox[best * 4..best * 4 + 4]);
         println!("   kps@anchor  = {:?}", &kps[best * 10..best * 10 + 10]);
         let g1b = flat!(out[1]);
@@ -70,7 +79,10 @@ fn main() {
                 bestb = i;
             }
         }
-        println!("   L1 g1.max={bestbv:.4} @ {bestb}  bbox={:?} kps={:?}", &bb[bestb * 4..bestb * 4 + 4],
-            &kb[bestb * 10..bestb * 10 + 10]);
+        println!(
+            "   L1 g1.max={bestbv:.4} @ {bestb}  bbox={:?} kps={:?}",
+            &bb[bestb * 4..bestb * 4 + 4],
+            &kb[bestb * 10..bestb * 10 + 10]
+        );
     }
 }

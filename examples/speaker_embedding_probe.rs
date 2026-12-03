@@ -11,7 +11,7 @@
 //! （同一个人的两段录音 ⇒ 接近 1；不同的人 ⇒ 明显更低 ⇒ 这就是「认得出」
 //! 与「认不错」的第一道真机对照）。
 
-use neuron_lib::spk::{exe_dir, resolve_model_path, SpeakerEmbeddingRuntime};
+use neuron_lib::spk::{SpeakerEmbeddingRuntime, exe_dir, resolve_model_path};
 
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
     let dot: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();

@@ -8,10 +8,12 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
-use super::{GeneratedImage, ImageGenImpl, ImageGenParams, ImageGenRegistryKey, RegisteredImageGen};
+use super::{
+    GeneratedImage, ImageGenImpl, ImageGenParams, ImageGenRegistryKey, RegisteredImageGen,
+};
 use crate::config::{DeviceSelection, NeuronConfig, ResourceTracker};
-use crate::llm::{ModelInfo, NeuronError};
 use crate::imagegen::ImageGenRuntime;
+use crate::llm::{ModelInfo, NeuronError};
 
 pub struct ImageGenRuntimeRegistry {
     /// The registered models.
@@ -138,15 +140,16 @@ impl ImageGenRuntimeRegistry {
             #[cfg(feature = "candle")]
             ImageGenImpl::MossImage => {
                 let result = super::MossImageRuntime::load(&entry.model_id, &entry.device).await;
-                let rt: Arc<dyn ImageGenRuntime> = Arc::from(result.map_err(|e| {
-                    NeuronError::new(format!("moss-image load failed: {e}"))
-                })?);
+                let rt: Arc<dyn ImageGenRuntime> = Arc::from(
+                    result.map_err(|e| NeuronError::new(format!("moss-image load failed: {e}")))?,
+                );
                 loaded.insert(key, rt.clone());
-                return Ok(rt);
+                Ok(rt)
             }
             #[cfg(test)]
             ImageGenImpl::Mock => {
-                let rt: Arc<dyn ImageGenRuntime> = Arc::new(super::mock::MockImageGenRuntime::new());
+                let rt: Arc<dyn ImageGenRuntime> =
+                    Arc::new(super::mock::MockImageGenRuntime::new());
                 loaded.insert(key, rt.clone());
                 return Ok(rt);
             }
@@ -203,7 +206,10 @@ impl LazyImageGenRuntime {
 
 #[async_trait]
 impl ImageGenRuntime for LazyImageGenRuntime {
-    async fn load(_model: &str, _device: &DeviceSelection) -> Result<Box<dyn ImageGenRuntime>, NeuronError>
+    async fn load(
+        _model: &str,
+        _device: &DeviceSelection,
+    ) -> Result<Box<dyn ImageGenRuntime>, NeuronError>
     where
         Self: Sized,
     {
@@ -262,19 +268,27 @@ mod tests {
 
     #[tokio::test]
     async fn test_lazy_default_without_registration_is_unavailable() {
-        let registry = Arc::new(ImageGenRuntimeRegistry::new(Arc::new(NeuronConfig::default())));
+        let registry = Arc::new(ImageGenRuntimeRegistry::new(Arc::new(
+            NeuronConfig::default(),
+        )));
         let shortcut = registry.lazy_default_runtime();
         assert_eq!(shortcut.name(), "unavailable");
         let err = shortcut
             .generate(&ImageGenParams::default())
             .await
             .unwrap_err();
-        assert!(err.message.contains("NoRegisteredModel"), "got: {}", err.message);
+        assert!(
+            err.message.contains("NoRegisteredModel"),
+            "got: {}",
+            err.message
+        );
     }
 
     #[tokio::test]
     async fn test_lazy_default_construction_inside_runtime_does_not_panic() {
-        let registry = Arc::new(ImageGenRuntimeRegistry::new(Arc::new(NeuronConfig::default())));
+        let registry = Arc::new(ImageGenRuntimeRegistry::new(Arc::new(
+            NeuronConfig::default(),
+        )));
         let _shortcut = registry.lazy_default_runtime();
     }
 }

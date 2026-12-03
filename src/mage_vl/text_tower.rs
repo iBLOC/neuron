@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 
 use candle::{DType, Device, IndexOp, Result, Tensor};
 use candle_nn::{
-    embedding, kv_cache::KvCache, linear_b, rms_norm, Activation, Embedding, Linear,
-    Module, RmsNorm, VarBuilder,
+    Activation, Embedding, Linear, Module, RmsNorm, VarBuilder, embedding, kv_cache::KvCache,
+    linear_b, rms_norm,
 };
 use candle_transformers::models::qwen3_vl::config::TextConfig;
 
@@ -302,7 +302,11 @@ impl MageVlTextModel {
         let vb_l = vb_m.pp("layers");
         let mut layers = Vec::new();
         for layer_idx in 0..cfg.num_hidden_layers {
-            layers.push(DecoderLayer::new(rotary_emb.clone(), cfg, vb_l.pp(layer_idx))?);
+            layers.push(DecoderLayer::new(
+                rotary_emb.clone(),
+                cfg,
+                vb_l.pp(layer_idx),
+            )?);
         }
         let norm = rms_norm(cfg.hidden_size, cfg.rms_norm_eps, vb_m.pp("norm"))?;
         let lm_head = if !cfg.tie_word_embeddings {
@@ -355,7 +359,12 @@ impl MageVlTextModel {
     /// serialize externally.
     pub(crate) fn reset_cache(&self) {
         for layer in &self.layers {
-            layer.self_attn.kv_cache.lock().expect("kv cache poisoned").reset();
+            layer
+                .self_attn
+                .kv_cache
+                .lock()
+                .expect("kv cache poisoned")
+                .reset();
         }
     }
 }
@@ -416,7 +425,10 @@ mod tests {
         );
         for l in 0..cfg.num_hidden_layers {
             let p = format!("model.language_model.layers.{l}");
-            ts.insert(format!("{p}.input_layernorm.weight"), mk("in", &[cfg.hidden_size]));
+            ts.insert(
+                format!("{p}.input_layernorm.weight"),
+                mk("in", &[cfg.hidden_size]),
+            );
             ts.insert(
                 format!("{p}.post_attention_layernorm.weight"),
                 mk("po", &[cfg.hidden_size]),

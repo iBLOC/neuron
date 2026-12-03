@@ -207,11 +207,7 @@ fn remap_vae_path(name: &str) -> String {
 
 /// Rewrite burn-target paths for the RmsNorm wrapper naming.
 pub(crate) fn remap_norm_path(name: &str) -> String {
-    for stem in [
-        "input_layernorm",
-        "post_attention_layernorm",
-        "norm",
-    ] {
+    for stem in ["input_layernorm", "post_attention_layernorm", "norm"] {
         let bare = format!("{stem}.weight");
         let dotted = format!(".{bare}");
         if name == bare.as_str() {
@@ -255,10 +251,7 @@ pub(crate) fn transform_snapshots(
             let name = remap_vae_path(&name);
             let name = extra_remap(&name);
             let name = remap_norm_path(&name);
-            let path_stack: Vec<String> = name
-                .split('.')
-                .map(str::to_string)
-                .collect();
+            let path_stack: Vec<String> = name.split('.').map(str::to_string).collect();
             let container_stack = snapshot.container_stack.clone().unwrap_or_default();
             let tensor_id = snapshot.tensor_id.unwrap_or_default();
 
@@ -309,7 +302,7 @@ pub(crate) fn transform_snapshots(
 #[cfg(all(test, any(feature = "voxcpm", feature = "ming3")))]
 pub(crate) mod fixture {
     use burn::prelude::Backend;
-    use burn::tensor::{TensorData};
+    use burn::tensor::TensorData;
     use burn_store::{ModuleSnapshot, TensorSnapshot};
     use std::collections::HashMap;
 
@@ -393,7 +386,10 @@ mod tests {
         assert_eq!(out, vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0]);
         // Transposing again restores the original layout.
         let back = transpose_2d(&t).unwrap();
-        assert_eq!(back.to_vec::<f32>().unwrap(), vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        assert_eq!(
+            back.to_vec::<f32>().unwrap(),
+            vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        );
     }
 
     #[test]
@@ -405,7 +401,10 @@ mod tests {
     #[test]
     fn test_is_transposed_linear_weight_rules() {
         // Linear weights → transpose.
-        assert!(is_transposed_linear_weight("base_lm.layers.0.self_attn.q_proj.weight", 2));
+        assert!(is_transposed_linear_weight(
+            "base_lm.layers.0.self_attn.q_proj.weight",
+            2
+        ));
         assert!(is_transposed_linear_weight("enc_to_lm_proj.weight", 2));
         assert!(is_transposed_linear_weight("stop_head.weight", 2));
         // Embeddings keep PyTorch layout.
@@ -466,7 +465,9 @@ mod tests {
             "base_lm.layers.0.input_layernorm.inner.gamma"
         );
         assert_eq!(
-            remap_norm_path("feat_decoder.estimator.decoder.layers.3.post_attention_layernorm.weight"),
+            remap_norm_path(
+                "feat_decoder.estimator.decoder.layers.3.post_attention_layernorm.weight"
+            ),
             "feat_decoder.estimator.decoder.layers.3.post_attention_layernorm.inner.gamma"
         );
         // Non-norm names pass through untouched.
@@ -474,7 +475,10 @@ mod tests {
             remap_norm_path("base_lm.layers.0.self_attn.q_proj.weight"),
             "base_lm.layers.0.self_attn.q_proj.weight"
         );
-        assert_eq!(remap_norm_path("fsq_layer.in_proj.bias"), "fsq_layer.in_proj.bias");
+        assert_eq!(
+            remap_norm_path("fsq_layer.in_proj.bias"),
+            "fsq_layer.in_proj.bias"
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -501,22 +505,22 @@ mod tests {
         // burn's Config derive omits defaulted fields (kv_channels, no_rope)
         // from the generated `new`, so set them post-construction.
         let mut config = MiniCPMConfig::new(
-            1,        // bos_token_id
-            2,        // eos_token_id
-            8,        // hidden_size (head_dim 4 × 2 heads)
-            16,       // intermediate_size
-            64,       // max_position_embeddings
-            2,        // num_attention_heads
-            2,        // num_hidden_layers
-            1,        // num_key_value_heads
-            1e-5,     // rms_norm_eps
-            rope,     // rope_scaling
-            16,       // vocab_size (embedding present)
-            false,    // use_mup
-            12.0,     // scale_emb
-            1,        // dim_model_base
-            1.4,      // scale_depth
-            10000.0,  // rope_theta
+            1,       // bos_token_id
+            2,       // eos_token_id
+            8,       // hidden_size (head_dim 4 × 2 heads)
+            16,      // intermediate_size
+            64,      // max_position_embeddings
+            2,       // num_attention_heads
+            2,       // num_hidden_layers
+            1,       // num_key_value_heads
+            1e-5,    // rms_norm_eps
+            rope,    // rope_scaling
+            16,      // vocab_size (embedding present)
+            false,   // use_mup
+            12.0,    // scale_emb
+            1,       // dim_model_base
+            1.4,     // scale_depth
+            10000.0, // rope_theta
         );
         config.no_rope = true; // exercises the Option-rope path
         let mut source: MiniCPMModel<NdArray> = config.init(Some((1, 64)), &device);
@@ -527,8 +531,8 @@ mod tests {
         // real checkpoint pipeline.
         let mut target: MiniCPMModel<NdArray> = config.init(Some((1, 64)), &device);
 
-        let dir = std::env::temp_dir()
-            .join(format!("neuron-voxcpm2-weights-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("neuron-voxcpm2-weights-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("model.safetensors");
         std::fs::write(&path, &bytes).unwrap();
@@ -560,11 +564,7 @@ mod tests {
 
         // And the forward pass still runs on the no_rope path.
         let input = Tensor::<NdArray, 2, Int>::from_data([[3i64, 5]], &device);
-        let embeds = source
-            .embed_tokens
-            .as_ref()
-            .unwrap()
-            .forward(input);
+        let embeds = source.embed_tokens.as_ref().unwrap().forward(input);
         let _ = source.forward(embeds, true);
     }
 }

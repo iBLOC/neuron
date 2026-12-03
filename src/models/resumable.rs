@@ -122,9 +122,7 @@ pub(crate) async fn fetch_file_resumable(
             // resume-retry; hard 4xx (401/403 gated) are not.
             if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
                 stalled_attempts += 1;
-                eprintln!(
-                    "[{log_tag}] {display_name}: HTTP {status}; retrying from byte {offset}"
-                );
+                eprintln!("[{log_tag}] {display_name}: HTTP {status}; retrying from byte {offset}");
                 continue;
             }
             return Err(format!(
@@ -285,17 +283,24 @@ mod tests {
         let client = reqwest::Client::new();
         let url = format!("http://{addr}/f.bin");
 
-        let written = fetch_file_resumable(&client, &url, &dest, "probe.bin", 0, &tx, "neuron/test")
-            .await
-            .expect("resumable download must survive the 200+Content-Range resume");
+        let written =
+            fetch_file_resumable(&client, &url, &dest, "probe.bin", 0, &tx, "neuron/test")
+                .await
+                .expect("resumable download must survive the 200+Content-Range resume");
 
         let on_disk = tokio::fs::read(&dest).await.unwrap();
-        assert_eq!(on_disk, b"ABCDEFGH", "200+Content-Range must append, not truncate");
+        assert_eq!(
+            on_disk, b"ABCDEFGH",
+            "200+Content-Range must append, not truncate"
+        );
         assert_eq!(written, 8);
         // 8 bytes < PROGRESS_PUBLISH_BYTES (1 MiB): no progress event
         // is expected for a transfer this small — the channel stays
         // empty and that is correct, not a missed publish.
-        assert!(rx.try_recv().is_err(), "sub-threshold transfers publish no progress");
+        assert!(
+            rx.try_recv().is_err(),
+            "sub-threshold transfers publish no progress"
+        );
     }
 
     /// The negative control for the branch above: a 200 **without**

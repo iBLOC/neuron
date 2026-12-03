@@ -71,7 +71,10 @@ impl DecisionRuntimeRegistry {
         Ok(())
     }
 
-    pub async fn runtime_for(&self, model_id: &str) -> Result<Arc<dyn DecisionRuntime>, NeuronError> {
+    pub async fn runtime_for(
+        &self,
+        model_id: &str,
+    ) -> Result<Arc<dyn DecisionRuntime>, NeuronError> {
         let entry = {
             let registered = self.registered.lock().unwrap();
             registered
@@ -87,21 +90,25 @@ impl DecisionRuntimeRegistry {
             device: entry.device,
         };
 
-        let mut loaded = self.loaded.lock().await;
+        let loaded = self.loaded.lock().await;
         if let Some(rt) = loaded.get(&key) {
             return Ok(rt.clone());
         }
 
-        let rt: Arc<dyn DecisionRuntime> = match entry.impl_id {
-            #[cfg(feature = "tract")]
-            DecisionImpl::Tract => {
-                let loaded = super::tract_session::TractDecisionRuntime::load(
-                    &entry.model_id,
-                    &entry.device,
-                )
-                .await
-                .map_err(|e| NeuronError::new(format!("TractDecisionRuntime load failed: {e}")))?;
-                Arc::from(loaded)
+        let rt: Arc<dyn DecisionRuntime> = {
+            match entry.impl_id {
+                #[cfg(feature = "tract")]
+                DecisionImpl::Tract => {
+                    let loaded = super::tract_session::TractDecisionRuntime::load(
+                        &entry.model_id,
+                        &entry.device,
+                    )
+                    .await
+                    .map_err(|e| {
+                        NeuronError::new(format!("TractDecisionRuntime load failed: {e}"))
+                    })?;
+                    Arc::from(loaded)
+                }
             }
         };
 
@@ -174,11 +181,15 @@ impl DecisionRuntime for UnavailableDecisionRuntime {
     where
         Self: Sized,
     {
-        Err(NeuronError::new("NoRegisteredModel: register at least one Decision model"))
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one Decision model",
+        ))
     }
 
     async fn decide(&self, _req: DecisionRequest) -> crate::llm::ChatResult<DecisionResponse> {
-        Err(NeuronError::new("NoRegisteredModel: register at least one Decision model"))
+        Err(NeuronError::new(
+            "NoRegisteredModel: register at least one Decision model",
+        ))
     }
 
     fn list_models(&self) -> Vec<ModelInfo> {
@@ -240,7 +251,11 @@ mod tests {
                 "/tmp/huge.onnx".to_string(),
             )
             .unwrap_err();
-        assert!(err.message.contains("InsufficientResources"), "{}", err.message);
+        assert!(
+            err.message.contains("InsufficientResources"),
+            "{}",
+            err.message
+        );
     }
 
     #[tokio::test]
@@ -248,7 +263,11 @@ mod tests {
     async fn test_registry_runtime_for_unregistered_is_model_not_registered() {
         let reg = registry();
         let err = reg.runtime_for("ghost").await.err().expect("must fail");
-        assert!(err.message.contains("ModelNotRegistered"), "{}", err.message);
+        assert!(
+            err.message.contains("ModelNotRegistered"),
+            "{}",
+            err.message
+        );
     }
 
     #[tokio::test]

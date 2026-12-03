@@ -54,11 +54,7 @@ fn feats_of(samples: &[f32]) -> (Vec<f32>, usize) {
 
 /// **tract 臂** —— 纯 Rust ONNX 执行后端（发行包不必带 onnxruntime.dll）。
 #[cfg(feature = "tract")]
-fn tract_embedding(
-    model_path: &str,
-    feats: &[f32],
-    frames: usize,
-) -> Result<Vec<f32>, String> {
+fn tract_embedding(model_path: &str, feats: &[f32], frames: usize) -> Result<Vec<f32>, String> {
     use tract_onnx::prelude::*;
 
     let mut model = tract_onnx::onnx()
@@ -78,8 +74,8 @@ fn tract_embedding(
         .map_err(|e| format!("tract optimize: {e}"))?
         .into_runnable()
         .map_err(|e| format!("tract runnable: {e}"))?;
-    let tensor = Tensor::from_shape(&[1, frames, MEL], feats)
-        .map_err(|e| format!("tract tensor: {e}"))?;
+    let tensor =
+        Tensor::from_shape(&[1, frames, MEL], feats).map_err(|e| format!("tract tensor: {e}"))?;
     let out = model
         .run(tvec!(tensor.into()))
         .map_err(|e| format!("tract run: {e}"))?;
@@ -150,7 +146,10 @@ fn main() {
                                 .map(|x| format!("{x:.6}"))
                                 .collect::<Vec<_>>()
                                 .join(",");
-                            println!("ARM=tract FILE={f} DIM={} NORM={norm:.6} VEC={csv}", v.len());
+                            println!(
+                                "ARM=tract FILE={f} DIM={} NORM={norm:.6} VEC={csv}",
+                                v.len()
+                            );
                             std::io::stdout().flush().ok();
                             vectors.push((f.clone(), v));
                         }

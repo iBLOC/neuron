@@ -18,10 +18,16 @@ pub fn decode_wav(data: &[u8]) -> Result<(Vec<f32>, u32), String> {
     let mut audio_data_len = 0;
     while pos + 8 <= data.len() {
         let chunk_id = &data[pos..pos + 4];
-        let chunk_size = u32::from_le_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]]);
+        let chunk_size =
+            u32::from_le_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]]);
         if chunk_id == b"fmt " {
             num_channels = u16::from_le_bytes([data[pos + 10], data[pos + 11]]);
-            sample_rate = u32::from_le_bytes([data[pos + 12], data[pos + 13], data[pos + 14], data[pos + 15]]);
+            sample_rate = u32::from_le_bytes([
+                data[pos + 12],
+                data[pos + 13],
+                data[pos + 14],
+                data[pos + 15],
+            ]);
             bits_per_sample = u16::from_le_bytes([data[pos + 22], data[pos + 23]]);
         } else if chunk_id == b"data" {
             audio_data_pos = pos + 8;
@@ -34,10 +40,16 @@ pub fn decode_wav(data: &[u8]) -> Result<(Vec<f32>, u32), String> {
         return Err("no audio data chunk found".to_string());
     }
     if sample_rate != 16000 {
-        return Err(format!("unsupported sample rate {} (expected 16000)", sample_rate));
+        return Err(format!(
+            "unsupported sample rate {} (expected 16000)",
+            sample_rate
+        ));
     }
     if bits_per_sample != 16 {
-        return Err(format!("unsupported bits per sample {} (only 16-bit supported)", bits_per_sample));
+        return Err(format!(
+            "unsupported bits per sample {} (only 16-bit supported)",
+            bits_per_sample
+        ));
     }
     let mut samples = Vec::with_capacity(audio_data_len / 2);
     for i in (0..audio_data_len).step_by(2) {

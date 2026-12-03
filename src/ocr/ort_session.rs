@@ -13,8 +13,8 @@
 
 use std::path::Path;
 
-use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
+use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
 
 use crate::llm::NeuronError;
@@ -56,28 +56,17 @@ impl OrtGraphSession {
 }
 
 impl OcrSession for OrtGraphSession {
-    fn run(
-        &self,
-        chw: Vec<f32>,
-        h: u32,
-        w: u32,
-    ) -> Result<(Vec<f32>, Vec<usize>), NeuronError> {
+    fn run(&self, chw: Vec<f32>, h: u32, w: u32) -> Result<(Vec<f32>, Vec<usize>), NeuronError> {
         self.sessions.with(|session| {
-            let input = Tensor::from_array((
-                vec![1i64, 3, h as i64, w as i64],
-                chw,
-            ))
-            .map_err(|e| NeuronError::invalid_input(format!("ort input tensor: {e}")))?;
+            let input = Tensor::from_array((vec![1i64, 3, h as i64, w as i64], chw))
+                .map_err(|e| NeuronError::invalid_input(format!("ort input tensor: {e}")))?;
             let outputs = session
                 .run(ort::inputs![input])
                 .map_err(|e| NeuronError::new(format!("ort run: {e}")))?;
             let (shape, data) = outputs[0]
                 .try_extract_tensor::<f32>()
                 .map_err(|e| NeuronError::new(format!("ort extract: {e}")))?;
-            Ok((
-                data.to_vec(),
-                shape.iter().map(|d| *d as usize).collect(),
-            ))
+            Ok((data.to_vec(), shape.iter().map(|d| *d as usize).collect()))
         })
     }
 
@@ -97,8 +86,8 @@ pub(crate) use crate::ort_pool::SessionPool;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn pool_never_exceeds_capacity_under_concurrency() {
@@ -122,7 +111,11 @@ mod tests {
         for h in handles {
             h.join().unwrap();
         }
-        assert_eq!(max_live.load(Ordering::SeqCst), 2, "pool leaked past capacity");
+        assert_eq!(
+            max_live.load(Ordering::SeqCst),
+            2,
+            "pool leaked past capacity"
+        );
     }
 
     #[test]
