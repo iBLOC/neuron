@@ -655,6 +655,10 @@ mod tests {
     }
 
     /// **「盘上没有」不是「被拒」** ⇒ ⇒ 不许记成被拒（那句话说对了）。
+    // ⚠️ **门跟着被测物走** —— `try_register_downloaded` 本身是
+    //   `#[cfg(feature = "candle")]`（它要读盘上的权重）⇒ ⇒ 无 candle 档里
+    //   这个方法**不存在** ⇒ ⇒ 判据不跟着走 ⇒ ⇒ 蜡烛自由构建编不过。
+    #[cfg(feature = "candle")]
     #[test]
     fn a_model_that_is_not_on_disk_is_not_a_refusal() {
         let tmp = std::env::temp_dir().join(format!("neuron-reg-notondisk-{}", std::process::id()));

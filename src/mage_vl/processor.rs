@@ -100,6 +100,9 @@ pub fn scatter_merged(
 #[cfg(test)]
 mod tests {
     use super::*;
+    // ⚠️ `Device` 不在 `super::*` 里（文件顶只 import 了 `DType`/`IndexOp`/
+    //   `Result`/`Tensor`）⇒ ⇒ test 编译里 `Device::Cpu` 找不到。
+    use candle::Device;
 
     #[test]
     fn placeholder_positions_finds_image_token_indices() -> Result<()> {

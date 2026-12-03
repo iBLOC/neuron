@@ -251,7 +251,15 @@ async fn run_cell(cell: &Cell, device: DeviceSelection, warmup: usize, repeats: 
     };
 
     let mut registry = LlmRuntimeRegistry::new(std::sync::Arc::new(NeuronConfig::default()));
-    if let Err(e) = registry.register(model_id.clone(), impl_id, device, 0) {
+    // ⚠️ **dtype 是显式的一格** —— `register` 的签名里它排在
+    //   `required_memory_bytes` **前面** ⇒ ⇒ 少传一参就编不过。
+    if let Err(e) = registry.register(
+        model_id.clone(),
+        impl_id,
+        device,
+        neuron_lib::accel::DTypeChoice::F32,
+        0,
+    ) {
         return Outcome::Skipped(format!("register refused: {e}"));
     }
 

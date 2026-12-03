@@ -6,6 +6,23 @@
 //!
 //! Run with: `cargo test --lib vision::integration_tests`
 
+// ⚠️ **import 必须落在 `#[cfg(test)]` 里** —— 这些名字只被 `#[test]` 函数用，
+//   而 `#[test]` 函数在**非 test 编译**里被剥掉 ⇒ ⇒ 放在模块顶层的 import
+//   ① 在出厂构建里变成「未用 import」警告，② 会改**出厂产物**的元数据
+//   ⇒ ⇒ 出厂 `libencephalon.so` 必须逐字节不变 ⇒ ⇒ 一律 `#[cfg(test)]`。
+//   ⚠️ 这批 import 之前**一个都没有** ⇒ ⇒ 这个模块在 test 编译里从来没编过
+//   ⇒ ⇒ release 编译把 `#[test]` 剥掉 ⇒ ⇒ 真缺口被藏了很久。
+#[cfg(test)]
+use super::coco_classes;
+#[cfg(test)]
+use super::letterbox::letterbox_rgb;
+#[cfg(test)]
+use super::nms::{nms, Candidate};
+#[cfg(test)]
+use super::{BBox, Detection};
+#[cfg(all(test, feature = "candle"))]
+use super::{VisionImpl, VisionTask};
+
 
 /// Test: full YOLOv8 detection pipeline uses the correct final
 /// detection shape (YOLOv8 uses anchor-based layout).

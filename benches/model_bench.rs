@@ -448,7 +448,18 @@ async fn run_llm(
     ));
     let impl_id = neuron_lib::llm::LlmImpl::parse(engine).map_err(|e| e.to_string())?;
     registry
-        .register(model_id.to_string(), impl_id, device, 0)
+        .register(
+            model_id.to_string(),
+            impl_id,
+            device,
+            // ⚠️ **dtype 是显式的一格** —— 只有 **LLM** 这一族的
+            //   `register` 把 `dtype` 排在 `required_memory_bytes` **前面**
+            //   ⇒ ⇒ 少传一参就编不过（asr/rerank/embedding/tts/vision/ocr
+            //   那一族的签名**没有**这一格 ⇒ ⇒ 别照抄）。
+            //   这里钉 **f32**：bench 要的是**可比**的读数 ⇒ ⇒ 同一档 dtype。
+            neuron_lib::accel::DTypeChoice::F32,
+            0,
+        )
         .map_err(|e| e.to_string())?;
     let rt = registry
         .runtime_for(model_id)

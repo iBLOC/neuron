@@ -50,6 +50,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
+    // ⚠️ **roots 是加载面的真相源** —— `load_with_dtype` 按
+    //   「`<root>/llm/<id>` 或 `<root>/<id>`」解析模型目录 ⇒ ⇒ 本探针给的是
+    //   **模型目录本身**（`ModelFacts::from_dir` 读的是它的 config.json）
+    //   ⇒ ⇒ 它的根就是**上一级** ⇒ ⇒ 解析面才会落回同一份目录。
+    //   ⚠️ 注册面给的是**模型库根**、加载面给的是**同一份根**（两面同源）
+    //   ⇒ ⇒ 这里照抄那份语义，不另编一套。
+    let roots: Vec<PathBuf> = dir
+        .parent()
+        .map(|p| vec![p.to_path_buf()])
+        .unwrap_or_default();
+
     // ---- ① 真事实 ----
     let facts = match ModelFacts::from_dir(&dir) {
         Ok(f) => f,
@@ -194,8 +205,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             strategy.device
         );
         let t0 = std::time::Instant::now();
-        match CandleLlmRuntime::load_with_dtype(&facts.model_id, &strategy.device, DTypeChoice::F32)
-            .await
+        match CandleLlmRuntime::load_with_dtype(
+            &facts.model_id,
+            &strategy.device,
+            DTypeChoice::F32,
+            &roots,
+        )
+        .await
         {
             Ok(_) => {
                 println!("  加载成功（{:.1} s）", t0.elapsed().as_secs_f64());
@@ -253,8 +269,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = CandleLlmRuntime::new();
     // ⚠ `load_with_dtype` 是 trait 的**关联函数**（没有 `self`）⇒ ⇒ 用
     // 关联函数语法调它，不是方法语法。
-    let loaded =
-        CandleLlmRuntime::load_with_dtype(&facts.model_id, &strategy.device, strategy.dtype).await;
+    let loaded = CandleLlmRuntime::load_with_dtype(
+        &facts.model_id,
+        &strategy.device,
+        strategy.dtype,
+        &roots,
+    )
+    .await;
     let rt = match loaded {
         Ok(rt) => rt,
         Err(e) => {

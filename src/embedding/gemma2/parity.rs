@@ -21,7 +21,7 @@
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
-use candle::Tensor;
+use candle::{D, DType, Device, Tensor};
 
 /// Where the checked-in fixture lives.
 #[cfg(test)]

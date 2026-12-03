@@ -383,6 +383,76 @@ required-features = ["candle"]
 name = "flash_attn_status_probe"
 required-features = ["candle"]
 
+# -- 火烤靠身的探针与 bench 一家（下面这组） ------------------------
+# ⚠️ **为什么要补 required-features**：这些 target 直接驱动、面向
+#   **tract-onnx / candle / mistralrs** 的代码（人脸嵌入、语音代码、
+#   LLM 原生探针）。它们是**自动发现的 target**（Cargo 会自动把
+#   examples/*.rs 发现成一个 target）。而 cargo check --all-targets（无特征）会把
+#   **它们全部编译一遍**。
+# ⇒ ⇒ 不补门的话：它们编不过（引用了没有的 tract_onnx / mistralrs /
+#   CandleLlmRuntime）。
+# ⇒ ⇒ 那个门一打开，**整个 crate 就不能在无倒链的下游家
+#   （telencephalon / shadow-desktop）被当成可测试依赖**。
+# ⇒ ⇒ 另一面：上面这些 import（表面上的 face::yunet / FaceRuntime /
+#   tract_onnx::Tensor）**原本就缺**，而 release 编译把 #[test] 剥掉后
+#   它们从未被触发 ⇒ ⇒ 真缺口被藏了很久。
+#
+# ⇒ ⇒ **分类不能含糊**：面向人脸嵌入的那些 → face-embedding
+#   （= dep:tract-onnx，且面向还要 face::runtime）；
+#   面向 LLM 原生探针的 → candle / mistralrs；
+#   面向声纹的 → speaker-embedding。
+[[example]]
+name = "face_boxes_dump"
+required-features = ["face-embedding"]
+
+[[example]]
+name = "face_graph_hist"
+required-features = ["face-embedding"]
+
+[[example]]
+name = "face_graph_probe"
+required-features = ["face-embedding"]
+
+[[example]]
+name = "face_layout_probe"
+required-features = ["face-embedding"]
+
+[[example]]
+name = "face_nan_probe"
+required-features = ["face-embedding"]
+
+[[example]]
+name = "face_preproc_probe"
+required-features = ["face-embedding"]
+
+[[example]]
+name = "face_probe"
+required-features = ["face-embedding"]
+
+[[example]]
+name = "face_sweep"
+required-features = ["face-embedding"]
+
+[[example]]
+name = "face_verify"
+required-features = ["face-embedding"]
+
+[[example]]
+name = "dtype_downgrade_load_probe"
+required-features = ["candle"]
+
+[[example]]
+name = "_probe_raw_tokens"
+required-features = ["mistralrs"]
+
+[[example]]
+name = "_probe_tokenizer_decode"
+required-features = ["mistralrs"]
+
+[[example]]
+name = "speaker_embedding_probe"
+required-features = ["speaker-embedding"]
+
 [features]
 # ⚠⚠️ **neuron 自己不决定档**（2026-11-25 刀 9）—— 本仓的 feature 是**能力**的
 # 声明（candle／cuda／flash-attn…），而**谁能打开它们**由**渠道**决定：渠道＝

@@ -204,6 +204,10 @@ async fn the_local_small_model_keeps_the_intent_contract() {
             LOCAL_MODEL.to_string(),
             LlmImpl::Candle,
             DeviceSelection::Cpu,
+            // ⚠️ **dtype 是显式的一格** —— `register` 的签名里它排在
+            //   `required_memory_bytes` **前面** ⇒ ⇒ 少传一参就编不过。
+            //   本探针量的是「意图 JSON 契约」⇒ ⇒ dtype 钉 f32（不掺性能变量）。
+            neuron_lib::accel::DTypeChoice::F32,
             budget,
         ) {
             Ok(()) => {
