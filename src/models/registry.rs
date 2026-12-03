@@ -4,6 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use super::resumable::PART_SUFFIX;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum EngineType {
@@ -159,38 +161,95 @@ impl Registry {
 
     fn scan_model_dir(&self, engine: EngineType, path: &Path) -> Option<DownloadedModel> {
         let id = path.file_name()?.to_str()?.to_string();
-        let mut size_bytes: u64 = 0;
-        let mut files: Vec<String> = Vec::new();
-        let mut latest_mtime: SystemTime = SystemTime::UNIX_EPOCH;
-
-        for entry in fs::read_dir(path).ok()?.flatten() {
-            let entry_path = entry.path();
-            let metadata = entry.metadata().ok()?;
-            if metadata.is_file() {
-                size_bytes += metadata.len();
-                if let Ok(rel) = entry_path.strip_prefix(path) {
-                    files.push(rel.to_string_lossy().to_string());
-                }
-                if let Ok(mtime) = metadata.modified()
-                    && mtime > latest_mtime
-                {
-                    latest_mtime = mtime;
-                }
-            }
+        // ⚠️ **递归数文件**（此前只数顶层）—— HF 仓里带子目录的文件
+        // （`subdir/model.safetensors`）也是这个模型的一部分；只数顶层
+        // ⇒ 那一类**完整**模型 size_bytes=0／file_count=0 ⇒ 绿勾说假话。
+        let mut scan = DirScan::default();
+        scan.walk(path, path);
+        // ⚠️⚠️ **半截不算已下载**（2026-12-03「取消后模型被识别」那一刀）
+        // —— 还挂着 `<最终名>.part` 暂存件 ⇒ 有文件没下完 ⇒ 这个目录
+        // 不是「已下载的模型」。此前任何目录只要有 ≥1 个文件就报 Some
+        // ⇒ 取消／失败留下的半截（顶着最终名）被各张脸当成绿色。
+        if scan.has_part {
+            return None;
+        }
+        // ⚠️ **空目录不算**（真机读数：available=true 而 size_bytes=0／
+        // file_count=0 ⇒ 绿勾说假话）。
+        if scan.files.is_empty() {
+            return None;
         }
 
-        let modified_at: DateTime<Utc> = latest_mtime.into();
+        let modified_at: DateTime<Utc> = scan.latest_mtime.into();
 
         Some(DownloadedModel {
             engine,
             id,
             path: path.to_path_buf(),
-            size_bytes,
-            file_count: files.len() as u32,
-            files,
+            size_bytes: scan.size_bytes,
+            file_count: scan.files.len() as u32,
+            files: scan.files,
             modified_at,
             compatible_engines: detect_compatible_engines(path),
         })
+    }
+}
+
+/// ⚠️ **一次递归的目录扫描** —— 数真文件、跳过 `.part` 暂存件、
+/// 有暂存件就记住（`has_part`）。
+struct DirScan {
+    size_bytes: u64,
+    files: Vec<String>,
+    latest_mtime: SystemTime,
+    has_part: bool,
+}
+
+impl Default for DirScan {
+    fn default() -> Self {
+        Self {
+            size_bytes: 0,
+            files: Vec::new(),
+            latest_mtime: SystemTime::UNIX_EPOCH,
+            has_part: false,
+        }
+    }
+}
+
+impl DirScan {
+    fn walk(&mut self, root: &Path, dir: &Path) {
+        // 读不到的子目录只贡献不了文件（根读不到 ⇒ 空 ⇒ None，
+        // 与旧「read_dir().ok()?」同判）。
+        let entries = match fs::read_dir(dir) {
+            Ok(e) => e,
+            Err(_) => return,
+        };
+        for entry in entries.flatten() {
+            let entry_path = entry.path();
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            if metadata.is_dir() {
+                self.walk(root, &entry_path);
+                continue;
+            }
+            if !metadata.is_file() {
+                continue;
+            }
+            let name = entry.file_name();
+            if name.to_string_lossy().ends_with(PART_SUFFIX) {
+                // ⚠️ 暂存件不算「盘上真有」——那是半截的形状。
+                self.has_part = true;
+                continue;
+            }
+            self.size_bytes += metadata.len();
+            if let Ok(rel) = entry_path.strip_prefix(root) {
+                self.files.push(rel.to_string_lossy().to_string());
+            }
+            if let Ok(mtime) = metadata.modified()
+                && mtime > self.latest_mtime
+            {
+                self.latest_mtime = mtime;
+            }
+        }
     }
 }
 
@@ -326,6 +385,75 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let r = Registry::new(tmp.path().to_path_buf());
         assert!(r.get(EngineType::Llm, "nonexistent").is_none());
+    }
+
+    /// ⚠️⚠️ **半截不算已下载**（2026-12-03「取消后模型被识别」那一刀）——
+    /// 还挂着 `.part` 暂存件的目录**不是**已下载模型 ⇒ `get`／`list`
+    /// 都不许报 Some。此前任何目录只要有 ≥1 个文件就报 Some ⇒ 取消／
+    /// 失败留下的半截被目录、`/v1/models`、内置供应商卡当成绿色。
+    #[test]
+    fn test_registry_dir_with_part_staging_files_is_not_a_model() {
+        let tmp = TempDir::new().unwrap();
+        let r = Registry::new(tmp.path().to_path_buf());
+
+        // 只有半截（取消落在权重中途）⇒ 完全不算。
+        let part_only = tmp.path().join("llm").join("part-only");
+        fs::create_dir_all(&part_only).unwrap();
+        fs::write(part_only.join("model.safetensors.part"), b"half").unwrap();
+        assert!(
+            r.get(EngineType::Llm, "part-only").is_none(),
+            "只有 .part 的目录不许被当成已下载模型"
+        );
+        assert!(
+            !r.list().iter().any(|m| m.id == "part-only"),
+            "list() 与 get() 必须同判"
+        );
+
+        // 小文件已落地 ＋ 权重还是半截 ⇒ 模型整体没下完 ⇒ 不算。
+        let half_repo = tmp.path().join("llm").join("half-repo");
+        fs::create_dir_all(&half_repo).unwrap();
+        fs::write(half_repo.join("config.json"), b"{}").unwrap();
+        fs::write(half_repo.join("model.safetensors.part"), b"half").unwrap();
+        assert!(
+            r.get(EngineType::Llm, "half-repo").is_none(),
+            "还挂着 .part ⇒ 有文件没下完 ⇒ 不算已下载"
+        );
+
+        // 下载走完（.part 改名成最终名）⇒ 算。
+        fs::rename(
+            half_repo.join("model.safetensors.part"),
+            half_repo.join("model.safetensors"),
+        )
+        .unwrap();
+        let m = r.get(EngineType::Llm, "half-repo").unwrap();
+        assert_eq!(m.file_count, 2, "改完名才算齐");
+    }
+
+    /// ⚠️ **空目录不算**（真机读数：available=true 而 size_bytes=0／
+    /// file_count=0 ⇒ 绿勾说假话）。旧实现连空目录都报 Some。
+    #[test]
+    fn test_registry_empty_dir_is_not_a_model() {
+        let tmp = TempDir::new().unwrap();
+        fs::create_dir_all(tmp.path().join("llm").join("empty-model")).unwrap();
+        let r = Registry::new(tmp.path().to_path_buf());
+        assert!(r.get(EngineType::Llm, "empty-model").is_none());
+        assert!(!r.list().iter().any(|m| m.id == "empty-model"));
+    }
+
+    /// ⚠️ **递归数文件** —— HF 仓里带子目录的文件也是模型的一部分；
+    /// 只数顶层 ⇒ 那一类完整模型 size_bytes=0／file_count=0。
+    #[test]
+    fn test_registry_scan_walks_subdirectories() {
+        let tmp = TempDir::new().unwrap();
+        let nested = tmp.path().join("llm").join("nested-model").join("blob");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(tmp.path().join("llm").join("nested-model").join("config.json"), b"{}")
+            .unwrap();
+        fs::write(nested.join("model.safetensors"), b"weights").unwrap();
+        let r = Registry::new(tmp.path().to_path_buf());
+        let m = r.get(EngineType::Llm, "nested-model").unwrap();
+        assert_eq!(m.file_count, 2, "子目录里的文件也要数进来");
+        assert!(m.size_bytes >= 2 + 7);
     }
 
     #[test]

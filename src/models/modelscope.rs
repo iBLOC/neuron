@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::source::{DownloadProgress, ParsedReference, Source};
+use super::source::{DownloadCtl, DownloadProgress, ParsedReference, Source};
 
 /// ModelScope source implementation.
 ///
@@ -58,16 +58,17 @@ impl Source for ModelScopeSource {
         reference: &ParsedReference,
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
+        cancel: DownloadCtl,
     ) -> Result<(), String> {
         // Try modelscope-cli first
         if self.cli_path.exists() || which(&self.cli_path.to_string_lossy()).is_some() {
             return self
-                .download_via_cli(reference, dest_dir, progress_tx)
+                .download_via_cli(reference, dest_dir, progress_tx, cancel)
                 .await;
         }
 
         // Fallback: download via HTTP API
-        self.download_via_http(reference, dest_dir, progress_tx, &[])
+        self.download_via_http(reference, dest_dir, progress_tx, &[], cancel)
             .await
     }
 
@@ -78,13 +79,14 @@ impl Source for ModelScopeSource {
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
         preferred_weights: &[&str],
+        cancel: DownloadCtl,
     ) -> Result<(), String> {
         if self.cli_path.exists() || which(&self.cli_path.to_string_lossy()).is_some() {
             return self
-                .download_via_cli(reference, dest_dir, progress_tx)
+                .download_via_cli(reference, dest_dir, progress_tx, cancel)
                 .await;
         }
-        self.download_via_http(reference, dest_dir, progress_tx, preferred_weights)
+        self.download_via_http(reference, dest_dir, progress_tx, preferred_weights, cancel)
             .await
     }
 }
@@ -95,7 +97,11 @@ impl ModelScopeSource {
         reference: &ParsedReference,
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
+        cancel: DownloadCtl,
     ) -> Result<(), String> {
+        // ⚠️ CLI 那条腿（桌面端）暂不吃取消旗 —— 杀子进程那一格另刀；
+        // 手机（.so）没有 CLI，走的是吃旗的 HTTP 腿。
+        let _ = cancel;
         let mut cmd = tokio::process::Command::new(&self.cli_path);
         cmd.arg("download")
             .arg(&reference.model_id)
@@ -142,6 +148,7 @@ impl ModelScopeSource {
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
         preferred_weights: &[&str],
+        cancel: DownloadCtl,
     ) -> Result<(), String> {
         let base_url = self
             .endpoint
@@ -248,6 +255,10 @@ impl ModelScopeSource {
         let mut bytes_downloaded: u64 = 0;
 
         for (filename, size) in kept_files {
+            // ⚠️ **文件间隙也看旗** —— 仓里还有没开拉的文件就别开了。
+            if cancel.is_cancelled() {
+                return Err(format!("download cancelled: {}", reference.model_id));
+            }
             let filename = filename.as_str();
 
             let download_url = format!(
@@ -302,6 +313,7 @@ impl ModelScopeSource {
                 bytes_downloaded,
                 &progress_tx,
                 "neuron/ms",
+                &cancel,
             )
             .await?;
             bytes_downloaded += written;

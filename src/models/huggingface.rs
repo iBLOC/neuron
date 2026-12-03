@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::source::{DownloadProgress, ParsedReference, Source};
+use super::source::{DownloadCtl, DownloadProgress, ParsedReference, Source};
 
 pub struct HuggingFaceSource {
     cli_path: PathBuf,
@@ -162,16 +162,17 @@ impl Source for HuggingFaceSource {
         reference: &ParsedReference,
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
+        cancel: DownloadCtl,
     ) -> Result<(), String> {
         // Prefer the CLI when it's available — it handles auth,
         // retries, and ETag caching for us. Fall back to direct
         // HTTP if the CLI binary isn't on disk.
         if self.cli_is_available() {
             return self
-                .download_via_cli(reference, dest_dir, progress_tx)
+                .download_via_cli(reference, dest_dir, progress_tx, cancel)
                 .await;
         }
-        self.download_via_http(reference, dest_dir, progress_tx, &[])
+        self.download_via_http(reference, dest_dir, progress_tx, &[], cancel)
             .await
     }
 
@@ -186,13 +187,14 @@ impl Source for HuggingFaceSource {
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
         preferred_weights: &[&str],
+        cancel: DownloadCtl,
     ) -> Result<(), String> {
         if self.cli_is_available() {
             return self
-                .download_via_cli(reference, dest_dir, progress_tx)
+                .download_via_cli(reference, dest_dir, progress_tx, cancel)
                 .await;
         }
-        self.download_via_http(reference, dest_dir, progress_tx, preferred_weights)
+        self.download_via_http(reference, dest_dir, progress_tx, preferred_weights, cancel)
             .await
     }
 }
@@ -203,7 +205,11 @@ impl HuggingFaceSource {
         reference: &ParsedReference,
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
+        cancel: DownloadCtl,
     ) -> Result<(), String> {
+        // ⚠️ CLI 那条腿（桌面端）暂不吃取消旗 —— `hf download` 是子进程，
+        // 杀进程那一格另刀；手机（.so）没有 CLI，走的是吃旗的 HTTP 腿。
+        let _ = cancel;
         let cli = self
             .resolve_cli()
             .ok_or("no usable HuggingFace CLI found (looked for `hf`, then the configured path)")?;
@@ -260,6 +266,7 @@ impl HuggingFaceSource {
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
         preferred_weights: &[&str],
+        cancel: DownloadCtl,
     ) -> Result<(), String> {
         // The puller passes the raw reference (`huggingface:owner/name`),
         // but the HF REST API expects just `owner/name`. Strip the
@@ -387,6 +394,10 @@ impl HuggingFaceSource {
         let paths = crate::models::source::filter_weight_files(&all_paths, preferred_weights);
 
         for path in paths {
+            // ⚠️ **文件间隙也看旗** —— 仓里还有没开拉的文件就别开了。
+            if cancel.is_cancelled() {
+                return Err(format!("download cancelled: {reference:?}"));
+            }
             let path = path.as_str();
 
             let parent = dest_dir.join(path).parent().map(|p| p.to_path_buf());
@@ -416,6 +427,7 @@ impl HuggingFaceSource {
                 path,
                 bytes_downloaded,
                 &progress_tx,
+                &cancel,
             )
             .await?;
 
@@ -463,6 +475,7 @@ impl HuggingFaceSource {
         display_name: &str,
         bytes_before_file: u64,
         progress_tx: &UnboundedSender<DownloadProgress>,
+        cancel: &DownloadCtl,
     ) -> Result<u64, String> {
         // The implementation moved to `models::resumable` (shared
         // with the ModelScope source) and gained one branch: a `200`
@@ -478,6 +491,7 @@ impl HuggingFaceSource {
             bytes_before_file,
             progress_tx,
             "neuron/hf",
+            cancel,
         )
         .await
     }
@@ -1017,6 +1031,7 @@ mod tests {
             "model.bin",
             0,
             &tx,
+            &DownloadCtl::new(),
         )
         .await
         .expect("download must survive the mid-stream cut");
@@ -1053,6 +1068,7 @@ mod tests {
             "model.bin",
             0,
             &tx,
+            &DownloadCtl::new(),
         )
         .await
         .expect("a 200 after Range must trigger a clean restart");
@@ -1104,7 +1120,9 @@ mod tests {
         let dest = tmp.path().join("model");
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
-        let result = src.download(&parsed, &dest, tx).await;
+        let result = src
+            .download(&parsed, &dest, tx, DownloadCtl::new())
+            .await;
 
         // SAFETY: same serial-locked restore.
         unsafe {

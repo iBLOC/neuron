@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 
 use super::job::{DownloadJob, JobId, JobStatus};
 use super::registry::EngineType;
-use super::source::SourceRegistry;
+use super::source::{DownloadCtl, SourceRegistry};
 
 #[derive(Debug, Clone)]
 pub struct PullRequest {
@@ -26,6 +26,10 @@ pub struct PullRequest {
 pub struct Puller {
     sources: Arc<SourceRegistry>,
     jobs: Arc<Mutex<HashMap<JobId, DownloadJob>>>,
+    /// ⚠️ **每个在跑任务一面取消旗**（2026-12-03「取消是装样子的」那一刀）
+    /// —— `cancel()` 竖旗 ⇒ 下载循环（分块处 ＋ 文件间隙）看着它真停。
+    /// 任务收尾时摘除。任务入表**先于** spawn ⇒ 取消路径永远找得到旗。
+    cancel_flags: Arc<Mutex<HashMap<JobId, DownloadCtl>>>,
 }
 
 impl Puller {
@@ -33,6 +37,7 @@ impl Puller {
         Self {
             sources: Arc::new(sources),
             jobs: Arc::new(Mutex::new(HashMap::new())),
+            cancel_flags: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -77,7 +82,13 @@ impl Puller {
         };
         self.jobs.lock().unwrap().insert(id, job);
 
+        // ⚠️ **旗先入表再 spawn** —— 取消路径（`cancel`）与下载循环
+        // 共用这一面旗；收尾时摘除。
+        let cancel = DownloadCtl::new();
+        self.cancel_flags.lock().unwrap().insert(id, cancel.clone());
+
         let jobs = self.jobs.clone();
+        let cancel_flags = self.cancel_flags.clone();
         let id_for_task = id;
         let dest_dir = req.dest_dir.clone();
         // ⚠️ **引擎要哪套权重格式**（拉的时候只留那套）—— 见
@@ -107,7 +118,7 @@ impl Puller {
             // 同一个仓里的 pytorch/tf/flax 替代格式不被拖下来
             // （真机读数：设备上原本在拖 85 MB 的 msgpack）。
             let result = source
-                .download_filtered(&parsed, &dest_dir, tx, preferred_weights)
+                .download_filtered(&parsed, &dest_dir, tx, preferred_weights, cancel)
                 .await;
 
             // Stage cleanup state in locals — touching `jobs`
@@ -122,15 +133,30 @@ impl Puller {
             // （整文件跳过 ＋ Range 续传）都靠「盘上还留着上一次的
             // 进度」才成立；此前失败整目录 `remove_dir_all` ⇒ 每一次
             // 重试都从字节 0 重新开始 ⇒ 不稳定链路上大模型永远下不完。
-            // 半成品目录对 registry 无害：`available` 的判定要的是
-            // 能加载的文件形状（model.safetensors / config.json 等），
-            // 残缺目录不会被当成已下载模型展示成绿色。
+            // 半成品目录对 registry 无害：半截文件永远以 `<最终名>.part`
+            // 落盘（见 `resumable`），扫描面跳过 `.part` ⇒ 残缺目录
+            // 不会被当成已下载模型展示成绿色。
 
-            if let Some(j) = jobs.lock().unwrap().get_mut(&id_for_task) {
-                j.finished_at = Some(Utc::now());
-                j.status = new_status;
-                j.error = new_error;
+            // ⚠️⚠️ **取消不许被终态覆盖** —— 此前这里无条件写回
+            // Completed／Failed ⇒ 用户按了取消、后台把仓拉完，
+            // `Cancelled` 被改成 `Completed` ⇒ 客户端看到 isDone ⇒
+            // 元数据＋引擎注册照落 ⇒ 「取消后模型被识别」。现在：
+            // 旗已竖（或状态已是 Cancelled）⇒ 终态**保持** Cancelled。
+            {
+                let mut jobs = jobs.lock().unwrap();
+                match jobs.get_mut(&id_for_task) {
+                    // 这一格在锁内同步完成（无 `.await`）⇒ 不破 `Send`。
+                    Some(j) if j.status == JobStatus::Cancelled => {}
+                    Some(j) => {
+                        j.finished_at = Some(Utc::now());
+                        j.status = new_status;
+                        j.error = new_error;
+                    }
+                    None => {}
+                }
             }
+            // 收尾摘旗（在 jobs 锁外，锁序固定 jobs → flags）。
+            cancel_flags.lock().unwrap().remove(&id_for_task);
         });
 
         Ok(id)
@@ -150,10 +176,11 @@ impl Puller {
         out
     }
 
-    /// Mark a running job as cancelled. The background download task
-    /// will see the cancelled flag on its next progress update and
-    /// abort; the on-disk partial download is left in place for
-    /// the user to inspect / retry.
+    /// Mark a running job as cancelled and **raise the cancel flag**
+    /// so the download loop actually stops (per-chunk + between-file
+    /// checks in the sources / `fetch_file_resumable`). The on-disk
+    /// partial download is left in place — as `<最终名>.part` staging
+    /// files — for the next pull to resume from.
     ///
     /// Returns `true` if the job existed and was successfully
     /// cancelled; `false` if no such job or it already finished.
@@ -171,6 +198,12 @@ impl Puller {
             } else {
                 job.error = Some("cancelled by user".to_string());
             }
+            // ⚠️ **竖旗** —— 此前只改状态、没人读 ⇒ 后台把整个仓拉完，
+            // 收尾还把 Cancelled 改写成 Completed ⇒ 取消是装样子的。
+            // 锁序固定：jobs → flags（收尾侧同序，无反向嵌套）。
+            if let Some(ctl) = self.cancel_flags.lock().unwrap().get(&id) {
+                ctl.cancel();
+            }
             return true;
         }
         false
@@ -180,7 +213,7 @@ impl Puller {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::source::{DownloadProgress, ParsedReference, Source};
+    use crate::models::source::{DownloadCtl, DownloadProgress, ParsedReference, Source};
     use async_trait::async_trait;
     use std::path::Path;
     use std::sync::Arc;
@@ -212,6 +245,7 @@ mod tests {
             _r: &ParsedReference,
             dest_dir: &Path,
             _p: mpsc::UnboundedSender<DownloadProgress>,
+            _cancel: DownloadCtl,
         ) -> Result<(), String> {
             self.downloads.fetch_add(1, Ordering::SeqCst);
             if self.should_fail {
@@ -250,6 +284,7 @@ mod tests {
             _r: &ParsedReference,
             _dest_dir: &Path,
             tx: mpsc::UnboundedSender<DownloadProgress>,
+            _cancel: DownloadCtl,
         ) -> Result<(), String> {
             tx.send(DownloadProgress {
                 bytes_downloaded: 256,
@@ -356,6 +391,7 @@ mod tests {
             _r: &ParsedReference,
             dest_dir: &Path,
             _p: mpsc::UnboundedSender<DownloadProgress>,
+            _cancel: DownloadCtl,
         ) -> Result<(), String> {
             std::fs::create_dir_all(dest_dir).ok();
             std::fs::write(dest_dir.join("model.safetensors"), b"partial-bytes").ok();
@@ -396,6 +432,81 @@ mod tests {
         assert_eq!(std::fs::read(&partial).unwrap(), b"partial-bytes");
     }
 
+    /// ⚠️⚠️ **取消必须真停、终态不许覆盖 Cancelled**（2026-12-03「取消是
+    /// 装样子的」那一刀）—— 此前 `cancel` 只改任务状态、下载循环**没人
+    /// 读** ⇒ 任务照跑，收尾还无条件写回 `Completed` ⇒ 用户取消后模型
+    /// 「下载完成」⇒ 客户端看到 isDone ⇒ 元数据＋引擎注册照落。
+    /// `SlowSource` 的分块间隙看着旗停手 ⇒ 任务真的收尾 ⇒ 收尾那一格
+    /// 必须**保持** Cancelled。
+    struct SlowSource;
+
+    #[async_trait]
+    impl Source for SlowSource {
+        fn id(&self) -> &str {
+            "slow"
+        }
+        fn name(&self) -> &str {
+            "Slow"
+        }
+        fn parse_reference(&self, r: &str) -> Result<ParsedReference, String> {
+            Ok(ParsedReference {
+                model_id: r.to_string(),
+                revision: None,
+            })
+        }
+        async fn download(
+            &self,
+            _r: &ParsedReference,
+            _dest_dir: &Path,
+            _p: mpsc::UnboundedSender<DownloadProgress>,
+            cancel: DownloadCtl,
+        ) -> Result<(), String> {
+            // 模拟一条慢链：分块间隙看旗 —— 旗一竖就停手。
+            while !cancel.is_cancelled() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            Err("download cancelled: slow.bin".to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn cancel_stops_the_task_and_survives_finalization() {
+        let mut registry = SourceRegistry::new();
+        registry.register(Arc::new(SlowSource));
+        let puller = Puller::new(registry);
+        let tmp = TempDir::new().unwrap();
+
+        let req = PullRequest {
+            reference: "slow:big-model".to_string(),
+            engine: EngineType::Llm,
+            id: "big-model".to_string(),
+            revision: None,
+            dest_dir: tmp.path().to_path_buf(),
+            source_override: None,
+        };
+        let job_id = puller.pull(req).await.unwrap();
+
+        // 等任务真正跑起来，再取消。
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(puller.cancel(job_id), "an in-flight job must cancel");
+
+        // 让后台任务走完收尾（旧实现在这里把 Cancelled 写回 Completed）。
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let job = puller.status(job_id).unwrap();
+        assert_eq!(
+            job.status,
+            JobStatus::Cancelled,
+            "取消不许被终态（Completed/Failed）覆盖"
+        );
+        assert!(
+            job.error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("cancelled"),
+            "cancelled 任务的 error 要说清是取消，不是失败"
+        );
+    }
+
     #[tokio::test]
     async fn test_puller_status_unknown_job_returns_none() {
         let puller = Puller::new(SourceRegistry::new());
@@ -431,6 +542,7 @@ mod tests {
             _r: &ParsedReference,
             dest_dir: &Path,
             _p: mpsc::UnboundedSender<DownloadProgress>,
+            _cancel: DownloadCtl,
         ) -> Result<(), String> {
             self.count.fetch_add(1, Ordering::SeqCst);
             std::fs::create_dir_all(dest_dir).ok();

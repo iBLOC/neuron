@@ -1,9 +1,36 @@
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use tokio::sync::mpsc::UnboundedSender;
+
+/// ⚠️ **取消旗**（一次 pull 一面）—— `Puller::cancel` 把它竖起来，
+/// 下载循环（`fetch_file_resumable` 的分块处 ＋ 源的文件间隙）看着它
+/// 停手。此前 `cancel` 只改了任务状态、**没人读** ⇒ 后台把整个仓
+/// 拉完才罢休 ⇒ 取消是装样子的（真机读数：取消后模型「下载完成」）。
+///
+/// `Clone` ＝ 同一面旗发到整条链（trait 参数用**拥有值**，免去
+/// `async_trait` 的生命周期牵扯）。
+#[derive(Debug, Clone, Default)]
+pub struct DownloadCtl(Arc<AtomicBool>);
+
+impl DownloadCtl {
+    pub fn new() -> Self {
+        Self(Arc::new(AtomicBool::new(false)))
+    }
+
+    /// 竖旗（幂等）。
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// 旗竖起来了吗。
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ParsedReference {
@@ -31,11 +58,13 @@ pub trait Source: Send + Sync {
         None
     }
     fn parse_reference(&self, reference: &str) -> Result<ParsedReference, String>;
+    /// ⚠️ `cancel` 是**取消旗**（见 [`DownloadCtl`]）—— 分块循环看着它停手。
     async fn download(
         &self,
         reference: &ParsedReference,
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
+        cancel: DownloadCtl,
     ) -> Result<(), String>;
 
     /// 拉**这个引擎要的那套权重**（默认实现 = 全拉；真正的源覆写它）。
@@ -54,9 +83,10 @@ pub trait Source: Send + Sync {
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
         preferred_weights: &[&str],
+        cancel: DownloadCtl,
     ) -> Result<(), String> {
         let _ = preferred_weights;
-        self.download(reference, dest_dir, progress_tx).await
+        self.download(reference, dest_dir, progress_tx, cancel).await
     }
 }
 
@@ -302,6 +332,7 @@ mod tests {
             _r: &ParsedReference,
             _d: &Path,
             _p: UnboundedSender<DownloadProgress>,
+            _cancel: DownloadCtl,
         ) -> Result<(), String> {
             Ok(())
         }
