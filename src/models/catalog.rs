@@ -1037,6 +1037,45 @@ mod tests {
         assert_eq!(available, 1);
     }
 
+    /// ⚠️⚠️ **组织容器目录不许在目录面上多出一行**（2026-12-04 真机截图
+    /// 那一刀）：`tencent/WeVisOne-VL-4B` 落盘是嵌套目录
+    /// `llm/tencent/WeVisOne-VL-4B/` ⇒ ⇒ 顶层 `tencent` 是**容器** ——
+    /// 旧 `registry.list()` 把它当成一枚模型追加成 extras ⇒ ⇒ 移动端
+    /// 对话候选里出现裸名 `tencent`。目录面上只许有**目录行**那一行，
+    /// 不许有 `llm/tencent`。
+    #[test]
+    fn test_catalog_org_container_never_surfaces_as_an_extra_entry() {
+        use std::fs;
+        let tmp = TempDir::new().unwrap();
+        let nested = tmp.path().join("llm").join("tencent").join("WeVisOne-VL-4B");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("model.safetensors"), b"weights").unwrap();
+        fs::write(nested.join("config.json"), b"{}").unwrap();
+
+        let registry = Registry::new(tmp.path().to_path_buf());
+        let sources = Arc::new(SourceRegistry::with_defaults());
+        let cfg = CatalogConfig {
+            default_source_id: "huggingface".to_string(),
+            per_engine_source: HashMap::new(),
+            per_model_source: HashMap::new(),
+        };
+        let catalog = Catalog::new(registry, sources, cfg);
+        let entries = catalog.entries();
+
+        // ✅ 目录行在且绿（get 按路径解析 ⇒ 嵌套 id 的「已下载」照旧）。
+        let row = entries
+            .iter()
+            .find(|e| e.id == "llm/tencent/WeVisOne-VL-4B")
+            .expect("目录行必须在");
+        assert!(row.available, "盘上有 ⇒ 目录行必须绿");
+
+        // ⚠️ **中毒那一格**：容器不许多出一行。
+        assert!(
+            !entries.iter().any(|e| e.id == "llm/tencent"),
+            "组织容器目录不许被当成一枚叫 `tencent` 的模型"
+        );
+    }
+
     #[test]
     fn test_supported_catalog_includes_4_engines() {
         use std::collections::HashSet;

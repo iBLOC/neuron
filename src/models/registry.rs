@@ -117,14 +117,32 @@ impl Registry {
                 if !engine_dir.is_dir() {
                     continue;
                 }
-                if let Ok(entries) = fs::read_dir(&engine_dir) {
-                    for entry in entries.flatten() {
-                        if let Some(model) = self.scan_model_dir(engine, &entry.path()) {
-                            let key = (engine, model.id.clone());
-                            by_key.entry(key).or_insert(model);
-                        }
+            if let Ok(entries) = fs::read_dir(&engine_dir) {
+                for entry in entries.flatten() {
+                    // ⚠️⚠️ **容器目录不当模型**（2026-12-04 真机截图那一刀）：
+                    // 清单里带组织前缀的 id（`tencent/WeVisOne-VL-4B`）落盘是
+                    // **嵌套目录** `llm/tencent/WeVisOne-VL-4B/` ⇒ ⇒ 顶层那一格
+                    // 是**组织容器**，不是模型 —— 递归数文件让它「非空」⇒ ⇒
+                    // 被当成一枚叫 `tencent` 的模型（真机读数：对话候选里出现
+                    // 裸名 `tencent`）。判据：**本层一个直系文件都没有 ⇒ 不是
+                    // 模型**（嵌套 id 由 `get` 按路径解析 ⇒ 目录行的绿勾照旧）。
+                    let mut probe = DirScan::default();
+                    probe.walk(&entry.path(), &entry.path());
+                    if probe.has_part {
+                        continue;
+                    }
+                    if probe.files.is_empty() {
+                        continue;
+                    }
+                    if probe.direct_files == 0 {
+                        continue;
+                    }
+                    if let Some(model) = self.scan_model_dir(engine, &entry.path()) {
+                        let key = (engine, model.id.clone());
+                        by_key.entry(key).or_insert(model);
                     }
                 }
+            }
             }
         }
         let mut out: Vec<DownloadedModel> = by_key.into_values().collect();
@@ -138,8 +156,14 @@ impl Registry {
         for root in &self.roots {
             let path = root.join(engine.as_str()).join(id);
             if path.is_dir()
-                && let Some(m) = self.scan_model_dir(engine, &path)
+                && let Some(mut m) = self.scan_model_dir(engine, &path)
             {
+                // ⚠️ **身份用请求的那一份**（2026-12-04）—— 嵌套 id
+                // （`tencent/WeVisOne-VL-4B`）的落盘路径末段只是**仓名**，
+                // `scan_model_dir` 取 `file_name()` 会把组织段丢掉 ⇒ ⇒
+                // 判据当场逮到过（id 变成 `WeVisOne-VL-4B`）。调用方
+                // 要的就是这个 id ⇒ ⇒ 以它为准。
+                m.id = id.to_string();
                 return Some(m);
             }
         }
@@ -195,12 +219,15 @@ impl Registry {
 }
 
 /// ⚠️ **一次递归的目录扫描** —— 数真文件、跳过 `.part` 暂存件、
-/// 有暂存件就记住（`has_part`）。
+/// 有暂存件就记住（`has_part`）；**直系文件数**（`direct_files`）单独记
+/// —— 「本层有没有文件」是**容器目录**（组织前缀那一层）与真模型的
+/// 分界线（`list()` 的判据；`get` 按路径解析不吃它）。
 struct DirScan {
     size_bytes: u64,
     files: Vec<String>,
     latest_mtime: SystemTime,
     has_part: bool,
+    direct_files: usize,
 }
 
 impl Default for DirScan {
@@ -210,6 +237,7 @@ impl Default for DirScan {
             files: Vec::new(),
             latest_mtime: SystemTime::UNIX_EPOCH,
             has_part: false,
+            direct_files: 0,
         }
     }
 }
@@ -242,7 +270,13 @@ impl DirScan {
             }
             self.size_bytes += metadata.len();
             if let Ok(rel) = entry_path.strip_prefix(root) {
-                self.files.push(rel.to_string_lossy().to_string());
+                let rel_str = rel.to_string_lossy().to_string();
+                // ⚠️ **直系文件**（rel 路径里没有分隔符）—— 容器目录的
+                // 分界线（`list()` 的判据；Windows 的分隔符是 `\`）。
+                if !rel_str.contains('/') && !rel_str.contains('\\') {
+                    self.direct_files += 1;
+                }
+                self.files.push(rel_str);
             }
             if let Ok(mtime) = metadata.modified()
                 && mtime > self.latest_mtime
@@ -454,6 +488,57 @@ mod tests {
         let m = r.get(EngineType::Llm, "nested-model").unwrap();
         assert_eq!(m.file_count, 2, "子目录里的文件也要数进来");
         assert!(m.size_bytes >= 2 + 7);
+    }
+
+    /// ⚠️⚠️ **组织容器目录不当模型**（2026-12-04 真机截图那一刀）：
+    /// 清单里带组织前缀的 id（`tencent/WeVisOne-VL-4B`）落盘是**嵌套
+    /// 目录** `llm/tencent/WeVisOne-VL-4B/` ⇒ ⇒ 顶层那一格是**组织容器**
+    /// —— 递归数文件让它「非空」⇒ ⇒ 被当成一枚叫 `tencent` 的模型
+    /// （真机读数：对话候选里出现裸名 `tencent`，与真模型同图）。
+    /// 判据：**本层一个直系文件都没有 ⇒ 容器 ⇒ 不当模型**；嵌套 id 由
+    /// `get` 按路径解析 ⇒ 目录行的绿勾照旧。
+    #[test]
+    fn test_registry_org_container_dir_is_not_a_model() {
+        let tmp = TempDir::new().unwrap();
+        let nested = tmp.path().join("llm").join("tencent").join("WeVisOne-VL-4B");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("model.safetensors"), b"weights").unwrap();
+        fs::write(nested.join("config.json"), b"{}").unwrap();
+        let r = Registry::new(tmp.path().to_path_buf());
+
+        // ⚠️ **中毒那一格**：容器不许浮出来（真机那张截图的病）。
+        assert!(
+            !r.list().iter().any(|m| m.id == "tencent"),
+            "组织容器目录不许被当成一枚叫 `tencent` 的模型"
+        );
+        // ✅ 嵌套 id 照旧按路径解析（目录面绿勾的来源）。
+        let m = r
+            .get(EngineType::Llm, "tencent/WeVisOne-VL-4B")
+            .expect("嵌套 id 必须能按路径解析");
+        assert_eq!(m.id, "tencent/WeVisOne-VL-4B");
+        assert_eq!(m.file_count, 2);
+
+        // ✅ 正控：顶层模型照旧列出（容器判据不许误伤普通模型）。
+        make_fake_model(
+            tmp.path(),
+            EngineType::Llm,
+            "plain-model",
+            &["config.json", "model.safetensors"],
+        );
+        assert!(r.list().iter().any(|m| m.id == "plain-model"));
+
+        // ⚠️ **容器里嵌套着半截**（下载在飞）⇒ 整组都不许出。
+        let half = tmp.path().join("llm").join("org2").join("half-nested");
+        fs::create_dir_all(&half).unwrap();
+        fs::write(half.join("model.safetensors.part"), b"half").unwrap();
+        assert!(
+            !r.list().iter().any(|m| m.id == "org2"),
+            "容器里只有半截 ⇒ 容器也不许出"
+        );
+        assert!(
+            r.get(EngineType::Llm, "org2/half-nested").is_none(),
+            "半截的嵌套 id 也不许报绿"
+        );
     }
 
     #[test]
