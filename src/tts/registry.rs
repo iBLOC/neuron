@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -12,6 +13,10 @@ pub struct TtsRuntimeRegistry {
     pub registered: Arc<Mutex<Vec<RegisteredTts>>>,
     loaded: Arc<tokio::sync::Mutex<HashMap<TtsRegistryKey, Arc<dyn TtsRuntime>>>>,
     resources: Arc<Mutex<ResourceTracker>>,
+    /// **盘上模型目录**（懒注册要用）—— 构造时留住的，不像旧版那样丢弃：
+    /// 「脑重启 ⇒ 注册表空 ⇒ 下载好的权重报 ModelNotRegistered」那一族的
+    /// 治法（LLM/ASR 那两条腿同形）就是 miss 路径上扫一次 `model_dirs`。
+    config: Arc<NeuronConfig>,
 }
 
 impl Clone for TtsRuntimeRegistry {
@@ -20,17 +25,27 @@ impl Clone for TtsRuntimeRegistry {
             registered: self.registered.clone(),
             loaded: self.loaded.clone(),
             resources: self.resources.clone(),
+            config: self.config.clone(),
         }
     }
 }
 
 impl TtsRuntimeRegistry {
-    pub fn new(_config: Arc<NeuronConfig>) -> Self {
+    pub fn new(config: Arc<NeuronConfig>) -> Self {
         Self {
             registered: Arc::new(Mutex::new(Vec::new())),
             loaded: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             resources: Arc::new(Mutex::new(ResourceTracker::default())),
+            config,
         }
+    }
+
+    fn is_registered(&self, model_id: &str) -> bool {
+        self.registered
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.model_id == model_id)
     }
 
     pub fn register(
@@ -62,6 +77,66 @@ impl TtsRuntimeRegistry {
         Ok(())
     }
 
+    /// **从家族 id 推引擎与预算** —— 目录证明「下载过」；id→家族的映射
+    /// 就是**静态 catalog 那份规格**（`models/catalog.rs`：voxcpm2 /
+    /// voxcpm-0.5b / ming3）⇒ ⇒ 不猜。预算沿用 **boot 注册的同一批数字**
+    /// （voxcpm 2 GB / voxcpm2 10 GB / ming3 7 GB）⇒ ⇒ 「重启能起来、
+    /// 拉下来就能用」是**同一副面孔**，不许两处各算各的。
+    /// 家族的 feature 没编进这一版 ⇒ ⇒ `None`（宁可 404，不注册一个注定
+    /// 在 load 时才炸的条目）。
+    fn infer_tts_registration(model_id: &str) -> Option<(TtsImpl, u64)> {
+        // ⚠️ `TtsImpl::Burn` 变体本身是 feature 门控的（`tts/mod.rs`）⇒ ⇒
+        // 没有 voxcpm/ming3 的构建里**整个推理**都不可用（返回 None ⇒
+        // 照旧 404，不注册一个不存在引擎的条目）。
+        #[cfg(any(feature = "voxcpm", feature = "ming3"))]
+        {
+            let (budget, enabled) = if model_id == "ming3" {
+                (7_000_000_000u64, cfg!(feature = "ming3"))
+            } else if model_id == "voxcpm2" {
+                (10_000_000_000u64, cfg!(feature = "voxcpm"))
+            } else if model_id.starts_with("voxcpm") {
+                (2_000_000_000u64, cfg!(feature = "voxcpm"))
+            } else {
+                return None;
+            };
+            if !enabled {
+                return None;
+            }
+            Some((TtsImpl::Burn, budget))
+        }
+        #[cfg(not(any(feature = "voxcpm", feature = "ming3")))]
+        {
+            let _ = model_id;
+            None
+        }
+    }
+
+    /// ⚠️⚠️ **盘上有 ⇒ ⇒ 自动注册**（LLM/ASR 那两条腿同形）——
+    /// 脑一重启，注册表是空的 ⇒ ⇒ 下载好的 TTS 权重报
+    /// `ModelNotRegistered` ⇒ ⇒ 「模型明明在盘上」却像「没下载」
+    /// （失败长得像成功的又一族）。miss 路径上扫一次 `model_dirs`，
+    /// 命中就**就地注册**再继续解析。
+    ///
+    /// ⚠️ **引擎不猜**：id 不在静态 catalog 的 TTS 家族里 ⇒ ⇒ 不注册。
+    fn try_register_downloaded(&self, model_id: &str) -> Result<(), String> {
+        if self.is_registered(model_id) {
+            return Ok(());
+        }
+        let Some((impl_id, required)) = Self::infer_tts_registration(model_id) else {
+            return Err(format!("no downloadable TTS family for {model_id}"));
+        };
+        for dir in &self.config.model_dirs {
+            let candidate: PathBuf = dir.join("tts").join(model_id);
+            if !candidate.is_dir() {
+                continue;
+            }
+            return self
+                .register(model_id.to_string(), impl_id, DeviceSelection::Auto, required)
+                .map_err(|e| e.message.clone());
+        }
+        Err(format!("no downloaded TTS model for {model_id}"))
+    }
+
     pub async fn runtime_for(&self, model_id: &str) -> Result<Arc<dyn TtsRuntime>, NeuronError> {
         let entry = {
             let registered = self.registered.lock().unwrap();
@@ -69,7 +144,22 @@ impl TtsRuntimeRegistry {
                 .iter()
                 .find(|r| r.model_id == model_id)
                 .cloned()
-                .ok_or_else(|| NeuronError::model_not_registered(model_id))?
+        };
+        // ⚠️⚠️ **没注册 ⇒ ⇒ 先试「盘上有 ⇒ 自动注册」**（LLM/ASR 那两条腿
+        // 同形；见 [`Self::try_register_downloaded`] 的口径）⇒ ⇒ 脑重启后
+        // 下载好的权重仍然能用，而不是一个「模型明明在盘上」的
+        // `ModelNotRegistered`。
+        let entry = match entry {
+            Some(e) => e,
+            None => {
+                let _ = self.try_register_downloaded(model_id);
+                let registered = self.registered.lock().unwrap();
+                registered
+                    .iter()
+                    .find(|r| r.model_id == model_id)
+                    .cloned()
+                    .ok_or_else(|| NeuronError::model_not_registered(model_id))?
+            }
         };
 
         let key = TtsRegistryKey {
@@ -348,5 +438,80 @@ mod tests {
             "got: {}",
             err.message
         );
+    }
+
+    /// ⚠️ **懒注册那一格**（LLM/ASR 两条腿同形）—— 盘上有家族目录 ⇒
+    /// miss 路径就地注册；目录不在 ⇒ 照旧报「没注册」（不许瞎注册）。
+    /// ⚠️ ming3/voxcpm 是 feature 家族：测试跟 feature 走。
+    #[cfg(feature = "ming3")]
+    #[test]
+    fn test_try_register_downloaded_registers_a_downloaded_family() {
+        let tmp = std::env::temp_dir().join(format!("neuron-tts-lazy-{}", std::process::id()));
+        let dir = tmp.join("tts").join("ming3");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut config = NeuronConfig::default();
+        config.model_dirs = vec![tmp.clone()];
+        let registry = TtsRuntimeRegistry::new(Arc::new(config));
+
+        assert!(!registry.is_registered("ming3"));
+        registry
+            .try_register_downloaded("ming3")
+            .expect("盘上有 ming3 目录 ⇒ 就地注册");
+        assert!(
+            registry.is_registered("ming3"),
+            "注册表里必须真的有这一条"
+        );
+        // 预算沿用 boot 同一批数字（ming3 = 7 GB）。
+        let entry = registry
+            .registered
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.model_id == "ming3")
+            .cloned()
+            .unwrap();
+        assert_eq!(entry.required_memory_bytes, 7_000_000_000);
+        assert_eq!(entry.impl_id, TtsImpl::Burn);
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn test_try_register_downloaded_refuses_an_unknown_family() {
+        let tmp = std::env::temp_dir().join(format!("neuron-tts-lazy-x-{}", std::process::id()));
+        let dir = tmp.join("tts").join("totally-unknown-tts");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut config = NeuronConfig::default();
+        config.model_dirs = vec![tmp.clone()];
+        let registry = TtsRuntimeRegistry::new(Arc::new(config));
+
+        let err = registry
+            .try_register_downloaded("totally-unknown-tts")
+            .unwrap_err();
+        assert!(
+            err.contains("no downloadable TTS family"),
+            "未知家族不许注册（引擎不猜）: {err}"
+        );
+        assert!(!registry.is_registered("totally-unknown-tts"));
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// 负控：家族认得、但盘上没有 ⇒ 照旧失败（不许瞎注册）。
+    /// ⚠️ 跟 positive 同一门控（家族推断要 feature 在场）。
+    #[cfg(feature = "ming3")]
+    #[test]
+    fn test_try_register_downloaded_refuses_when_not_on_disk() {
+        let tmp = std::env::temp_dir().join(format!("neuron-tts-lazy-e-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let mut config = NeuronConfig::default();
+        config.model_dirs = vec![tmp.clone()];
+        let registry = TtsRuntimeRegistry::new(Arc::new(config));
+
+        let err = registry.try_register_downloaded("ming3").unwrap_err();
+        assert!(
+            err.contains("no downloaded TTS model"),
+            "盘上没有 ⇒ 照旧失败: {err}"
+        );
+        assert!(!registry.is_registered("ming3"));
+        std::fs::remove_dir_all(&tmp).ok();
     }
 }

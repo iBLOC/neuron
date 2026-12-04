@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -21,6 +22,10 @@ pub struct EmbeddingRuntimeRegistry {
     pub registered: Arc<Mutex<Vec<RegisteredEmbedding>>>,
     loaded: Arc<tokio::sync::Mutex<HashMap<EmbeddingRegistryKey, Arc<dyn EmbeddingRuntime>>>>,
     resources: Arc<Mutex<ResourceTracker>>,
+    /// **盘上模型目录**（懒注册要用）—— 构造时留住（旧版丢弃）：
+    /// 「脑重启 ⇒ 注册表空 ⇒ 下载好的权重报 ModelNotRegistered」那一族
+    /// 的治法（LLM/ASR 两条腿同形）。
+    config: Arc<NeuronConfig>,
 }
 
 impl Clone for EmbeddingRuntimeRegistry {
@@ -29,17 +34,27 @@ impl Clone for EmbeddingRuntimeRegistry {
             registered: self.registered.clone(),
             loaded: self.loaded.clone(),
             resources: self.resources.clone(),
+            config: self.config.clone(),
         }
     }
 }
 
 impl EmbeddingRuntimeRegistry {
-    pub fn new(_config: Arc<NeuronConfig>) -> Self {
+    pub fn new(config: Arc<NeuronConfig>) -> Self {
         Self {
             registered: Arc::new(Mutex::new(Vec::new())),
             loaded: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             resources: Arc::new(Mutex::new(ResourceTracker::default())),
+            config,
         }
+    }
+
+    fn is_registered(&self, model_id: &str) -> bool {
+        self.registered
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.model_id == model_id)
     }
 
     pub fn register(
@@ -71,6 +86,52 @@ impl EmbeddingRuntimeRegistry {
         Ok(())
     }
 
+    /// **从盘上目录推引擎与预算**（ASR 那条腿同形：从**盘上的事实**推，
+    /// 不猜）—— candle 两族都住在 `embedding/{id}/`：Gemma2 的
+    /// `config.json` 写着 gemma 家族 ⇒ 按 config.json 的内容分；预算沿用
+    /// **boot 注册的同一批数字**（MiniLM 200 MB / Gemma2 1.7 GB）。
+    #[cfg(feature = "candle")]
+    fn infer_embedding_registration(dir: &std::path::Path) -> Option<(EmbeddingImpl, u64)> {
+        if !dir.is_dir() {
+            return None;
+        }
+        let config = std::fs::read_to_string(dir.join("config.json")).ok()?;
+        if config.to_lowercase().contains("gemma") {
+            Some((EmbeddingImpl::Gemma2, 1_700_000_000))
+        } else {
+            Some((EmbeddingImpl::Candle, 200_000_000))
+        }
+    }
+
+    /// ⚠️⚠️ **盘上有 ⇒ ⇒ 自动注册**（LLM/ASR 两条腿同形）—— 脑一重启，
+    /// 注册表是空的 ⇒ ⇒ 下载好的 embedding 权重报 `ModelNotRegistered`
+    /// ⇒ ⇒ 「模型明明在盘上」却像「没下载」。miss 路径上扫一次
+    /// `model_dirs`，命中就**就地注册**再继续解析。
+    fn try_register_downloaded(&self, model_id: &str) -> Result<(), String> {
+        #[cfg(feature = "candle")]
+        {
+            if self.is_registered(model_id) {
+                return Ok(());
+            }
+            for dir in &self.config.model_dirs {
+                let candidate: PathBuf = dir.join("embedding").join(model_id);
+                let Some((impl_id, required)) = Self::infer_embedding_registration(&candidate)
+                else {
+                    continue;
+                };
+                return self
+                    .register(model_id.to_string(), impl_id, DeviceSelection::Auto, required)
+                    .map_err(|e| e.message.clone());
+            }
+            Err(format!("no downloaded embedding model for {model_id}"))
+        }
+        #[cfg(not(feature = "candle"))]
+        {
+            let _ = model_id;
+            Err("candle feature not enabled".to_string())
+        }
+    }
+
     pub async fn runtime_for(
         &self,
         model_id: &str,
@@ -81,7 +142,20 @@ impl EmbeddingRuntimeRegistry {
                 .iter()
                 .find(|r| r.model_id == model_id)
                 .cloned()
-                .ok_or_else(|| NeuronError::new(format!("ModelNotRegistered: {model_id}")))?
+        };
+        // ⚠️⚠️ **没注册 ⇒ ⇒ 先试「盘上有 ⇒ 自动注册」**（LLM/ASR 两条腿
+        // 同形）⇒ ⇒ 脑重启后下载好的权重仍然能用。
+        let entry = match entry {
+            Some(e) => e,
+            None => {
+                let _ = self.try_register_downloaded(model_id);
+                let registered = self.registered.lock().unwrap();
+                registered
+                    .iter()
+                    .find(|r| r.model_id == model_id)
+                    .cloned()
+                    .ok_or_else(|| NeuronError::new(format!("ModelNotRegistered: {model_id}")))?
+            }
         };
 
         let key = EmbeddingRegistryKey {
@@ -129,6 +203,13 @@ impl EmbeddingRuntimeRegistry {
             .iter()
             .map(|r| r.model_id.clone())
             .collect()
+    }
+
+    #[cfg(all(test, feature = "candle"))]
+    fn with_dirs(dirs: Vec<std::path::PathBuf>) -> Self {
+        let mut config = NeuronConfig::default();
+        config.model_dirs = dirs;
+        Self::new(Arc::new(config))
     }
 
     pub fn default_runtime(&self) -> Arc<dyn EmbeddingRuntime> {
@@ -191,5 +272,73 @@ mod tests {
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert!(err.message.contains("ModelNotRegistered"));
+    }
+
+    /// ⚠️ **懒注册那一格**（LLM/ASR 两条腿同形）—— 盘上有模型目录 ⇒
+    /// miss 路径就地注册；推断按 config.json 的事实（gemma ⇒ Gemma2，
+    /// 其余 ⇒ Candle/MiniLM）。
+    #[test]
+    fn test_try_register_downloaded_infers_from_config() {
+        let tmp = std::env::temp_dir().join(format!("neuron-emb-lazy-{}", std::process::id()));
+        let dir = tmp.join("embedding").join("all-minilm-l6-v2");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), r#"{"model_type": "bert"}"#).unwrap();
+        let reg = EmbeddingRuntimeRegistry::with_dirs(vec![tmp.clone()]);
+
+        assert!(!reg.is_registered("all-minilm-l6-v2"));
+        reg.try_register_downloaded("all-minilm-l6-v2")
+            .expect("盘上有目录 ⇒ 就地注册");
+        let entry = reg
+            .registered
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.model_id == "all-minilm-l6-v2")
+            .cloned()
+            .unwrap();
+        assert_eq!(entry.impl_id, EmbeddingImpl::Candle);
+        assert_eq!(entry.required_memory_bytes, 200_000_000);
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn test_try_register_downloaded_infers_gemma2_from_config() {
+        let tmp = std::env::temp_dir().join(format!("neuron-emb-lazy-g-{}", std::process::id()));
+        let dir = tmp.join("embedding").join("embeddinggemma-2");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), r#"{"model_type": "gemma2"}"#).unwrap();
+        let reg = EmbeddingRuntimeRegistry::with_dirs(vec![tmp.clone()]);
+
+        reg.try_register_downloaded("embeddinggemma-2")
+            .expect("盘上有目录 ⇒ 就地注册");
+        let entry = reg
+            .registered
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.model_id == "embeddinggemma-2")
+            .cloned()
+            .unwrap();
+        assert_eq!(entry.impl_id, EmbeddingImpl::Gemma2);
+        assert_eq!(entry.required_memory_bytes, 1_700_000_000);
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// 负控：盘上没有 ⇒ 照旧失败（不许瞎注册）。
+    #[test]
+    fn test_try_register_downloaded_refuses_when_not_on_disk() {
+        let tmp = std::env::temp_dir().join(format!("neuron-emb-lazy-e-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let reg = EmbeddingRuntimeRegistry::with_dirs(vec![tmp.clone()]);
+
+        let err = reg
+            .try_register_downloaded("all-minilm-l6-v2")
+            .unwrap_err();
+        assert!(
+            err.contains("no downloaded embedding model"),
+            "盘上没有 ⇒ 照旧失败: {err}"
+        );
+        assert!(!reg.is_registered("all-minilm-l6-v2"));
+        std::fs::remove_dir_all(&tmp).ok();
     }
 }
