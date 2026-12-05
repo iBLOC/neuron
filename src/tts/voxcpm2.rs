@@ -39,7 +39,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::stream::BoxStream;
 
-use crate::config::{DeviceSelection, ensure_dir};
+use crate::config::DeviceSelection;
 use crate::llm::{ChatResult, NeuronError};
 
 #[cfg(feature = "voxcpm")]
@@ -133,32 +133,25 @@ impl VoxCpm2TtsRuntime {
         })
     }
 
+    /// ⚠️ **加载面与注册面同一个真相源**（2026-12-05）：此前这里只认
+    /// `NEURON_TTS_MODEL_PATH` 环境变量 ⇒ ⇒ 下载链落好的
+    /// `<model_root>/tts/<id>/`（懒注册面扫的就是它）在加载时永远不被看
+    /// ⇒ ⇒「注册上了、权重找不到」。现在 env miss 后扫模型库根
+    /// （共享助手 [`crate::tts::resolve_tts_model_dir_from`]）。
     fn resolve_model_path(model: &str) -> Result<PathBuf, String> {
-        let path = match crate::config::env_var_result("TTS_MODEL_PATH") {
-            Ok(p) => PathBuf::from(p),
-            Err(_) => {
-                return Err(format!(
-                    "VoxCpm2TtsRuntime: set NEURON_TTS_MODEL_PATH to a directory containing \
-                     config.json + tokenizer.json + model.safetensors + audiovae.pth for \
-                     model '{}' (e.g. the openbmb/VoxCPM2 download). neuron loads the upstream \
-                     checkpoints directly — no weight conversion needed, but budget ~10 GB RAM \
-                     for the f32-materialized 2B model.",
-                    model
-                ));
-            }
-        };
-        ensure_dir(&path, "NEURON_TTS_MODEL_PATH")?;
-        for file in [
-            "config.json",
-            "tokenizer.json",
-            "model.safetensors",
-            "audiovae.pth",
-        ] {
-            if !path.join(file).exists() {
-                return Err(format!("{} not found in {}", file, path.display()));
-            }
-        }
-        Ok(path)
+        crate::tts::resolve_tts_model_dir_from(
+            |suffix| crate::config::env_var_result(suffix).ok(),
+            &crate::config::NeuronConfig::model_roots(),
+            model,
+            &[
+                "config.json",
+                "tokenizer.json",
+                "model.safetensors",
+                "audiovae.pth",
+            ],
+            "",
+            "VoxCpm2TtsRuntime",
+        )
     }
 
     /// Which burn backend the device selection resolves to.
@@ -883,6 +876,56 @@ mod tests {
                 .unwrap()
                 .message
                 .contains("NEURON_TTS_MODEL_PATH")
+        );
+    }
+
+    /// ⚠️ **加载面与注册面同一个真相源**（2026-12-05）：没设
+    /// `NEURON_TTS_MODEL_PATH` 时，下载链落好的 `<root>/tts/voxcpm2/`
+    /// **必须**被加载面看到（懒注册面扫的就是它）——此前只认 env，
+    /// 「注册上了、权重找不到」。
+    #[test]
+    #[serial_test::serial]
+    fn test_resolve_model_path_finds_the_download_layout_without_env() {
+        unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
+        let root =
+            std::env::temp_dir().join(format!("neuron-voxcpm2-roots-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("tts").join("voxcpm2");
+        std::fs::create_dir_all(&dir).expect("create fixture");
+        for file in ["config.json", "tokenizer.json", "model.safetensors", "audiovae.pth"] {
+            std::fs::write(dir.join(file), b"fake").expect("write fixture");
+        }
+        unsafe { std::env::set_var("NEURON_MODEL_DIRS", &root) };
+        let result = VoxCpm2TtsRuntime::resolve_model_path("voxcpm2");
+        let _ = std::fs::remove_dir_all(&root);
+        unsafe { std::env::remove_var("NEURON_MODEL_DIRS") };
+        assert_eq!(
+            result.expect("download layout must be resolvable without env"),
+            dir
+        );
+    }
+
+    /// 根扫描命中的目录**缺文件** ⇒ 报缺哪一个（不许静默跳过把
+    /// 「下载到一半」说成「没下载」）。
+    #[test]
+    #[serial_test::serial]
+    fn test_resolve_model_path_names_the_missing_file_in_a_scanned_dir() {
+        unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
+        let root =
+            std::env::temp_dir().join(format!("neuron-voxcpm2-partial-roots-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("tts").join("voxcpm2");
+        std::fs::create_dir_all(&dir).expect("create fixture");
+        std::fs::write(dir.join("config.json"), b"{}").expect("write");
+        std::fs::write(dir.join("tokenizer.json"), b"{}").expect("write");
+        std::fs::write(dir.join("model.safetensors"), b"fake").expect("write");
+        // audiovae.pth 缺。
+        unsafe { std::env::set_var("NEURON_MODEL_DIRS", &root) };
+        let result = VoxCpm2TtsRuntime::resolve_model_path("voxcpm2");
+        let _ = std::fs::remove_dir_all(&root);
+        unsafe { std::env::remove_var("NEURON_MODEL_DIRS") };
+        let err = result.expect_err("incomplete dir must not count");
+        assert!(
+            err.contains("audiovae.pth not found"),
+            "must name the missing file, got: {err}"
         );
     }
 }

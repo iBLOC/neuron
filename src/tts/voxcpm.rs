@@ -34,7 +34,7 @@ use burn::prelude::Backend;
 #[cfg(feature = "voxcpm")]
 use burn_store::{BurnpackStore, ModuleSnapshot};
 
-use crate::config::{DeviceSelection, ensure_dir};
+use crate::config::DeviceSelection;
 use crate::llm::{ChatResult, NeuronError};
 
 #[cfg(feature = "voxcpm")]
@@ -73,47 +73,24 @@ impl VoxCpmTtsRuntime {
         }
     }
 
+    /// ⚠️ **加载面与注册面同一个真相源**（2026-12-05）：env miss 后扫
+    /// 模型库根的 `<root>/tts/<id>/` —— 与懒注册面同一处（共享助手
+    /// [`crate::tts::resolve_tts_model_dir_from`]； VoxCPM 族要**预转换**
+    /// 的 `.mpk`，缺文件的补充说明跟别族不一样）。
     fn resolve_model_path(model: &str) -> Result<PathBuf, String> {
-        let path = match crate::config::env_var_result("TTS_MODEL_PATH") {
-            Ok(p) => PathBuf::from(p),
-            Err(_) => {
-                return Err(format!(
-                    "VoxCpmTtsRuntime: set NEURON_TTS_MODEL_PATH to a directory containing \
-                     config.json + tokenizer.json + model.mpk + audiovae.mpk for VoxCPM model '{}' \
-                     (e.g. openbmb/VoxCpm-0.5B). Weights must be pre-converted to burn `.mpk` \
-                     (Burnpack) format. neuron does not convert from safetensors — you must \
-                     supply the converted files yourself.",
-                    model
-                ));
-            }
-        };
-        ensure_dir(&path, "NEURON_TTS_MODEL_PATH")?;
-        let config_path = path.join("config.json");
-        let tokenizer_path = path.join("tokenizer.json");
-        let model_path = path.join("model.mpk");
-        let audiovae_path = path.join("audiovae.mpk");
-
-        if !config_path.exists() {
-            return Err(format!("config.json not found in {}", path.display()));
-        }
-        if !tokenizer_path.exists() {
-            return Err(format!("tokenizer.json not found in {}", path.display()));
-        }
-        if !model_path.exists() {
-            return Err(format!(
-                "model.mpk not found in {} (download pre-converted burn weights — \
-                 neuron does not convert from safetensors)",
-                path.display()
-            ));
-        }
-        if !audiovae_path.exists() {
-            return Err(format!(
-                "audiovae.mpk not found in {} (download pre-converted burn weights — \
-                 neuron does not convert from safetensors)",
-                path.display()
-            ));
-        }
-        Ok(path)
+        crate::tts::resolve_tts_model_dir_from(
+            |suffix| crate::config::env_var_result(suffix).ok(),
+            &crate::config::NeuronConfig::model_roots(),
+            model,
+            &[
+                "config.json",
+                "tokenizer.json",
+                "model.mpk",
+                "audiovae.mpk",
+            ],
+            " (download pre-converted burn weights — neuron does not convert from safetensors)",
+            "VoxCpmTtsRuntime",
+        )
     }
 
     #[cfg(feature = "voxcpm")]

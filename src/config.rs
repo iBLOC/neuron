@@ -698,6 +698,29 @@ pub fn ensure_dir(path: &std::path::Path, label: &str) -> Result<(), String> {
 const FALLBACK_CPU_BYTES: u64 = 16_000_000_000;
 const FALLBACK_GPU_BYTES: u64 = 8_000_000_000;
 
+/// **手机那一档的 CPU 账本余量系数** —— MemTotal × 0.6。
+///
+/// ⚠️ 为什么手机要有它（2026-12-05）：`/proc/meminfo` 的 `MemTotal` 是
+/// **全机**内存 ⇒ 账本按「全机都能给这个 App」记账 ⇒ voxcpm2（预算
+/// 10 GB）在 12 GB 机型上**过账** ⇒ 真加载时整机内存压力上来 ⇒ LMK
+/// 把 App 杀掉（「程序崩溃了」＝比报错更糟的一种不诚实）。系数 0.6 的
+/// 两个读数：8 GB 机型 ≈ 4.8 GB —— voxcpm-0.5b（预算 2 GB）**进得去**，
+/// voxcpm2（10 GB）／ming3（7 GB）**被账本如实拒**；桌面平台**全额记账**
+/// （这条纪律只属于手机）。
+const ANDROID_CPU_HEADROOM: f64 = 0.6;
+
+/// **手机那一档的 CPU 总账** —— 实测总量 × [`ANDROID_CPU_HEADROOM`]。
+///
+/// **纯函数**（`android` 由调用方递：生产侧 `cfg!(target_os = "android")`，
+/// 判据直接递 true/false 证两条规则）⇒ 判据不用碰真机。
+fn usable_cpu_bytes_for(measured_total: u64, android: bool) -> u64 {
+    if android {
+        ((measured_total as f64) * ANDROID_CPU_HEADROOM) as u64
+    } else {
+        measured_total
+    }
+}
+
 /// 账本上那两个总数是**从哪儿来**的。
 ///
 /// 「设备环境」写死在代码里（CPU 16 GB／GPU 8 GB）不是一个小事：在
@@ -778,7 +801,13 @@ impl ResourceTracker {
     /// 出来的代价（真放得下的 3B 模型被账本拒掉）就此消失。
     pub fn detect() -> Self {
         let caps = crate::accel::HostCapabilities::detect_cached();
-        let cpu = caps.ram_bytes.unwrap_or(FALLBACK_CPU_BYTES);
+        // ⚠️ **手机那一档按「实测 × 余量」入账**（见 [`ANDROID_CPU_HEADROOM`]）
+        // —— MemTotal 是全机内存，App 拿不到那么多 ⇒ 不留余量＝「过账的
+        // 模型在加载时把进程压死」。
+        let cpu = usable_cpu_bytes_for(
+            caps.ram_bytes.unwrap_or(FALLBACK_CPU_BYTES),
+            cfg!(target_os = "android"),
+        );
         let gpu = caps.vram_bytes.unwrap_or(FALLBACK_GPU_BYTES);
         let cpu_source = if caps.ram_bytes.is_some() {
             TotalsSource::Measured
@@ -914,6 +943,51 @@ impl ResourceTracker {
 mod tests {
     use super::*;
     use std::env;
+
+    /// **手机账本留余量**（2026-12-05）：8 GB 机型 × 0.6 ≈ 4.8 GB ——
+    /// voxcpm-0.5b（预算 2 GB）**进得去**；voxcpm2（10 GB）被**如实拒**
+    /// （过账 ⇒ 加载时 LMK 杀进程 ⇒「程序崩溃了」比报错更糟）。
+    #[test]
+    fn test_android_cpu_ledger_keeps_headroom_and_refuses_the_big_tts_budgets() {
+        let usable = usable_cpu_bytes_for(8_000_000_000, true);
+        assert_eq!(usable, 4_800_000_000);
+
+        let mut ledger = ResourceTracker::new(usable, 0);
+        // voxcpm-0.5b 的 boot 预算。
+        assert!(
+            ledger.can_load(2_000_000_000, &DeviceSelection::Cpu),
+            "2 GB 预算必须进得去 8 GB 机型"
+        );
+        // voxcpm2 的 boot 预算 —— 账本先说真话。
+        assert!(
+            !ledger.can_load(10_000_000_000, &DeviceSelection::Cpu),
+            "10 GB 预算必须被 8 GB 机型如实拒"
+        );
+    }
+
+    /// 12 GB 档真机形状（MemTotal ≈ 11 GB，小于标称）：voxcpm2（10 GB）
+    /// **同样被拒** —— 这正是「不闪退、给真话」那一格。
+    #[test]
+    fn test_android_cpu_ledger_refuses_voxcpm2_on_a_12gb_class_device() {
+        let usable = usable_cpu_bytes_for(11_000_000_000, true);
+        assert_eq!(usable, 6_600_000_000);
+        let ledger = ResourceTracker::new(usable, 0);
+        assert!(
+            !ledger.can_load(10_000_000_000, &DeviceSelection::Cpu),
+            "voxcpm2 的 10 GB 预算在 12 GB 档真机上必须被拒"
+        );
+    }
+
+    /// 桌面平台**全额记账** —— 余量纪律只属于手机。
+    #[test]
+    fn test_non_android_cpu_ledger_accounts_at_full_value() {
+        assert_eq!(usable_cpu_bytes_for(8_000_000_000, false), 8_000_000_000);
+        let ledger = ResourceTracker::new(8_000_000_000, 0);
+        assert!(
+            ledger.can_load(7_000_000_000, &DeviceSelection::Cpu),
+            "桌面 8 GB 账本要能放下 7 GB 预算（ming3 在桌面是合法档）"
+        );
+    }
 
     #[test]
     fn test_neuron_config_default_port_8083() {

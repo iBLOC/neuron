@@ -45,6 +45,89 @@ pub mod clone_audio;
 pub mod registry;
 pub use registry::TtsRuntimeRegistry;
 
+/// **TTS 那条腿的权重目录解析** —— 显式 env 覆盖优先，miss 后扫**模型库根**。
+///
+/// ⚠️ **为什么要有这一个共享助手**（2026-12-05）：三个 TTS 运行时
+/// （voxcpm／voxcpm2／ming3）此前**只认** `NEURON_TTS_MODEL_PATH`
+/// 环境变量 ⇒ ⇒ 下载链落好的 `<root>/tts/<id>/`（`try_register_downloaded`
+/// **注册面扫的就是它**）在**加载面**永远不被看 ⇒ ⇒「懒注册上了、
+/// 加载时权重找不到」——LLM/ASR 两腿早修过的同族病（**注册面与加载面
+/// 必须同一个真相源**；真机逐字先例：`model 'qwen3-0.6b' not found under
+/// ./.neuron/models` 而盘上明明有那份权重）。
+///
+/// ⚠️ **根从哪儿来**：[`crate::config::NeuronConfig::model_roots`]（进程级
+/// 真相源；嵌脑那一格是端脑启动时指过来的 `NEURON_MODELS_DIR`）——
+/// 与 candle 那条腿的 `resolve_model_path` **同一份口径**，三条腿不许各说各话。
+///
+/// ⚠️ **纯函数那一半可注入**（env 取值函数 ＋ 根列表都由调用方递）
+/// ⇒ ⇒ 判据**不碰进程环境**（共享工作树上并行测试互抢 env 是已量过的事）。
+///
+/// * `env_get`：收**后缀名**（`"TTS_MODEL_PATH"`）；生产调用方递
+///   [`crate::config::env_var_result`] 包一层（它自带改名规则：
+///   `NEURON_TTS_MODEL_PATH` 现名、`TTS_MODEL_PATH` 旧名）。
+/// * `required_files`：这一族**一个都不能少**的文件（少一个 ⇒ 报**哪一个
+///   缺**，不许笼统说「坏了」）。
+/// * `missing_note`：文件缺时的补充说明（voxcpm 族要预转换的 `.mpk`，
+///   提示跟别族不一样）。
+/// * `runtime_label`：报错里说清是哪条腿在说话。
+#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3"))]
+pub(crate) fn resolve_tts_model_dir_from(
+    env_get: impl Fn(&str) -> Option<String>,
+    roots: &[std::path::PathBuf],
+    model: &str,
+    required_files: &[&str],
+    missing_note: &str,
+    runtime_label: &str,
+) -> Result<std::path::PathBuf, String> {
+    // ❶ 显式 env 覆盖 —— 设了就用它，目录必须存在（与旧行为一致）。
+    if let Some(p) = env_get("TTS_MODEL_PATH") {
+        let path = std::path::PathBuf::from(p);
+        crate::config::ensure_dir(&path, "NEURON_TTS_MODEL_PATH")?;
+        validate_tts_model_dir(&path, required_files, missing_note)?;
+        return Ok(path);
+    }
+
+    // ❷ 模型库根扫描 —— 下载链的布局是 `<root>/tts/<id>/`，第一个
+    //    **目录在**的候选进入校验；校验不过就地报（缺哪个文件说哪个），
+    //    **不许**静默跳到下一个根把「缺文件」说成「没下载」。
+    let mut tried = Vec::new();
+    for root in roots {
+        let candidate = root.join("tts").join(model);
+        tried.push(candidate.display().to_string());
+        if !candidate.is_dir() {
+            continue;
+        }
+        validate_tts_model_dir(&candidate, required_files, missing_note)?;
+        return Ok(candidate);
+    }
+
+    Err(format!(
+        "{runtime_label}: model '{model}' not found under {} (set NEURON_TTS_MODEL_PATH \
+         to a directory containing {}){missing_note}",
+        if tried.is_empty() {
+            "(no model root configured)".to_string()
+        } else {
+            tried.join(", ")
+        },
+        required_files.join(" + "),
+    ))
+}
+
+/// 一个候选目录要不要「算数」—— 必需文件**一个不少**，缺哪个报哪个。
+#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3"))]
+fn validate_tts_model_dir(
+    path: &std::path::Path,
+    required_files: &[&str],
+    missing_note: &str,
+) -> Result<(), String> {
+    for file in required_files {
+        if !path.join(file).exists() {
+            return Err(format!("{file} not found in {}{missing_note}", path.display()));
+        }
+    }
+    Ok(())
+}
+
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::stream::BoxStream;
@@ -620,5 +703,159 @@ mod voxcpm_tests {
     fn test_voxcpm_name() {
         let runtime = VoxCpmTtsRuntime::new();
         assert_eq!(runtime.name(), "voxcpm-tts");
+    }
+}
+
+/// **权重目录解析助手**的判据 —— **纯函数注入**（env 取值与根列表都由
+/// 判据递进来），**不碰进程环境**（并行测试互抢 env 是已量过的事）。
+#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3"))]
+#[cfg(test)]
+mod resolve_tts_model_dir_tests {
+    use super::resolve_tts_model_dir_from;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    const VOXCPM2_FILES: &[&str] = &[
+        "config.json",
+        "tokenizer.json",
+        "model.safetensors",
+        "audiovae.pth",
+    ];
+
+    /// 一个什么都不给的 env（＝「没设 NEURON_TTS_MODEL_PATH」）。
+    fn empty_env() -> impl Fn(&str) -> Option<String> {
+        |_| None
+    }
+
+    fn env_with(key: String, value: String) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = [(key, value)].into_iter().collect();
+        move |k| map.get(k).cloned()
+    }
+
+    /// `<root>/tts/voxcpm2/` 下载布局夹具 —— `complete=false` 时少
+    /// `audiovae.pth`（「下载到一半」的形状）。
+    fn fixture_root(complete: bool) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "neuron-tts-resolve-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let dir = root.join("tts").join("voxcpm2");
+        std::fs::create_dir_all(&dir).expect("create fixture dir");
+        for file in VOXCPM2_FILES {
+            if complete || *file != "audiovae.pth" {
+                std::fs::write(dir.join(file), b"fake").expect("write fixture");
+            }
+        }
+        root
+    }
+
+    #[test]
+    fn root_scan_hits_the_download_layout() {
+        let root = fixture_root(true);
+        let got = resolve_tts_model_dir_from(
+            empty_env(),
+            &[root.clone()],
+            "voxcpm2",
+            VOXCPM2_FILES,
+            "",
+            "VoxCpm2TtsRuntime",
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(got.expect("scan must hit"), root.join("tts").join("voxcpm2"));
+    }
+
+    #[test]
+    fn incomplete_download_names_the_missing_file() {
+        let root = fixture_root(false);
+        let got = resolve_tts_model_dir_from(
+            empty_env(),
+            &[root.clone()],
+            "voxcpm2",
+            VOXCPM2_FILES,
+            "",
+            "VoxCpm2TtsRuntime",
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let err = got.expect_err("incomplete dir must not count");
+        assert!(
+            err.contains("audiovae.pth not found"),
+            "must name the missing file, got: {err}"
+        );
+        assert!(
+            err.contains("tts\\voxcpm2") || err.contains("tts/voxcpm2"),
+            "must say where it looked, got: {err}"
+        );
+    }
+
+    #[test]
+    fn env_override_wins_over_roots() {
+        let root = fixture_root(true);
+        let env_dir = std::env::temp_dir().join(format!(
+            "neuron-tts-resolve-env-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let env_model_dir = env_dir.join("tts").join("voxcpm2");
+        std::fs::create_dir_all(&env_model_dir).expect("create env dir");
+        for file in VOXCPM2_FILES {
+            std::fs::write(env_model_dir.join(file), b"fake").expect("write fixture");
+        }
+        // 根列表里那份是**完整**的；env 指了**另一份完整**的目录
+        // ⇒ env 胜出（返回的是 env 那份，不是根扫描那份）。
+        let got = resolve_tts_model_dir_from(
+            env_with(
+                "TTS_MODEL_PATH".to_string(),
+                env_model_dir.to_str().expect("utf8").to_string(),
+            ),
+            &[root.clone()],
+            "voxcpm2",
+            VOXCPM2_FILES,
+            "",
+            "VoxCpm2TtsRuntime",
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&env_dir);
+        assert_eq!(got.expect("env must win"), env_model_dir);
+    }
+
+    #[test]
+    fn not_found_lists_every_tried_path() {
+        let root = fixture_root(true);
+        // 删掉整个候选目录 ＝「压根没下载」的形状。
+        let _ = std::fs::remove_dir_all(root.join("tts").join("voxcpm2"));
+        let got = resolve_tts_model_dir_from(
+            empty_env(),
+            &[root.clone()],
+            "voxcpm2",
+            VOXCPM2_FILES,
+            "",
+            "VoxCpm2TtsRuntime",
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let err = got.expect_err("nothing on disk ⇒ must not pretend");
+        assert!(
+            err.contains("NEURON_TTS_MODEL_PATH"),
+            "must keep pointing at the override knob, got: {err}"
+        );
+        assert!(
+            err.contains(&root.join("tts").join("voxcpm2").display().to_string()),
+            "must list the tried path, got: {err}"
+        );
+    }
+
+    #[test]
+    fn no_roots_says_so_instead_of_an_empty_tried_list() {
+        let got = resolve_tts_model_dir_from(
+            empty_env(),
+            &[],
+            "voxcpm2",
+            VOXCPM2_FILES,
+            "",
+            "VoxCpm2TtsRuntime",
+        );
+        let err = got.expect_err("no roots ⇒ must not pretend");
+        assert!(
+            err.contains("(no model root configured)"),
+            "got: {err}"
+        );
     }
 }

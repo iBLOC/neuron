@@ -130,7 +130,12 @@ llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "70cd1f
 # ⇒ ⇒ `add_cpu_moe_override`）就是「专家钉 CPU、其余照常按 n_gpu_layers 走」
 # ⇒ ⇒ ⇒ ⇒ 所以「第三档」在**接上 CUDA 后端之后**才是真的那一档。
 
-burn = { version = "0.21", features = ["ndarray"], optional = true }
+# ⚠️ **default-features = false**（2026-12-05）：burn 的默认档带
+# `dataset`（burn-dataset → rusqlite → libsqlite3-sys）—— 训练用的东西，
+# 推理根本不用 ⇒ ⇒ 而它一旦进端脑的 feature 图就与端脑树里**另一个**
+# libsqlite3-sys 撞（同一个原生库两个版本不许同图）⇒ ⇒ 「voxcpm 一进
+# 端脑的 feature 图就解不了依赖」。推理只要 ndarray 后端。
+burn = { version = "0.21", default-features = false, features = ["ndarray"], optional = true }
 burn-store = { version = "0.21", features = ["safetensors"], optional = true }
 hound = "3.5"
 symphonia = { version = "0.5", features = ["mp3", "flac", "vorbis", "pcm"], optional = true }

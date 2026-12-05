@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
-use crate::config::{DeviceSelection, ensure_dir};
+use crate::config::DeviceSelection;
 use crate::llm::{ChatResult, NeuronError};
 
 use super::super::{TtsAudio, TtsRuntime, VoiceInfo};
@@ -70,24 +70,20 @@ impl Ming3TtsRuntime {
     }
 
     /// Resolve and validate the checkpoint directory.
+    ///
+    /// ⚠️ **加载面与注册面同一个真相源**（2026-12-05）：env miss 后扫
+    /// 模型库根的 `<root>/tts/<id>/`（共享助手
+    /// [`crate::tts::resolve_tts_model_dir_from`]）—— 此前只认
+    /// `NEURON_TTS_MODEL_PATH` ⇒ 下载链落好的目录在加载时永远不被看。
     fn resolve_model_path(model: &str) -> Result<PathBuf, String> {
-        let path = match crate::config::env_var_result("TTS_MODEL_PATH") {
-            Ok(p) => PathBuf::from(p),
-            Err(_) => {
-                return Err(format!(
-                    "Ming3TtsRuntime: set NEURON_TTS_MODEL_PATH to a directory containing \
-                     config.json + tokenizer.json + model.safetensors for model '{model}' \
-                     (e.g. the inclusionAI/Ming-3.0-tts-0.5B download)."
-                ));
-            }
-        };
-        ensure_dir(&path, "NEURON_TTS_MODEL_PATH")?;
-        for file in ["config.json", "tokenizer.json", "model.safetensors"] {
-            if !path.join(file).exists() {
-                return Err(format!("{} not found in {}", file, path.display()));
-            }
-        }
-        Ok(path)
+        crate::tts::resolve_tts_model_dir_from(
+            |suffix| crate::config::env_var_result(suffix).ok(),
+            &crate::config::NeuronConfig::model_roots(),
+            model,
+            &["config.json", "tokenizer.json", "model.safetensors"],
+            "",
+            "Ming3TtsRuntime",
+        )
     }
 
     #[cfg(feature = "ming3")]

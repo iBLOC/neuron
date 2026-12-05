@@ -168,7 +168,7 @@ impl TtsRuntimeRegistry {
             device: entry.device,
         };
 
-        let loaded = self.loaded.lock().await;
+        let mut loaded = self.loaded.lock().await;
         if let Some(rt) = loaded.get(&key) {
             return Ok(rt.clone());
         }
