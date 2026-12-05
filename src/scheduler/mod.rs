@@ -353,6 +353,13 @@ impl ModelScheduler {
         self.config.budget_bytes
     }
 
+    /// **目录判读用的估算** —— 与排队时的 [`Self::estimate`] **同一把尺**
+    /// （同一份 profile 表、同一平台档）⇒ ⇒ 客户端「装不下」的置灰判定
+    /// 与调度器真拒的 `required_bytes` 是同一个数，不许两处各算各的。
+    pub fn estimate_for(&self, model_id: &str) -> u64 {
+        self.estimate(model_id)
+    }
+
     // -- admission ---------------------------------------------------------
 
     /// Enqueue a request for `model_id` and resolve to a lease when

@@ -35,8 +35,49 @@ impl TtsRuntimeRegistry {
         Self {
             registered: Arc::new(Mutex::new(Vec::new())),
             loaded: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            resources: Arc::new(Mutex::new(ResourceTracker::default())),
+            // ⚠️⚠️ **账本必须用探测值**（2026-12-05 真机收口）—— 㦳 那一刀把
+            // Android 余量系数（MemTotal × 0.6）写进了 [`ResourceTracker::detect`]
+            // 并配了判据，**但只接进了 LLM 注册表** ⇒ ⇒ TTS 这一格的账本一直是
+            // `default()` 的 **16 GB 兜底常数** ⇒ ⇒ 手机上 voxcpm2（预算 10 GB）
+            // 在 8 GB 机型**照样过账** ⇒ ⇒ 真加载时把进程压死／LMK 收走
+            // ⇒ ⇒ 「声音没有正常播放」——「如实拒绝」那一格从未真正上过岗。
+            // 探测（`detect_cached`）有缓存 ⇒ 每注册表各建一份不算贵。
+            resources: Arc::new(Mutex::new(ResourceTracker::detect())),
             config,
+        }
+    }
+
+    /// **目录判读用的账本余量** —— 与 `register`/加载时**同一把尺**
+    /// （同一份 `ResourceTracker` 实例）⇒ ⇒ 客户端「装不下」的置灰判定
+    /// 与运行时真拒的是同一个数，不许两处各算各的。
+    pub fn available_cpu_bytes(&self) -> u64 {
+        self.resources.lock().unwrap().available_cpu_bytes()
+    }
+
+    /// **可下载 TTS 家族的预算** —— **唯一一份规格表**：boot 注册（
+    /// `ServerState::new`）、懒注册（[`Self::infer_tts_registration`]）与
+    /// 目录判读（`ServerState::memory_fit_for`）三处同吃这批数字
+    /// （voxcpm 2 GB / voxcpm2 10 GB / ming3 7 GB）。
+    ///
+    /// ⚠️ **家族的 feature 没编进这一版 ⇒ `None`**（宁可「不判」，不摆一个
+    /// 引擎都不存在的预算）。
+    pub fn family_budget(model_id: &str) -> Option<u64> {
+        #[cfg(any(feature = "voxcpm", feature = "ming3"))]
+        {
+            if model_id == "ming3" {
+                cfg!(feature = "ming3").then_some(7_000_000_000)
+            } else if model_id == "voxcpm2" {
+                cfg!(feature = "voxcpm").then_some(10_000_000_000)
+            } else if model_id.starts_with("voxcpm") {
+                cfg!(feature = "voxcpm").then_some(2_000_000_000)
+            } else {
+                None
+            }
+        }
+        #[cfg(not(any(feature = "voxcpm", feature = "ming3")))]
+        {
+            let _ = model_id;
+            None
         }
     }
 
@@ -80,28 +121,21 @@ impl TtsRuntimeRegistry {
     /// **从家族 id 推引擎与预算** —— 目录证明「下载过」；id→家族的映射
     /// 就是**静态 catalog 那份规格**（`models/catalog.rs`：voxcpm2 /
     /// voxcpm-0.5b / ming3）⇒ ⇒ 不猜。预算沿用 **boot 注册的同一批数字**
-    /// （voxcpm 2 GB / voxcpm2 10 GB / ming3 7 GB）⇒ ⇒ 「重启能起来、
-    /// 拉下来就能用」是**同一副面孔**，不许两处各算各的。
+    /// ⇒ ⇒ 「重启能起来、拉下来就能用」是**同一副面孔**，不许两处各算各的
+    /// （规格表只有 [`Self::family_budget`] 那一份：boot 注册 / 懒注册 /
+    /// 目录判读三处同吃）。
     /// 家族的 feature 没编进这一版 ⇒ ⇒ `None`（宁可 404，不注册一个注定
     /// 在 load 时才炸的条目）。
     fn infer_tts_registration(model_id: &str) -> Option<(TtsImpl, u64)> {
+        // ⚠️ 预算数字只在 [`Self::family_budget`] 那一份规格表里（boot 注册 /
+        // 懒注册 / 目录判读三处同吃，不许两处各算各的）。
+        //
         // ⚠️ `TtsImpl::Burn` 变体本身是 feature 门控的（`tts/mod.rs`）⇒ ⇒
-        // 没有 voxcpm/ming3 的构建里**整个推理**都不可用（返回 None ⇒
-        // 照旧 404，不注册一个不存在引擎的条目）。
+        // 没有 voxcpm/ming3 的构建里**整个推理**都不可用（这一臂整体按 cfg
+        // 分档，无 feature 构建里不引用那个变体）。
         #[cfg(any(feature = "voxcpm", feature = "ming3"))]
         {
-            let (budget, enabled) = if model_id == "ming3" {
-                (7_000_000_000u64, cfg!(feature = "ming3"))
-            } else if model_id == "voxcpm2" {
-                (10_000_000_000u64, cfg!(feature = "voxcpm"))
-            } else if model_id.starts_with("voxcpm") {
-                (2_000_000_000u64, cfg!(feature = "voxcpm"))
-            } else {
-                return None;
-            };
-            if !enabled {
-                return None;
-            }
+            let budget = Self::family_budget(model_id)?;
             Some((TtsImpl::Burn, budget))
         }
         #[cfg(not(any(feature = "voxcpm", feature = "ming3")))]
@@ -513,5 +547,49 @@ mod tests {
         );
         assert!(!registry.is_registered("ming3"));
         std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️⚠️ **家族预算规格表只有一份**（2026-12-05「选得进 ≠ 跑得动」刀）
+    /// —— boot 注册 / 懒注册 / 目录判读三处同吃
+    /// [`TtsRuntimeRegistry::family_budget`]；各家族跟着自己的 feature 走
+    /// （feature 没编 ⇒ None ⇒ 不判，也不摆一个引擎都不存在的预算）。
+    #[test]
+    fn test_family_budget_is_the_single_spec_for_all_three_callers() {
+        #[cfg(feature = "voxcpm")]
+        {
+            assert_eq!(
+                TtsRuntimeRegistry::family_budget("voxcpm2"),
+                Some(10_000_000_000)
+            );
+            assert_eq!(
+                TtsRuntimeRegistry::family_budget("voxcpm-0.5b"),
+                Some(2_000_000_000)
+            );
+        }
+        #[cfg(feature = "ming3")]
+        assert_eq!(TtsRuntimeRegistry::family_budget("ming3"), Some(7_000_000_000));
+        #[cfg(not(any(feature = "voxcpm", feature = "ming3")))]
+        {
+            assert_eq!(TtsRuntimeRegistry::family_budget("voxcpm2"), None);
+            assert_eq!(TtsRuntimeRegistry::family_budget("ming3"), None);
+        }
+        // 不认识的家族 ⇒ None（不判 ≠ 判成装得下）。
+        assert_eq!(TtsRuntimeRegistry::family_budget("no-such-tts"), None);
+    }
+
+    /// ⚠️⚠️ **TTS 账本必须用探测值**（2026-12-05 真机收口）—— 㦳 那刀把
+    /// Android 余量系数写进了 `ResourceTracker::detect` 并配了判据，但只有
+    /// LLM 注册表接了它 ⇒ ⇒ TTS 这一格的账本一直是 `default()` 的 16 GB
+    /// 兜底常数 ⇒ ⇒ 手机上 voxcpm2（10 GB）在 8 GB 机型照样过账 ⇒ ⇒ 真加载
+    /// 时把进程压死（「声音没有正常播放」的真身）。本判据钉住：**注册表的
+    /// 账本与探测同源**（退回 `default()` ⇒ 本判据红）。
+    #[test]
+    fn test_registry_ledger_uses_detected_totals_not_the_fallback_constant() {
+        let registry = TtsRuntimeRegistry::new(Arc::new(NeuronConfig::default()));
+        assert_eq!(
+            registry.available_cpu_bytes(),
+            crate::config::ResourceTracker::detect().available_cpu_bytes(),
+            "TTS 账本必须与探测同一把尺（16 GB 兜底常数不许回来）"
+        );
     }
 }

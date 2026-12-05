@@ -44,7 +44,10 @@ impl EmbeddingRuntimeRegistry {
         Self {
             registered: Arc::new(Mutex::new(Vec::new())),
             loaded: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
-            resources: Arc::new(Mutex::new(ResourceTracker::default())),
+            // ⚠️ **账本必须用探测值**（2026-12-05）—— `default()` 是 16 GB
+            // 兜底常数，Android 余量系数（MemTotal × 0.6）从未上岗；与
+            // TTS 注册表同刀接上（LLM 那条腿本来就是 `detect()`）。
+            resources: Arc::new(Mutex::new(ResourceTracker::detect())),
             config,
         }
     }

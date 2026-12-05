@@ -37,7 +37,7 @@ pub use handlers::{
     scheduler_status, speaker_embeddings, vision_classify, vision_detect, vision_lora_list,
     vision_lora_register, vision_lora_unregister, vision_pose, vision_segment,
 };
-pub use state::ServerState;
+pub use state::{MemoryFit, ServerState};
 
 use crate::config::NeuronConfig;
 use axum::{

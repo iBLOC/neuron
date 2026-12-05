@@ -99,6 +99,12 @@ pub async fn list_models(
                 "path": e.path,
                 "size_bytes": e.size_bytes,
                 "file_count": e.file_count,
+                // ⚠️⚠️ **内存账本判读**（2026-12-05「选得进 ≠ 跑得动」那一刀）
+                // —— 客户端（能力页 / 对话下拉 / 下载页）据此把**本机装不下**
+                // 的模型置灰，而不是「能选、一用就 400」。判读与运行时同源
+                // （`memory_fit_for`）⇒ ⇒ `null` ＝ 这一台判不了（不判 ≠ 判成
+                // 装得下 ⇒ ⇒ 消费方对 null 不许置灰）。
+                "memory": state.memory_fit_for(&e.id, &e.capabilities),
                 "sources": e.sources,
                 "source": e.source,
                 "default_repo": e.default_repo,
@@ -402,5 +408,74 @@ mod tests {
         // ⇒ ⇒ 来源**没有**（`null` ⇒ 不许编一个来源顶上去）。
         assert!(modalities_of("llm/totally-unknown-model").is_empty());
         assert!(entry_of("llm/totally-unknown-model")["input_modalities_source"].is_null());
+    }
+
+    /// ⚠️⚠️ **判据钉的是「memory 这一列真的出了仓」**（2026-12-05「选得进
+    /// ≠ 跑得动」刀）—— 与上面模态那格同一条教训：`memory_fit_for` 程序内
+    /// 一切正常 ⇒ ⇒ 而 HTTP 上忘拼这一列 ⇒ ⇒ 客户端永远拿不到 ⇒ ⇒
+    /// 「置灰」那一格悄悄失效（失败长得像成功）。钉住：**llm 条目带 memory
+    /// （budget 与调度器同一个数）；判不了的档如实 null；voxcpm2 的 required
+    /// 是规格表那一个数**（feature 构建里）。
+    #[tokio::test]
+    async fn the_model_list_carries_the_memory_fit_judgment() {
+        let config = NeuronConfig::default();
+        let state = ServerState::new(config);
+        let resp = list_models(State(state.clone()), Query(ListModelsQuery::default()))
+            .await
+            .expect("list_models 必须答");
+        let data = resp.0["data"].as_array().expect("data 必须是数组").clone();
+        let entry_of = |id: &str| -> serde_json::Value {
+            data.iter()
+                .find(|e| e["id"].as_str() == Some(id))
+                .cloned()
+                .unwrap_or_else(|| panic!("目录里必须有 {id}"))
+        };
+        // **llm 条目**：memory 在、budget 是调度器真用的那个数。
+        let mage = entry_of("llm/microsoft/Mage-VL");
+        assert!(
+            !mage["memory"]["budget_bytes"].is_null(),
+            "llm 条目必须带 memory 判读（{mage}）"
+        );
+        assert_eq!(
+            mage["memory"]["budget_bytes"].as_u64(),
+            Some(state.llm_scheduler.budget_bytes()),
+            "budget 必须与调度器真用的同一个数"
+        );
+        // ⚠️ fits 是**同一把尺**上两数一比（估算对预算）—— 大模型在本机
+        // 判「装不下」也是**如实**（不判机器相关，判「两数出自同源」）。
+        assert_eq!(
+            mage["memory"]["required_bytes"].as_u64(),
+            Some(state.llm_scheduler.estimate_for("microsoft/Mage-VL")),
+        );
+        assert_eq!(
+            mage["memory"]["fits"].as_bool(),
+            Some(
+                mage["memory"]["required_bytes"].as_u64().unwrap()
+                    <= mage["memory"]["budget_bytes"].as_u64().unwrap()
+            ),
+        );
+        // **判不了的档如实 null**（rerank 没有规格表 ⇒ 不判）。
+        let rerank = data
+            .iter()
+            .find(|e| e["engine"].as_str() == Some("rerank"))
+            .expect("目录里必须有 rerank 条目");
+        assert!(
+            rerank["memory"].is_null(),
+            "没有判读的档 ⇒ memory=null（不许判成装得下）: {rerank}"
+        );
+        // **voxcpm2 的 required 是规格表那一个数**（feature 构建里）。
+        #[cfg(feature = "voxcpm")]
+        {
+            let vox = entry_of("tts/voxcpm2");
+            assert_eq!(
+                vox["memory"]["required_bytes"].as_u64(),
+                Some(10_000_000_000),
+                "voxcpm2 的 required 必须是家族规格表那一个数: {vox}"
+            );
+            assert_eq!(
+                vox["memory"]["fits"].as_bool(),
+                Some(10_000_000_000 <= state.tts_registry.available_cpu_bytes()),
+            );
+        }
     }
 }

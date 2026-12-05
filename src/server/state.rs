@@ -14,6 +14,18 @@ use crate::config::{DeviceSelection, NeuronConfig};
 use crate::llm::{LlmImpl, LlmRuntime, LlmRuntimeRegistry, ModelInfo};
 use crate::models::EngineType;
 
+/// **一条模型的内存账本判读**（目录面 `/v1/models` 出仓，客户端据此置灰）。
+///
+/// ⚠️ **「fits=false 的那格数就是运行时会拒的那格数」**——required 是
+/// 调度器/注册表真用的估算，budget 是账本真用的余量；两数出自与运行时
+/// **同一把尺**（见 [`ServerState::memory_fit_for`]）。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MemoryFit {
+    pub required_bytes: u64,
+    pub budget_bytes: u64,
+    pub fits: bool,
+}
+
 /// Shared application state injected into every axum handler.
 #[derive(Clone)]
 pub struct ServerState {
@@ -338,6 +350,7 @@ impl ServerState {
                 },
                 dtype: crate::accel::requested_dtype(),
                 flash_attn: crate::accel::requested_flash_attn(),
+                mistralrs_isq_bits: crate::accel::requested_mistralrs_isq_bits(),
             };
             for dir in &config.model_dirs {
                 let Ok(entries) = std::fs::read_dir(dir.join("llm")) else {
@@ -1157,6 +1170,44 @@ impl ServerState {
         &self.catalog
     }
 
+    /// **内存账本判读**（客户端置灰用）—— **与运行时真拒同源**：
+    ///
+    /// · `llm` ⇒ 调度器的估算（[`ModelScheduler::estimate_for`]：同一份
+    ///   profile 表、同一平台档——排队时 `TooLarge` 用的就是它）对它的
+    ///   预算（`MemTotal × 0.8`）。
+    /// · `tts` ⇒ 家族预算（[`TtsRuntimeRegistry::family_budget`]：boot
+    ///   注册 / 懒注册同一批数字）对 CPU 账本余量（Android 上
+    ///   `MemTotal × 0.6`，与 `register`/加载时**同一份** `ResourceTracker`）。
+    /// · 其余档 / 家族的 feature 没编进这一版 ⇒ **`None` ＝ 不判**
+    ///   （「不判」≠「判成装得下」⇒ ⇒ 消费方对 `None` 不许置灰）。
+    pub fn memory_fit_for(&self, catalog_id: &str, capabilities: &[String]) -> Option<MemoryFit> {
+        // 目录 id 是「能力/原始 id」⇒ ⇒ 切第一刀（与调度器/注册表键的裸名对齐）。
+        let bare = catalog_id
+            .split_once('/')
+            .map(|(_, rest)| rest)
+            .unwrap_or(catalog_id);
+        let has = |want: &str| capabilities.iter().any(|c| c.eq_ignore_ascii_case(want));
+        if has("llm") {
+            let required = self.llm_scheduler.estimate_for(bare);
+            let budget = self.llm_scheduler.budget_bytes();
+            return Some(MemoryFit {
+                required_bytes: required,
+                budget_bytes: budget,
+                fits: required <= budget,
+            });
+        }
+        if has("tts") {
+            let required = crate::tts::TtsRuntimeRegistry::family_budget(bare)?;
+            let budget = self.tts_registry.available_cpu_bytes();
+            return Some(MemoryFit {
+                required_bytes: required,
+                budget_bytes: budget,
+                fits: required <= budget,
+            });
+        }
+        None
+    }
+
     pub fn puller(&self) -> &crate::models::Puller {
         &self.puller
     }
@@ -1479,5 +1530,61 @@ mod tests {
             .lookup_default(crate::capabilities::Capability::Llm)
             .expect("default engine should be set");
         assert_eq!(default.name(), "mage_vl");
+    }
+
+    // ---- memory_fit_for（目录判读 ↔ 运行时同一把尺）----------------------
+
+    /// **TTS 臂**：voxcpm2 的 required 必须是规格表那一个数（10 GB），
+    /// budget 必须来自 TTS 注册表**自己那份账本**（与 register/加载同一把尺
+    /// —— 不是另一个数）。
+    #[test]
+    #[cfg(feature = "voxcpm")]
+    fn test_memory_fit_tts_arm_uses_the_family_spec_and_the_registry_ledger() {
+        let state = ServerState::new(NeuronConfig::default());
+        let fit = state
+            .memory_fit_for("tts/voxcpm2", &["tts".to_string()])
+            .expect("voxcpm2 是可判家族 ⇒ Some");
+        assert_eq!(fit.required_bytes, 10_000_000_000);
+        assert_eq!(
+            fit.budget_bytes,
+            state.tts_registry.available_cpu_bytes(),
+            "budget 必须来自 TTS 注册表那份账本（运行时真拒的同一个数）"
+        );
+        assert_eq!(fit.fits, fit.required_bytes <= fit.budget_bytes);
+    }
+
+    /// **不判的两格**：不认识的家族 ⇒ None；没有判读的档（rerank）⇒ None
+    /// —— 「不判」≠「判成装得下」⇒ ⇒ 消费方对 None 不许置灰。
+    #[test]
+    fn test_memory_fit_returns_none_where_there_is_no_judgment() {
+        let state = ServerState::new(NeuronConfig::default());
+        assert!(state.memory_fit_for("tts/no-such-family", &["tts".to_string()]).is_none());
+        assert!(
+            state
+                .memory_fit_for("rerank/cohere-rerank", &["rerank".to_string()])
+                .is_none(),
+            "rerank 档没有家族规格表 ⇒ 不判"
+        );
+    }
+
+    /// **LLM 臂**：required/budget 必须与调度器**同一个数**；一个天文数字
+    /// 参数量的 id（900B）在任何机器上都判「装不下」（判读自身的假案钉死，
+    /// 不靠机器内存）。
+    #[test]
+    fn test_memory_fit_llm_arm_matches_the_scheduler_ruler() {
+        let state = ServerState::new(NeuronConfig::default());
+        let fit = state
+            .memory_fit_for("llm/foo-900b", &["llm".to_string()])
+            .expect("llm 档有判读 ⇒ Some");
+        assert_eq!(
+            fit.required_bytes,
+            state.llm_scheduler.estimate_for("foo-900b"),
+            "required 必须是调度器排队时真用的那个估算"
+        );
+        assert_eq!(fit.budget_bytes, state.llm_scheduler.budget_bytes());
+        assert!(
+            !fit.fits,
+            "900B 参数量的估算超过任何机器预算 ⇒ fits=false（判读自身的假案）"
+        );
     }
 }

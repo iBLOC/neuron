@@ -88,9 +88,9 @@ pub use rerank::{
     RerankUsage,
 };
 pub use server::{
-    EmbeddingHttpRequest, ModelList, RerankHttpRequest, ServerError, ServerState, SpeechRequest,
-    TranscriptionResponse, audio_speech, audio_transcriptions, chat_completions, create_router,
-    embedding_handler, health_handler, info_handler, list_models, rerank,
+    EmbeddingHttpRequest, MemoryFit, ModelList, RerankHttpRequest, ServerError, ServerState,
+    SpeechRequest, TranscriptionResponse, audio_speech, audio_transcriptions, chat_completions,
+    create_router, embedding_handler, health_handler, info_handler, list_models, rerank,
 };
 #[cfg(feature = "candle")]
 pub use tts::VoxCpmTtsRuntime;
