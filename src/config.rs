@@ -698,7 +698,7 @@ pub fn ensure_dir(path: &std::path::Path, label: &str) -> Result<(), String> {
 const FALLBACK_CPU_BYTES: u64 = 16_000_000_000;
 const FALLBACK_GPU_BYTES: u64 = 8_000_000_000;
 
-/// **手机那一档的 CPU 账本余量系数** —— MemTotal × 0.6。
+/// **手机那一档的 CPU 账本余量系数** —— (MemTotal + SwapTotal) × 0.6。
 ///
 /// ⚠️ 为什么手机要有它（2026-12-05）：`/proc/meminfo` 的 `MemTotal` 是
 /// **全机**内存 ⇒ 账本按「全机都能给这个 App」记账 ⇒ voxcpm2（预算
@@ -707,18 +707,49 @@ const FALLBACK_GPU_BYTES: u64 = 8_000_000_000;
 /// 两个读数：8 GB 机型 ≈ 4.8 GB —— voxcpm-0.5b（预算 2 GB）**进得去**，
 /// voxcpm2（10 GB）／ming3（7 GB）**被账本如实拒**；桌面平台**全额记账**
 /// （这条纪律只属于手机）。
+///
+/// ⚠️ 2026-12-06 起**算上 swap**（用户实证裁定）：16 GB 旗舰折叠机带
+/// 「内存扩展」（MIUI 的 SwapTotal）—— voxcpm2 的 9.2 GB f32 物化在那台
+/// 机上**真跑完了**（没有 LMK，只有换页慢）⇒ 「物理装不下」的判决对
+/// 16+16 GB 的设备是假的 ⇒ swap 也是这台设备真实可用的内存。swap=0 的
+/// 机型照旧被拒（MemTotal×0.6 那两条判据不变）。
 const ANDROID_CPU_HEADROOM: f64 = 0.6;
 
-/// **手机那一档的 CPU 总账** —— 实测总量 × [`ANDROID_CPU_HEADROOM`]。
+/// **手机那一档的 CPU 总账** —— (实测内存 + 实测 swap) × [`ANDROID_CPU_HEADROOM`]。
 ///
 /// **纯函数**（`android` 由调用方递：生产侧 `cfg!(target_os = "android")`，
-/// 判据直接递 true/false 证两条规则）⇒ 判据不用碰真机。
-fn usable_cpu_bytes_for(measured_total: u64, android: bool) -> u64 {
+/// 判据直接递 true/false 证两条规则；`swap_total` 探不到就递 0 ⇒ 等价于
+/// 旧口径）⇒ 判据不用碰真机。桌面平台不吃 swap（全额记账，口径不变）。
+fn usable_cpu_bytes_for(measured_total: u64, swap_total: u64, android: bool) -> u64 {
     if android {
-        ((measured_total as f64) * ANDROID_CPU_HEADROOM) as u64
+        ((measured_total.saturating_add(swap_total) as f64) * ANDROID_CPU_HEADROOM) as u64
     } else {
         measured_total
     }
+}
+
+/// `/proc/meminfo` 的 `SwapTotal`（kB ⇒ 字节）。只在 Android 上读
+/// （桌面全额记账、不吃 swap ⇒ 恒回 0）；读不到（没有这一行／文件不在）
+/// 也回 0 ⇒ 等价于「这台机没有内存扩展」，账本按物理内存那一档收紧。
+fn android_swap_total_bytes() -> u64 {
+    if !cfg!(target_os = "android") {
+        return 0;
+    }
+    let Ok(text) = std::fs::read_to_string("/proc/meminfo") else {
+        return 0;
+    };
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("SwapTotal:") {
+            let kb: u64 = rest
+                .trim()
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            return kb * 1024;
+        }
+    }
+    0
 }
 
 /// 账本上那两个总数是**从哪儿来**的。
@@ -803,9 +834,11 @@ impl ResourceTracker {
         let caps = crate::accel::HostCapabilities::detect_cached();
         // ⚠️ **手机那一档按「实测 × 余量」入账**（见 [`ANDROID_CPU_HEADROOM`]）
         // —— MemTotal 是全机内存，App 拿不到那么多 ⇒ 不留余量＝「过账的
-        // 模型在加载时把进程压死」。
+        // 模型在加载时把进程压死」。swap（内存扩展）也是真可用内存 ⇒ 一起
+        // 计入（探不到按 0 ⇒ 等价旧口径）。
         let cpu = usable_cpu_bytes_for(
             caps.ram_bytes.unwrap_or(FALLBACK_CPU_BYTES),
+            android_swap_total_bytes(),
             cfg!(target_os = "android"),
         );
         let gpu = caps.vram_bytes.unwrap_or(FALLBACK_GPU_BYTES);
@@ -949,7 +982,7 @@ mod tests {
     /// （过账 ⇒ 加载时 LMK 杀进程 ⇒「程序崩溃了」比报错更糟）。
     #[test]
     fn test_android_cpu_ledger_keeps_headroom_and_refuses_the_big_tts_budgets() {
-        let usable = usable_cpu_bytes_for(8_000_000_000, true);
+        let usable = usable_cpu_bytes_for(8_000_000_000, 0, true);
         assert_eq!(usable, 4_800_000_000);
 
         let mut ledger = ResourceTracker::new(usable, 0);
@@ -969,7 +1002,7 @@ mod tests {
     /// **同样被拒** —— 这正是「不闪退、给真话」那一格。
     #[test]
     fn test_android_cpu_ledger_refuses_voxcpm2_on_a_12gb_class_device() {
-        let usable = usable_cpu_bytes_for(11_000_000_000, true);
+        let usable = usable_cpu_bytes_for(11_000_000_000, 0, true);
         assert_eq!(usable, 6_600_000_000);
         let ledger = ResourceTracker::new(usable, 0);
         assert!(
@@ -978,10 +1011,37 @@ mod tests {
         );
     }
 
-    /// 桌面平台**全额记账** —— 余量纪律只属于手机。
+    /// **swap 也是真可用内存**（2026-12-06 用户实证裁定）：16 GB 折叠机开
+    /// 「内存扩展」（SwapTotal ≈ 15 GB）⇒ 账本 ≈ 18.4 GB ⇒ voxcpm2 的
+    /// 10 GB **进得去**——那台机上 9.2 GB 物化真跑完过（没有 LMK）。换页
+    /// 慢是延迟问题，不是「装不下」问题；LMK 风险仍由 0.6 系数顶着。
     #[test]
-    fn test_non_android_cpu_ledger_accounts_at_full_value() {
-        assert_eq!(usable_cpu_bytes_for(8_000_000_000, false), 8_000_000_000);
+    fn test_android_cpu_ledger_counts_swap_so_the_16plus16_fold_passes() {
+        let usable = usable_cpu_bytes_for(15_730_000_000, 15_000_000_000, true);
+        assert_eq!(usable, 18_438_000_000);
+        let ledger = ResourceTracker::new(usable, 0);
+        assert!(
+            ledger.can_load(10_000_000_000, &DeviceSelection::Cpu),
+            "16+16 GB 设备必须放行 voxcpm2 的 10 GB 预算"
+        );
+        // 负控：同一台机 swap 探不到（=0）⇒ 9.4 GB ⇒ 照旧拒。
+        let no_swap = usable_cpu_bytes_for(15_730_000_000, 0, true);
+        assert_eq!(no_swap, 9_438_000_000);
+        let ledger = ResourceTracker::new(no_swap, 0);
+        assert!(
+            !ledger.can_load(10_000_000_000, &DeviceSelection::Cpu),
+            "swap=0 时 voxcpm2 照旧如实拒"
+        );
+    }
+
+    /// 桌面平台**全额记账、不吃 swap** —— 余量与 swap 纪律都只属于手机。
+    #[test]
+    fn test_non_android_cpu_ledger_accounts_at_full_value_ignoring_swap() {
+        assert_eq!(
+            usable_cpu_bytes_for(8_000_000_000, 16_000_000_000, false),
+            8_000_000_000,
+            "桌面不吃 swap——递了也不加"
+        );
         let ledger = ResourceTracker::new(8_000_000_000, 0);
         assert!(
             ledger.can_load(7_000_000_000, &DeviceSelection::Cpu),
