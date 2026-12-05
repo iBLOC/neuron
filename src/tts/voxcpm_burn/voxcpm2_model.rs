@@ -1009,12 +1009,25 @@ impl<B: Backend> UnifiedCFMV2<B> {
 /// is how VoxCPM2 was trained to read Chinese text.
 pub struct VoxCpm2Tokenizer {
     tokenizer: Tokenizer,
-    vocab: std::collections::HashMap<String, u32>,
-    multichar_cjk: std::collections::HashSet<String>,
+    /// Upstream `VoxCPM2Tokenizer._split_map`: token id → per-character ids.
+    /// Keyed by **id** (not by the token string) because the emitted token
+    /// often carries the SentencePiece marker (`▁中文`), while the expansion
+    /// is the non-marked character ids (`中`, `文`).
+    split_map: std::collections::HashMap<u32, Vec<u32>>,
+}
+
+/// Upstream `VoxCPM2Tokenizer._is_cjk` — CJK Unified (incl. Ext-A), compat
+/// ideographs, and Ext-B. Using the narrower `4E00..9FFF` range silently
+/// skips rarer characters, which upstream does split.
+fn is_cjk(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x4E00..=0x9FFF | 0x3400..=0x4DBF | 0xF900..=0xFAFF | 0x20000..=0x2A6DF
+    )
 }
 
 fn is_pure_cjk(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+    !s.is_empty() && s.chars().all(is_cjk)
 }
 
 impl VoxCpm2Tokenizer {
@@ -1022,38 +1035,58 @@ impl VoxCpm2Tokenizer {
         let tokenizer = Tokenizer::from_file(path)
             .map_err(|e| format!("failed to load {}: {e}", path.display()))?;
         let vocab = tokenizer.get_vocab(true);
-        let multichar_cjk = vocab
-            .keys()
-            .filter(|tok| tok.chars().count() >= 2 && is_pure_cjk(tok))
-            .cloned()
-            .collect();
+        let unk = vocab.get("<unk>").copied();
+
+        // Upstream `_build_split_map`: judge the token **after** stripping the
+        // SentencePiece marker, then expand it with the plain character ids.
+        // Judging the raw token misses every `▁中文`-style entry (the marker
+        // is not CJK), and the model then receives multi-character tokens it
+        // was never trained on — upstream's docstring calls this out as the
+        // cause of garbled Chinese audio.
+        let mut split_map = std::collections::HashMap::new();
+        for (token, &id) in vocab.iter() {
+            let clean: String = token.chars().filter(|&c| c != '\u{2581}').collect();
+            if clean.chars().count() < 2 || !is_pure_cjk(&clean) {
+                continue;
+            }
+            let mut expansion = Vec::with_capacity(clean.chars().count());
+            let mut expandable = true;
+            for ch in clean.chars() {
+                match vocab.get(&ch.to_string()) {
+                    Some(&char_id) if Some(char_id) != unk => expansion.push(char_id),
+                    _ => {
+                        expandable = false;
+                        break;
+                    }
+                }
+            }
+            if expandable {
+                split_map.insert(id, expansion);
+            }
+        }
         Ok(Self {
             tokenizer,
-            vocab,
-            multichar_cjk,
+            split_map,
         })
     }
 
-    /// Upstream `CharTokenizerWrapper.__call__`.
+    /// Upstream `VoxCPM2Tokenizer.__call__` on a `LlamaTokenizerFast` whose
+    /// `add_bos_token` is true: the sequence starts with `<s>` (id 1) and the
+    /// multi-character CJK tokens are expanded per character.
     pub fn encode_ids(&self, text: &str) -> Result<Vec<u32>, String> {
+        // `add_special_tokens = true` is what applies the tokenizer.json
+        // post-processor, i.e. the leading `<s>`. Turning it off shifted the
+        // whole sequence by one against what the model was trained on.
         let encoding = self
             .tokenizer
-            .encode(text, false)
+            .encode(text, true)
             .map_err(|e| format!("tokenization failed: {e}"))?;
-        let tokens = encoding.get_tokens();
         let ids = encoding.get_ids();
         let mut out = Vec::with_capacity(ids.len());
-        for (token, &id) in tokens.iter().zip(ids.iter()) {
-            let clean = token.replace('▁', "");
-            if self.multichar_cjk.contains(&clean) {
-                for ch in clean.chars() {
-                    let s = ch.to_string();
-                    out.push(*self.vocab.get(&s).ok_or_else(|| {
-                        format!("single-char CJK token '{s}' missing from vocab")
-                    })?);
-                }
-            } else {
-                out.push(id);
+        for &id in ids.iter() {
+            match self.split_map.get(&id) {
+                Some(expansion) => out.extend_from_slice(expansion),
+                None => out.push(id),
             }
         }
         Ok(out)
@@ -1197,6 +1230,139 @@ mod tests {
         assert!(!is_pure_cjk("你好a"));
         assert!(!is_pure_cjk(""));
         assert!(!is_pure_cjk("ab"));
+        // Upstream also splits Ext-A / compat / Ext-B ideographs.
+        assert!(is_pure_cjk("\u{3400}\u{3401}"));
+        assert!(is_pure_cjk("\u{F900}\u{F901}"));
+    }
+
+    /// The real `tokenizer.json` prepends `<s>` through its post-processor and
+    /// upstream's `LlamaTokenizerFast` runs with `add_bos_token: true` ⇒ the
+    /// model input starts with BOS. Encoding with special tokens **off**
+    /// shifted the whole sequence by one against the training format.
+    const BOS_TOKENIZER_JSON: &str = r#"{
+        "version": "1.0",
+        "truncation": null,
+        "padding": null,
+        "added_tokens": [
+            {"id": 0, "content": "<unk>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true},
+            {"id": 5, "content": "<s>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true}
+        ],
+        "normalizer": null,
+        "pre_tokenizer": null,
+        "post_processor": {
+            "type": "TemplateProcessing",
+            "single": [
+                {"SpecialToken": {"id": "<s>", "type_id": 0}},
+                {"Sequence": {"id": "A", "type_id": 0}}
+            ],
+            "pair": [],
+            "special_tokens": {"<s>": {"id": "<s>", "ids": [5], "tokens": ["<s>"]}}
+        },
+        "decoder": null,
+        "model": {
+            "type": "WordPiece",
+            "vocab": {"<unk>": 0, "你": 1, "好": 2, "你好": 3, "hello": 4, "<s>": 5},
+            "unk_token": "<unk>",
+            "continuing_subword_prefix": "++",
+            "max_input_chars_per_word": 100
+        }
+    }"#;
+
+    #[test]
+    fn test_tokenizer_adds_bos_like_upstream() {
+        let dir = std::env::temp_dir().join(format!("neuron-voxcpm2-bos-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tokenizer.json");
+        std::fs::write(&path, BOS_TOKENIZER_JSON).unwrap();
+        let tok = VoxCpm2Tokenizer::from_file(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        let tok = tok.expect("tokenizer loads");
+
+        let ids = tok.encode_ids("你好").expect("encode");
+        assert_eq!(
+            ids,
+            vec![5, 1, 2],
+            "sequence must start with BOS (5) and still split 你好 → 你(1) 好(2)"
+        );
+    }
+
+    /// A `▁中文`-style vocab entry: the SentencePiece marker has to be stripped
+    /// **before** the ≥2-CJK judgement. Judging the raw token skips the entry
+    /// and the model then reads a multi-character token it never saw in
+    /// training (upstream: "garbled Chinese audio output").
+    const PREFIXED_TOKENIZER_JSON: &str = r#"{
+        "version": "1.0",
+        "truncation": null,
+        "padding": null,
+        "added_tokens": [
+            {"id": 0, "content": "<unk>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true}
+        ],
+        "normalizer": null,
+        "pre_tokenizer": {"type": "Metaspace", "replacement": "▁", "prepend_scheme": "always", "split": true},
+        "post_processor": null,
+        "decoder": null,
+        "model": {
+            "type": "WordLevel",
+            "vocab": {"<unk>": 0, "▁中文": 5, "中": 6, "文": 7},
+            "unk_token": "<unk>"
+        }
+    }"#;
+
+    #[test]
+    fn test_tokenizer_splits_prefixed_multichar_cjk() {
+        let dir = std::env::temp_dir().join(format!("neuron-voxcpm2-pfx-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tokenizer.json");
+        std::fs::write(&path, PREFIXED_TOKENIZER_JSON).unwrap();
+        let tok = VoxCpm2Tokenizer::from_file(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        let tok = tok.expect("tokenizer loads");
+
+        assert!(
+            tok.split_map.contains_key(&5),
+            "▁中文 (id 5) must be in the split map — the marker is not CJK"
+        );
+        let ids = tok.encode_ids("中文").expect("encode");
+        assert_eq!(ids, vec![6, 7], "▁中文 must expand to 中(6) 文(7)");
+    }
+
+    /// Upstream only registers a split when **every** character has a real
+    /// (non-unk) id; otherwise it leaves the token alone. Guessing with `<unk>`
+    /// would feed the model an unknown symbol.
+    const PARTIAL_CHARS_TOKENIZER_JSON: &str = r#"{
+        "version": "1.0",
+        "truncation": null,
+        "padding": null,
+        "added_tokens": [
+            {"id": 0, "content": "<unk>", "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": true}
+        ],
+        "normalizer": null,
+        "pre_tokenizer": {"type": "Metaspace", "replacement": "▁", "prepend_scheme": "always", "split": true},
+        "post_processor": null,
+        "decoder": null,
+        "model": {
+            "type": "WordLevel",
+            "vocab": {"<unk>": 0, "▁中文": 5, "文": 7},
+            "unk_token": "<unk>"
+        }
+    }"#;
+
+    #[test]
+    fn test_tokenizer_skips_split_when_a_char_is_missing() {
+        let dir = std::env::temp_dir().join(format!("neuron-voxcpm2-pc-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tokenizer.json");
+        std::fs::write(&path, PARTIAL_CHARS_TOKENIZER_JSON).unwrap();
+        let tok = VoxCpm2Tokenizer::from_file(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        let tok = tok.expect("tokenizer loads");
+
+        assert!(
+            !tok.split_map.contains_key(&5),
+            "中 is missing from the vocab ⇒ no expansion (upstream parity)"
+        );
+        let ids = tok.encode_ids("中文").expect("encode");
+        assert_eq!(ids, vec![5], "token passes through unsplit");
     }
 
     // -- model smoke (tiny dims) --------------------------------------------
