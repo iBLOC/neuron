@@ -138,6 +138,34 @@ curl -X POST http://localhost:8083/v1/chat/completions \
 - **candle**: native candle inference, no subprocess overhead. Its YOLOv8 port is an approximation that cannot serve real detections today — use the ONNX path.
 - **ort**: use when you have a model exported to ONNX (RF-DETR, Florence-2, custom architectures). Pluggable executors: `ort` (default), `tract` (pure Rust), `onnxruntime` (heaviest, fastest).
 
+## GPU generation: what an older card can and cannot do
+
+neuron reads the card's **compute capability** (`nvidia-smi --query-gpu=compute_cap`,
+lowest across all cards) and applies two hardware limits before any weights load:
+
+| | needs | on a V100 (7.0) |
+|---|---|---|
+| `bf16` weights | sm80 (Ampere) | **no bf16 matmul** — the weight would load and the forward pass would fail |
+| candle FlashAttention | sm80 (FA1 stops at sm75) | **no FA kernel** |
+
+What that means in practice:
+
+- On a **V100 / Volta card, serve `f16`, never `bf16`.** When the checkpoint is
+  already 2 bytes per parameter the strategy lands on `f16` by itself and says
+  why; when you set the dtype yourself, `NEURON_LLM_DTYPE=f16` is the value that
+  runs. `NEURON_LLM_DTYPE=bf16` on a V100 is refused at load with the card's
+  capability in the message — it is not silently downgraded.
+- `FLASH_ATTN=on` on a V100 answers "the card is older than 8.0" instead of
+  pretending FlashAttention is available.
+- The capability is **not measured** when `nvidia-smi` cannot answer (very old
+  drivers): the two limits are then not applied, exactly as before this check
+  existed. The strategy never guesses.
+
+`fp16` weights work on every card from 5.3 up; `f32` works everywhere but costs
+twice the memory. Pre-quantized formats (GGUF `Q4_K`, NVFP4, …) are a different
+story — see the backend that serves them.
+
+
 ## Performance considerations
 
 | Engine | Memory | Compile time | Cold start | Throughput |

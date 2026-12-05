@@ -141,6 +141,29 @@ curl -X POST http://localhost:8083/v1/chat/completions \
 - **candle**：原生 candle 推理，无子进程开销。其 YOLOv8 移植只是近似实现，目前无法提供真实检测结果——请用 ONNX 路径。
 - **ort**：模型已导出为 ONNX（RF-DETR、Florence-2、自定义架构）时使用。可插拔执行器：`ort`（默认）、`tract`（纯 Rust）、`onnxruntime`（最重、最快）。
 
+## GPU 代数：老卡能做什么、不能做什么
+
+neuron 会读加速卡的**计算能力**（`nvidia-smi --query-gpu=compute_cap`，多卡取最低那张），
+在加载权重之前先过两条硬件门槛：
+
+| | 需要 | 在 V100（7.0）上 |
+|---|---|---|
+| `bf16` 权重 | sm80（Ampere） | **没有 bf16 的矩阵乘** —— 权重加载得上、前向会失败 |
+| candle FlashAttention | sm80（FA1 只到 sm75） | **没有 FA 内核** |
+
+实际含义：
+
+- **V100 / Volta 上用 `f16`，不要用 `bf16`。** 盘上本来就是每参数 2 字节时，策略会
+  自己落 `f16` 并说明原因；自己设 dtype 时，`NEURON_LLM_DTYPE=f16` 是能跑的值。
+  V100 上设 `NEURON_LLM_DTYPE=bf16` 会在**加载时被拒**，报错里带着这张卡的计算能力
+  —— 不会偷偷换掉。
+- V100 上 `FLASH_ATTN=on` 会回答「这张卡低于 8.0」，不会假装 FlashAttention 可用。
+- `nvidia-smi` 答不出来时（很老的驱动），计算能力记为**没测到**，这两条门槛**不生效**，
+  行为与这道检查出现之前一致 —— 策略从不猜。
+
+`fp16` 权重在 5.3 以上的卡上都能跑；`f32` 到处能跑，但内存翻倍。预量化格式
+（GGUF `Q4_K`、NVFP4 等）是另一回事，见提供它们的后端。
+
 ## 性能考量
 
 | 引擎 | 内存 | 编译时间 | 冷启动 | 吞吐 |

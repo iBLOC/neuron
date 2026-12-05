@@ -142,6 +142,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap_or_else(|| "没测到".into())
     );
     println!("vram_source       = {}", caps.vram_source.name());
+    // ⚠ **卡的代**（2026-12-06）—— bf16 与 FlashAttention 两条硬门槛按它判：
+    // V100（7.0）上两者都**不存在**（都从 sm80 起）。`没测到` 不是「不支持」。
+    println!(
+        "compute_cap       = {}   （加速卡的代；bf16／FA 两条硬门槛按它判）",
+        caps.compute_cap
+            .map(|c| c.name())
+            .unwrap_or_else(|| "没测到".into())
+    );
     println!("vram_devices      = {}", caps.vram_devices);
     println!(
         "cores             = {}",

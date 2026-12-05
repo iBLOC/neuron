@@ -846,14 +846,17 @@ impl super::LlmRuntime for CandleLlmRuntime {
             dtype,
             dev.is_cuda(),
             cfg!(feature = "flash-attn"),
+            crate::accel::HostCapabilities::detect_cached().compute_cap,
         ) {
             return Err(NeuronError::invalid_input(format!(
-                "[neuron] 这一档（{}）**跑不起来** —— {} 族 ＋ CUDA 设备 ＋ 本 build 编了 \
-                 `flash-attn` ⇒ ⇒ 注意力会走 **CUDA flash 内核** ⇒ ⇒ 那颗内核**只认 \
-                 f16/bf16** ⇒ ⇒ f32 会**加载成功、前向炸**（不是加载时）⇒ ⇒ \
-                 请显式设 `NEURON_LLM_DTYPE=bf16`（或 f16）",
+                "[neuron] 这一档（{}）**跑不起来** —— {}（这张卡／这个 build 上的硬前提）\
+                 ⇒ ⇒ 请显式设 `NEURON_LLM_DTYPE=f16`（或 f32）",
                 dtype.name(),
-                model_type,
+                crate::accel::dtype_prereq_why_for(
+                    &model_type,
+                    dtype,
+                    crate::accel::HostCapabilities::detect_cached().compute_cap,
+                ),
             )));
         }
 
