@@ -193,6 +193,22 @@ cargo build --features candle,flash-attn  # FlashAttention (requires CUDA)
 
 `flash-attn` 是仅限 CUDA 的额外优化，面向 Llama 2/3、Mistral 和 Qwen 2/2.5/3/3.5。它使用 `candle-flash-attn`，要求安装 `cudarc`。
 
+::: tip nvcc 需要一个比最新 GCC 旧的宿主编译器
+`candle-kernels` 在构建期用 `nvcc` 编译 `.cu`。CUDA 12.8 的前端解析不了 GCC 15 的
+libstdc++ 头文件(在 `<type_traits>` 的 `__is_pointer` 上失败),而且
+`-allow-unsupported-compiler` **不解决**这个问题 —— 宿主编译器必须是 GCC **13 或 14**:
+
+```bash
+NVCC_CCBIN=/path/to/g++-13 CC=/path/to/gcc-13 CXX=/path/to/g++-13 \
+  CUDA_HOME=/path/to/cuda-12.8 \
+  cargo build --features candle,cuda
+```
+
+同一个构建在检测到的计算能力低于 8.0 时还会定义 `NO_BF16_KERNEL`
+(见 [GPU 代数](#gpu-代数-老卡能做什么-不能做什么)),所以 V100 上的 CUDA 构建
+应当可用 —— 但只能用 `f16` 权重。
+:::
+
 ## 编译时间预期
 
 `cargo build --features candle`（默认）——冷构建 **3-4 分钟**，增量 **30-60 秒**。

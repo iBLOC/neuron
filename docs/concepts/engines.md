@@ -197,6 +197,23 @@ cargo build --features candle,flash-attn  # FlashAttention (requires CUDA)
 
 `flash-attn` is an additional CUDA-only optimization for Llama 2/3, Mistral, and Qwen 2/2.5/3/3.5. It uses `candle-flash-attn` which requires `cudarc` to be installed.
 
+::: tip nvcc needs an older host C++ compiler than the newest GCC
+`candle-kernels` compiles its `.cu` files with `nvcc` at build time. CUDA 12.8's
+front end cannot parse GCC 15's libstdc++ headers (it fails on `__is_pointer`
+in `<type_traits>`), and `-allow-unsupported-compiler` does **not** fix that —
+the host compiler has to be GCC **13 or 14**. Point `NVCC_CCBIN` at it:
+
+```bash
+NVCC_CCBIN=/path/to/g++-13 CC=/path/to/gcc-13 CXX=/path/to/g++-13 \
+  CUDA_HOME=/path/to/cuda-12.8 \
+  cargo build --features candle,cuda
+```
+
+The same build also defines `NO_BF16_KERNEL` when the detected compute
+capability is below 8.0 (see [GPU generation](#gpu-generation-what-an-older-card-can-and-cannot-do)),
+so a CUDA build on a V100 is expected to work — but only with `f16` weights.
+:::
+
 ## Compile time expectations
 
 `cargo build --features candle` (default) — **3-4 minutes** cold, **30-60 seconds** incremental.
