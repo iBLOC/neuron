@@ -131,7 +131,8 @@ src/
 │   ├── puller.rs                # Async downloader (reqwest bytes_stream)
 │   ├── job.rs                   # Job state (Queued / Running / Completed / Cancelled / Failed)
 │   ├── handlers.rs              # /v1/models/pull + /v1/catalog/sources + /v1/models routes
-│   ├── catalog.rs               # SupportedModel + Catalog (dedup across sources)
+│   ├── supported.rs             # SupportedModel enum (one variant per model) + ModelSource download addresses
+│   ├── catalog.rs               # Catalog / CatalogEntry — /v1/models rows built from the enum
 │   └── mod.rs
 ├── rerank/, embedding/, ...     (see above)
 ├── chronos2/                    # Time-series forecasting (✅ landed 2026-07-19)

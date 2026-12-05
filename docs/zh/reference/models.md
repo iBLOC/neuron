@@ -4,10 +4,47 @@ title: 支持的模型与后端
 
 # 支持的模型与后端
 
-本页由权威目录
+本页对应两份由测试保持一致的清单:能力表在
 [`src/capabilities/catalog.rs`](https://github.com/iBLOC/neuron/blob/main/src/capabilities/catalog.rs)
-(`default_capabilities()`)生成,即 `/v1/models` 端点返回的全部条目。实测速度与内存数据见
+(`default_capabilities()`,每台模型吃什么、能做什么),以及支持模型枚举在
+[`src/models/supported.rs`](https://github.com/iBLOC/neuron/blob/main/src/models/supported.rs)
+(模型清单与各自的下载地址)。每个条目即 `/v1/models` 带 `is_default` /
+引擎元数据公布的内容。实测速度与内存数据见
 [/zh/reference/benchmarks](/zh/benchmarks/)。
+
+## 在 Rust 里引用模型
+
+嵌入 neuron 的宿主按**枚举变体**引用模型,不再抄 id 字符串:
+
+```rust
+use neuron_lib::SupportedModel;
+
+let model = SupportedModel::MiniCpm5_1B;
+model.id();                 // "minicpm5-1b"
+model.engine_impl();        // "candle"
+model.capabilities();       // 模态、API 风格、工具、流式、思考
+model.input_modalities();   // ["text"] —— 与 `/v1/models` 出仓的词一致
+
+// 下载地址,最优在前(魔搭 → hf-mirror → Hugging Face)
+for source in SupportedModel::Qwen_Qwen3_5_4B.sources() {
+    println!("{} {}", source.source_id, source.reference());
+}
+
+SupportedModel::parse("Qwen/Qwen3.5-4B"); // Ok(SupportedModel::Qwen_Qwen3_5_4B)
+SupportedModel::ALL;                       // 全部支持模型
+SupportedModel::DEFAULT;                   // 平台默认
+```
+
+变体名跟着 id 走。带组织前缀的 id 把组织留作第一段
+(`Qwen/Qwen3.5-4B` → `Qwen_Qwen3_5_4B`),因为同一份权重可能在两个引擎下
+是两个条目(candle 上的 `qwen3-0.6b` 与 mistralrs 上的
+`Qwen/Qwen3-0.6B`)。枚举是 `non_exhaustive` 的——`match` 要带兜底分支。
+
+新增一台模型要改两处:`src/models/supported.rs` 里加变体,
+`default_capabilities()` 里加一行。两处不齐时 `cargo test --lib` 会失败,
+所以枚举、能力表与 `/v1/models` 不会漂移。下载地址是**同一个仓的多个
+源**,按最优在前声明;见
+[/zh/howto/multi-source-registry](/zh/howto/multi-source-registry)。
 
 ## 平台默认模型
 
@@ -39,7 +76,7 @@ feature flag(见 [/zh/concepts/feature-flags](/zh/concepts/feature-flags))。
 | Qwen/Qwen3-0.6B | mistralrs | 0.6B | ISQ 量化(默认 q4_0) |
 | Qwen/Qwen3.5-4B | mistralrs | 4B | Qwen 3.5 文本对话;该后端未接图像输入 |
 | Qwen/Qwen3.8-27B | mistralrs | 27B | Qwen 3.8 文本对话;架构即 Qwen3.5(`model_type: "qwen3_5"`),视觉塔装载但不用;见 `examples/qwen3_8_27b_smoke.rs` |
-| microsoft/Mage-VL | mage_vl | 4B | 图像+视频,自研 candle 移植 |
+| microsoft/Mage-VL | mage_vl | 4B | 本实现吃文本 + 图片(模型卡还列了视频,这里不提供),自研 candle 移植 |
 
 ::: warning `litert` 的模型集合由内置 `lit` 二进制决定
 `litert_lm` 固定使用 LiteRT-LM **v0.7.0** 的 `lit` CLI,它的下载注册表里
@@ -78,7 +115,6 @@ loader)或 `llamacpp` + GGUF。
 | bge-reranker-base | candle | 约 1.08 GB,XLM-RoBERTa 交叉编码器 |
 | mxbai-rerank-base-v2 | mxbai | Qwen2 生成式 yes/no 打分器(约 0.5B)—— `sigmoid(logit["1"] − logit["0"])`;已用真实权重做方向性验证 |
 | jina-reranker-base-v2 | jina | XLM-RoBERTa 交叉编码器(约 278 MB)—— 官方 flash-attention checkpoint 经键重映射加载(融合 `Wqkv` 拆成 q/k/v、norm/子模块改名);方向已验证 |
-| jina-reranker-base-v2 | jina | **运行时移植未完成**(checkpoint 用了自定义融合 WQKV flash 模块树,candle 原版 `xlm_roberta` 加载不了) |
 | rerank-english-v3.0 / rerank-multilingual-v3.0 | cohere(托管 API) | 无本地权重;需 `NEURON_COHERE_API_KEY` |
 
 ### Embedding(嵌入向量)
@@ -124,6 +160,10 @@ checkpoint,导出 ONNX 需要手工完成。见
 `layout.onnx`(PP-DocLayoutV3,约 130 MB)、`table.onnx`(SLANeXt,约 368 MB)。
 详见 [/zh/howto/ocr](/zh/howto/ocr)。
 
+这三台是**仅运行时**:没有下载地址,因为可用的模型目录要手工拼。
+它们的 `SupportedModel::sources()` 为空,`runtime_only_reason()` 给出
+原因;权重落盘后才出现在 `/v1/models`。
+
 ### 决策打分——运行时就绪,未入默认目录
 
 | 模型 | 引擎 | 说明 |
@@ -151,9 +191,10 @@ DiT、Qwen3.5 混合 GDN 文本编码器、FLUX.2 解码 VAE 全部自研移植�
 
 ### `/v1/models` 返回什么
 
-`/v1/models` 列出的是**当前进程里已注册**的模型，按能力加前缀：
-`tts/…`、`rerank/…`、`embedding/…`、`decision/…`、`ocr/…`、`vision/…`、
-`chronos2/…`、`imagegen/…`（LLM 条目不带前缀）。vision 与 Chronos2 直到 2026-10-29 才
+`/v1/models` 列出的是**当前进程里已注册**的模型,每个 id 带能力前缀:
+`llm/…`、`tts/…`、`rerank/…`、`embedding/…`、`decision/…`、`ocr/…`、
+`vision/…`、`chronos2/…`、`imagegen/…`(斜杠之后就是请求里 `model` 字段
+要填的 id)。vision 与 Chronos2 直到 2026-10-29 才
 被补进这个列表——此前客户端无法发现服务端能服务哪些检测模型或预测模型。
 
 ::: warning 目录 vs 运行时

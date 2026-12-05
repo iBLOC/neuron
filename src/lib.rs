@@ -45,7 +45,7 @@ pub use decision::{
 #[cfg(feature = "tract")]
 pub use decision::tract_session::TractDecisionRuntime;
 pub use embedded::{health, run_embedded, NeuronEmbedConfig, NeuronHandle, NeuronHealth};
-pub use models::EngineType;
+pub use models::{EngineType, ModelSource, SupportedModel};
 pub use imagegen::{
     GeneratedImage, ImageGenImpl, ImageGenParams, ImageGenRuntime, ImageGenRuntimeRegistry,
 };

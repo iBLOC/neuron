@@ -114,20 +114,45 @@ export NEURON_SOURCE_HUGGINGFACE_TOKEN="..."
 export NEURON_SOURCE_MODELSCOPE_ENDPOINT="https://my-modelscope-mirror"
 ```
 
-## Catalog dedup
+## Catalog: one model, several addresses
 
-The same `(engine, id)` may appear multiple times in `SUPPORTED_CATALOG` (once per source). `Catalog::entries()` merges them into a single `CatalogEntry` whose `sources: Vec<SourceRef>` carries one entry per repo, so `GET /v1/models` shows each model exactly once but exposes every available download source.
+Each supported model is one variant of the `SupportedModel` enum
+([`src/models/supported.rs`](https://github.com/iBLOC/neuron/blob/main/src/models/supported.rs))
+and declares its download addresses in `sources()`, best first. An
+address is a source id plus the repository on that source.
+
+A model with several addresses is served by **one repository on several
+sources** — the endpoint changes, never the repo — and a test fails if the
+addresses of one model disagree on the repo. The order is
+`SOURCE_PRIORITY`: `modelscope`, then `hf-mirror`, then `huggingface`.
+
+`hf-mirror` is never declared. It mirrors every `huggingface` address, and
+`Catalog::sources_of` adds it — only when that source is registered, so
+`/v1/models` never offers an address the puller would reject.
+`Catalog::entries()` uses the same list, so `GET /v1/models` shows each
+model once, with every address it can be pulled from and `default_repo`
+set to the first one.
+
+```rust
+use neuron_lib::SupportedModel;
+
+for source in SupportedModel::Qwen3_0_6B.sources() {
+    // modelscope:Qwen/Qwen3-0.6B, then huggingface:Qwen/Qwen3-0.6B
+    println!("{}", source.reference());
+}
+```
 
 ```json
 GET /v1/models
 {
   "data": [
     {
-      "id": "qwen2.5-0.5b",
+      "id": "llm/qwen3-0.6b",
+      "default_repo": "modelscope:Qwen/Qwen3-0.6B",
       "sources": [
-        {"id": "huggingface", "repo": "Qwen/Qwen2.5-0.5B-Instruct"},
-        {"id": "modelscope", "repo": "Qwen/Qwen2.5-0.5B-Instruct"},
-        {"id": "hf-mirror", "repo": "Qwen/Qwen2.5-0.5B-Instruct"}
+        {"id": "modelscope", "reference": "modelscope:Qwen/Qwen3-0.6B"},
+        {"id": "hf-mirror", "endpoint": "https://hf-mirror.com", "reference": "hf-mirror:Qwen/Qwen3-0.6B"},
+        {"id": "huggingface", "reference": "huggingface:Qwen/Qwen3-0.6B"}
       ]
     }
   ]

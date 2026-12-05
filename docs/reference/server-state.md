@@ -197,17 +197,21 @@ pub struct Puller {
 
 ### `Catalog`
 
-In-memory registry of supported + available models with source deduplication.
+Pairs the supported models with what is on disk and where to download from.
 
 ```rust
 pub struct Catalog {
-    supported: Vec<SupportedModel>,    // hardcoded list of known-supported models
-    available: HashMap<String, ModelEntry>,  // dynamically populated by scanning model_dirs
-    sources: Arc<SourceRegistry>,
+    registry: Registry,            // scans the model dirs for what is on disk
+    sources: Arc<SourceRegistry>,  // the registered download sources
+    config: CatalogConfig,         // per-engine / per-model source overrides
 }
 ```
 
-`/v1/models` enumerates the dedup'd `supported × available` cross product.
+The supported models are the `SupportedModel::ALL` variants that have a
+download address. `entries()` gives each one its on-disk state and its
+addresses (`sources_of`: declared addresses plus the `hf-mirror` twin of
+each `huggingface` one, best first), then adds the on-disk models the
+catalog does not know. `/v1/models` returns those entries.
 
 ## How handlers use ServerState
 

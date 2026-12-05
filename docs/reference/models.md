@@ -4,11 +4,52 @@ title: Supported Models & Backends
 
 # Supported Models & Backends
 
-This page is generated from the authoritative catalog in
+This page mirrors two lists that the test suite keeps in agreement: the
+capability table in
 [`src/capabilities/catalog.rs`](https://github.com/iBLOC/neuron/blob/main/src/capabilities/catalog.rs)
-(`default_capabilities()`). Every entry is what `/v1/models` advertises with
-`is_default` / engine metadata. For measured speed and memory numbers see
-[/reference/benchmarks](/benchmarks/).
+(`default_capabilities()`) — what each model accepts and can do — and the
+supported-model enum in
+[`src/models/supported.rs`](https://github.com/iBLOC/neuron/blob/main/src/models/supported.rs)
+— the list of models and their download addresses. Every entry is what
+`/v1/models` advertises with `is_default` / engine metadata. For measured
+speed and memory numbers see [/reference/benchmarks](/benchmarks/).
+
+## Referencing a model from Rust
+
+A host that embeds neuron references a model by enum variant, not by a
+copied id string:
+
+```rust
+use neuron_lib::SupportedModel;
+
+let model = SupportedModel::MiniCpm5_1B;
+model.id();                 // "minicpm5-1b"
+model.engine_impl();        // "candle"
+model.capabilities();       // modalities, API styles, tools, streaming, thinking
+model.input_modalities();   // ["text"] — the words `/v1/models` reports
+
+// Download addresses, best first (ModelScope → hf-mirror → Hugging Face)
+for source in SupportedModel::Qwen_Qwen3_5_4B.sources() {
+    println!("{} {}", source.source_id, source.reference());
+}
+
+SupportedModel::parse("Qwen/Qwen3.5-4B"); // Ok(SupportedModel::Qwen_Qwen3_5_4B)
+SupportedModel::ALL;                       // every supported model
+SupportedModel::DEFAULT;                   // the platform default
+```
+
+Variant names follow the id. An org-qualified id keeps the org as its
+first segment (`Qwen/Qwen3.5-4B` → `Qwen_Qwen3_5_4B`), because the same
+weights can be two entries on two engines (`qwen3-0.6b` on candle,
+`Qwen/Qwen3-0.6B` on mistralrs). The enum is `non_exhaustive` — match
+with a wildcard arm.
+
+Adding a model takes two edits: a variant in `src/models/supported.rs`
+and a row in `default_capabilities()`. `cargo test --lib` fails until
+both are present, so the enum, the capability table and `/v1/models`
+cannot drift apart. Download addresses are one repository on several
+sources, declared best first; see
+[/howto/multi-source-registry](/howto/multi-source-registry).
 
 ## Platform default
 
@@ -41,7 +82,7 @@ OCR engine) are noted separately. All entries require their feature flag
 | Qwen/Qwen3-0.6B | mistralrs | 0.6B | ISQ quantized (q4_0 default) |
 | Qwen/Qwen3.5-4B | mistralrs | 4B | Qwen 3.5 text chat; image input not wired on this backend |
 | Qwen/Qwen3.8-27B | mistralrs | 27B | Qwen 3.8 text chat; architecture is Qwen3.5 verbatim (`model_type: "qwen3_5"`), vision tower loaded but unused; see `examples/qwen3_8_27b_smoke.rs` |
-| microsoft/Mage-VL | mage_vl | 4B | image+video, own candle port |
+| microsoft/Mage-VL | mage_vl | 4B | text + image input on this implementation (the model card also lists video, which is not served here), own candle port |
 
 ::: warning The `litert` model set is fixed by the bundled `lit` binary
 The `litert_lm` crate pins the LiteRT-LM **v0.7.0** `lit` CLI, whose download
@@ -129,6 +170,11 @@ directory: `rec-<pack>/` language packs (109 scripts), `layout.onnx`
 (PP-DocLayoutV3, ~130 MB), `table.onnx` (SLANeXt, ~368 MB).
 See [/howto/ocr](/howto/ocr).
 
+These three are **runtime-only**: they have no download address, because a
+usable model directory is assembled by hand. `SupportedModel::sources()`
+is empty for them and `runtime_only_reason()` says why; they appear on
+`/v1/models` once their weights are on disk.
+
 ### Decision scoring — runtime-capable, not in the default catalog
 
 | model | engine | notes |
@@ -159,10 +205,10 @@ See the spec: `docs/superpowers/specs/2026-10-30-moss-image-text-to-image.md`.
 
 ### What `/v1/models` returns
 
-`/v1/models` lists the models **registered in this process**, prefixed by
-capability: `tts/…`, `rerank/…`, `embedding/…`, `decision/…`, `ocr/…`,
-`vision/…`, `chronos2/…`, `imagegen/…` (the LLM entries are unprefixed).
-Vision and
+`/v1/models` lists the models **registered in this process**, each id
+prefixed with its capability: `llm/…`, `tts/…`, `rerank/…`, `embedding/…`,
+`decision/…`, `ocr/…`, `vision/…`, `chronos2/…`, `imagegen/…` (the part
+after the slash is the `model` id a request takes). Vision and
 Chronos2 were missing from that list until 2026-10-29 — a client could not
 discover which detection models or forecasters the server could serve.
 
