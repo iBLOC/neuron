@@ -374,6 +374,18 @@ impl CandleLlmRuntime {
     /// every position `[batch, seq, vocab]`. Handle both — assuming
     /// 2-D everywhere made every Qwen request fail with
     /// "to scalar: unexpected rank" / empty streams.
+    /// 一行 logits 读成 `Vec<f32>` —— **先转 f32 再读**。
+    ///
+    /// ⚠ **模型输出的 dtype 跟着权重走**：f16／bf16 权重下 `forward` 直接给
+    /// f16／bf16 的 logits ⇒ ⇒ 直接 `to_vec1::<f32>()` 会报
+    /// `unexpected dtype, expected: F32, got: F16`。这条在**流式**路径上
+    /// 真撞过（2026-12-06，V100 ＋ f16 权重：那张卡上 bf16 不存在 ⇒ ⇒ f16 是
+    /// 唯一能跑的 2 字节档 ⇒ ⇒ 非流式能出答案、流式整条空流）。
+    /// ⇒ ⇒ 两个流式读点共用这一处，采样永远拿到 f32。
+    fn logits_row_to_f32(last: &candle::Tensor) -> candle::Result<Vec<f32>> {
+        last.to_dtype(candle::DType::F32)?.to_vec1()
+    }
+
     fn last_position_logits(logits: &candle::Tensor) -> candle::Result<candle::Tensor> {
         match logits.dims().len() {
             2 => logits.i(0),
@@ -1327,7 +1339,7 @@ impl super::LlmRuntime for CandleLlmRuntime {
                     return;
                 }
             };
-            let logits_vec: Vec<f32> = match last.to_vec1() {
+            let logits_vec: Vec<f32> = match Self::logits_row_to_f32(&last) {
                 Ok(v) => v,
                 Err(e) => {
                     eprintln!("[candle chat_stream] read prompt logits: {e}");
@@ -1415,7 +1427,7 @@ impl super::LlmRuntime for CandleLlmRuntime {
                         return;
                     }
                 };
-                let logits_vec: Vec<f32> = match last.to_vec1() {
+                let logits_vec: Vec<f32> = match Self::logits_row_to_f32(&last) {
                     Ok(v) => v,
                     Err(e) => {
                         eprintln!("[candle chat_stream] read step logits: {e}");
