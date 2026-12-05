@@ -117,6 +117,7 @@ jobs:
       - name: Install Rust toolchain (with rustfmt + clippy)
         uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: 1.100.1
           components: rustfmt, clippy
 
       - name: Cache cargo registry + build artifacts
@@ -222,6 +223,8 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+        with:
+          toolchain: 1.100.1
       - name: Cache cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2
         with:
@@ -272,6 +275,8 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+        with:
+          toolchain: 1.100.1
       - name: Cache cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2
         with:
@@ -381,6 +386,8 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+        with:
+          toolchain: 1.100.1
       - name: Cache cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2
         with:
@@ -468,6 +475,8 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+        with:
+          toolchain: 1.100.1
       - name: Cache cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2
         with:
@@ -628,6 +637,8 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+        with:
+          toolchain: 1.100.1
       - name: Cache cargo registry + build artifacts
         uses: Swatinem/rust-cache@v2
         with:
