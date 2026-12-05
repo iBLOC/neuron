@@ -1018,7 +1018,19 @@ impl ServerState {
             ms_endpoint,
         )));
 
-        let puller = Arc::new(crate::models::Puller::new(source_registry));
+        // ⚠️ **任务表落在模型库根** ⇒ ⇒ 大脑重启后能把没下完的下载**续跑**
+        // （`.part` 还在 ⇒ ⇒ 从断点接着下）⇒ ⇒ 「杀掉 App 再打开，下载
+        // 自己继续」这一格成立（2026-12-05「后台下载／断点续传」那一刀）。
+        let jobs_store = crate::models::jobs_store::JobsStore::new(
+            config
+                .model_dirs
+                .first()
+                .map(|d| crate::models::jobs_store::JobsStore::default_path(d)),
+        );
+        let puller = Arc::new(crate::models::Puller::with_store(source_registry, jobs_store));
+        // ⚠️ **启动续跑** —— 把表里**未完成**的任务重新拉起来（没有 tokio
+        // 运行时 ⇒ ⇒ 这一格自动跳过，绝不 panic）。
+        puller.resume_pending();
 
         let catalog_registry = if config.model_dirs.len() > 1 {
             crate::models::Registry::multi(config.model_dirs.clone())

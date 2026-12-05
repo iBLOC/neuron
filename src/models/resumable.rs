@@ -71,10 +71,13 @@ pub(crate) fn part_path_for(dest: &Path) -> PathBuf {
 /// `bytes_before_file` is the cumulative byte count of the files
 /// downloaded before this one — progress events report
 /// `bytes_before_file + offset` so a queue UI can render the whole
-/// job, not just this file. `total_bytes` stays `None`: a correct
-/// total would need re-deriving after every resume (the sliced
-/// content-length is the *remaining* bytes) and lies more often than
-/// it helps.
+/// job, not just this file.
+///
+/// ⚠️ `total_bytes`＝**整个计划的总字节**（不是这一份文件的）⇒ ⇒ 界面
+/// 算得出百分比（分子＝盘上已有字节，分母＝计划总量）⇒ ⇒ 续传时百分比
+/// 从断点**接着长**，不归零、不乱跳。⚠️ **分母不许由「本次响应体的长度」
+/// 推导** —— 续传时那个长度是**剩余**字节 ⇒ ⇒ 那样算出来的百分比永远是
+/// 「这一份文件」的比例，跨文件就乱。
 ///
 /// `log_tag` prefixes the retry log lines (`neuron/hf`,
 /// `neuron/ms`, ...) so the origin is still visible in the logs.
@@ -84,6 +87,7 @@ pub(crate) async fn fetch_file_resumable(
     dest_path: &Path,
     display_name: &str,
     bytes_before_file: u64,
+    total_bytes: Option<u64>,
     progress_tx: &UnboundedSender<DownloadProgress>,
     log_tag: &str,
     cancel: &DownloadCtl,
@@ -242,7 +246,7 @@ pub(crate) async fn fetch_file_resumable(
                         last_published_at = offset;
                         let _ = progress_tx.send(DownloadProgress {
                             bytes_downloaded: bytes_before_file + offset,
-                            total_bytes: None,
+                            total_bytes,
                             current_file: display_name.to_string(),
                         });
                     }
@@ -341,6 +345,7 @@ mod tests {
             &dest,
             "probe.bin",
             0,
+            None,
             &tx,
             "neuron/test",
             &DownloadCtl::new(),
@@ -423,6 +428,7 @@ mod tests {
             &dest,
             "probe.bin",
             0,
+            None,
             &tx,
             "neuron/test",
             &DownloadCtl::new(),
@@ -478,6 +484,7 @@ mod tests {
                 &dest_for_task,
                 "probe.bin",
                 0,
+                None,
                 &tx,
                 "neuron/test",
                 &cancel_for_task,
@@ -549,6 +556,7 @@ mod tests {
             &dest,
             "probe.bin",
             0,
+            None,
             &tx,
             "neuron/test",
             &DownloadCtl::new(),

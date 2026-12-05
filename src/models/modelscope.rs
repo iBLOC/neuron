@@ -239,91 +239,35 @@ impl ModelScopeSource {
             let size = file["Size"].as_u64().unwrap_or(0);
             all_files.push((filename.to_string(), size));
         }
-        let kept_paths: std::collections::HashSet<String> =
-            crate::models::source::filter_weight_files(
-                &all_files.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(),
-                preferred_weights,
-            )
-            .into_iter()
-            .collect();
-        let kept_files: Vec<(String, u64)> = all_files
-            .into_iter()
-            .filter(|(p, _)| kept_paths.contains(p))
-            .collect();
-        let total_bytes: u64 = kept_files.iter().map(|(_, s)| *s).sum();
+        // ⚠️ **收成一份「下载计划」**（见 `models::plan`）⇒ ⇒ 总量、
+        // 跳过、续传、百分比四件事**只有一处实现**（此前这条腿一份、
+        // HuggingFace 那条腿一份 ⇒ ⇒ 两条腿行为不一致）。
+        let plan = crate::models::plan::DownloadPlan::new(
+            all_files
+                .into_iter()
+                .map(|(path, size)| crate::models::plan::PlannedFile { path, size })
+                .collect(),
+        )
+        .filter_preferred(preferred_weights);
 
-        let mut bytes_downloaded: u64 = 0;
-
-        for (filename, size) in kept_files {
-            // ⚠️ **文件间隙也看旗** —— 仓里还有没开拉的文件就别开了。
-            if cancel.is_cancelled() {
-                return Err(format!("download cancelled: {}", reference.model_id));
-            }
-            let filename = filename.as_str();
-
-            let download_url = format!(
-                "{}/models/{}/repo?Revision={}&FilePath={}",
-                base_url,
-                reference.model_id,
-                reference.revision.as_deref().unwrap_or("master"),
-                filename
-            );
-
-            let dest_path = dest_dir.join(filename);
-            if let Some(parent) = dest_path.parent() {
-                // Skip empty parents (files at the root of dest_dir).
-                if !parent.as_os_str().is_empty() {
-                    tokio::fs::create_dir_all(parent)
-                        .await
-                        .map_err(|e| format!("failed to create parent dir: {e}"))?;
-                }
-            }
-
-            let _ = progress_tx.send(DownloadProgress {
-                bytes_downloaded,
-                total_bytes: Some(total_bytes),
-                current_file: filename.to_string(),
-            });
-
-            // Byte-exact skip: partials survive a failed pull (the
-            // puller no longer deletes the destination), so files
-            // that are already complete are skipped instead of
-            // re-downloaded on a retry.
-            if size > 0
-                && let Ok(meta) = tokio::fs::metadata(&dest_path).await
-                && meta.len() == size
-            {
-                bytes_downloaded += size;
-                continue;
-            }
-
-            // Resumable per-file download — shared with the
-            // HuggingFace source (streams to disk in chunks, resumes
-            // from the partial file with a Range request, handles
-            // ModelScope's 200+Content-Range resume shape). Before
-            // this, the whole file was buffered in memory
-            // (`resp.bytes()` + one `fs::write`): multi-GB models
-            // could never survive an unstable link, and every retry
-            // restarted from byte 0.
-            let written = crate::models::resumable::fetch_file_resumable(
-                &client,
-                &download_url,
-                &dest_path,
-                filename,
-                bytes_downloaded,
-                &progress_tx,
-                "neuron/ms",
-                &cancel,
-            )
-            .await?;
-            bytes_downloaded += written;
-        }
-
-        let _ = progress_tx.send(DownloadProgress {
-            bytes_downloaded: total_bytes,
-            total_bytes: Some(total_bytes),
-            current_file: "done".to_string(),
-        });
+        // ⚠️ **执行计划**（唯一实现，见 `models::plan`）—— 整文件跳过
+        // ＋ 半截 Range 续传 ＋ 百分比口径（分子＝盘上已有字节，分母＝
+        // 计划总量）全在这一处 ⇒ ⇒ 这条腿与 HuggingFace 那条腿**同形**。
+        let revision = reference.revision.as_deref().unwrap_or("master");
+        let repo_url = format!(
+            "{}/models/{}/repo?Revision={}&FilePath=",
+            base_url, reference.model_id, revision
+        );
+        super::plan::execute_plan(
+            &client,
+            &plan,
+            dest_dir,
+            |filename| format!("{repo_url}{filename}"),
+            &progress_tx,
+            "neuron/ms",
+            &cancel,
+        )
+        .await?;
 
         Ok(())
     }

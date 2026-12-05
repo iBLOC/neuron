@@ -7,7 +7,9 @@
 pub mod handlers;
 pub mod huggingface;
 pub mod job;
+pub mod jobs_store;
 pub mod modelscope;
+pub mod plan;
 pub mod puller;
 pub mod registry;
 pub mod resumable;

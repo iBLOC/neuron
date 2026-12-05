@@ -257,6 +257,8 @@ pub async fn list_pull_jobs(
                 "finished_at": job.finished_at.map(|t| t.to_rfc3339()),
                 "bytes_downloaded": job.bytes_downloaded,
                 "total_bytes": job.total_bytes,
+                // ⚠️ **百分比**（服务端算好）⇒ ⇒ 客户端不必自己猜分母。
+                "percent": job.percent(),
                 "current_file": job.current_file,
                 "error": job.error,
             })
@@ -316,6 +318,8 @@ pub async fn pull_status(
         "finished_at": job.finished_at.map(|t| t.to_rfc3339()),
         "bytes_downloaded": job.bytes_downloaded,
         "total_bytes": job.total_bytes,
+        // ⚠️ **百分比**（服务端算好）⇒ ⇒ 客户端不必自己猜分母。
+        "percent": job.percent(),
         "current_file": job.current_file,
         "error": job.error,
     })))

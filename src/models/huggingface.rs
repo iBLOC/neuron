@@ -328,8 +328,13 @@ impl HuggingFaceSource {
         // retries — the tree call is small but sits on the same flaky
         // link as the blobs, and dying here fails the whole job
         // before a single byte lands.
+        // ⚠️ **递归树**（2026-12-05「百分比／后台／续传」那一刀）—— 此前
+        // `recursive=false` ⇒ ⇒ **子目录里的文件根本不在清单里** ⇒ ⇒
+        // 嵌套权重（`onnx/model.onnx`／分片 `model-00001-of-0000N.safetensors`）
+        // 压根没被下载 ⇒ ⇒ 「拉完了」与「装得上」不是一回事。ModelScope
+        // 那条腿一直是递归的（`Recursive=True`）⇒ ⇒ 两条腿对齐。
         let tree_url = format!(
-            "{}/models/{}/tree/{}?recursive=false",
+            "{}/models/{}/tree/{}?recursive=true",
             api_base, model_id, revision,
         );
         let resp = {
@@ -373,14 +378,18 @@ impl HuggingFaceSource {
             .as_array()
             .ok_or_else(|| format!("unexpected tree response: {body}"))?;
 
-        // Resolve each entry's LFS pointer, then download the raw blob.
-        // `path` field is what we want; `type` is "file" | "directory".
-        let mut bytes_downloaded: u64 = 0;
-
-        // ⚠️ **先收集路径、再按「引擎要的那套权重」过滤**（见
-        // `filter_weight_files` 的口径）⇒ ⇒ 同一个仓里的**替代格式**
-        // （pytorch_model / tf_model / flax_model）不被拖下来。
-        let mut all_paths: Vec<String> = Vec::with_capacity(entries.len());
+        // ⚠️⚠️ **清单要带字节数**（2026-12-05「百分比」那一刀）—— 此前这条
+        // 腿只收 `path`、**把 `size` 丢了** ⇒ ⇒ `total_bytes` 恒 `None`
+        // ⇒ ⇒ **界面算不出百分比**（而 ModelScope 那条腿一直算得出 ⇒ ⇒
+        // 「有时候有百分比、有时候只有字节数」）。
+        //
+        // ⚠️ **LFS 文件的字节数在 `lfs.size`，不在 `size`** —— HF 的
+        // `size` 对 LFS 文件是**指针文件的大小**（约 134 字节）⇒ ⇒ 只读
+        // `size` ⇒ ⇒ 一个 4 GB 的权重被记成 134 字节 ⇒ ⇒ 百分比瞬间
+        // 「100%」（下载才刚开始就满了）。⇒ ⇒ **先看 `lfs.size`，再回落
+        // `size`**。
+        let mut planned: Vec<crate::models::plan::PlannedFile> =
+            Vec::with_capacity(entries.len());
         for entry in entries {
             let kind = entry["type"].as_str().unwrap_or("file");
             if kind != "file" {
@@ -389,112 +398,44 @@ impl HuggingFaceSource {
             let path = entry["path"]
                 .as_str()
                 .ok_or_else(|| format!("entry missing path: {entry}"))?;
-            all_paths.push(path.to_string());
-        }
-        let paths = crate::models::source::filter_weight_files(&all_paths, preferred_weights);
-
-        for path in paths {
-            // ⚠️ **文件间隙也看旗** —— 仓里还有没开拉的文件就别开了。
-            if cancel.is_cancelled() {
-                return Err(format!("download cancelled: {reference:?}"));
-            }
-            let path = path.as_str();
-
-            let parent = dest_dir.join(path).parent().map(|p| p.to_path_buf());
-            if let Some(p) = parent
-                && !p.as_os_str().is_empty()
-            {
-                tokio::fs::create_dir_all(&p)
-                    .await
-                    .map_err(|e| format!("failed to create parent dir: {e}"))?;
-            }
-            let dest_path = dest_dir.join(path);
-
-            // Build the resolve URL — works for both LFS (redirects to the
-            // actual blob) and small non-LFS files (served inline).
-            let download_url = format!("{}/{}/resolve/{}/{}", base_url, model_id, revision, path,);
-
-            let _ = progress_tx.send(DownloadProgress {
-                bytes_downloaded,
-                total_bytes: None,
-                current_file: path.to_string(),
+            let size = entry["lfs"]["size"]
+                .as_u64()
+                .or_else(|| entry["size"].as_u64())
+                .unwrap_or(0);
+            planned.push(crate::models::plan::PlannedFile {
+                path: path.to_string(),
+                size,
             });
-
-            let downloaded_in_file = Self::fetch_file_resumable(
-                &client,
-                &download_url,
-                &dest_path,
-                path,
-                bytes_downloaded,
-                &progress_tx,
-                &cancel,
-            )
-            .await?;
-
-            bytes_downloaded += downloaded_in_file;
         }
 
-        let _ = progress_tx.send(DownloadProgress {
-            bytes_downloaded,
-            total_bytes: Some(bytes_downloaded),
-            current_file: "done".to_string(),
-        });
+        // ⚠️ **收成一份「下载计划」**（见 `models::plan`）⇒ ⇒ 总量、
+        // 整文件跳过、半截续传、百分比四件事**只有一处实现**。
+        let plan = crate::models::plan::DownloadPlan::new(planned)
+            .filter_preferred(preferred_weights);
+
+        // Resolve URL — works for both LFS (redirects to the actual
+        // blob) and small non-LFS files (served inline).
+        let resolve_url = format!("{}/{}/resolve/{}/", base_url, model_id, revision);
+        super::plan::execute_plan(
+            &client,
+            &plan,
+            dest_dir,
+            |path| format!("{resolve_url}{path}"),
+            &progress_tx,
+            "neuron/hf",
+            &cancel,
+        )
+        .await?;
 
         Ok(())
     }
 
-    /// Download one repo file with **resume + retry** — thin wrapper:
-    /// the implementation lives in [`crate::models::resumable`] and
-    /// is shared with the ModelScope source. On any mid-stream
-    /// failure (reset, stall, decode error) the next attempt
-    /// re-issues the GET with a `Range: bytes=<n>-` header and
-    /// appends to the same file handle, so a flaky link keeps making
-    /// forward progress instead of restarting from zero.
-    ///
-    /// The failure this exists for: the first connection serves a
-    /// few tens of MB and then dies (`read body failed: error
-    /// decoding response body`). Without resume every retry started
-    /// from byte 0 and died the same way — multi-GB models could
-    /// never complete on an unstable link.
-    ///
-    /// Retry budget: attempts that make **zero** progress are capped
-    /// (`MAX_STALLED_ATTEMPTS`); any attempt that moved the cursor
-    /// resets that counter. Total attempts are also capped so a
-    /// 1-byte-per-30s trickle cannot loop forever. A 30 s idle
-    /// timeout converts a hung stream into a normal retry, and
-    /// backoff grows 1s→30s, resetting whenever bytes flow again.
-    ///
-    /// `total_bytes` progress reporting is best-effort `None` here —
-    /// the queue UI renders MB counts without it; a correct total
-    /// would need re-deriving after every resume (206 content-length
-    /// is the *remaining* bytes) and lies more often than it helps.
-    async fn fetch_file_resumable(
-        client: &reqwest::Client,
-        url: &str,
-        dest_path: &Path,
-        display_name: &str,
-        bytes_before_file: u64,
-        progress_tx: &UnboundedSender<DownloadProgress>,
-        cancel: &DownloadCtl,
-    ) -> Result<u64, String> {
-        // The implementation moved to `models::resumable` (shared
-        // with the ModelScope source) and gained one branch: a `200`
-        // WITH a `Content-Range` header is treated as sliced — that
-        // is ModelScope's CDN resume shape (probed 2026-11-18), and
-        // plain HuggingFace answers proper `206`s, which the shared
-        // helper handles identically.
-        super::resumable::fetch_file_resumable(
-            client,
-            url,
-            dest_path,
-            display_name,
-            bytes_before_file,
-            progress_tx,
-            "neuron/hf",
-            cancel,
-        )
-        .await
-    }
+    // ⚠️ **续传实现不在这一份文件里**（2026-12-05）—— 此前这里有一个
+    // `fetch_file_resumable` 的薄包装（转发到 `models::resumable`）⇒ ⇒
+    // 现在**整条下载链只有一处实现**（`models::plan::execute_plan` ⇒
+    // ⇒ `models::resumable::fetch_file_resumable`）⇒ ⇒ 两条源腿
+    // （HuggingFace／ModelScope）**同形** ⇒ ⇒ 「一条腿有百分比、另一条
+    // 没有」这件事不再可能。
 }
 
 /// Parse a single line of huggingface-cli output into a
@@ -1024,13 +965,15 @@ mod tests {
         let dest = tmp.path().join("model.bin");
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
 
-        let got = HuggingFaceSource::fetch_file_resumable(
+        let got = crate::models::resumable::fetch_file_resumable(
             &client,
             &format!("{base}/model.bin"),
             &dest,
             "model.bin",
             0,
+            None,
             &tx,
+            "neuron/hf",
             &DownloadCtl::new(),
         )
         .await
@@ -1061,13 +1004,15 @@ mod tests {
         let dest = tmp.path().join("model.bin");
 
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-        let got = HuggingFaceSource::fetch_file_resumable(
+        let got = crate::models::resumable::fetch_file_resumable(
             &client,
             &format!("{base}/model.bin"),
             &dest,
             "model.bin",
             0,
+            None,
             &tx,
+            "neuron/hf",
             &DownloadCtl::new(),
         )
         .await

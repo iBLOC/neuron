@@ -48,6 +48,24 @@ pub struct DownloadJob {
     pub dest_dir: PathBuf,
 }
 
+impl DownloadJob {
+    /// ⚠️ **百分比（0..=100）** —— 分母是**计划总量**（`total_bytes`）⇒ ⇒
+    /// 算得出就给出，算不出就 `None`。
+    ///
+    /// ⚠️ **算不出时必须是 `None`，不许拿 `bytes_downloaded` 冒充**
+    /// ⇒ ⇒ 界面显示「已收 X 字节」，**不显示假百分比**（假百分比比没有
+    /// 更坏：它说「快好了」，其实才下了一个头）。
+    pub fn percent(&self) -> Option<f64> {
+        let total = self.total_bytes?;
+        if total == 0 {
+            return None;
+        }
+        Some(
+            ((self.bytes_downloaded as f64 / total as f64) * 100.0).clamp(0.0, 100.0),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! The wire-format strings here are the contract `handlers::pull_status`
@@ -130,5 +148,39 @@ mod tests {
         assert_eq!(v["bytes_downloaded"], 524_288_000);
         assert_eq!(v["total_bytes"], 1_024_000_000);
         assert!(v["id"].is_string(), "JobId must serialize as a string");
+    }
+
+    /// ⚠️ **百分比**（2026-12-05「下载要百分比」那一刀）—— 分母＝计划总量
+    /// ⇒ ⇒ 算得出就给；**算不出必须是 None**（不许拿字节数冒充）。
+    #[test]
+    fn percent_is_computed_from_the_plan_total_or_is_none() {
+        let mut job = DownloadJob {
+            id: JobId::new(),
+            reference: "modelscope:Qwen/Qwen3-0.6B".to_string(),
+            engine: EngineType::Llm,
+            status: JobStatus::InProgress,
+            started_at: chrono::Utc::now(),
+            finished_at: None,
+            bytes_downloaded: 250,
+            total_bytes: Some(1000),
+            current_file: "model.safetensors".to_string(),
+            error: None,
+            dest_dir: PathBuf::from("/tmp/models/llm/qwen3"),
+        };
+        assert_eq!(job.percent(), Some(25.0));
+
+        // ⚠️ **总量未知 ⇒ ⇒ 没有百分比**（界面显示「已收字节」，不显示
+        // 假百分比 —— 假百分比比没有更坏：它说「快好了」，其实才下了一个头）。
+        job.total_bytes = None;
+        assert_eq!(job.percent(), None);
+
+        // ⚠️ **总量为 0 ⇒ ⇒ 也没有**（0/0 不是 0%）。
+        job.total_bytes = Some(0);
+        assert_eq!(job.percent(), None);
+
+        // ⚠️ **不许越界**（脏数据不许把进度条画爆）。
+        job.total_bytes = Some(1000);
+        job.bytes_downloaded = 5000;
+        assert_eq!(job.percent(), Some(100.0));
     }
 }
