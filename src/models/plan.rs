@@ -76,6 +76,13 @@ impl DownloadPlan {
         self.files.is_empty()
     }
 
+    /// 计划里各文件的**仓内相对路径** —— 交给 CLI 时逐个传（CLI 的
+    /// 位置参数就是文件列表）⇒ ⇒ CLI 也**只拉这一份计划里的东西**
+    /// ⇒ ⇒ 与 HTTP 腿**同形**（此前 CLI 腿拉整个仓 ⇒ 多下 4.5 倍带宽）。
+    pub fn paths(&self) -> Vec<&str> {
+        self.files.iter().map(|f| f.path.as_str()).collect()
+    }
+
     /// 按引擎偏好过滤（见 `source::filter_weight_files` 的口径）⇒ ⇒
     /// **总量按过滤后的集合重算**。
     pub fn filter_preferred(&self, preferred: &[&str]) -> DownloadPlan {
@@ -123,6 +130,103 @@ pub mod disk {
             Err(_) => 0,
         }
     }
+
+    /// **CLI 那条腿的「盘上字节」**（分子）—— 返回 (已落字节, 半截字节)。
+    ///
+    /// ⚠️ **一次遍历算两段**（完整文件 ＋ 半截）⇒ ⇒ 不为每个文件重扫盘。
+    ///
+    /// ⚠️ **完整文件按清单尺寸封顶** ⇒ ⇒ 分子**永不超过分母**。
+    ///
+    /// ⚠️ **尾部匹配** ⇒ ⇒ CLI 可能把仓名也带进目录
+    /// （`<dest>/<repo>/<path>`）⇒ ⇒ 只认相对路径的尾部。
+    ///
+    /// ⚠️ **半截按 `.incomplete` 后缀收** —— CLI 把半截写成
+    /// `<dest>/.cache/huggingface/download/<hash>.<etag>.incomplete`
+    /// ⇒ ⇒ 名字里**没有**原路径 ⇒ ⇒ 只能按后缀收。
+    ///
+    /// ⚠️ **半截的基线相减**（`baseline`）⇒ ⇒ 上一次失败留下的半截
+    /// **不算**这一次的进度 ⇒ ⇒ 分子只涨不跌。
+    pub async fn cli_on_disk_bytes(
+        plan: &super::DownloadPlan,
+        dest_dir: &Path,
+        baseline: u64,
+    ) -> (u64, u64) {
+        let mut files: Vec<(String, u64)> = Vec::new();
+        collect_files(dest_dir, "", &mut files, 0).await;
+
+        let mut done: u64 = 0;
+        let mut partial: u64 = 0;
+        for file in &plan.files {
+            if file.size == 0 {
+                continue;
+            }
+            let want = file.path.replace('\\', "/");
+            let mut best: u64 = 0;
+            for (rel, len) in &files {
+                let rl = rel.replace('\\', "/");
+                if rl == want || rl.ends_with(&format!("/{want}")) {
+                    best = best.max(*len);
+                }
+            }
+            done += best.min(file.size);
+        }
+        for (rel, len) in &files {
+            if rel.ends_with(".incomplete") {
+                partial += *len;
+            }
+        }
+        (done, partial.saturating_sub(baseline))
+    }
+    /// **盘上半截的字节（当下值）** —— CLI 那条腿的**基线**。
+    ///
+    /// ⚠️ **为什么要有基线** —— 上一次失败留下的 `.incomplete` 还在盘上
+    /// ⇒ ⇒ 若不先记下当下值，那份半截会被算成「这一次下的」⇒ ⇒
+    /// 分子会**凭空跳一段** ⇒ ⇒ 百分比说假话。
+    pub async fn incomplete_bytes_now(dest_dir: &Path) -> u64 {
+        let mut files: Vec<(String, u64)> = Vec::new();
+        collect_files(dest_dir, "", &mut files, 0).await;
+        files
+            .iter()
+            .filter(|(rel, _)| rel.ends_with(".incomplete"))
+            .map(|(_, len)| *len)
+            .sum()
+    }
+    /// 递归列盘上文件（相对路径 ＋ 字节数）—— 深度有上限（防跑飞）。
+    async fn collect_files(
+        root: &Path,
+        rel: &str,
+        out: &mut Vec<(String, u64)>,
+        depth: usize,
+    ) {
+        if depth > 8 {
+            return;
+        }
+        let Ok(mut rd) = tokio::fs::read_dir(root).await else {
+            return;
+        };
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            let Ok(ft) = entry.file_type().await else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name == ".git" {
+                continue;
+            }
+            let child_rel = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
+            if ft.is_dir() {
+                Box::pin(collect_files(&entry.path(), &child_rel, out, depth + 1)).await;
+            } else if ft.is_file()
+                && let Ok(meta) = entry.metadata().await
+            {
+                out.push((child_rel, meta.len()));
+            }
+        }
+    }
+
 }
 
 /// 按计划把文件拉下来 —— **两个源共用这一份**。
@@ -441,5 +545,90 @@ mod tests {
         }
         assert_eq!(totals.len(), 1);
         assert_eq!(last_bytes, 20, "收尾时分子＝分母");
+    }
+
+    // ── CLI 那条腿（2026-12-06「CLI 腿接计划层」那一刀）────────────
+    //
+    // ⚠️ **为什么 CLI 腿要单独钉** —— CLI 自报的那行进度是
+    // `Fetching 10 files: 100%|██| 10/10` ⇒ ⇒ 那个 `10` 是**文件数**
+    // 不是字节数 ⇒ ⇒ 旧解析把它当分母 ⇒ ⇒ **桌面端的百分比是假数据**
+    // （要么 0% 要么 100%）⇒ ⇒ 所以 CLI 腿的分子/分母**不许**再来自
+    // CLI 自己 ⇒ ⇒ 分母＝计划总量，分子＝**盘上事实**（这一组判据）。
+
+    /// ⚠️ **分子＝盘上事实，且只数计划里的文件** —— 计划外的文件（CLI
+    /// 整仓拉时拖下来的替代格式）**不许**进分子 ⇒ ⇒ 否则分子会超过分母。
+    #[tokio::test]
+    async fn cli_disk_accounting_counts_plan_files_only() {
+        let dir = tempfile::TempDir::new().unwrap();
+        // 计划内的完整文件 10 字节 ＋ **计划外**的文件 999 字节。
+        tokio::fs::write(dir.path().join("a.bin"), vec![0u8; 10]).await.unwrap();
+        tokio::fs::write(dir.path().join("extra.bin"), vec![0u8; 999]).await.unwrap();
+
+        let plan = plan_of(&[("a.bin", 10)]);
+        let (done, partial) = disk::cli_on_disk_bytes(&plan, dir.path(), 0).await;
+        assert_eq!(done, 10, "计划内的完整文件算完成");
+        assert_eq!(partial, 0, "没有半截就是没有");
+        // ⚠️ **分子永不超过分母** —— 盘上那份比清单大（脏数据）⇒ ⇒ 封顶。
+        let dir2 = tempfile::TempDir::new().unwrap();
+        tokio::fs::write(dir2.path().join("b.bin"), vec![0u8; 100]).await.unwrap();
+        let plan2 = plan_of(&[("b.bin", 40)]);
+        let (done2, _) = disk::cli_on_disk_bytes(&plan2, dir2.path(), 0).await;
+        assert_eq!(done2, 40, "分子不许超过分母（进度条不许画爆）");
+    }
+
+    /// ⚠️ **CLI 可能把仓名带进目录**（`<dest>/<repo>/<path>`）⇒ ⇒
+    /// 尾匹配 ⇒ ⇒ 否则 CLI 腿的分子恒为 0 ⇒ ⇒ 百分比恒 0%。
+    #[tokio::test]
+    async fn cli_disk_accounting_matches_the_repo_prefixed_layout() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let nested = dir.path().join("Qwen").join("Qwen3-0.6B");
+        tokio::fs::create_dir_all(&nested).await.unwrap();
+        tokio::fs::write(nested.join("model.safetensors"), vec![0u8; 20])
+            .await
+            .unwrap();
+
+        let plan = plan_of(&[("model.safetensors", 20)]);
+        let (done, _) = disk::cli_on_disk_bytes(&plan, dir.path(), 0).await;
+        assert_eq!(done, 20, "仓名带进目录 ⇒ ⇒ 也要认（尾部匹配）");
+    }
+
+    /// ⚠️⚠️ **半截的基线相减** —— 上一次失败留下的 `.incomplete` 还在
+    /// 盘上 ⇒ ⇒ 若不先记下当下值，那份半截会被算成「这一次下的」⇒ ⇒
+    /// 分子会**凭空跳一段** ⇒ ⇒ 百分比说假话。
+    #[tokio::test]
+    async fn the_incomplete_baseline_is_subtracted_so_the_numerator_only_grows() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cache = dir.path().join(".cache").join("huggingface").join("download");
+        tokio::fs::create_dir_all(&cache).await.unwrap();
+        let half = cache.join("abc.123.incomplete");
+        tokio::fs::write(&half, vec![0u8; 50]).await.unwrap();
+
+        let plan = plan_of(&[("model.safetensors", 100)]);
+        let baseline = disk::incomplete_bytes_now(dir.path()).await;
+        assert_eq!(baseline, 50, "半截基线＝盘上半截的当下值");
+
+        let (done, partial) = disk::cli_on_disk_bytes(&plan, dir.path(), baseline).await;
+        assert_eq!(done, 0);
+        assert_eq!(partial, 0, "上一次留下的半截不算这一次的进度");
+
+        // 半截涨到 80 ⇒ ⇒ 分子**只涨** 30（不许跳、不许跌）。
+        tokio::fs::write(&half, vec![0u8; 80]).await.unwrap();
+        let (_, partial2) = disk::cli_on_disk_bytes(&plan, dir.path(), baseline).await;
+        assert_eq!(partial2, 30, "分子只涨不跌");
+    }
+
+    /// ⚠️ **CLI 的位置参数＝计划里的文件** —— 逐个传 ⇒ ⇒ CLI 也只拉
+    /// 引擎要的那套 ⇒ ⇒ 不再拖 4.5 倍带宽（同仓的替代权重格式）。
+    #[test]
+    fn the_plan_paths_are_exactly_what_the_cli_is_asked_to_fetch() {
+        let plan = plan_of(&[("b.bin", 1), ("a.bin", 2)]);
+        assert_eq!(
+            plan.paths(),
+            vec!["a.bin", "b.bin"],
+            "计划是确定的（排序过）⇒ ⇒ 重试时传给 CLI 的清单一致"
+        );
+        // ⚠️ **过滤后**才交清单 —— 交的是「真要下的那些」。
+        let filtered = plan.filter_preferred(&["safetensors"]);
+        assert_eq!(filtered.paths().len(), filtered.files.len());
     }
 }

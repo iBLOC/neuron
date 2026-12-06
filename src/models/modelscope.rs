@@ -16,6 +16,117 @@ pub struct ModelScopeSource {
 }
 
 impl ModelScopeSource {
+    /// ⚠️ **CLI 支不支持「按文件选」** —— 探测**一次**（`--help` 本地跑）。
+    ///
+    /// ⚠️ **为什么探测**：老版 `modelscope-cli` 不认识那个位置参数 ⇒ ⇒
+    /// 猜错 ⇒ ⇒ 命令直接报错 ⇒ ⇒ 整个下载失败。
+    async fn cli_supports_file_args(cli: &Path) -> bool {
+        let out = tokio::process::Command::new(cli)
+            .arg("download")
+            .arg("--help")
+            .output()
+            .await;
+        let Ok(out) = out else {
+            return false;
+        };
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        text.contains("files") || text.contains("FILES")
+    }
+    /// ⚠️ **文件清单（带字节数）** —— CLI 腿与 HTTP 腿**共用这一份**。
+    ///
+    /// ⚠️ **为什么共用**（2026-12-06）：CLI 腿此前自己拉整个仓 ⇒ ⇒
+    /// ① 同仓的替代权重格式（`pytorch_model.bin`／`tf_model.h5`／
+    /// `flax_model.msgpack`）全被拖下来 ⇒ ⇒ **4.5 倍带宽**；② 它的进度
+    /// 分母与 HTTP 腿**不是同一把尺** ⇒ ⇒ 两端百分比对不上。
+    async fn fetch_plan(
+        &self,
+        reference: &ParsedReference,
+        preferred_weights: &[&str],
+    ) -> Result<(crate::models::plan::DownloadPlan, reqwest::Client), String> {
+        let base_url = self
+            .endpoint
+            .as_deref()
+            .unwrap_or("https://modelscope.cn/api/v1");
+        let files_url = format!(
+            "{}/models/{}/repo/files?Recursive=True&Revision={}",
+            base_url,
+            reference.model_id,
+            reference.revision.as_deref().unwrap_or("master"),
+        );
+        let mut builder = reqwest::Client::builder()
+            .user_agent("curl/7.88.1");
+        for var in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
+            if let Ok(url) = std::env::var(var)
+                && !url.is_empty()
+                && let Ok(p) = reqwest::Proxy::all(&url)
+            {
+                builder = builder.proxy(p);
+            }
+        }
+        let ms_token = std::env::var("MODELSCOPE_TOKEN")
+            .ok()
+            .filter(|s| !s.is_empty());
+        if let Some(token) = ms_token {
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(
+                reqwest::header::AUTHORIZATION,
+                format!("Bearer {token}")
+                    .parse()
+                    .map_err(|e| format!("invalid MODELSCOPE_TOKEN: {e}"))?,
+            );
+            builder = builder.default_headers(headers);
+        }
+        let client = builder
+            .build()
+            .map_err(|e| format!("failed to build HTTP client: {e}"))?;
+        let resp = client
+            .get(&files_url)
+            .send()
+            .await
+            .map_err(|e| format!("failed to fetch file list: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("model not found: {}", reference.model_id));
+        }
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("failed to parse file list: {e}"))?;
+        let files = body["Data"]["Files"]
+            .as_array()
+            .ok_or_else(|| format!("no files found in response: {}", body))?;
+
+        // ⚠️ **先收集、再按「引擎要的那套权重」过滤**（见
+        // `filter_weight_files` 的口径）⇒ ⇒ 同一个仓里的**替代格式**
+        // 不被拖下来；**总量按过滤后的算** ⇒ ⇒ 否则进度条在说假话。
+        let mut all_files: Vec<(String, u64)> = Vec::with_capacity(files.len());
+        for file in files {
+            // Skip directory entries (Type == "tree") — the listing
+            // returns both files and folders; folders have Size 0
+            // and would otherwise cause us to attempt to write a
+            // file at a path that's already a directory.
+            if file["Type"].as_str() == Some("tree") {
+                continue;
+            }
+            let filename = file["Path"].as_str().ok_or("file path not found")?;
+            let size = file["Size"].as_u64().unwrap_or(0);
+            all_files.push((filename.to_string(), size));
+        }
+        // ⚠️ **过滤 ＋ 总量按过滤后算**（见 `plan::filter_preferred`）。
+        Ok((
+            crate::models::plan::DownloadPlan::new(
+                all_files
+                    .into_iter()
+                    .map(|(path, size)| crate::models::plan::PlannedFile { path, size })
+                    .collect(),
+            )
+            .filter_preferred(preferred_weights),
+            client,
+        ))
+    }
     pub fn new(cli_path: PathBuf) -> Self {
         Self {
             cli_path,
@@ -63,7 +174,7 @@ impl Source for ModelScopeSource {
         // Try modelscope-cli first
         if self.cli_path.exists() || which(&self.cli_path.to_string_lossy()).is_some() {
             return self
-                .download_via_cli(reference, dest_dir, progress_tx, cancel)
+                .download_via_cli(reference, dest_dir, progress_tx, cancel, &[])
                 .await;
         }
 
@@ -83,7 +194,7 @@ impl Source for ModelScopeSource {
     ) -> Result<(), String> {
         if self.cli_path.exists() || which(&self.cli_path.to_string_lossy()).is_some() {
             return self
-                .download_via_cli(reference, dest_dir, progress_tx, cancel)
+                .download_via_cli(reference, dest_dir, progress_tx, cancel, &[])
                 .await;
         }
         self.download_via_http(reference, dest_dir, progress_tx, preferred_weights, cancel)
@@ -92,17 +203,46 @@ impl Source for ModelScopeSource {
 }
 
 impl ModelScopeSource {
+    /// ⚠️⚠️ **CLI 那条腿也走「计划层」**（2026-12-06）——
+    ///
+    /// ⚠️ **为什么**（这一刀实测出来的）：CLI 自报的进度行是**文件数**
+    /// 不是字节数 ⇒ ⇒ 拿它当分母 ⇒ ⇒ **桌面端的百分比是假数据**；
+    /// 且 CLI 腿**不过滤权重** ⇒ ⇒ 同仓的替代格式全被拖下来 ⇒ ⇒
+    /// **4.5 倍带宽**。
+    ///
+    /// ⇒ ⇒ **分母**＝计划总量（过滤后），**分子**＝盘上已有字节 ⇒ ⇒
+    /// 与 HTTP 腿**同一把尺**。
+    ///
+    /// ⚠️ **CLI 支不支持「按文件选」靠探测**（`--help` 本地跑）⇒ ⇒
+    /// 老版本不认识那个参数 ⇒ ⇒ 猜错 ⇒ ⇒ 整个下载失败 ⇒ ⇒ 探测。
     async fn download_via_cli(
         &self,
         reference: &ParsedReference,
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
         cancel: DownloadCtl,
+        preferred_weights: &[&str],
     ) -> Result<(), String> {
-        // ⚠️ CLI 那条腿（桌面端）暂不吃取消旗 —— 杀子进程那一格另刀；
+        // ⚠️ CLI 那条腿（桌面端）暂不吃取消旗 —— 子进程杀那一格另刀；
         // 手机（.so）没有 CLI，走的是吃旗的 HTTP 腿。
         let _ = cancel;
-        let mut cmd = tokio::process::Command::new(&self.cli_path);
+        let cli_path = if self.cli_path.exists() {
+            self.cli_path.clone()
+        } else {
+            which(&self.cli_path.to_string_lossy())
+                .ok_or("modelscope-cli not found on PATH")?
+        };
+
+        // ⚠️ **先列清单**（同一份清单 API ⇒ 字节数与 HTTP 腿同源）。
+        let plan = match self
+            .fetch_plan(reference, preferred_weights)
+            .await
+        {
+            Ok((p, _)) if !p.is_empty() => Some(p),
+            _ => None,
+        };
+
+        let mut cmd = tokio::process::Command::new(&cli_path);
         cmd.arg("download")
             .arg(&reference.model_id)
             .arg("--local_dir")
@@ -113,22 +253,60 @@ impl ModelScopeSource {
         if let Some(rev) = &reference.revision {
             cmd.arg("--revision").arg(rev);
         }
+        // ⚠️ **文件清单逐个传**（位置参数）⇒ ⇒ CLI 只拉计划里的那些。
+        if let Some(plan) = &plan {
+            if Self::cli_supports_file_args(&cli_path).await {
+                for path in plan.paths() {
+                    cmd.arg(path);
+                }
+            }
+        }
 
         let mut child = cmd
             .spawn()
-            .map_err(|e| format!("failed to spawn {}: {e}", self.cli_path.display()))?;
+            .map_err(|e| format!("failed to spawn {}: {e}", cli_path.display()))?;
+        // ⚠️ **stderr／stdout 必须有人读** —— 管道写满 ⇒ ⇒ 子进程卡住。
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or("no stderr captured from modelscope-cli")?;
+        let err_task = tokio::spawn(async move {
+            let mut buf = String::new();
+            let mut reader = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                buf.push_str(&line);
+                buf.push('\n');
+            }
+            buf
+        });
         let stdout = child
             .stdout
             .take()
             .ok_or("no stdout captured from modelscope-cli")?;
-
-        let tx = progress_tx.clone();
         tokio::spawn(async move {
             let mut reader = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
-                if let Some(progress) = parse_progress_line(&line) {
-                    let _ = tx.send(progress);
+            while let Ok(Some(_line)) = reader.next_line().await {}
+        });
+
+        // ⚠️ **进度口径＝盘上事实**（CLI 自报的是文件数，不是字节数）。
+        let total = plan.as_ref().map(|p| p.total_bytes());
+        let baseline = crate::models::plan::disk::incomplete_bytes_now(dest_dir).await;
+        let tx = progress_tx.clone();
+        let watch_dir = dest_dir.to_path_buf();
+        let watch_plan = plan.clone();
+        let watcher = tokio::spawn(async move {
+            loop {
+                if let Some(p) = &watch_plan {
+                    let (done, partial) =
+                        crate::models::plan::disk::cli_on_disk_bytes(p, &watch_dir, baseline)
+                            .await;
+                    let _ = tx.send(DownloadProgress {
+                        bytes_downloaded: done + partial,
+                        total_bytes: total,
+                        current_file: String::new(),
+                    });
                 }
+                tokio::time::sleep(std::time::Duration::from_millis(700)).await;
             }
         });
 
@@ -136,12 +314,21 @@ impl ModelScopeSource {
             .wait()
             .await
             .map_err(|e| format!("waiting on modelscope-cli failed: {e}"))?;
+        watcher.abort();
+        let stderr_text = err_task.await.unwrap_or_default();
         if !status.success() {
-            return Err(format!("modelscope-cli exited with status {status}"));
+            return Err(format!("modelscope-cli exited with status {status}{stderr_text}"));
+        }
+        if let Some(p) = &plan {
+            let (done, _) = crate::models::plan::disk::cli_on_disk_bytes(p, dest_dir, baseline).await;
+            let _ = progress_tx.send(DownloadProgress {
+                bytes_downloaded: done,
+                total_bytes: total,
+                current_file: "done".to_string(),
+            });
         }
         Ok(())
     }
-
     async fn download_via_http(
         &self,
         reference: &ParsedReference,
@@ -155,101 +342,13 @@ impl ModelScopeSource {
             .as_deref()
             .unwrap_or("https://modelscope.cn/api/v1");
 
-        // Create destination directory
         tokio::fs::create_dir_all(dest_dir)
             .await
             .map_err(|e| format!("failed to create dir: {e}"))?;
 
-        // Get the file list directly from the repo/files endpoint.
-        let files_url = format!(
-            "{}/models/{}/repo/files?Recursive=True&Revision={}",
-            base_url,
-            reference.model_id,
-            reference.revision.as_deref().unwrap_or("master"),
-        );
-        let mut builder = reqwest::Client::builder()
-            // Default user-agent; ModelScope's CDN rejects requests
-            // without one (returns 401 just like HuggingFace).
-            .user_agent("curl/7.88.1");
-        for var in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
-            if let Ok(url) = std::env::var(var)
-                && !url.is_empty()
-                && let Ok(p) = reqwest::Proxy::all(&url)
-            {
-                builder = builder.proxy(p);
-            }
-        }
-
-        // Attach the ModelScope access token if the user has
-        // configured one (via the `MODELSCOPE_TOKEN` env var). The
-        // token also un-gates `modelscope-cli` so the env var serves
-        // both code paths. Private/gated repos require this header;
-        // public models don't care. Empty / unset is fine — reqwest
-        // simply omits the header.
-        let ms_token = std::env::var("MODELSCOPE_TOKEN")
-            .ok()
-            .filter(|s| !s.is_empty());
-        if let Some(token) = ms_token {
-            let mut headers = reqwest::header::HeaderMap::new();
-            headers.insert(
-                reqwest::header::AUTHORIZATION,
-                format!("Bearer {token}")
-                    .parse()
-                    .map_err(|e| format!("invalid MODELSCOPE_TOKEN: {e}"))?,
-            );
-            builder = builder.default_headers(headers);
-        }
-
-        let client = builder
-            .build()
-            .map_err(|e| format!("failed to build HTTP client: {e}"))?;
-        let resp = client
-            .get(&files_url)
-            .send()
-            .await
-            .map_err(|e| format!("failed to fetch file list: {e}"))?;
-
-        if !resp.status().is_success() {
-            return Err(format!("model not found: {}", reference.model_id));
-        }
-
-        let body: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("failed to parse file list: {e}"))?;
-
-        // The response wraps files under `Data.Files` (not a top-level `Files`).
-        let files = body["Data"]["Files"]
-            .as_array()
-            .ok_or_else(|| format!("no files found in response: {}", body))?;
-
-        // ⚠️ **先收集、再按「引擎要的那套权重」过滤**（见
-        // `filter_weight_files` 的口径）⇒ ⇒ 同一个仓里的**替代格式**
-        // 不被拖下来；**总量按过滤后的算** ⇒ ⇒ 否则进度条在说假话。
-        let mut all_files: Vec<(String, u64)> = Vec::with_capacity(files.len());
-        for file in files {
-            // Skip directory entries (Type == "tree") — the listing
-            // returns both files and folders; folders have Size 0
-            // and would otherwise cause us to attempt to write a
-            // file at a path that's already a directory.
-            if file["Type"].as_str() == Some("tree") {
-                continue;
-            }
-            let filename = file["Path"].as_str().ok_or("file path not found")?;
-            let size = file["Size"].as_u64().unwrap_or(0);
-            all_files.push((filename.to_string(), size));
-        }
-        // ⚠️ **收成一份「下载计划」**（见 `models::plan`）⇒ ⇒ 总量、
-        // 跳过、续传、百分比四件事**只有一处实现**（此前这条腿一份、
-        // HuggingFace 那条腿一份 ⇒ ⇒ 两条腿行为不一致）。
-        let plan = crate::models::plan::DownloadPlan::new(
-            all_files
-                .into_iter()
-                .map(|(path, size)| crate::models::plan::PlannedFile { path, size })
-                .collect(),
-        )
-        .filter_preferred(preferred_weights);
-
+        // ⚠️ **清单 ＝ 共用那一份**（见 `fetch_plan`）⇒ ⇒ 字节数与 CLI 腿
+        // 同源（同一把尺）⇒ ⇒ 两条腿的分母不会漂。
+        let (plan, client) = self.fetch_plan(reference, preferred_weights).await?;
         // ⚠️ **执行计划**（唯一实现，见 `models::plan`）—— 整文件跳过
         // ＋ 半截 Range 续传 ＋ 百分比口径（分子＝盘上已有字节，分母＝
         // 计划总量）全在这一处 ⇒ ⇒ 这条腿与 HuggingFace 那条腿**同形**。

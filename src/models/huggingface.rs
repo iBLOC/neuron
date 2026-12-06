@@ -169,7 +169,7 @@ impl Source for HuggingFaceSource {
         // HTTP if the CLI binary isn't on disk.
         if self.cli_is_available() {
             return self
-                .download_via_cli(reference, dest_dir, progress_tx, cancel)
+                .download_via_cli(reference, dest_dir, progress_tx, cancel, &[])
                 .await;
         }
         self.download_via_http(reference, dest_dir, progress_tx, &[], cancel)
@@ -191,7 +191,13 @@ impl Source for HuggingFaceSource {
     ) -> Result<(), String> {
         if self.cli_is_available() {
             return self
-                .download_via_cli(reference, dest_dir, progress_tx, cancel)
+                .download_via_cli(
+                    reference,
+                    dest_dir,
+                    progress_tx,
+                    cancel,
+                    preferred_weights,
+                )
                 .await;
         }
         self.download_via_http(reference, dest_dir, progress_tx, preferred_weights, cancel)
@@ -200,12 +206,164 @@ impl Source for HuggingFaceSource {
 }
 
 impl HuggingFaceSource {
+    /// **HTTP 客户端**（代理环境变量 ＋ `HF_TOKEN`）—— 清单与直下**共用**。
+    fn http_client(&self) -> Result<reqwest::Client, String> {
+        let mut builder = reqwest::Client::builder().user_agent("curl/7.88.1");
+        for var in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
+            if let Ok(url) = std::env::var(var)
+                && !url.is_empty()
+                && let Ok(p) = reqwest::Proxy::all(&url)
+            {
+                builder = builder.proxy(p);
+            }
+        }
+        let hf_token = std::env::var("HF_TOKEN").ok().filter(|s| !s.is_empty());
+        if let Some(token) = hf_token {
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(
+                reqwest::header::AUTHORIZATION,
+                format!("Bearer {token}")
+                    .parse()
+                    .map_err(|e| format!("invalid HF_TOKEN: {e}"))?,
+            );
+            builder = builder.default_headers(headers);
+        }
+        builder
+            .build()
+            .map_err(|e| format!("failed to build HTTP client: {e}"))
+    }
+    /// ⚠️ **CLI 支不支持「按文件选」** —— 探测**一次**。
+    ///
+    /// ⚠️ **为什么探测而不是假设**：`hf`（新版）与 `huggingface-cli`（老
+    /// 弃用壳）的参数形状**不一样**；猜错 ⇒ ⇒ 命令直接报错 ⇒ ⇒ 整个
+    /// 下载失败 ⇒ ⇒ 探测它的 `--help`（本地跑，不联网）。
+    ///
+    /// ⚠️ **不支持 ⇒ ⇒ 退回「整仓」**（老行为）⇒ ⇒ 那一档**分母仍取
+    /// 计划总量**（分子只数计划里的文件）⇒ ⇒ 百分比照样是真话 ⇒ ⇒
+    /// 只是**多下了些用不上的格式**（带宽浪费，如实记在台账里）。
+    async fn cli_supports_file_args(cli: &Path) -> bool {
+        let out = tokio::process::Command::new(cli)
+            .arg("download")
+            .arg("--help")
+            .output()
+            .await;
+        let Ok(out) = out else {
+            return false;
+        };
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        text.contains("FILENAMES") || text.contains("files to download")
+    }
+    /// ⚠️ **文件清单（带字节数）** —— CLI 腿与 HTTP 腿**共用这一份**。
+    ///
+    /// ⚠️ **为什么共用**（2026-12-06）：CLI 腿此前自己拉整个仓、
+    /// 进度用 CLI 自报的**文件数** ⇒ ⇒ ① 百分比是假数据 ② 多下 4.5 倍
+    /// 带宽 ⇒ ⇒ 两处都改成「同一份清单 ＋ 同一把尺」。
+    ///
+    /// ⚠️ **LFS 尺寸在 `lfs.size`**（不是 `size`）—— `size` 对 LFS 文件
+    /// 是**指针文件的大小**（约 134 B）⇒ ⇒ 只读 `size` ⇒ ⇒ 一个 4 GB 的
+    /// 权重被记成 134 字节 ⇒ ⇒ 百分比瞬间「100%」。
+    async fn fetch_plan(
+        &self,
+        reference: &ParsedReference,
+        preferred_weights: &[&str],
+    ) -> Result<crate::models::plan::DownloadPlan, String> {
+        let prefixes = ["huggingface:", "hf-mirror:"];
+        let model_id = prefixes
+            .iter()
+            .find_map(|p| reference.model_id.strip_prefix(p))
+            .unwrap_or(&reference.model_id);
+        let base_url = self.endpoint.as_deref().unwrap_or("https://huggingface.co");
+        let api_base = format!("{base_url}/api");
+        let revision = reference.revision.as_deref().unwrap_or("main");
+
+        let client = self.http_client()?;
+
+        // ⚠️ **递归树** —— 此前 `recursive=false` ⇒ ⇒ **子目录里的文件
+        // 根本不在清单里** ⇒ ⇒ 嵌套权重压根没被下载。
+        let tree_url = format!(
+            "{}/models/{}/tree/{}?recursive=true",
+            api_base, model_id, revision,
+        );
+        let resp = {
+            const TREE_ATTEMPTS: u32 = 3;
+            let mut last_err: Option<String> = None;
+            let mut resp = None;
+            for attempt in 1..=TREE_ATTEMPTS {
+                if attempt > 1 {
+                    tokio::time::sleep(std::time::Duration::from_secs(attempt as u64)).await;
+                }
+                match client
+                    .get(&tree_url)
+                    .header("Accept", "application/json")
+                    .send()
+                    .await
+                {
+                    Ok(r) => {
+                        resp = Some(r);
+                        break;
+                    }
+                    Err(e) => last_err = Some(format!("failed to fetch tree: {e}")),
+                }
+            }
+            resp.ok_or_else(|| last_err.unwrap_or_else(|| "failed to fetch tree".to_string()))?
+        };
+
+        if !resp.status().is_success() {
+            return Err(format!("model not found: {model_id} (HTTP {})", resp.status()));
+        }
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("failed to parse tree: {e}"))?;
+        let entries = body
+            .as_array()
+            .ok_or_else(|| format!("unexpected tree response: {body}"))?;
+
+        let mut planned: Vec<crate::models::plan::PlannedFile> =
+            Vec::with_capacity(entries.len());
+        for entry in entries {
+            let kind = entry["type"].as_str().unwrap_or("file");
+            if kind != "file" {
+                continue;
+            }
+            let path = entry["path"]
+                .as_str()
+                .ok_or_else(|| format!("entry missing path: {entry}"))?;
+            let size = entry["lfs"]["size"]
+                .as_u64()
+                .or_else(|| entry["size"].as_u64())
+                .unwrap_or(0);
+            planned.push(crate::models::plan::PlannedFile {
+                path: path.to_string(),
+                size,
+            });
+        }
+        Ok(crate::models::plan::DownloadPlan::new(planned)
+            .filter_preferred(preferred_weights))
+    }
+    /// ⚠️⚠️ **CLI 那条腿也走「计划层」**（2026-12-06）——
+    ///
+    /// ⚠️ **为什么**（这一刀实测出来的）：新版 `hf` CLI 的进度行是
+    /// `Fetching 10 files: 100%|...| 10/10` ⇒ ⇒ 那个 `10` 是**文件数**
+    /// 不是字节数 ⇒ ⇒ 旧解析把它当字节数当分母 ⇒ ⇒ **桌面端的百分比是
+    /// 假数据**（分母＝文件个数 ⇒ 百分比要么 0% 要么 100%）。
+    ///
+    /// ⇒ ⇒ **分母**改为「计划总量」（清单 API 给的字节数 ＋ 过滤后），
+    /// **分子**改为「盘上已有字节」⇒ ⇒ 与 HTTP 腿**同一把尺**。
+    ///
+    /// ⚠️ **文件清单逐个交给 CLI**（位置参数）⇒ ⇒ CLI 也**只拉引擎要的
+    /// 那套**（此前 CLI 腿拉整个仓 ⇒ 同仓的 `pytorch_model.bin`／
+    /// `tf_model.h5`／`flax_model.msgpack` 全被拖下来 ⇒ **4.5 倍带宽**）。
+    ///
+    /// ⚠️ **清单拿不到 ⇒ ⇒ 回退到「拉整个仓」**（老行为）⇒ ⇒ 那一档
+    /// **没有百分比**（分母不知 ⇒ 不编）⇒ ⇒ 绝不显示假百分比。
     async fn download_via_cli(
         &self,
         reference: &ParsedReference,
         dest_dir: &Path,
         progress_tx: UnboundedSender<DownloadProgress>,
         cancel: DownloadCtl,
+        preferred_weights: &[&str],
     ) -> Result<(), String> {
         // ⚠️ CLI 那条腿（桌面端）暂不吃取消旗 —— `hf download` 是子进程，
         // 杀进程那一格另刀；手机（.so）没有 CLI，走的是吃旗的 HTTP 腿。
@@ -213,6 +371,16 @@ impl HuggingFaceSource {
         let cli = self
             .resolve_cli()
             .ok_or("no usable HuggingFace CLI found (looked for `hf`, then the configured path)")?;
+
+        // ⚠️ **先列清单**（同一份清单 API ⇒ 字节数与 HTTP 腿同源）。
+        let plan = match self
+            .fetch_plan(reference, preferred_weights)
+            .await
+        {
+            Ok(p) if !p.is_empty() => Some(p),
+            _ => None,
+        };
+
         let mut cmd = tokio::process::Command::new(&cli);
         cmd.arg("download")
             .arg(&reference.model_id)
@@ -227,22 +395,66 @@ impl HuggingFaceSource {
         if let Some(endpoint) = &self.endpoint {
             cmd.env("HF_ENDPOINT", endpoint);
         }
+        // ⚠️ **文件清单逐个传**（位置参数）⇒ ⇒ CLI 只拉计划里的那些。
+        // ⚠️ **先探测支不支持** —— 老 `huggingface-cli`（弃用壳）不认识
+        // 这个参数 ⇒ ⇒ 猜错 ⇒ ⇒ 命令报错 ⇒ ⇒ 整个下载失败 ⇒ ⇒ 探测。
+        let pass_files = Self::cli_supports_file_args(&cli).await;
+        if let (true, Some(plan)) = (pass_files, &plan) {
+            for path in plan.paths() {
+                cmd.arg(path);
+            }
+        }
 
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("failed to spawn {}: {e}", cli.display()))?;
+        // ⚠️ **stderr 必须有人读** —— 管道写满 ⇒ ⇒ 子进程卡住不动。
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or("no stderr captured from huggingface-cli")?;
+        let err_task = tokio::spawn(async move {
+            let mut buf = String::new();
+            let mut reader = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                buf.push_str(&line);
+                buf.push('\n');
+            }
+            buf
+        });
+        // ⚠️ **stdout 也必须有人读** —— 管道写满 ⇒ ⇒ 子进程卡住不动。
+        // ⚠️ **但它的内容不当作进度** —— 新版 CLI 那一行是
+        // `Fetching N files: ...| 10/10` ⇒ ⇒ 那个 `10` 是**文件数**
+        // 不是字节数 ⇒ ⇒ 用它算百分比＝假数据 ⇒ ⇒ 进度只认盘上事实。
         let stdout = child
             .stdout
             .take()
             .ok_or("no stdout captured from huggingface-cli")?;
-
-        let tx = progress_tx.clone();
         tokio::spawn(async move {
             let mut reader = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
-                if let Some(progress) = parse_hf_progress_line(&line) {
-                    let _ = tx.send(progress);
+            while let Ok(Some(_line)) = reader.next_line().await {}
+        });
+
+        // ⚠️ **进度口径＝盘上事实** —— CLI 自报的那行是**文件数**，
+        // 不是字节数 ⇒ ⇒ 用它算百分比＝假数据 ⇒ ⇒ 自己数盘。
+        let total = plan.as_ref().map(|p| p.total_bytes());
+        let baseline = crate::models::plan::disk::incomplete_bytes_now(dest_dir).await;
+        let tx = progress_tx.clone();
+        let watch_dir = dest_dir.to_path_buf();
+        let watch_plan = plan.clone();
+        let watcher = tokio::spawn(async move {
+            loop {
+                if let Some(p) = &watch_plan {
+                    let (done, partial) =
+                        crate::models::plan::disk::cli_on_disk_bytes(p, &watch_dir, baseline)
+                            .await;
+                    let _ = tx.send(DownloadProgress {
+                        bytes_downloaded: done + partial,
+                        total_bytes: total,
+                        current_file: String::new(),
+                    });
                 }
+                tokio::time::sleep(std::time::Duration::from_millis(700)).await;
             }
         });
 
@@ -250,12 +462,22 @@ impl HuggingFaceSource {
             .wait()
             .await
             .map_err(|e| format!("waiting on huggingface-cli failed: {e}"))?;
+        watcher.abort();
+        let stderr_text = err_task.await.unwrap_or_default();
         if !status.success() {
-            return Err(format!("huggingface-cli exited with status {status}"));
+            return Err(format!("huggingface-cli exited with status {status}{stderr_text}"));
+        }
+        // ⚠️ **收尾一拍** —— 分子＝盘上完整字节（CLI 已落盘 ⇒ 这一拍是终值）。
+        if let Some(p) = &plan {
+            let (done, _) = crate::models::plan::disk::cli_on_disk_bytes(p, dest_dir, baseline).await;
+            let _ = progress_tx.send(DownloadProgress {
+                bytes_downloaded: done,
+                total_bytes: total,
+                current_file: "done".to_string(),
+            });
         }
         Ok(())
     }
-
     /// Fallback path used when `huggingface-cli` is not installed.
     /// Walks the HF model tree via the REST API and downloads each
     /// LFS blob directly with `reqwest`. No auth is sent — gated
@@ -287,132 +509,10 @@ impl HuggingFaceSource {
             .await
             .map_err(|e| format!("failed to create dest dir: {e}"))?;
 
-        // HF API requires a User-Agent or it returns 401. Construct
-        // a dedicated client with the standard curl-like identity.
-        // `reqwest` doesn't honour system proxy env vars by default,
-        // so we read them and build a `reqwest::Proxy` from the
-        // standard `HTTPS_PROXY` / `HTTP_PROXY` variables — otherwise
-        // requests on proxied machines fail with TLS errors or 401.
-        // `ALL_PROXY` is intentionally skipped: it can be a SOCKS URL
-        // which `reqwest` can't handle without the `socks` feature.
-        let mut builder = reqwest::Client::builder().user_agent("curl/7.88.1");
-        for var in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
-            if let Ok(url) = std::env::var(var)
-                && !url.is_empty()
-                && let Ok(p) = reqwest::Proxy::all(&url)
-            {
-                builder = builder.proxy(p);
-            }
-        }
-        // Attach an HF auth token if the user has configured one
-        // (via the `HF_TOKEN` env var). The same token also
-        // un-gates `huggingface-cli` so the env var serves both
-        // code paths. Empty / unset is fine — reqwest simply
-        // omits the header.
-        let hf_token = std::env::var("HF_TOKEN").ok().filter(|s| !s.is_empty());
-        if let Some(token) = hf_token {
-            let mut headers = reqwest::header::HeaderMap::new();
-            headers.insert(
-                reqwest::header::AUTHORIZATION,
-                format!("Bearer {token}")
-                    .parse()
-                    .map_err(|e| format!("invalid HF_TOKEN: {e}"))?,
-            );
-            builder = builder.default_headers(headers);
-        }
-        let client = builder
-            .build()
-            .map_err(|e| format!("failed to build HTTP client: {e}"))?;
-
-        // List the repo tree via the HF REST API. A couple of quick
-        // retries — the tree call is small but sits on the same flaky
-        // link as the blobs, and dying here fails the whole job
-        // before a single byte lands.
-        // ⚠️ **递归树**（2026-12-05「百分比／后台／续传」那一刀）—— 此前
-        // `recursive=false` ⇒ ⇒ **子目录里的文件根本不在清单里** ⇒ ⇒
-        // 嵌套权重（`onnx/model.onnx`／分片 `model-00001-of-0000N.safetensors`）
-        // 压根没被下载 ⇒ ⇒ 「拉完了」与「装得上」不是一回事。ModelScope
-        // 那条腿一直是递归的（`Recursive=True`）⇒ ⇒ 两条腿对齐。
-        let tree_url = format!(
-            "{}/models/{}/tree/{}?recursive=true",
-            api_base, model_id, revision,
-        );
-        let resp = {
-            const TREE_ATTEMPTS: u32 = 3;
-            let mut last_err: Option<String> = None;
-            let mut resp = None;
-            for attempt in 1..=TREE_ATTEMPTS {
-                if attempt > 1 {
-                    tokio::time::sleep(std::time::Duration::from_secs(attempt as u64)).await;
-                }
-                match client
-                    .get(&tree_url)
-                    .header("Accept", "application/json")
-                    .send()
-                    .await
-                {
-                    Ok(r) => {
-                        resp = Some(r);
-                        break;
-                    }
-                    Err(e) => last_err = Some(format!("failed to fetch tree: {e}")),
-                }
-            }
-            resp.ok_or_else(|| last_err.unwrap_or_else(|| "failed to fetch tree".to_string()))?
-        };
-
-        if !resp.status().is_success() {
-            return Err(format!(
-                "model not found: {} (HTTP {} — gated repos require `huggingface-cli` for auth)",
-                model_id,
-                resp.status(),
-            ));
-        }
-
-        let body: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("failed to parse tree: {e}"))?;
-
-        let entries = body
-            .as_array()
-            .ok_or_else(|| format!("unexpected tree response: {body}"))?;
-
-        // ⚠️⚠️ **清单要带字节数**（2026-12-05「百分比」那一刀）—— 此前这条
-        // 腿只收 `path`、**把 `size` 丢了** ⇒ ⇒ `total_bytes` 恒 `None`
-        // ⇒ ⇒ **界面算不出百分比**（而 ModelScope 那条腿一直算得出 ⇒ ⇒
-        // 「有时候有百分比、有时候只有字节数」）。
-        //
-        // ⚠️ **LFS 文件的字节数在 `lfs.size`，不在 `size`** —— HF 的
-        // `size` 对 LFS 文件是**指针文件的大小**（约 134 字节）⇒ ⇒ 只读
-        // `size` ⇒ ⇒ 一个 4 GB 的权重被记成 134 字节 ⇒ ⇒ 百分比瞬间
-        // 「100%」（下载才刚开始就满了）。⇒ ⇒ **先看 `lfs.size`，再回落
-        // `size`**。
-        let mut planned: Vec<crate::models::plan::PlannedFile> =
-            Vec::with_capacity(entries.len());
-        for entry in entries {
-            let kind = entry["type"].as_str().unwrap_or("file");
-            if kind != "file" {
-                continue;
-            }
-            let path = entry["path"]
-                .as_str()
-                .ok_or_else(|| format!("entry missing path: {entry}"))?;
-            let size = entry["lfs"]["size"]
-                .as_u64()
-                .or_else(|| entry["size"].as_u64())
-                .unwrap_or(0);
-            planned.push(crate::models::plan::PlannedFile {
-                path: path.to_string(),
-                size,
-            });
-        }
-
-        // ⚠️ **收成一份「下载计划」**（见 `models::plan`）⇒ ⇒ 总量、
-        // 整文件跳过、半截续传、百分比四件事**只有一处实现**。
-        let plan = crate::models::plan::DownloadPlan::new(planned)
-            .filter_preferred(preferred_weights);
-
+        let client = self.http_client()?;
+        // ⚠️ **清单 ＝ 共用那一份**（见 `fetch_plan`）⇒ ⇒ 字节数与 CLI 腿
+        // 同源（同一把尺）⇒ ⇒ 两条腿的分母不会漂。
+        let plan = self.fetch_plan(reference, preferred_weights).await?;
         // Resolve URL — works for both LFS (redirects to the actual
         // blob) and small non-LFS files (served inline).
         let resolve_url = format!("{}/{}/resolve/{}/", base_url, model_id, revision);
