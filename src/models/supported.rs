@@ -189,7 +189,12 @@ pub enum SupportedModel {
     EmbeddingGemma2,
 
     // ---- TTS ----
-    /// `voxcpm-0.5b` — pre-converted burn weights.
+    /// `voxcpm-0.5b` — zero-shot TTS. The upstream repo ships
+    /// `pytorch_model.bin` + `audiovae.pth` (no safetensors, no `.mpk`); the
+    /// burn runtime reads that checkpoint directly through the shared
+    /// PyTorch-checkpoint loader (`src/tts/voxcpm_burn/weights.rs`), so the
+    /// download-chain layout loads as-is. Pre-converted `.mpk` pairs are also
+    /// accepted (checked first).
     VoxCpm0_5B,
     /// `voxcpm2` — 2B / 48 kHz / 30 languages, voice cloning.
     VoxCpm2,

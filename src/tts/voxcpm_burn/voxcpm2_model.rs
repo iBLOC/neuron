@@ -37,7 +37,7 @@ use serde::Deserialize;
 use tokenizers::Tokenizer;
 
 use super::audiovae_v2::AudioVaeV2;
-use super::minicpm4::{MiniCPMConfig, MiniCPMModel, RopeScalingConfig};
+use super::minicpm4::{MiniCPMConfig, MiniCPMModel};
 use super::voxcpm_model::{
     ScalarQuantizationLayerConfig, SinusoidalPosEmb, SinusoidalPosEmbConfig, TimestepEmbedding,
     TimestepEmbeddingConfig, VoxCPMLocEnc, VoxCPMLocEncConfig,
@@ -112,6 +112,11 @@ pub struct MiniCPM4ConfigJson {
     pub vocab_size: usize,
     #[serde(default)]
     pub use_mup: bool,
+    /// 0.5B 的 config 可能显式带 `no_rope`（2026-12-06 起 wire 面收这一格
+    /// 并透传给 burn 侧；voxcpm2 的 lm_config 没有这一键 ⇒ default false
+    /// ＝原行为）。显式给的键不许被缺省盖掉（判据钉住）。
+    #[serde(default)]
+    pub no_rope: bool,
     #[serde(default = "default_scale_emb")]
     pub scale_emb: f32,
     #[serde(default = "default_dim_model_base")]
@@ -219,40 +224,12 @@ impl VoxCPM2Config {
         Self::from_json(&json)
     }
 
-    fn rope_scaling(&self) -> RopeScalingConfig {
-        let r = &self.lm_config.rope_scaling;
-        RopeScalingConfig::new(
-            r.r#type.clone(),
-            r.long_factor.clone(),
-            r.short_factor.clone(),
-            r.original_max_position_embeddings,
-        )
-    }
-
     /// The burn-side backbone config. `no_rope` / `kv_channels` are defaulted
     /// fields in the burn Config derive, so they are set post-construction.
+    /// （2026-12-06 起与 0.5B 共用同一份映射 —— `minicpm4_burn_config`；
+    /// 两个家族的 wire 形状相同，两份实现迟早分叉。）
     fn lm_burn_config(&self) -> MiniCPMConfig {
-        let lm = &self.lm_config;
-        let mut cfg = MiniCPMConfig::new(
-            lm.bos_token_id,
-            lm.eos_token_id,
-            lm.hidden_size,
-            lm.intermediate_size,
-            lm.max_position_embeddings,
-            lm.num_attention_heads,
-            lm.num_hidden_layers,
-            lm.num_key_value_heads,
-            lm.rms_norm_eps,
-            self.rope_scaling(),
-            lm.vocab_size,
-            lm.use_mup,
-            lm.scale_emb,
-            lm.dim_model_base,
-            lm.scale_depth,
-            lm.rope_theta,
-        );
-        cfg.kv_channels = lm.kv_channels;
-        cfg
+        super::voxcpm_model::minicpm4_burn_config(&self.lm_config)
     }
 }
 

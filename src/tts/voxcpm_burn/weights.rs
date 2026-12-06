@@ -91,8 +91,35 @@ pub fn load_checkpoint_into_with_dtype<B: Backend, M: ModuleSnapshot<B>>(
     path: &Path,
     dtype: DType,
 ) -> Result<LoadReport, String> {
+    load_checkpoint_impl(module, path, dtype, true)
+}
+
+/// 与 [`load_checkpoint_into`] 同一条适配管线，但**不做 VoxCPM2 的 VAE
+/// 路径拍平**（`decoder.model.` → `decoder.`／`decoder.sr_cond_model.` →
+/// `sr_cond_model.`）。
+///
+/// ⚠️ 为什么要这一档（2026-12-06 真权重判据当场逮到）：0.5B 的
+/// [`AudioVae`](crate::tts::voxcpm_burn::audiovae::AudioVae) 保留上游的
+/// `decoder.model.N` 嵌套，checkpoint 的键**逐字**就是模块树的名字 ⇒
+/// 拍平那一步反而把名字删了（122 个 `decoder.model.*` 张量「missing
+/// from checkpoint」——拍平是 AudioVaeV2 把 decoder/sr_cond 提成兄弟字段
+/// 那一刀的配套，对 0.5B 是误伤）。
+pub fn load_checkpoint_into_upstream_nesting<B: Backend, M: ModuleSnapshot<B>>(
+    module: &mut M,
+    path: &Path,
+) -> Result<LoadReport, String> {
+    load_checkpoint_impl(module, path, DType::F32, false)
+}
+
+fn load_checkpoint_impl<B: Backend, M: ModuleSnapshot<B>>(
+    module: &mut M,
+    path: &Path,
+    dtype: DType,
+    apply_vae_path_remap: bool,
+) -> Result<LoadReport, String> {
     let snapshots = read_snapshots(path)?;
-    let transformed = transform_snapshots(snapshots, dtype, &|name| name.to_string())?;
+    let transformed =
+        transform_snapshots(snapshots, dtype, &|name| name.to_string(), apply_vae_path_remap)?;
 
     let result = module.apply(transformed, None, None, true);
 
@@ -243,12 +270,17 @@ pub(crate) fn transform_snapshots(
     snapshots: Vec<TensorSnapshot>,
     dtype: DType,
     extra_remap: &dyn Fn(&str) -> String,
+    apply_vae_path_remap: bool,
 ) -> Result<Vec<TensorSnapshot>, String> {
     snapshots
         .into_iter()
         .map(|snapshot| {
             let name = snapshot.full_path();
-            let name = remap_vae_path(&name);
+            let name = if apply_vae_path_remap {
+                remap_vae_path(&name)
+            } else {
+                name
+            };
             let name = extra_remap(&name);
             let name = remap_norm_path(&name);
             let path_stack: Vec<String> = name.split('.').map(str::to_string).collect();

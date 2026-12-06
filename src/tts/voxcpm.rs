@@ -1,21 +1,26 @@
 //! Real burn-backed TTS runtime for VoxCPM-style zero-shot TTS with voice cloning.
 //!
-//! VoxCPM (https://huggingface.co/openbmb/VoxCpm-0.5B) is a zero-shot TTS model
+//! VoxCPM (https://huggingface.co/openbmb/VoxCPM-0.5B) is a zero-shot TTS model
 //! supporting Chinese and English with voice cloning.
 //!
 //! Enable with: `NEURON_TTS_RUNTIME=burn` (or the historical alias `voxcpm`) and
 //! set `NEURON_TTS_MODEL_PATH` to a directory containing:
 //! - config.json (VoxCPMConfig)
 //! - tokenizer.json
-//! - model.mpk (pre-converted burn weights)
-//! - audiovae.mpk (pre-converted burn weights for AudioVae)
+//! - weights — **any one** of these sets:
+//!   - `pytorch_model.bin` + `audiovae.pth` — the upstream `openbmb/VoxCPM-0.5B`
+//!     checkpoint, read directly through the shared PyTorch-checkpoint loader
+//!     ([`super::voxcpm_burn::weights`]; dtype / Linear-transpose / norm-naming /
+//!     VAE-path adaptations included — the same path VoxCPM2 uses)
+//!   - `model.safetensors` + `audiovae.pth` — safetensors export of the LM
+//!   - `model.mpk` + `audiovae.mpk` — pre-converted burn (Burnpack) weights
 //!
-//! Neuron consumes **pre-converted** burn weights directly. To get them, either
-//! pull from a HuggingFace repo that already ships `.mpk` files
-//! (`POST /v1/models/pull` with `engine: "tts"`, `id: "voxcpm-0.5b"`,
-//! `reference: "huggingface:OWNER/REPO-WITH-MPK"`), or drop the converted
-//! weights into `NEURON_TTS_MODEL_PATH` manually. Weight conversion is not
-//! in neuron's scope.
+//! ⚠️ The upstream repo ships `pytorch_model.bin` + `audiovae.pth` (there is
+//! no `model.safetensors` there), so `POST /v1/models/pull` with the catalog
+//! default repo works **with no conversion step** — the download chain and
+//! the load face finally agree on the same files. The `.mpk` pair remains
+//! supported for pre-converted weights (checked first). Weight conversion is
+//! not in neuron's scope, but reading the formats burn-store understands is.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -73,24 +78,60 @@ impl VoxCpmTtsRuntime {
         }
     }
 
+    /// 权重的三种成组形态（按 [`Self::select_weight_files`] 的优先级排序）。
+    /// 上游 `openbmb/VoxCPM-0.5B` 仓发的是 `pytorch_model.bin` ＋
+    /// `audiovae.pth` ⇒ 下载链拉回来的目录**天然就是第二种**。
+    const WEIGHT_SETS: &[&[&str]] = &[
+        &["model.mpk", "audiovae.mpk"],
+        &["pytorch_model.bin", "audiovae.pth"],
+        &["model.safetensors", "audiovae.pth"],
+    ];
+
     /// ⚠️ **加载面与注册面同一个真相源**（2026-12-05）：env miss 后扫
     /// 模型库根的 `<root>/tts/<id>/` —— 与懒注册面同一处（共享助手
-    /// [`crate::tts::resolve_tts_model_dir_from`]； VoxCPM 族要**预转换**
-    /// 的 `.mpk`，缺文件的补充说明跟别族不一样）。
+    /// [`crate::tts::resolve_tts_model_dir_with_alternates`]；VoxCPM-0.5b
+    /// 的权重**成组二选一**：预转换 `.mpk` 对**或**上游 checkpoint，
+    /// 缺文件的补充说明跟别族不一样）。
     fn resolve_model_path(model: &str) -> Result<PathBuf, String> {
-        crate::tts::resolve_tts_model_dir_from(
+        Self::resolve_model_path_in(
             |suffix| crate::config::env_var_result(suffix).ok(),
             &crate::config::NeuronConfig::model_roots(),
             model,
-            &[
-                "config.json",
-                "tokenizer.json",
-                "model.mpk",
-                "audiovae.mpk",
-            ],
-            " (download pre-converted burn weights — neuron does not convert from safetensors)",
+        )
+    }
+
+    /// 判据的注入面 —— env 取值与根列表都由调用方递（判据**不碰进程
+    /// 环境**，也不依赖「这台机器上有没有真权重」：真权重进了默认根
+    /// 之后，「env miss ＋ 根扫描 miss ⇒ 报错」那一格在**本机**已经
+    /// 不可达 ⇒ 判据必须用空根把那一格钉住，不许拿机器状态当尺子）。
+    // ⚠️ **不是 `#[cfg(test)]`**（2026-12-06 合并时修）：`resolve_model_path`
+    // 在**非测试**构建里也调它 ⇒ ⇒ 门控成 test-only 时整条加载面编不过。
+    pub(crate) fn resolve_model_path_in(
+        env_get: impl Fn(&str) -> Option<String>,
+        roots: &[std::path::PathBuf],
+        model: &str,
+    ) -> Result<PathBuf, String> {
+        crate::tts::resolve_tts_model_dir_with_alternates(
+            env_get,
+            roots,
+            model,
+            &["config.json", "tokenizer.json"],
+            Self::WEIGHT_SETS,
+            " (weights: pre-converted burn .mpk pair, or the upstream checkpoint \
+             pytorch_model.bin + audiovae.pth — neuron reads it directly)",
             "VoxCpmTtsRuntime",
         )
+    }
+
+    /// 权重选哪一组 —— 按 [`Self::WEIGHT_SETS`] 的**声明顺序**取第一组
+    /// 齐了的（mpk 优先＝先验过的老路；上游 checkpoint 兜底）。纯函数
+    /// ⇒ 判据用假目录就能钉住优先级，不必拖真权重进场。
+    #[cfg(feature = "voxcpm")]
+    fn select_weight_files(dir: &std::path::Path) -> Option<(PathBuf, PathBuf)> {
+        Self::WEIGHT_SETS
+            .iter()
+            .map(|set| (dir.join(set[0]), dir.join(set[1])))
+            .find(|(lm, vae)| lm.exists() && vae.exists())
     }
 
     #[cfg(feature = "voxcpm")]
@@ -126,36 +167,79 @@ impl TtsRuntime for VoxCpmTtsRuntime {
             NeuronError::not_implemented(format!("failed to read config.json: {}", e))
         })?;
 
-        let config: voxcpm_burn::voxcpm_model::VoxCPMConfig = serde_json::from_str(&config_json)
-            .map_err(|e| {
-                NeuronError::not_implemented(format!("failed to parse config.json: {}", e))
+        // ⚠️ **wire 面解析**（2026-12-06）—— burn Config derive 的反序列化
+        // 不认 defaulted 字段 ⇒ 上游 config.json（没有 `no_rope` 等键）必须
+        // 走 [`voxcpm_burn::voxcpm_model::VoxCPMConfigJson`] 这个 serde 面。
+        let config: voxcpm_burn::voxcpm_model::VoxCPMConfig =
+            voxcpm_burn::voxcpm_model::VoxCPMConfigJson::from_json(&config_json)
+                .map_err(|e| {
+                    NeuronError::not_implemented(format!("failed to parse config.json: {}", e))
+                })?
+                .to_burn_config();
+
+        // Weights: the first complete set wins (see `select_weight_files`).
+        // `BurnpackStore::from_file` is infallible in burn-store 0.21; the
+        // only fallible call is `load_from` on the ModuleSnapshot trait.
+        let (lm_weights, vae_weights) =
+            Self::select_weight_files(&path).ok_or_else(|| {
+                NeuronError::not_implemented(format!(
+                    "VoxCpmTtsRuntime: no complete weight set in {} (need one of: {})",
+                    path.display(),
+                    Self::WEIGHT_SETS
+                        .iter()
+                        .map(|s| s.join(" + "))
+                        .collect::<Vec<_>>()
+                        .join(" | "),
+                ))
             })?;
 
         let mut model: voxcpm_burn::voxcpm_model::VoxCPM<NdArray> = config.init(&dev);
 
-        // Load LM weights from pre-converted Burnpack (`.mpk`) file.
-        // neuron does not convert from safetensors — the user must supply
-        // these files (see module-level docstring). `BurnpackStore::from_file`
-        // is infallible in burn-store 0.21; the only fallible call is
-        // `load_from` on the ModuleSnapshot trait.
-        let mut lm_store = BurnpackStore::from_file(path.join("model.mpk"));
-        model.load_from(&mut lm_store).map_err(|e| {
-            NeuronError::not_implemented(format!(
-                "VoxCpmTtsRuntime: failed to apply model.mpk as Burnpack: {e}. \
-                 Confirm the file is a Burnpack archive (burn 0.21+ native format)."
-            ))
-        })?;
-
         let audiovae_config = voxcpm_burn::audiovae::AudioVaeConfig::default();
         let mut audio_vae: voxcpm_burn::audiovae::AudioVae<NdArray> = audiovae_config.init(&dev);
 
-        let mut vae_store = BurnpackStore::from_file(path.join("audiovae.mpk"));
-        audio_vae.load_from(&mut vae_store).map_err(|e| {
-            NeuronError::not_implemented(format!(
-                "VoxCpmTtsRuntime: failed to apply audiovae.mpk as Burnpack: {e}. \
-                 Confirm the file is a Burnpack archive (burn 0.21+ native format)."
-            ))
-        })?;
+        if lm_weights.extension().and_then(|e| e.to_str()) == Some("mpk") {
+            // Pre-converted Burnpack (`.mpk`) pair — the historical path.
+            let mut lm_store = BurnpackStore::from_file(&lm_weights);
+            model.load_from(&mut lm_store).map_err(|e| {
+                NeuronError::not_implemented(format!(
+                    "VoxCpmTtsRuntime: failed to apply {} as Burnpack: {e}. \
+                     Confirm the file is a Burnpack archive (burn 0.21+ native format).",
+                    lm_weights.display()
+                ))
+            })?;
+
+            let mut vae_store = BurnpackStore::from_file(&vae_weights);
+            audio_vae.load_from(&mut vae_store).map_err(|e| {
+                NeuronError::not_implemented(format!(
+                    "VoxCpmTtsRuntime: failed to apply {} as Burnpack: {e}. \
+                     Confirm the file is a Burnpack archive (burn 0.21+ native format).",
+                    vae_weights.display()
+                ))
+            })?;
+        } else {
+            // Upstream PyTorch-family checkpoint — read directly with the
+            // shared loader (dtype / Linear-transpose / norm-naming
+            // adaptations), the same path VoxCPM2 uses. `ensure_complete` on
+            // the report means every module tensor found a checkpoint source.
+            // ⚠️ **VAE 用「不拍平」的那一档**（2026-12-06 真权重逮到的）：
+            // 0.5B 的 AudioVae 保留上游 `decoder.model.N` 嵌套，checkpoint
+            // 的键逐字同名 ⇒ VoxCPM2 那一刀的 `decoder.model.` → `decoder.`
+            // 拍平对它是误伤 ⇒ 走 [`load_checkpoint_into_upstream_nesting`]。
+            voxcpm_burn::weights::load_checkpoint_into(&mut model, &lm_weights).map_err(|e| {
+                NeuronError::not_implemented(format!(
+                    "VoxCpmTtsRuntime: failed to load {}: {e}",
+                    lm_weights.display()
+                ))
+            })?;
+            voxcpm_burn::weights::load_checkpoint_into_upstream_nesting(&mut audio_vae, &vae_weights)
+                .map_err(|e| {
+                    NeuronError::not_implemented(format!(
+                        "VoxCpmTtsRuntime: failed to load {}: {e}",
+                        vae_weights.display()
+                    ))
+                })?;
+        }
 
         let sample_rate = audio_vae.sample_rate as u32;
 
@@ -226,13 +310,20 @@ impl TtsRuntime for VoxCpmTtsRuntime {
             text,
             None,
             &tokenizer_path,
-            Some(50),
-            Some(200),
+            // ⚠️ **上游客口径**（2026-12-06）：`min_len=2`（上游 `_generate`
+            // 默认值）、`max_len` 由 generate 内部按文本 token 数夹紧
+            // （`min(len*6+10, 2000)`，照 `_generate` 逐行）。
+            // 原来写死 `Some(50)`／`Some(200)` ⇒ ⇒ **最短强制 51 个 patch
+            // ≈ 4.1 秒音频**（16 kHz × 640 hop × patch_size 2 ＝ 0.08 s/个）
+            // ⇒ ⇒ 短句也拖 4 秒尾巴，且上限 16 秒 ⇒ 真权重合成真跑时
+            // 一次要几十分钟（判据当场量到）。上游同参数＝2／按文本夹紧。
+            None,
+            None,
             Some(10),
             Some(2.0),
             false,
             0,
-            0.0,
+            6.0,
             &audio_vae,
             &device,
             &device,
@@ -316,10 +407,11 @@ mod tests {
     use super::*;
 
     #[test]
-    #[serial_test::serial]
     fn test_resolve_model_path_without_env_returns_useful_error() {
-        unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
-        let result = VoxCpmTtsRuntime::resolve_model_path("voxcpm-0.5b");
+        // ⚠️ **注入空根**（不碰进程环境）—— 真权重进了默认模型根之后，
+        // 「env miss ⇒ 报错」那一格在**本机**靠生产入口已不可达（根扫描
+        // 会找到真目录并成功）⇒ 判据必须自带尺子，不许拿机器状态当尺子。
+        let result = VoxCpmTtsRuntime::resolve_model_path_in(|_| None, &[], "voxcpm-0.5b");
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert!(
@@ -401,14 +493,16 @@ mod tests {
         assert_eq!(err.error_type, "not_initialized");
     }
 
-    #[tokio::test]
-    #[serial_test::serial]
-    async fn test_voxcpm_load_with_invalid_path_returns_error() {
-        unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
-        let result = VoxCpmTtsRuntime::load("voxcpm-0.5b", &DeviceSelection::Cpu).await;
+    #[test]
+    fn test_voxcpm_load_env_var_error_mentions_pre_converted() {
+        // ⚠️ **注入空根**（同上）—— 生产入口在本机会命中真权重目录。
+        let result = VoxCpmTtsRuntime::resolve_model_path_in(|_| None, &[], "voxcpm-0.5b");
         assert!(result.is_err());
         let err = result.err().unwrap();
-        assert!(err.message.contains("NEURON_TTS_MODEL_PATH"));
+        assert!(
+            err.contains("pre-converted"),
+            "env-var-missing error must mention 'pre-converted', got: {err}"
+        );
     }
 
     #[test]
@@ -441,16 +535,110 @@ mod tests {
         );
     }
 
+    // ------------------------------------------------------------------
+    // 权重成组二选一（2026-12-06）—— 上游 openbmb/VoxCPM-0.5B 仓发的是
+    // `pytorch_model.bin` ＋ `audiovae.pth`（没有 model.safetensors，也没有
+    // .mpk）⇒ 加载面必须认这一组，否则「目录宣传它／下载链允许下它／
+    // 引擎加载不了它」（真机 503：model.mpk not found）。
+    // ------------------------------------------------------------------
+
+    fn write_weight_fixture(extra: &[&str]) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("neuron-voxcpm-weights-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        for file in extra {
+            std::fs::write(dir.join(file), b"fake").expect("write fixture file");
+        }
+        dir
+    }
+
+    #[cfg(feature = "voxcpm")]
+    #[test]
+    fn test_select_weight_files_prefers_mpk_pair() {
+        // 全部三组都在 ⇒ mpk 对先赢（先验过的老路优先）。
+        let dir = write_weight_fixture(&[
+            "model.mpk",
+            "audiovae.mpk",
+            "pytorch_model.bin",
+            "audiovae.pth",
+            "model.safetensors",
+        ]);
+        let got = VoxCpmTtsRuntime::select_weight_files(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        let (lm, vae) = got.expect("mpk pair must win");
+        assert_eq!(lm.file_name().unwrap(), "model.mpk");
+        assert_eq!(vae.file_name().unwrap(), "audiovae.mpk");
+    }
+
+    #[cfg(feature = "voxcpm")]
+    #[test]
+    fn test_select_weight_files_falls_back_to_upstream_bin() {
+        // 没有 .mpk ⇒ 上游 checkpoint 那一组（bin ＋ pth）。
+        let dir = write_weight_fixture(&["pytorch_model.bin", "audiovae.pth"]);
+        let got = VoxCpmTtsRuntime::select_weight_files(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        let (lm, vae) = got.expect("upstream set must win when no mpk");
+        assert_eq!(lm.file_name().unwrap(), "pytorch_model.bin");
+        assert_eq!(vae.file_name().unwrap(), "audiovae.pth");
+    }
+
+    #[cfg(feature = "voxcpm")]
+    #[test]
+    fn test_select_weight_files_none_when_no_complete_set() {
+        // 一组都不齐（bin 单独、pth 单独）⇒ None。
+        let dir = write_weight_fixture(&["pytorch_model.bin", "model.safetensors"]);
+        let got = VoxCpmTtsRuntime::select_weight_files(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(got.is_none(), "incomplete sets must not be selected");
+    }
+
     #[test]
     #[serial_test::serial]
-    fn test_voxcpm_load_env_var_error_mentions_pre_converted() {
-        unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
+    fn test_resolve_model_path_accepts_upstream_checkpoint() {
+        // 上游下载布局（bin ＋ pth）＋ config/tokenizer ⇒ 解析过 —— 这是
+        // 下载链拉回来的目录的天然形状。
+        let dir = write_weight_fixture(&[
+            "config.json",
+            "tokenizer.json",
+            "pytorch_model.bin",
+            "audiovae.pth",
+        ]);
+        unsafe { std::env::set_var("NEURON_TTS_MODEL_PATH", &dir) };
         let result = VoxCpmTtsRuntime::resolve_model_path("voxcpm-0.5b");
-        assert!(result.is_err());
+        unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            result.is_ok(),
+            "upstream checkpoint layout must resolve, got: {result:?}"
+        );
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn test_resolve_model_path_incomplete_reports_each_sets_missing() {
+        // 一组都不齐 ⇒ 报每一组各缺哪些（不许笼统说「坏了」）。
+        let dir = write_weight_fixture(&[
+            "config.json",
+            "tokenizer.json",
+            "pytorch_model.bin", // audiovae.pth 缺
+        ]);
+        unsafe { std::env::set_var("NEURON_TTS_MODEL_PATH", &dir) };
+        let result = VoxCpmTtsRuntime::resolve_model_path("voxcpm-0.5b");
+        unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(result.is_err(), "incomplete weight sets must not resolve");
         let err = result.err().unwrap();
         assert!(
-            err.contains("pre-converted"),
-            "env-var-missing error must mention 'pre-converted', got: {err}"
+            err.contains("no complete weight set"),
+            "error must say no complete weight set, got: {err}"
+        );
+        assert!(
+            err.contains("audiovae.pth"),
+            "error must name the missing audiovae.pth, got: {err}"
+        );
+        assert!(
+            err.contains("model.mpk"),
+            "error must name the missing model.mpk of the mpk set, got: {err}"
         );
     }
 
@@ -476,5 +664,136 @@ mod tests {
         assert!(wav.len() > 44);
         assert_eq!(&wav[0..4], b"RIFF");
         assert_eq!(&wav[8..12], b"WAVE");
+    }
+
+    /// **真权重加载取证**（2026-12-06）—— **只加载、不合成**。
+    ///
+    /// ⚠️ **为什么要有这一格**（它替掉了更贵的那一格）：端到端合成要跑
+    /// 生成循环（64 个 patch × CFM 10 步 × 2B 主干）⇒ ⇒ debug 构建下一
+    /// 次几小时（实测 6.7 h 仍未落 WAV）⇒ ⇒ **那个代价没人付得起** ⇒ ⇒
+    /// 「加载面认不认上游权重／config 解析过不过／VAE 会不会被拍平误伤」
+    /// 这三格**本可以**在加载阶段就判定 ⇒ ⇒ 那就不该等到合成。
+    ///
+    /// 三格各判什么：
+    /// ❶ **权重成组**：上游布局（`pytorch_model.bin` ＋ `audiovae.pth`，**没有**
+    ///    `.mpk`／`model.safetensors`）能被解析出来；
+    /// ❷ **config wire 面**：上游 config.json（缺 `no_rope`／`kv_channels`）
+    ///    能被 wire 结构体解析并映射到 burn 侧；
+    /// ❸ **VAE 不拍平**：0.5B 的 AudioVae 保留上游 `decoder.model.N` 嵌套 ⇒
+    ///    拍平那一档会把 122 个张量变成「missing from checkpoint」⇒ 这一格
+    ///    绿即证明走的是**不拍平**那一档（这一格只有真权重才现形 ⇒ ⇒ 秒级
+    ///    判据覆盖不到 ⇒ 如实记）。
+    ///
+    /// 跑法：`cargo test --features voxcpm --lib real_weights_load -- --ignored --nocapture`
+    /// 前提：真权重在模型库根 `~/.neuron/models/tts/voxcpm-0.5b/`；内存
+    /// ≥ 4 GB 空闲（f32 物化 ≈ 1.5 GB）。
+    #[cfg(feature = "voxcpm")]
+    #[tokio::test]
+    #[ignore]
+    async fn real_weights_load() {
+        // ❶ 权重成组 —— 上游布局（bin ＋ pth）必须能解析。
+        let path = VoxCpmTtsRuntime::resolve_model_path("voxcpm-0.5b")
+            .expect("voxcpm-0.5b 真权重不在模型库根（~/.neuron/models/tts/voxcpm-0.5b/）");
+        eprintln!("weights: {}", path.display());
+        let (lm, vae) = VoxCpmTtsRuntime::select_weight_files(&path)
+            .expect("上游权重组必须被认出来（bin ＋ pth）");
+        eprintln!("selected: lm={} vae={}", lm.display(), vae.display());
+        assert!(
+            lm.file_name().unwrap() == "pytorch_model.bin",
+            "上游布局 ⇒ LM 权重必须是 pytorch_model.bin"
+        );
+
+        // ❷＋❸ 真加载（LM 与 VAE 都进 burn 模块树，**每个张量都必须落位**）。
+        let rt = VoxCpmTtsRuntime::load("voxcpm-0.5b", &DeviceSelection::Cpu)
+            .await
+            .expect("真权重必须加载成功（VAE 若被拍平 ⇒ 122 个张量 missing）");
+        eprintln!("loaded ok: {}", rt.name());
+    }
+
+    /// **真权重端到端取证**（2026-12-06）—— 0.5B 此前只认预转换 `.mpk`，
+    /// 而上游仓（下载链拉回来的目录）只有 `pytorch_model.bin` ＋
+    /// `audiovae.pth` ⇒ 真机上「下载成功 ⇒ 加载 503（model.mpk not
+    /// found）」。决定性实验＝**桌面真权重直读上游 checkpoint 合成一次**
+    /// （顺带证「上游名字经共享适配层能落进 burn 模块树」——
+    /// `ensure_complete` 报每一个没落位的张量）。前提（所以 `#[ignore]`）：
+    ///   ① `--features voxcpm`；② 真权重在模型库根
+    ///      `~/.neuron/models/tts/voxcpm-0.5b/`（pytorch_model.bin 1.21 GB ＋
+    ///      audiovae.pth 287 MB ＋ config/tokenizer，`openbmb/VoxCPM-0.5B`）；
+    ///   ③ 桌面 ≥4 GB 空闲内存（f32 物化 ≈ 1.5 GB）；④ ndarray 纯 CPU ⇒
+    ///      一次合成 ≈ 数十秒到分钟级。
+    /// 跑法：`cargo test --features voxcpm --lib real_weights -- --ignored --nocapture`
+    /// 产物落在 `%TEMP%\voxcpm05b_real_check.wav` —— **人工要听**：程序判读
+    /// 只分「静音／噪声／有声」，「像不像人话」只有耳朵说了算。
+    #[cfg(feature = "voxcpm")]
+    #[tokio::test]
+    #[ignore]
+    async fn real_weights_end_to_end_synthesis() {
+        // ❶ 权重在库根（加载面与注册面同一把尺——顺带证根扫描）。
+        let path = VoxCpmTtsRuntime::resolve_model_path("voxcpm-0.5b")
+            .expect("voxcpm-0.5b 真权重不在模型库根（~/.neuron/models/tts/voxcpm-0.5b/）");
+        eprintln!("weights: {}", path.display());
+
+        // ❷ 全产品链：runtime_for（miss ⇒ 就地懒注册〔账本准入〕→ load）→ synthesize。
+        let config = std::sync::Arc::new(crate::config::NeuronConfig::new());
+        let registry = crate::tts::TtsRuntimeRegistry::new(config);
+        let rt = registry.runtime_for("voxcpm-0.5b").await.expect("runtime");
+        let audio = rt
+            .synthesize("你好，这是语音合成测试。", None)
+            .await
+            .expect("synthesize");
+        assert!(!audio.audio.is_empty(), "合成回了空音频");
+
+        // ❸ 落盘（人工听）＋程序判读（静音/噪声/有声三分类的原始证据）。
+        let out = std::env::temp_dir().join("voxcpm05b_real_check.wav");
+        std::fs::write(&out, &audio.audio).expect("write wav");
+        let mut reader = hound::WavReader::new(std::io::Cursor::new(audio.audio.as_slice()))
+            .expect("WAV 头解不开");
+        let spec = reader.spec();
+        let samples: Vec<f32> = match spec.sample_format {
+            hound::SampleFormat::Float => reader
+                .samples::<f32>()
+                .map(|s| s.expect("sample"))
+                .collect(),
+            hound::SampleFormat::Int => reader
+                .samples::<i32>()
+                .map(|s| s.expect("sample") as f32 / 2147483648.0)
+                .collect(),
+        };
+        let n = samples.len();
+        let peak = samples.iter().fold(0.0f32, |a, s| a.max(s.abs()));
+        let rms = (samples.iter().map(|s| s * s).sum::<f32>() / n.max(1) as f32).sqrt();
+        let win = (spec.sample_rate as usize / 20).max(1);
+        let mut win_rms = Vec::new();
+        for chunk in samples.chunks(win) {
+            let r = (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len().max(1) as f32).sqrt();
+            win_rms.push(r);
+        }
+        let w_mean = win_rms.iter().sum::<f32>() / win_rms.len().max(1) as f32;
+        let w_min = win_rms.iter().cloned().fold(f32::INFINITY, f32::min);
+        let w_max = win_rms.iter().cloned().fold(0.0f32, f32::max);
+        let duration = audio.duration_secs;
+        eprintln!(
+            "OUT {} ({} bytes) | struct: rate={} ch={} fmt={} dur={:.2}s | wav: rate={} ch={} bits={}",
+            out.display(),
+            audio.audio.len(),
+            audio.sample_rate,
+            audio.channels,
+            audio.format,
+            duration,
+            spec.sample_rate,
+            spec.channels,
+            spec.bits_per_sample
+        );
+        eprintln!(
+            "STATS peak={:.4} rms={:.4} | win_rms mean={:.4} min={:.4} max={:.4} (win={win})",
+            peak, rms, w_mean, w_min, w_max
+        );
+        // 取证断言（**不是音质断言**——「像不像人话」只有耳朵说了算）：
+        // 峰值非零 ⇒ 不是纯静音；时长与文本量级相称 ⇒ 不是半截。
+        assert!(peak > 0.01, "peak≈0 ⇒ 全静音（解码链路有问题的强证据）");
+        assert!(
+            duration > 0.5 && duration < 60.0,
+            "时长 {duration}s 不合量级（一句话 0.5~60s）"
+        );
     }
 }

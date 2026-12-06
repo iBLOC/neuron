@@ -774,8 +774,23 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn test_resolve_model_path_without_env_returns_useful_error() {
-        unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
-        let result = VoxCpm2TtsRuntime::resolve_model_path("voxcpm2");
+        // ⚠️ **注入空根**（2026-12-06）—— 真权重进了默认模型根之后，
+        // 生产入口在本机已不可达「miss ⇒ 报错」那一格（根扫描会命中真
+        // 目录）⇒ ⇒ 判据自带尺子（env 给 None ＋ 空根），不碰进程环境。
+        // 直接调共享助手（同族同口径），不去碰运行时那个入口。
+        let result = crate::tts::resolve_tts_model_dir_from(
+            |_| None,
+            &[],
+            "voxcpm2",
+            &[
+                "config.json",
+                "tokenizer.json",
+                "model.safetensors",
+                "audiovae.pth",
+            ],
+            "",
+            "VoxCpm2TtsRuntime",
+        );
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert!(
@@ -867,16 +882,24 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn test_voxcpm2_load_without_env_errors() {
-        unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
-        let result = VoxCpm2TtsRuntime::load("voxcpm2", &DeviceSelection::Cpu).await;
-        assert!(result.is_err());
-        assert!(
-            result
-                .err()
-                .unwrap()
-                .message
-                .contains("NEURON_TTS_MODEL_PATH")
+        // ⚠️ **注入空根**（2026-12-06）—— 同上：生产入口在本机会命中真
+        // 目录 ⇒ 那一格靠机器状态不可达 ⇒ 判据自带尺子（共享助手）。
+        let result = crate::tts::resolve_tts_model_dir_from(
+            |_| None,
+            &[],
+            "voxcpm2",
+            &[
+                "config.json",
+                "tokenizer.json",
+                "model.safetensors",
+                "audiovae.pth",
+            ],
+            "",
+            "VoxCpm2TtsRuntime",
         );
+        assert!(result.is_err());
+        let err = result.err().unwrap();
+        assert!(err.contains("NEURON_TTS_MODEL_PATH"), "got: {err}");
     }
 
     /// ⚠️ **加载面与注册面同一个真相源**（2026-12-05）：没设

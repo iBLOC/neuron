@@ -79,17 +79,45 @@ pub(crate) fn resolve_tts_model_dir_from(
     missing_note: &str,
     runtime_label: &str,
 ) -> Result<std::path::PathBuf, String> {
+    resolve_tts_model_dir_with_alternates(
+        env_get,
+        roots,
+        model,
+        required_files,
+        &[],
+        missing_note,
+        runtime_label,
+    )
+}
+
+/// 与 [`resolve_tts_model_dir_from`] 同一口径，多一层「**权重成组二选一**」：
+/// `weight_sets` 里**任何一组**文件齐了即算权重在位（voxcpm-0.5b 要么吃
+/// 预转换的 `.mpk` 对，要么直接吃上游 checkpoint——`pytorch_model.bin`／
+/// `model.safetensors` ＋ `audiovae.pth`，见 [`crate::tts::voxcpm_burn::weights`]；
+/// 上游 `openbmb/VoxCPM-0.5B` 仓发的是 `pytorch_model.bin` ＋ `audiovae.pth`）。
+///
+/// ⚠️ 目录存在但**一组都不齐** ⇒ ⇒ 报**每一组各缺哪些**（不许笼统说
+/// 「坏了」，也不许静默跳到下一个根把「缺文件」说成「没下载」）。
+#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3"))]
+pub(crate) fn resolve_tts_model_dir_with_alternates(
+    env_get: impl Fn(&str) -> Option<String>,
+    roots: &[std::path::PathBuf],
+    model: &str,
+    required_files: &[&str],
+    weight_sets: &[&[&str]],
+    missing_note: &str,
+    runtime_label: &str,
+) -> Result<std::path::PathBuf, String> {
     // ❶ 显式 env 覆盖 —— 设了就用它，目录必须存在（与旧行为一致）。
     if let Some(p) = env_get("TTS_MODEL_PATH") {
         let path = std::path::PathBuf::from(p);
         crate::config::ensure_dir(&path, "NEURON_TTS_MODEL_PATH")?;
-        validate_tts_model_dir(&path, required_files, missing_note)?;
+        validate_tts_model_dir_with_alternates(&path, required_files, weight_sets, missing_note)?;
         return Ok(path);
     }
 
     // ❷ 模型库根扫描 —— 下载链的布局是 `<root>/tts/<id>/`，第一个
-    //    **目录在**的候选进入校验；校验不过就地报（缺哪个文件说哪个），
-    //    **不许**静默跳到下一个根把「缺文件」说成「没下载」。
+    //    **目录在**的候选进入校验；校验不过就地报（缺哪个文件说哪个）。
     let mut tried = Vec::new();
     for root in roots {
         let candidate = root.join("tts").join(model);
@@ -97,7 +125,7 @@ pub(crate) fn resolve_tts_model_dir_from(
         if !candidate.is_dir() {
             continue;
         }
-        validate_tts_model_dir(&candidate, required_files, missing_note)?;
+        validate_tts_model_dir_with_alternates(&candidate, required_files, weight_sets, missing_note)?;
         return Ok(candidate);
     }
 
@@ -109,15 +137,17 @@ pub(crate) fn resolve_tts_model_dir_from(
         } else {
             tried.join(", ")
         },
-        required_files.join(" + "),
+        describe_weight_files(required_files, weight_sets),
     ))
 }
 
-/// 一个候选目录要不要「算数」—— 必需文件**一个不少**，缺哪个报哪个。
+/// 一个候选目录要不要「算数」—— 必需文件**一个不少**，缺哪个报哪个；
+/// 有权重组时**任何一组**齐了即过，一组都不齐 ⇒ 报每一组各缺哪些。
 #[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3"))]
-fn validate_tts_model_dir(
+fn validate_tts_model_dir_with_alternates(
     path: &std::path::Path,
     required_files: &[&str],
+    weight_sets: &[&[&str]],
     missing_note: &str,
 ) -> Result<(), String> {
     for file in required_files {
@@ -125,7 +155,45 @@ fn validate_tts_model_dir(
             return Err(format!("{file} not found in {}{missing_note}", path.display()));
         }
     }
-    Ok(())
+    if weight_sets.is_empty() {
+        return Ok(());
+    }
+    let mut per_set = Vec::new();
+    for set in weight_sets {
+        let missing: Vec<&str> = set
+            .iter()
+            .filter(|f| !path.join(f).exists())
+            .copied()
+            .collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        per_set.push(format!(
+            "[{} — missing: {}]",
+            set.join(" + "),
+            missing.join(", ")
+        ));
+    }
+    Err(format!(
+        "no complete weight set in {}: {}{missing_note}",
+        path.display(),
+        per_set.join(" / "),
+    ))
+}
+
+/// 「这套权重长什么样」的一句人话 —— 单组平铺，多组 `(a + b | c + d)`。
+#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3"))]
+fn describe_weight_files(required_files: &[&str], weight_sets: &[&[&str]]) -> String {
+    let mut parts: Vec<String> = required_files.iter().map(|s| s.to_string()).collect();
+    match weight_sets.len() {
+        0 => {}
+        1 => parts.push(weight_sets[0].join(" + ")),
+        _ => {
+            let alts: Vec<String> = weight_sets.iter().map(|s| s.join(" + ")).collect();
+            parts.push(format!("({})", alts.join(" | ")));
+        }
+    }
+    parts.join(" + ")
 }
 
 use async_trait::async_trait;
@@ -673,14 +741,15 @@ mod voxcpm_tests {
     use super::voxcpm::VoxCpmTtsRuntime;
     use super::*;
 
-    #[tokio::test]
-    #[serial_test::serial]
-    async fn test_voxcpm_load_without_path_returns_useful_error() {
-        unsafe { std::env::remove_var("NEURON_TTS_MODEL_PATH") };
-        let result = VoxCpmTtsRuntime::load("voxcpm-0.5b", &DeviceSelection::Cpu).await;
+    #[test]
+    fn test_voxcpm_resolve_without_path_or_root_returns_useful_error() {
+        // ⚠️ **注入空根**（2026-12-06）—— 真权重进了默认模型根之后，
+        // 生产入口在本机已不可达「miss ⇒ 报错」那一格（根扫描会命中真
+        // 目录）⇒ 判据自带尺子（env 给 None ＋ 空根），不碰进程环境。
+        let result = VoxCpmTtsRuntime::resolve_model_path_in(|_| None, &[], "voxcpm-0.5b");
         assert!(result.is_err());
         let err = result.err().unwrap();
-        assert!(err.message.contains("NEURON_TTS_MODEL_PATH"));
+        assert!(err.contains("NEURON_TTS_MODEL_PATH"), "got: {err}");
     }
 
     #[tokio::test]
