@@ -14,9 +14,8 @@ use burn::{
 };
 
 use burn::prelude::*;
-use tokenizers::Tokenizer;
 
-use super::audiovae::AudioVae;
+use super::audiovae::{AudioVae, AudioVaeConfig};
 use super::minicpm4::{MiniCPMConfig, MiniCPMModel, RopeScalingConfig};
 use super::voxcpm2_model::{DitConfigJson, MiniCPM4ConfigJson, SubLmConfigJson};
 
@@ -145,6 +144,37 @@ pub(crate) fn clamped_max_len(
     scaled.min(ceiling)
 }
 
+
+/// **扩散初始噪声 —— 必须是 N(0,1)**（上游 `torch.randn`）。
+///
+/// ⚠️ **为什么必须专门写这一个函数**（2026-12-07 真权重级纠错）：burn 的
+/// `Distribution::Default` 是 **U(0,1)**（`burn-backend/src/distribution.rs`：
+/// 「Uniform distribution from 0 (inclusive) to 1 (exclusive)」）⇒ ⇒ 零均值
+/// 变正偏、标准差 1 变 0.29 ⇒ ⇒ **CFM 的采样起点就错** ⇒ ⇒ 轨迹整体偏 ⇒ ⇒
+/// 出来的不是人话。
+///
+/// 上游三处都是 `torch.randn` ⇒ ⇒ 归一到**这一个**入口 ⇒ ⇒ 不会再有
+/// 「这一处忘了换」的漏网（那一族在本刀里一次漏了三处：CFM 初始噪声 ×2 ＋
+/// VAE 的 NoiseBlock）。
+pub(crate) fn initial_noise<B: Backend, const D: usize>(
+    shape: [usize; D],
+    device: &B::Device,
+) -> Tensor<B, D> {
+    // ⚠️ **诊断档**（2026-12-07）：`NEURON_VOXCPM_DEBUG_CFM_Z=1` ⇒ 换成
+    // **确定性序列**（与上游对照脚本逐字同式：`((idx % 97)/97)*2-1`，idx 按
+    // 行优先铺开）⇒ ⇒ 两侧喂同一份噪声 ⇒ ⇒ 连 **VAE 解码那一段的噪声**
+    // （NoiseBlock）也一致 ⇒ ⇒ 整段输出可以**逐值**对照（上游那边是把
+    // `torch.randn` 猴补丁成同一个式子 ⇒ ⇒ 3 维的每一次 randn 都被接管）。
+    if std::env::var("NEURON_VOXCPM_DEBUG_CFM_Z").is_ok() {
+        let total: usize = shape.iter().product();
+        let mut v: Vec<f32> = Vec::with_capacity(total);
+        for i in 0..total {
+            v.push(((i % 97) as f32 / 97.0) * 2.0 - 1.0);
+        }
+        return Tensor::<B, 1>::from_data(v.as_slice(), device).reshape(shape);
+    }
+    Tensor::random(shape, burn::tensor::Distribution::Normal(0.0, 1.0), device)
+}
 /// `MiniCPM4ConfigJson`（wire 面，见 `voxcpm2_model`）→ burn 的
 /// `MiniCPMConfig`（模块树面）。两侧共用（voxcpm2 与 0.5B 同一个 wire
 /// 形状 —— 同是 MiniCPM4 主干；`no_rope`／`kv_channels` 是 burn Config
@@ -199,6 +229,11 @@ pub struct VoxCPMConfigJson {
     encoder_config: SubLmConfigJson,
     dit_config: DitConfigJson,
     max_length: usize,
+    /// Upstream 1.5 ships an explicit `audio_vae_config` block (5-stage
+    /// encoder, 44.1 kHz); 0.5B ships none => the caller falls back to the
+    /// upstream defaults. Optional on the wire.
+    #[serde(default)]
+    pub audio_vae_config: Option<AudioVaeConfigJson>,
 }
 
 impl VoxCPMConfigJson {
@@ -252,6 +287,80 @@ impl VoxCPMConfigJson {
     }
 }
 
+/// Upstream's `audio_vae_config` block, verbatim shape (pydantic defaults
+/// mirrored one-for-one so a partial block still means the same thing
+/// upstream means).
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct AudioVaeConfigJson {
+    #[serde(default = "vae_default_encoder_dim")]
+    pub encoder_dim: usize,
+    #[serde(default = "vae_default_encoder_rates")]
+    pub encoder_rates: Vec<usize>,
+    #[serde(default = "vae_default_latent_dim")]
+    pub latent_dim: usize,
+    #[serde(default = "vae_default_decoder_dim")]
+    pub decoder_dim: usize,
+    #[serde(default = "vae_default_decoder_rates")]
+    pub decoder_rates: Vec<usize>,
+    #[serde(default = "vae_default_depthwise")]
+    pub depthwise: bool,
+    #[serde(default = "vae_default_sample_rate")]
+    pub sample_rate: usize,
+    #[serde(default = "vae_default_use_noise_block")]
+    pub use_noise_block: bool,
+}
+
+fn vae_default_encoder_dim() -> usize {
+    128
+}
+fn vae_default_encoder_rates() -> Vec<usize> {
+    vec![2, 5, 8, 8]
+}
+fn vae_default_latent_dim() -> usize {
+    64
+}
+fn vae_default_decoder_dim() -> usize {
+    1536
+}
+fn vae_default_decoder_rates() -> Vec<usize> {
+    vec![8, 8, 5, 2]
+}
+fn vae_default_depthwise() -> bool {
+    true
+}
+fn vae_default_sample_rate() -> usize {
+    16000
+}
+fn vae_default_use_noise_block() -> bool {
+    false
+}
+
+impl AudioVaeConfigJson {
+    /// The burn-side module tree config for this VAE shape.
+    pub fn to_vae_config(&self) -> AudioVaeConfig {
+        AudioVaeConfig::new()
+            .with_encoder_dim(self.encoder_dim)
+            .with_encoder_rates(self.encoder_rates.clone())
+            .with_latent_dim(Some(self.latent_dim))
+            .with_decoder_dim(self.decoder_dim)
+            .with_decoder_rates(self.decoder_rates.clone())
+            .with_depthwise(self.depthwise)
+            .with_sample_rate(self.sample_rate)
+            .with_use_noise_block(self.use_noise_block)
+    }
+}
+
+impl VoxCPMConfigJson {
+    /// The VAE shape carried by the upstream config, if any.
+    ///
+    /// * 0.5B -> `None` (no `audio_vae_config` block) => the caller uses the
+    ///   upstream defaults (the very same ones the upstream loader uses).
+    /// * 1.5  -> `Some(...)` (5-stage encoder, 44.1 kHz).
+    pub fn to_vae_config(&self) -> Option<AudioVaeConfig> {
+        self.audio_vae_config.as_ref().map(|c| c.to_vae_config())
+    }
+}
+
 #[derive(Module, Debug)]
 pub struct VoxCPM<B: Backend> {
     use_mup: bool,
@@ -285,11 +394,28 @@ impl<B: Backend> VoxCPM<B> {
         _retry_badcase: bool,
         _retry_badcase_max_times: usize,
         _retry_badcase_ratio_threshold: f32,
+        // Upstream `_generate(seed=...)` -> `apply_generation_seed(seed)` ->
+        // `torch.manual_seed(seed)`. Burn's ndarray backend seeds itself from
+        // OS entropy, so without this the diffusion noise differs on every
+        // run => the same sentence is not reproducible and cannot be
+        // compared value-by-value against upstream.
+        seed: Option<u64>,
         audio_vae: &AudioVae<AB>,
         device: &B::Device,
         adevice: &AB::Device,
     ) -> Tensor<AB, 1> {
-        let tokenizer = Tokenizer::from_file(tokenizer_path).unwrap();
+        // Upstream's seed semantics: one `manual_seed` before the sampling
+        // loop, so the whole noise stream is reproducible.
+        if let Some(seed) = seed {
+            B::seed(device, seed);
+        }
+        // ⚠️ **上游那条 tokenize 路径**（`mask_multichar_chinese_tokens` ⇒
+        // `tokenizer.tokenize(text)` ⇒ **无 BOS** ＋ CJK 逐字拆）—— gen 1 与
+        // gen 2 走**同一条**上游路径 ⇒ ⇒ 同一个构造器。Encoding the raw vocab
+        // (no per-character split) is what made gen 1 read tokens it was never
+        // trained on; adding a BOS shifts the whole sequence by one.
+        let tokenizer = super::tokenizer::VoxCpmTokenizer::from_file(tokenizer_path)
+            .expect("failed to load the upstream tokenizer.json");
         let text_token_in;
         let text_mask_in;
         let audio_feat_in;
@@ -297,9 +423,9 @@ impl<B: Backend> VoxCPM<B> {
         let target_text_length;
         if let Some((prompt_text, mut prompt_audio)) = prompt {
             let text = prompt_text.to_string() + target_text;
-            let text_token = tokenizer.encode(text, false).unwrap();
-            target_text_length = text_token.get_ids().len();
-            let text_token: Tensor<B, 1, Int> = Tensor::from_data(text_token.get_ids(), device);
+            let text_ids = tokenizer.encode_ids(&text).expect("tokenization failed");
+            target_text_length = text_ids.len();
+            let text_token: Tensor<B, 1, Int> = Tensor::from_data(text_ids.as_slice(), device);
             let text_token = Tensor::cat(
                 vec![
                     text_token,
@@ -359,9 +485,9 @@ impl<B: Backend> VoxCPM<B> {
             audio_mask_in = audio_mask;
         } else {
             let text = target_text;
-            let text_token = tokenizer.encode(text, false).unwrap();
-            target_text_length = text_token.get_ids().len();
-            let text_token: Tensor<B, 1, Int> = Tensor::from_data(text_token.get_ids(), device);
+            let text_ids = tokenizer.encode_ids(&text).expect("tokenization failed");
+            target_text_length = text_ids.len();
+            let text_token: Tensor<B, 1, Int> = Tensor::from_data(text_ids.as_slice(), device);
             let text_token = Tensor::cat(
                 vec![
                     text_token,
@@ -414,7 +540,14 @@ impl<B: Backend> VoxCPM<B> {
             Tensor::from_data(latent_pred.cast(DType::F32).to_data(), adevice);
 
         let decode_audio = audio_vae.decode(latent_pred).squeeze_dim::<2>(0);
-        decode_audio.slice([s![..], s![640..-640]]).squeeze()
+        // ⚠️ **上游不裁首尾**（2026-12-07 照上游逐行）：`voxcpm/model/voxcpm.py`
+        // 的 `_generate` 最后一行是
+        // `decode_audio = self.audio_vae.decode(latent_pred.to(torch.float32)).squeeze(1).cpu()`
+        // ⇒ ⇒ **没有 `[..., 640:-640]` 这一刀**。
+        // 原来 neuron 裁掉首尾各 640 个采样（16 kHz ⇒ 40 ms）⇒ ⇒ 时长比上游
+        // 少 0.080 s（1.520 s vs 上游 1.600 s ⇒ 差值恰好＝两道裁剪）⇒ ⇒
+        // 那一格「差多少」其实全是这一刀 ⇒ ⇒ 按上游口径去掉。
+        decode_audio.squeeze()
     }
 
     pub fn forward(
@@ -440,6 +573,13 @@ impl<B: Backend> VoxCPM<B> {
 
         let scale_emb = if self.use_mup { self.scale_emb } else { 1.0 };
 
+        // 诊断档要打印 token ids —— `text` 下面被 embed_tokens 消费掉了 ⇒ ⇒ 先取一份。
+        let debug_text_ids: Vec<i64> = if std::env::var("NEURON_VOXCPM_DEBUG_PREFILL").is_ok() {
+            text.to_data().to_vec::<i64>().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+
         let text_embed = match &self.base_lm.embed_tokens {
             Some(val) => val.forward(text),
             None => text.unsqueeze().float(),
@@ -453,6 +593,10 @@ impl<B: Backend> VoxCPM<B> {
             .slice([s![..], s![-1], s![..], s![..]])
             .squeeze_dim::<3>(0);
         let mut pred_feat_seq = vec![];
+
+        let debug_prefill = std::env::var("NEURON_VOXCPM_DEBUG_PREFILL").is_ok();
+        // CFM 诊断档：确定性 z ⇒ CFM/DiT 那一段可与上游**逐值**对照。
+        let debug_cfm_z = std::env::var("NEURON_VOXCPM_DEBUG_CFM_Z").is_ok();
 
         let (enc_outputs, kv_cache_tuple) = self.base_lm.forward(combined_embed, true);
         if let Some(kv_cache) = self.base_lm.kv_cache.as_mut() {
@@ -479,6 +623,55 @@ impl<B: Backend> VoxCPM<B> {
             .slice([s![..], s![-1], s![..]])
             .squeeze_dim::<2>(0);
 
+        // ⚠️ **诊断档**（2026-12-07）：预填充的 base LM / 残差 LM / DiT 条件三段
+        // 全部打出来 —— 那三段**没有随机数**（随机数只从 DiT 的 `z = randn` 开始）
+        // ⇒ ⇒ 可以和上游 Python **逐值**对照 ⇒ ⇒ 用来分辨「LM 这一段对不对」
+        // 与「DiT/CFM 那一段对不对」。默认关（设 NEURON_VOXCPM_DEBUG_PREFILL=1 开）。
+        if debug_prefill {
+            eprintln!("DBG text_ids {:?}", debug_text_ids);
+            let dump = |tag: &str, t: &Tensor<B, 2>| {
+                let vals = t.to_data().to_vec::<f32>().unwrap_or_default();
+                let m = if vals.is_empty() {
+                    0.0
+                } else {
+                    vals.iter().sum::<f32>() / vals.len() as f32
+                };
+                let var = if vals.is_empty() {
+                    0.0
+                } else {
+                    vals.iter().map(|v| (v - m) * (v - m)).sum::<f32>() / vals.len() as f32
+                };
+                let am = vals.iter().fold(0.0f32, |a, v| a.max(v.abs()));
+                eprintln!(
+                    "DBG {} {:?} | mean={:.6} std={:.6} absmax={:.6}",
+                    tag,
+                    &vals[..vals.len().min(8)],
+                    m,
+                    var.sqrt(),
+                    am
+                );
+            };
+            dump("lm_hidden", &lm_hidden);
+            dump("residual_hidden", &residual_hidden);
+            let dit_hidden = self.lm_to_dit_proj.forward(lm_hidden.clone())
+                + self.res_to_dit_proj.forward(residual_hidden.clone());
+            dump("dit_hidden", &dit_hidden);
+            let stop_logits = self
+                .stop_head
+                .forward(silu(self.stop_proj.forward(lm_hidden.clone())));
+            let sv = stop_logits.clone().to_data().to_vec::<f32>().unwrap_or_default();
+            eprintln!("DBG stop_logits {:?}", &sv[..sv.len().min(4)]);
+            // 诊断档到此为止（后面的循环有随机数，没有可比性）—— 但 CFM 诊断档
+            // 要往下走（它要的是 CFM 的输出，那一段在确定性 z 下可比）。
+            if std::env::var("NEURON_VOXCPM_DEBUG_CFM_Z").is_err() {
+                let dev = lm_hidden.device();
+                return (
+                    Tensor::zeros([B, D, 0], &dev),
+                    Tensor::zeros([B, D, 0], &dev),
+                );
+            }
+        }
+
         let mut curr_embed: Tensor<B, 3>;
         for i in 0..max_len {
             let dit_hidden_1 = self.lm_to_dit_proj.forward(lm_hidden.clone());
@@ -503,6 +696,27 @@ impl<B: Backend> VoxCPM<B> {
                 .feat_encoder
                 .forward(pred_feat.clone().unsqueeze_dim(1));
             curr_embed = self.enc_to_lm_proj.forward(curr_embed);
+            if debug_cfm_z && i == 0 {
+                let vals = curr_embed.clone().to_data().to_vec::<f32>().unwrap_or_default();
+                let m = if vals.is_empty() {
+                    0.0
+                } else {
+                    vals.iter().sum::<f32>() / vals.len() as f32
+                };
+                let var = if vals.is_empty() {
+                    0.0
+                } else {
+                    vals.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / vals.len() as f32
+                };
+                let am = vals.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+                eprintln!(
+                    "DBG curr_embed {:?} | mean={:.6} std={:.6} absmax={:.6}",
+                    &vals[..vals.len().min(8)],
+                    m,
+                    var.sqrt(),
+                    am
+                );
+            }
 
             pred_feat_seq.push(pred_feat.clone().unsqueeze_dim(1));
             prefix_feat_cond = pred_feat.clone();
@@ -546,6 +760,28 @@ impl<B: Backend> VoxCPM<B> {
             );
 
             lm_hidden = self.fsq_layer.forward(lm_hidden);
+
+            if debug_cfm_z && i == 0 {
+                let vals = lm_hidden.clone().to_data().to_vec::<f32>().unwrap_or_default();
+                let m = if vals.is_empty() {
+                    0.0
+                } else {
+                    vals.iter().sum::<f32>() / vals.len() as f32
+                };
+                let var = if vals.is_empty() {
+                    0.0
+                } else {
+                    vals.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / vals.len() as f32
+                };
+                let am = vals.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+                eprintln!(
+                    "DBG lm_hidden_step1 {:?} | mean={:.6} std={:.6} absmax={:.6}",
+                    &vals[..vals.len().min(8)],
+                    m,
+                    var.sqrt(),
+                    am
+                );
+            }
 
             let step = self.residual_lm.kv_cache.as_mut().unwrap().step();
             // ⚠️ **同上**（2026-12-06 修）—— residual_hidden 上游同为 rank 2。
@@ -744,9 +980,22 @@ impl<B: Backend> UnifiedCFM<B> {
 
         let [b, c] = mu.dims();
         let t = patch_size;
-        let z: Tensor<B, 3> =
-            Tensor::random([b, self.in_channels, t], Default::default(), &mu.device())
-                * temperature;
+        // ⚠️ **上游是 `torch.randn`**（`voxcpm/modules/locdit/unified_cfm.py`）
+        // ⇒ ⇒ **N(0,1)**。而 burn 的 `Distribution::Default` 是
+        // **U(0,1)**（`burn-backend/src/distribution.rs`：「Uniform distribution
+        // from 0 (inclusive) to 1 (exclusive)」）⇒ ⇒ **零均值变正偏、
+        // 标准差 1 变 0.29** ⇒ ⇒ CFM 的采样起点就错 ⇒ ⇒ 轨迹整体偏 ⇒ ⇒
+        // 出的不是人话（真权重级：0.5B 上游 1.600 s/peak 0.4261 vs neuron
+        // 6.96 s/peak 0.0479；gen2 上游 2.880 s/peak 0.4978 vs neuron
+        // 0.64 s/peak 0.0002 ⇒ ⇒ 那一条还是「判红＝全静音」的假失败）。
+        // ⚠️ **诊断档**（2026-12-07）：`NEURON_VOXCPM_DEBUG_CFM_Z=1` ⇒ 扩散初始
+        // 噪声换成**确定性序列**（与上游对照脚本逐字同式：`((idx % 97)/97)*2-1`）
+        // ⇒ ⇒ 两侧喂同一份 z ⇒ ⇒ CFM/DiT 这一段就能**逐值**对照。
+        let debug_cfm_z = std::env::var("NEURON_VOXCPM_DEBUG_CFM_Z").is_ok();
+        // ⚠️ 确定性噪声走**共用入口**（`initial_noise`）⇒ ⇒ CFM 的 z 与 VAE
+        // 的 NoiseBlock 噪声**同一个式子**⇒ ⇒ 与上游的 randn 猴补丁逐字同形
+        // ⇒ ⇒ 整段输出可逐值对照（这一族不许再散落第二份实现）。
+        let z: Tensor<B, 3> = initial_noise([b, self.in_channels, t], &mu.device()) * temperature;
 
         let t_span = Self::linespace(1.0, 0.0, (n_timesteps + 1) as u32, &mu.device());
 
@@ -754,7 +1003,29 @@ impl<B: Backend> UnifiedCFM<B> {
             + sway_sampling_coef
                 * ((std::f32::consts::PI / 2.0 * t_span.clone()).cos() - 1.0 + t_span);
 
-        self.solve_euler(z, t_span, mu, cond, cfg_value, use_cfg_zero_star)
+        let out = self.solve_euler(z, t_span, mu, cond, cfg_value, use_cfg_zero_star);
+        if debug_cfm_z {
+            let vals = out.to_data().to_vec::<f32>().unwrap_or_default();
+            let m = if vals.is_empty() {
+                0.0
+            } else {
+                vals.iter().sum::<f32>() / vals.len() as f32
+            };
+            let var = if vals.is_empty() {
+                0.0
+            } else {
+                vals.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / vals.len() as f32
+            };
+            let am = vals.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+            eprintln!(
+                "DBG cfm_out {:?} | mean={:.6} std={:.6} absmax={:.6}",
+                &vals[..vals.len().min(8)],
+                m,
+                var.sqrt(),
+                am
+            );
+        }
+        out
     }
 
     pub fn solve_euler(
@@ -1132,6 +1403,69 @@ mod config_json_tests {
     }
 
     // ------------------------------------------------------------------
+    // 三代（0.5B / 1.5 / 2）的形状分工 —— 2026-12-06
+    //
+    // 上游三代共用同一套模型类（`architecture: "voxcpm"` ⇒ 0.5B 与 1.5
+    // 同一个 `VoxCPMModel`；`"voxcpm2"` 才是另一套），差别**全在
+    // config.json 里**：1.5 比 0.5B 深一层（encoder/DiT/residual LM 都是
+    // 8 层）、`patch_size` 从 2 变 4，并**第一次带上
+    // `audio_vae_config`**（5 段 strides ＋ 44.1 kHz）⇒ ⇒ 那一段不进
+    // wire 面，1.5 的 AudioVAE 模块树就跟 checkpoint 对不上（权重装不进
+    // 去）。这一格把「1.5 的形状逐字来自上游 config」钉住。
+    // ------------------------------------------------------------------
+
+    /// 上游 VoxCPM1.5 的 `config.json`（逐字，仓内夹具）：
+    /// `https://huggingface.co/openbmb/VoxCPM1.5/raw/main/config.json`
+    /// （2026-12-06 取）。
+    const UPSTREAM_VOXCPM15_CONFIG_JSON: &str = include_str!("fixtures/voxcpm1_5_config.json");
+
+    #[test]
+    fn test_voxcpm15_upstream_config_drives_the_vae_shape() {
+        let cfg = VoxCPMConfigJson::from_json(UPSTREAM_VOXCPM15_CONFIG_JSON)
+            .expect("上游 1.5 config.json 必须能被 wire 面解析");
+        let vae = cfg
+            .to_vae_config()
+            .expect("1.5 的 config 带 audio_vae_config ⇒ 必须给出 VAE 形状");
+        assert_eq!(vae.encoder_rates, vec![2, 3, 6, 7, 7], "1.5 的 encoder 是 5 段");
+        assert_eq!(vae.decoder_rates, vec![7, 7, 6, 3, 2], "1.5 的 decoder 是 5 段");
+        assert_eq!(vae.encoder_dim, 64);
+        assert_eq!(vae.decoder_dim, 2048);
+        assert_eq!(vae.latent_dim, Some(64));
+        assert_eq!(vae.sample_rate, 44100, "1.5 的 VAE 是 44.1 kHz");
+    }
+
+    #[test]
+    fn test_voxcpm15_upstream_config_drives_the_lm_shape() {
+        let cfg = VoxCPMConfigJson::from_json(UPSTREAM_VOXCPM15_CONFIG_JSON)
+            .expect("上游 1.5 config.json 必须能被 wire 面解析");
+        let burn = cfg.to_burn_config();
+        assert_eq!(burn.patch_size, 4, "1.5 的 patch_size 是 4（0.5B 是 2）");
+        assert_eq!(burn.residual_lm_num_layers, 8, "1.5 的 residual LM 是 8 层");
+        assert_eq!(burn.encoder_config.num_layers, 8, "1.5 的 feat encoder 是 8 层");
+        assert_eq!(burn.dit_config.num_layers, 8, "1.5 的 DiT 是 8 层");
+        assert_eq!(burn.max_length, 8192);
+        assert_eq!(burn.lm_config.hidden_size, 1024);
+        assert_eq!(burn.lm_config.vocab_size, 73448);
+    }
+
+    /// **负控**：0.5B 的 config 里**没有** `audio_vae_config` ⇒ 必须回上游
+    /// 默认（4 段 ＋ 16 kHz）⇒ ⇒ 不许因为「1.5 有」就把 0.5B 的 VAE 一并
+    /// 换掉（那会让 0.5B 的权重装不进模块树）。
+    #[test]
+    fn test_voxcpm05_config_has_no_vae_block_and_keeps_the_upstream_defaults() {
+        let cfg = VoxCPMConfigJson::from_json(UPSTREAM_CONFIG_JSON)
+            .expect("上游 0.5B config.json 必须能被 wire 面解析");
+        assert!(
+            cfg.to_vae_config().is_none(),
+            "0.5B 没有 audio_vae_config 这一段 ⇒ 不许造一个出来"
+        );
+        let vae = AudioVaeConfig::default();
+        assert_eq!(vae.encoder_rates, vec![2, 5, 8, 8]);
+        assert_eq!(vae.decoder_rates, vec![8, 8, 5, 2]);
+        assert_eq!(vae.sample_rate, 16000);
+    }
+
+    // ------------------------------------------------------------------
     // max_len 夹紧（上游客口径）—— 2026-12-06 真权重合成一分钟才一个
     // patch 时量的：原来写死 200 patch（16 秒）⇒ 短句也生成到天花板。
     // ------------------------------------------------------------------
@@ -1266,5 +1600,39 @@ mod config_json_tests {
             latent_pred.to_data().to_vec::<f32>().is_ok(),
             "latent_pred 必须是可读的 f32 张量"
         );
+    }
+
+    /// **扩散初始噪声必须是 N(0,1)**（2026-12-07 真权重级纠错）。
+    ///
+    /// ⚠️ 上游 `unified_cfm.py`：`z = torch.randn(...)` ⇒ 标准正态。而 burn 的
+    /// `Distribution::Default` 是 **U(0,1)**（`burn-backend/src/distribution.rs`：
+    /// 「Uniform distribution from 0 (inclusive) to 1 (exclusive)」）⇒ ⇒ 零均值
+    /// 变正偏、标准差 1 变 0.29 ⇒ ⇒ **CFM 的采样起点就错** ⇒ ⇒ 出来的不是人话
+    /// （真权重级：0.5B 上游 1.600 s／rms 0.0964 vs neuron 6.96 s／rms 0.0075）。
+    ///
+    /// 这条判据把「用哪个分布」钉死：**Normal(0,1)** 与 **Default(U(0,1))**
+    /// 两条都量出来（后者作负控）⇒ ⇒ 扫描器不是恒零的假读数。
+    #[test]
+    fn diffusion_noise_is_standard_normal() {
+        use burn::backend::ndarray::{NdArray, NdArrayDevice};
+
+        let device = NdArrayDevice::Cpu;
+        let n = 200_000usize;
+        let stats = |t: Tensor<NdArray, 1>| {
+            let v = t.to_data().to_vec::<f32>().expect("read");
+            let m = v.iter().sum::<f32>() / v.len() as f32;
+            let var = v.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / v.len() as f32;
+            (m, var.sqrt())
+        };
+
+        let (m_n, s_n) = stats(initial_noise([n], &device));
+        assert!(m_n.abs() < 0.02, "Normal(0,1) 的均值应≈0，实得 {m_n}");
+        assert!((s_n - 1.0).abs() < 0.02, "Normal(0,1) 的标准差应≈1，实得 {s_n}");
+
+        // 负控：burn 的 `Distribution::Default` 是 U(0,1)（均值 0.5、标准差 ~0.29）
+        // —— 这一条同时证明「扫描器不是恒零的假读数」。
+        let (m_d, s_d) = stats(Tensor::<NdArray, 1>::random([n], Default::default(), &device));
+        assert!(m_d.abs() > 0.4, "Default 应是 U(0,1)（均值≈0.5），实得 {m_d}");
+        assert!(s_d < 0.4, "Default 的标准差应≈0.29，实得 {s_d}");
     }
 }
