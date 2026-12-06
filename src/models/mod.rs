@@ -16,7 +16,10 @@ pub mod resumable;
 pub mod source;
 
 pub mod catalog;
-pub use catalog::{Catalog, CatalogConfig, CatalogEntry, SUPPORTED_CATALOG, SupportedModel};
+pub use catalog::{Catalog, CatalogConfig, CatalogEntry};
+
+pub mod supported;
+pub use supported::{ModelSource, SupportedModel, SupportedModelInfo, SOURCE_PRIORITY};
 
 pub use huggingface::HuggingFaceSource;
 pub use job::{DownloadJob, JobId, JobStatus};

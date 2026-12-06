@@ -1037,8 +1037,8 @@ mod tests {
     }
 
     /// The capability catalog (`/v1/models` capability metadata) and the
-    /// download catalog (`SUPPORTED_CATALOG`, the puller's source list)
-    /// must not drift apart.
+    /// supported-model enum (`SupportedModel::ALL`, where the download
+    /// addresses live) must not drift apart.
     ///
     /// The drift this guards against is real: for months the download
     /// catalog advertised six Gemma 3n / Gemma 4 ids that the pinned
@@ -1046,56 +1046,34 @@ mod tests {
     /// candle vision models that answered `not_implemented` on every
     /// request. Both lists are now checked against each other so the
     /// next addition cannot silently skip the other side.
+    ///
+    /// Adding a model therefore takes two edits, and this test names the
+    /// one that is missing: a variant in `src/models/supported.rs`, and a
+    /// row in `default_capabilities()` above.
     #[test]
     fn test_capability_and_download_catalogs_agree() {
-        /// Models a runtime can serve but that cannot be pulled with one
-        /// request — each needs a model directory assembled from several
-        /// upstream repos and a prep script.
-        const RUNTIME_ONLY: &[(&str, &str)] = &[
-            (
-                "ppocrv5-mobile",
-                "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs",
-            ),
-            (
-                "ppocrv5-server",
-                "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs",
-            ),
-            (
-                "ppocrv6-medium",
-                "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs",
-            ),
-        ];
 
         let caps = CapabilityCatalog::with_defaults();
         let cap_ids = caps.list();
-        let mut dl_ids: Vec<String> = crate::models::SUPPORTED_CATALOG
-            .iter()
-            .map(|m| m.id.to_string())
-            .collect();
-        dl_ids.sort();
-        dl_ids.dedup();
 
-        // Every downloadable model must also be a declared capability.
-        for id in &dl_ids {
+        // Every supported model must be a declared capability.
+        for model in crate::models::SupportedModel::ALL {
             assert!(
-                cap_ids.contains(id),
-                "download catalog lists {id:?} but the capability catalog does not — \
-                 either add the capability entry or drop the download entry"
+                caps.lookup(model.id()).is_some(),
+                "SupportedModel::{:?} ({}) has no row in default_capabilities() — \
+                 add the capability entry, or drop the variant",
+                model,
+                model.id()
             );
         }
 
-        // Every capability must be downloadable, unless it is explicitly
-        // excused.
+        // Every capability must be a supported model.
         for id in &cap_ids {
-            if dl_ids.contains(id) {
-                continue;
-            }
-            let excused = RUNTIME_ONLY.iter().find(|(m, _)| m == id);
             assert!(
-                excused.is_some(),
-                "capability catalog lists {id:?} but there is no download entry for it — \
-                 add one, or add it to the RUNTIME_ONLY list with the reason why it \
-                 cannot be pulled"
+                crate::models::SupportedModel::parse(id).is_ok(),
+                "capability catalog lists {id:?} but SupportedModel has no variant for it — \
+                 add one in src/models/supported.rs, with its download addresses \
+                 (or a runtime-only reason)"
             );
         }
     }

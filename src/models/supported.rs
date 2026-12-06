@@ -1,0 +1,1157 @@
+//! The supported-model enum: **one variant per model neuron can serve**, and
+//! the download addresses behind each one.
+//!
+//! Host projects reference a model by variant instead of copying its id
+//! string:
+//!
+//! ```
+//! use neuron_lib::SupportedModel;
+//!
+//! let model = SupportedModel::MiniCpm5_1B;
+//! assert_eq!(model.id(), "minicpm5-1b");
+//! assert_eq!(model.engine_impl(), "candle");
+//! assert!(model.is_default());
+//!
+//! // Download addresses, best first — the `hf-mirror` twin is added by
+//! // `Catalog::sources_of`, not listed here
+//! assert_eq!(
+//!     model.sources()[0].reference(),
+//!     "modelscope:OpenBMB/MiniCPM5-1B",
+//! );
+//!
+//! // The other way round: an id taken from a request body
+//! assert_eq!(
+//!     SupportedModel::parse("Qwen/Qwen3.5-4B"),
+//!     Ok(SupportedModel::Qwen_Qwen3_5_4B),
+//! );
+//! ```
+//!
+//! # What the list is
+//!
+//! [`SupportedModel::ALL`] is the default catalog: exactly the models
+//! [`default_capabilities`](crate::capabilities::catalog::default_capabilities)
+//! declares — the test suite fails if the two lists drift apart in either
+//! direction. Engines that are runtime-capable but deliberately uncatalogued
+//! (Laya decision scoring, Chronos2 forecasting, Cohere rerank) have no
+//! variant.
+//!
+//! Variant names follow the id. An org-qualified id keeps the org as its
+//! first segment (`Qwen/Qwen3.5-4B` → `Qwen_Qwen3_5_4B`), because the same
+//! weights can be two catalog entries on two engines (`qwen3-0.6b` on candle,
+//! `Qwen/Qwen3-0.6B` on mistralrs).
+//!
+//! # Download addresses
+//!
+//! A model with several addresses is served by **one repository on several
+//! sources** — 换源不换仓 (switch the endpoint, never the repo) — and the
+//! addresses are declared in [`SOURCE_PRIORITY`] order: ModelScope first,
+//! then the HF mirror, then huggingface.co. `hf-mirror` is never declared:
+//! it is the mirror of every `huggingface` address, and
+//! [`Catalog::sources_of`](crate::models::Catalog::sources_of) adds it.
+//!
+//! A model with no address is **runtime-only**: its weights cannot be pulled
+//! with one request, and [`SupportedModel::runtime_only_reason`] says why.
+
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+
+use super::registry::EngineType;
+use crate::capabilities::ModelCapabilities;
+
+/// The order download addresses are declared and offered in — and the order
+/// a client should try them. Reachable-from-mainland-China first: ModelScope,
+/// then the HF mirror, then huggingface.co. Sources not listed sort last.
+pub const SOURCE_PRIORITY: &[&str] = &["modelscope", "hf-mirror", "huggingface"];
+
+/// One download address of a model: the source that serves it and the
+/// repository on that source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub struct ModelSource {
+    /// Source id as registered in the
+    /// [`SourceRegistry`](crate::models::SourceRegistry) — `modelscope`,
+    /// `hf-mirror` or `huggingface` today.
+    pub source_id: &'static str,
+    /// `owner/repo` on that source, optionally followed by a `:file` selector
+    /// (`Ultralytics/YOLOv8:yolov8n.pt`) — the pull reference without its
+    /// `<source>:` prefix.
+    pub repo: &'static str,
+}
+
+impl ModelSource {
+    /// An address on ModelScope: `modelscope:<repo>`.
+    pub const fn modelscope(repo: &'static str) -> Self {
+        Self { source_id: "modelscope", repo }
+    }
+
+    /// An address on Hugging Face: `huggingface:<repo>`. Its `hf-mirror` twin
+    /// is derived, not declared.
+    pub const fn huggingface(repo: &'static str) -> Self {
+        Self { source_id: "huggingface", repo }
+    }
+
+    /// `huggingface:Qwen/Qwen3-0.6B` — what a client passes as `reference`
+    /// to `POST /v1/models/pull`.
+    pub fn reference(&self) -> String {
+        format!("{}:{}", self.source_id, self.repo)
+    }
+}
+
+/// Everything neuron knows about one supported model at compile time. One
+/// record per [`SupportedModel`] variant, reachable through
+/// [`SupportedModel::info`].
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct SupportedModelInfo {
+    /// Model id as used in `/v1/models` and as the `model` field of a request.
+    pub id: &'static str,
+    /// The capability slot the model occupies — also the `/v1/models` prefix.
+    pub engine: EngineType,
+    /// The engine implementation that serves it (`engine_impl` on
+    /// registrations and on `/v1/models`).
+    pub engine_impl: &'static str,
+    /// Download addresses, best first. Empty = runtime-only.
+    pub sources: &'static [ModelSource],
+    /// Architecture / weight-format family tags.
+    pub families: &'static [&'static str],
+    /// Why the model has no download address, when it has none.
+    pub runtime_only_reason: Option<&'static str>,
+}
+
+/// Every model neuron can serve — one variant per model.
+///
+/// The enum is `non_exhaustive`: new models (and new engines) keep being
+/// added, and a downstream `match` must not break when they are. Match with
+/// a wildcard arm, or branch on the accessor methods instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+// 变体名**跟着模型 id 走**（`Qwen/Qwen3.5-4B` → `Qwen_Qwen3_5_4B`），
+// 因为同一个仓在两条腿上可能是两个条目 ⇒ ⇒ 名字里的组织和数字不是装饰。
+#[allow(non_camel_case_types)]
+pub enum SupportedModel {
+    // ---- LLM · candle ----
+    /// `qwen2.5-0.5b` — superseded by [`SupportedModel::Qwen3_0_6B`]; kept in the
+    /// legacy library.
+    Qwen2_5_0_5B,
+    /// `qwen3-0.6b` — the candle leg's Qwen3 0.6B (the mistralrs leg carries
+    /// the same weights under [`SupportedModel::Qwen_Qwen3_0_6B`]).
+    Qwen3_0_6B,
+    /// `minicpm5-1b` — the platform default (1B `LlamaForCausalLM`, 131K
+    /// context, hybrid `<think>` reasoning).
+    MiniCpm5_1B,
+    /// `minicpm5-2b` — the default's larger sibling (~6-7 GB at bf16).
+    MiniCpm5_2B,
+    /// `llama-3-8b` — legacy generation.
+    Llama3_8B,
+    /// `phi-3-mini` — legacy generation.
+    Phi3Mini,
+    /// `mistral-7b` — legacy generation; gated repo, `HF_TOKEN` to pull.
+    Mistral7B,
+    /// `chatglm-3-6b` — legacy generation.
+    ChatGlm3_6B,
+
+    // ---- ASR ----
+    /// `whisper-base` — candle Whisper; the pull does not bring
+    /// `mel_filters.safetensors`, that file is a manual extra step.
+    WhisperBase,
+    /// `whisper-tiny` — see [`SupportedModel::WhisperBase`].
+    WhisperTiny,
+    /// `whisper-small` — see [`SupportedModel::WhisperBase`].
+    WhisperSmall,
+    /// `whisper-medium` — see [`SupportedModel::WhisperBase`].
+    WhisperMedium,
+    /// `whisper-large-v3` — see [`SupportedModel::WhisperBase`].
+    WhisperLargeV3,
+    /// `sensevoice-small` — zh/en/ja/ko/yue ASR with emotion and event tags.
+    /// The address is the sherpa-onnx packaging (int8 ONNX + tokens); the
+    /// `tract` engine needs the graph from `scripts/prep-sensevoice-onnx.py`.
+    SenseVoiceSmall,
+
+    // ---- Rerank ----
+    /// `bge-reranker-base` — XLM-RoBERTa cross-encoder.
+    BgeRerankerBase,
+    /// `mxbai-rerank-base-v2` — generative Qwen2 yes/no scorer.
+    MxbaiRerankBaseV2,
+    /// `jina-reranker-base-v2` — XLM-RoBERTa cross-encoder (CC-BY-NC-4.0).
+    JinaRerankerBaseV2,
+
+    // ---- Embedding ----
+    /// `all-minilm-l6-v2`.
+    AllMinilmL6V2,
+    /// `bge-base-en-v1.5`.
+    BgeBaseEnV1_5,
+    /// `e5-base-v2`.
+    E5BaseV2,
+    /// `gte-base`.
+    GteBase,
+    /// `embeddinggemma-2` — bidirectional Gemma tower, 768-d MRL, served by
+    /// its own `gemma2` engine.
+    EmbeddingGemma2,
+
+    // ---- TTS ----
+    /// `voxcpm-0.5b` — pre-converted burn weights.
+    VoxCpm0_5B,
+    /// `voxcpm2` — 2B / 48 kHz / 30 languages, voice cloning.
+    VoxCpm2,
+
+    // ---- Image generation ----
+    /// `moss-image` — OpenMOSS text-to-image; the whole pipeline (5B DiT +
+    /// Qwen3.5 text encoder + FLUX.2 VAE) in one ~27 GB repo.
+    MossImage,
+
+    // ---- Vision (the ONNX session path; the pull only fetches the source
+    // checkpoint, the export is a manual step) ----
+    /// `yolov8n` — legacy generation.
+    YoloV8n,
+    /// `yolov8s` — legacy generation.
+    YoloV8s,
+    /// `yolov11n`.
+    YoloV11n,
+    /// `rtdetr-r50` — DETR layout, no NMS.
+    RtDetrR50,
+    /// `detr-resnet50` — DETR layout.
+    DetrResnet50,
+    /// `rf-detr-base` — DETR layout, query-based.
+    RfDetrBase,
+    /// `rf-detr-large` — DETR layout, query-based.
+    RfDetrLarge,
+
+    // ---- OCR (runtime-only) ----
+    /// `ppocrv5-mobile` — PP-OCR two-stage CNN (DB++ + SVTR-LCNet).
+    PpocrV5Mobile,
+    /// `ppocrv5-server`.
+    PpocrV5Server,
+    /// `ppocrv6-medium` — 50 languages.
+    PpocrV6Medium,
+
+    // ---- LLM · mage_vl ----
+    /// `microsoft/Mage-VL` — codec-native streaming VLM on neuron's own
+    /// candle port. This implementation takes text and images; video is not
+    /// served.
+    Microsoft_Mage_VL,
+
+    // ---- LLM · litert ----
+    /// `gemma3-1b` — on-device via LiteRT-LM.
+    Gemma3_1B,
+    /// `phi-4-mini` — on-device via LiteRT-LM.
+    Phi4Mini,
+    /// `qwen2.5-1.5b` — on-device via LiteRT-LM (distinct from the candle
+    /// leg's [`SupportedModel::Qwen2_5_0_5B`]).
+    Qwen2_5_1_5B,
+
+    // ---- LLM · mistralrs ----
+    /// `Qwen/Qwen3-0.6B` — ISQ-quantized (q4_0 by default).
+    Qwen_Qwen3_0_6B,
+    /// `Qwen/Qwen3.5-4B` — Qwen 3.5 text chat; the vision tower loads but is
+    /// unused on this backend.
+    Qwen_Qwen3_5_4B,
+    /// `Qwen/Qwen3.8-27B` — Qwen 3.8 text chat (~54 GB bf16).
+    Qwen_Qwen3_8_27B,
+    /// `tencent/WeVisOne-VL-2B` — perception VLM; object-level tasks only
+    /// (boxes come back as coordinate tokens in the text).
+    Tencent_WeVisOne_VL_2B,
+    /// `tencent/WeVisOne-VL-4B` — see [`SupportedModel::Tencent_WeVisOne_VL_2B`].
+    Tencent_WeVisOne_VL_4B,
+}
+
+/// 每个模型的下载地址切片 —— **`const` 项而不是内联字面量**：
+/// `info()` 是 `const fn`，而 `&[ModelSource::modelscope("…")]`（含 `const fn` 调用）
+/// 在 `const fn` 体内**不会**被常量提升（E0716）⇒ ⇒ 先落成 `const` 项再引用。
+const SRC_QWEN2_5_0_5B: &[ModelSource] = &[
+
+                    ModelSource::modelscope("Qwen/Qwen2.5-0.5B-Instruct"),
+                    ModelSource::huggingface("Qwen/Qwen2.5-0.5B-Instruct"),
+];
+const SRC_QWEN3_0_6B: &[ModelSource] = &[
+
+                    ModelSource::modelscope("Qwen/Qwen3-0.6B"),
+                    ModelSource::huggingface("Qwen/Qwen3-0.6B"),
+];
+const SRC_MINICPM5_1B: &[ModelSource] = &[
+ModelSource::modelscope("OpenBMB/MiniCPM5-1B")
+];
+const SRC_MINICPM5_2B: &[ModelSource] = &[
+
+                    ModelSource::modelscope("OpenBMB/MiniCPM5-2B"),
+                    ModelSource::huggingface("openbmb/MiniCPM5-2B"),
+];
+const SRC_LLAMA3_8B: &[ModelSource] = &[
+ModelSource::huggingface("meta-llama/Meta-Llama-3-8B")
+];
+const SRC_PHI3MINI: &[ModelSource] = &[
+ModelSource::huggingface("microsoft/Phi-3-mini-4k-instruct")
+];
+const SRC_MISTRAL7B: &[ModelSource] = &[
+ModelSource::huggingface("mistralai/Mistral-7B-Instruct-v0.3")
+];
+const SRC_CHATGLM3_6B: &[ModelSource] = &[
+ModelSource::huggingface("THUDM/chatglm3-6b")
+];
+const SRC_WHISPERBASE: &[ModelSource] = &[
+ModelSource::huggingface("openai/whisper-base")
+];
+const SRC_WHISPERTINY: &[ModelSource] = &[
+ModelSource::huggingface("openai/whisper-tiny")
+];
+const SRC_WHISPERSMALL: &[ModelSource] = &[
+ModelSource::huggingface("openai/whisper-small")
+];
+const SRC_WHISPERMEDIUM: &[ModelSource] = &[
+ModelSource::huggingface("openai/whisper-medium")
+];
+const SRC_WHISPERLARGEV3: &[ModelSource] = &[
+ModelSource::huggingface("openai/whisper-large-v3")
+];
+const SRC_SENSEVOICESMALL: &[ModelSource] = &[
+ModelSource::huggingface(
+                    "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
+                )
+];
+const SRC_BGERERANKERBASE: &[ModelSource] = &[
+
+                    ModelSource::modelscope("BAAI/bge-reranker-base"),
+                    ModelSource::huggingface("BAAI/bge-reranker-base"),
+];
+const SRC_MXBAIRERANKBASEV2: &[ModelSource] = &[
+ModelSource::huggingface("mixedbread-ai/mxbai-rerank-base-v2")
+];
+const SRC_JINARERANKERBASEV2: &[ModelSource] = &[
+ModelSource::huggingface("jinaai/jina-reranker-v2-base-multilingual")
+];
+const SRC_ALLMINILML6V2: &[ModelSource] = &[
+ModelSource::huggingface("sentence-transformers/all-MiniLM-L6-v2")
+];
+const SRC_BGEBASEENV1_5: &[ModelSource] = &[
+ModelSource::huggingface("BAAI/bge-base-en-v1.5")
+];
+const SRC_E5BASEV2: &[ModelSource] = &[
+ModelSource::huggingface("intfloat/e5-base-v2")
+];
+const SRC_GTEBASE: &[ModelSource] = &[
+ModelSource::huggingface("thenlper/gte-base")
+];
+const SRC_EMBEDDINGGEMMA2: &[ModelSource] = &[
+
+                    ModelSource::modelscope("google/embeddinggemma-2"),
+                    ModelSource::huggingface("google/embeddinggemma-2"),
+];
+const SRC_VOXCPM0_5B: &[ModelSource] = &[
+ModelSource::huggingface("openbmb/VoxCPM-0.5B")
+];
+const SRC_VOXCPM2: &[ModelSource] = &[
+
+                    // ModelScope spells the owner `OpenBMB`, HF `openbmb` —
+                    // the same repo.
+                    ModelSource::modelscope("OpenBMB/VoxCPM2"),
+                    ModelSource::huggingface("openbmb/VoxCPM2"),
+];
+const SRC_MOSSIMAGE: &[ModelSource] = &[
+
+                    ModelSource::modelscope("OpenMOSS-Team/MOSS-Image-Base"),
+                    ModelSource::huggingface("OpenMOSS-Team/MOSS-Image-Base"),
+];
+const SRC_YOLOV8N: &[ModelSource] = &[
+ModelSource::huggingface("Ultralytics/YOLOv8:yolov8n.pt")
+];
+const SRC_YOLOV8S: &[ModelSource] = &[
+ModelSource::huggingface("Ultralytics/YOLOv8:yolov8s.pt")
+];
+const SRC_YOLOV11N: &[ModelSource] = &[
+ModelSource::huggingface("Ultralytics/YOLO11:yolo11n.pt")
+];
+const SRC_RTDETRR50: &[ModelSource] = &[
+ModelSource::huggingface("PekingU/rtdetr_r50vd")
+];
+const SRC_DETRRESNET50: &[ModelSource] = &[
+ModelSource::huggingface("facebook/detr-resnet-50")
+];
+const SRC_RFDETRBASE: &[ModelSource] = &[
+ModelSource::huggingface("Roboflow/rf-detr-base")
+];
+const SRC_RFDETRLARGE: &[ModelSource] = &[
+ModelSource::huggingface("Roboflow/rf-detr-large")
+];
+const SRC_MICROSOFT_MAGE_VL: &[ModelSource] = &[
+ModelSource::huggingface("microsoft/Mage-VL")
+];
+const SRC_GEMMA3_1B: &[ModelSource] = &[
+ModelSource::huggingface("litert-community/Gemma3-1B-IT")
+];
+const SRC_PHI4MINI: &[ModelSource] = &[
+ModelSource::huggingface("litert-community/Phi-4-mini-instruct")
+];
+const SRC_QWEN2_5_1_5B: &[ModelSource] = &[
+ModelSource::huggingface("litert-community/Qwen2.5-1.5B-Instruct")
+];
+const SRC_QWEN_QWEN3_0_6B: &[ModelSource] = &[
+ModelSource::huggingface("Qwen/Qwen3-0.6B")
+];
+const SRC_QWEN_QWEN3_5_4B: &[ModelSource] = &[
+ModelSource::huggingface("Qwen/Qwen3.5-4B")
+];
+const SRC_QWEN_QWEN3_8_27B: &[ModelSource] = &[
+ModelSource::modelscope("Qwen/Qwen3.8-27B")
+];
+const SRC_TENCENT_WEVISONE_VL_2B: &[ModelSource] = &[
+ModelSource::huggingface("tencent/WeVisOne-VL-2B")
+];
+const SRC_TENCENT_WEVISONE_VL_4B: &[ModelSource] = &[
+ModelSource::huggingface("tencent/WeVisOne-VL-4B")
+];
+
+impl SupportedModel {
+    /// The platform default — the model `/v1/models` tags `is_default: true`.
+    pub const DEFAULT: Self = Self::MiniCpm5_1B;
+
+    /// Every supported model, in declaration order: LLM (candle), ASR,
+    /// rerank, embedding, TTS, image generation, vision, OCR, then the
+    /// remaining LLM engines (mage_vl, litert, mistralrs).
+    pub const ALL: &'static [Self] = &[
+        Self::Qwen2_5_0_5B,
+        Self::Qwen3_0_6B,
+        Self::MiniCpm5_1B,
+        Self::MiniCpm5_2B,
+        Self::Llama3_8B,
+        Self::Phi3Mini,
+        Self::Mistral7B,
+        Self::ChatGlm3_6B,
+        Self::WhisperBase,
+        Self::WhisperTiny,
+        Self::WhisperSmall,
+        Self::WhisperMedium,
+        Self::WhisperLargeV3,
+        Self::SenseVoiceSmall,
+        Self::BgeRerankerBase,
+        Self::MxbaiRerankBaseV2,
+        Self::JinaRerankerBaseV2,
+        Self::AllMinilmL6V2,
+        Self::BgeBaseEnV1_5,
+        Self::E5BaseV2,
+        Self::GteBase,
+        Self::EmbeddingGemma2,
+        Self::VoxCpm0_5B,
+        Self::VoxCpm2,
+        Self::MossImage,
+        Self::YoloV8n,
+        Self::YoloV8s,
+        Self::YoloV11n,
+        Self::RtDetrR50,
+        Self::DetrResnet50,
+        Self::RfDetrBase,
+        Self::RfDetrLarge,
+        Self::PpocrV5Mobile,
+        Self::PpocrV5Server,
+        Self::PpocrV6Medium,
+        Self::Microsoft_Mage_VL,
+        Self::Gemma3_1B,
+        Self::Phi4Mini,
+        Self::Qwen2_5_1_5B,
+        Self::Qwen_Qwen3_0_6B,
+        Self::Qwen_Qwen3_5_4B,
+        Self::Qwen_Qwen3_8_27B,
+        Self::Tencent_WeVisOne_VL_2B,
+        Self::Tencent_WeVisOne_VL_4B,
+    ];
+
+    /// The compile-time record behind this variant — the single place a
+    /// model's static facts live.
+    pub const fn info(self) -> SupportedModelInfo {
+        match self {
+            Self::Qwen2_5_0_5B => SupportedModelInfo {
+                id: "qwen2.5-0.5b",
+                engine: EngineType::Llm,
+                engine_impl: "candle",
+                sources: SRC_QWEN2_5_0_5B,
+                families: &["qwen2"],
+                runtime_only_reason: None,
+            },
+            Self::Qwen3_0_6B => SupportedModelInfo {
+                id: "qwen3-0.6b",
+                engine: EngineType::Llm,
+                engine_impl: "candle",
+                sources: SRC_QWEN3_0_6B,
+                families: &["qwen3"],
+                runtime_only_reason: None,
+            },
+            Self::MiniCpm5_1B => SupportedModelInfo {
+                id: "minicpm5-1b",
+                engine: EngineType::Llm,
+                engine_impl: "candle",
+                sources: SRC_MINICPM5_1B,
+                families: &["llama", "minicpm5"],
+                runtime_only_reason: None,
+            },
+            Self::MiniCpm5_2B => SupportedModelInfo {
+                id: "minicpm5-2b",
+                engine: EngineType::Llm,
+                engine_impl: "candle",
+                sources: SRC_MINICPM5_2B,
+                families: &["llama", "minicpm5"],
+                runtime_only_reason: None,
+            },
+            Self::Llama3_8B => SupportedModelInfo {
+                id: "llama-3-8b",
+                engine: EngineType::Llm,
+                engine_impl: "candle",
+                sources: SRC_LLAMA3_8B,
+                families: &["llama"],
+                runtime_only_reason: None,
+            },
+            Self::Phi3Mini => SupportedModelInfo {
+                id: "phi-3-mini",
+                engine: EngineType::Llm,
+                engine_impl: "candle",
+                sources: SRC_PHI3MINI,
+                families: &["phi3"],
+                runtime_only_reason: None,
+            },
+            Self::Mistral7B => SupportedModelInfo {
+                id: "mistral-7b",
+                engine: EngineType::Llm,
+                engine_impl: "candle",
+                sources: SRC_MISTRAL7B,
+                families: &["mistral"],
+                runtime_only_reason: None,
+            },
+            Self::ChatGlm3_6B => SupportedModelInfo {
+                id: "chatglm-3-6b",
+                engine: EngineType::Llm,
+                engine_impl: "candle",
+                sources: SRC_CHATGLM3_6B,
+                families: &["chatglm"],
+                runtime_only_reason: None,
+            },
+            Self::WhisperBase => SupportedModelInfo {
+                id: "whisper-base",
+                engine: EngineType::Asr,
+                engine_impl: "candle",
+                sources: SRC_WHISPERBASE,
+                families: &["whisper"],
+                runtime_only_reason: None,
+            },
+            Self::WhisperTiny => SupportedModelInfo {
+                id: "whisper-tiny",
+                engine: EngineType::Asr,
+                engine_impl: "candle",
+                sources: SRC_WHISPERTINY,
+                families: &["whisper"],
+                runtime_only_reason: None,
+            },
+            Self::WhisperSmall => SupportedModelInfo {
+                id: "whisper-small",
+                engine: EngineType::Asr,
+                engine_impl: "candle",
+                sources: SRC_WHISPERSMALL,
+                families: &["whisper"],
+                runtime_only_reason: None,
+            },
+            Self::WhisperMedium => SupportedModelInfo {
+                id: "whisper-medium",
+                engine: EngineType::Asr,
+                engine_impl: "candle",
+                sources: SRC_WHISPERMEDIUM,
+                families: &["whisper"],
+                runtime_only_reason: None,
+            },
+            Self::WhisperLargeV3 => SupportedModelInfo {
+                id: "whisper-large-v3",
+                engine: EngineType::Asr,
+                engine_impl: "candle",
+                sources: SRC_WHISPERLARGEV3,
+                families: &["whisper"],
+                runtime_only_reason: None,
+            },
+            Self::SenseVoiceSmall => SupportedModelInfo {
+                id: "sensevoice-small",
+                engine: EngineType::Asr,
+                engine_impl: "sherpa",
+                sources: SRC_SENSEVOICESMALL,
+                families: &["sensevoice"],
+                runtime_only_reason: None,
+            },
+            Self::BgeRerankerBase => SupportedModelInfo {
+                id: "bge-reranker-base",
+                engine: EngineType::Rerank,
+                engine_impl: "candle",
+                sources: SRC_BGERERANKERBASE,
+                families: &["xlm-roberta"],
+                runtime_only_reason: None,
+            },
+            Self::MxbaiRerankBaseV2 => SupportedModelInfo {
+                id: "mxbai-rerank-base-v2",
+                engine: EngineType::Rerank,
+                engine_impl: "mxbai",
+                sources: SRC_MXBAIRERANKBASEV2,
+                families: &["bert", "mxbai"],
+                runtime_only_reason: None,
+            },
+            Self::JinaRerankerBaseV2 => SupportedModelInfo {
+                id: "jina-reranker-base-v2",
+                engine: EngineType::Rerank,
+                engine_impl: "jina",
+                sources: SRC_JINARERANKERBASEV2,
+                families: &["xlm-roberta", "jina"],
+                runtime_only_reason: None,
+            },
+            Self::AllMinilmL6V2 => SupportedModelInfo {
+                id: "all-minilm-l6-v2",
+                engine: EngineType::Embedding,
+                engine_impl: "candle",
+                sources: SRC_ALLMINILML6V2,
+                families: &["bert", "minilm"],
+                runtime_only_reason: None,
+            },
+            Self::BgeBaseEnV1_5 => SupportedModelInfo {
+                id: "bge-base-en-v1.5",
+                engine: EngineType::Embedding,
+                engine_impl: "candle",
+                sources: SRC_BGEBASEENV1_5,
+                families: &["bert", "bge"],
+                runtime_only_reason: None,
+            },
+            Self::E5BaseV2 => SupportedModelInfo {
+                id: "e5-base-v2",
+                engine: EngineType::Embedding,
+                engine_impl: "candle",
+                sources: SRC_E5BASEV2,
+                families: &["bert", "e5"],
+                runtime_only_reason: None,
+            },
+            Self::GteBase => SupportedModelInfo {
+                id: "gte-base",
+                engine: EngineType::Embedding,
+                engine_impl: "candle",
+                sources: SRC_GTEBASE,
+                families: &["bert", "gte"],
+                runtime_only_reason: None,
+            },
+            Self::EmbeddingGemma2 => SupportedModelInfo {
+                id: "embeddinggemma-2",
+                engine: EngineType::Embedding,
+                engine_impl: "gemma2",
+                sources: SRC_EMBEDDINGGEMMA2,
+                families: &["embeddinggemma2"],
+                runtime_only_reason: None,
+            },
+            Self::VoxCpm0_5B => SupportedModelInfo {
+                id: "voxcpm-0.5b",
+                engine: EngineType::Tts,
+                engine_impl: "burn",
+                sources: SRC_VOXCPM0_5B,
+                families: &["voxcpm"],
+                runtime_only_reason: None,
+            },
+            Self::VoxCpm2 => SupportedModelInfo {
+                id: "voxcpm2",
+                engine: EngineType::Tts,
+                engine_impl: "burn",
+                sources: SRC_VOXCPM2,
+                families: &["voxcpm2"],
+                runtime_only_reason: None,
+            },
+            Self::MossImage => SupportedModelInfo {
+                id: "moss-image",
+                engine: EngineType::ImageGen,
+                engine_impl: "moss-image",
+                sources: SRC_MOSSIMAGE,
+                families: &["moss-image"],
+                runtime_only_reason: None,
+            },
+            Self::YoloV8n => SupportedModelInfo {
+                id: "yolov8n",
+                engine: EngineType::Vision,
+                engine_impl: "ort",
+                sources: SRC_YOLOV8N,
+                families: &["yolo"],
+                runtime_only_reason: None,
+            },
+            Self::YoloV8s => SupportedModelInfo {
+                id: "yolov8s",
+                engine: EngineType::Vision,
+                engine_impl: "ort",
+                sources: SRC_YOLOV8S,
+                families: &["yolo"],
+                runtime_only_reason: None,
+            },
+            Self::YoloV11n => SupportedModelInfo {
+                id: "yolov11n",
+                engine: EngineType::Vision,
+                engine_impl: "ort",
+                sources: SRC_YOLOV11N,
+                families: &["yolo"],
+                runtime_only_reason: None,
+            },
+            Self::RtDetrR50 => SupportedModelInfo {
+                id: "rtdetr-r50",
+                engine: EngineType::Vision,
+                engine_impl: "ort",
+                sources: SRC_RTDETRR50,
+                families: &["rtdetr"],
+                runtime_only_reason: None,
+            },
+            Self::DetrResnet50 => SupportedModelInfo {
+                id: "detr-resnet50",
+                engine: EngineType::Vision,
+                engine_impl: "ort",
+                sources: SRC_DETRRESNET50,
+                families: &["detr"],
+                runtime_only_reason: None,
+            },
+            Self::RfDetrBase => SupportedModelInfo {
+                id: "rf-detr-base",
+                engine: EngineType::Vision,
+                engine_impl: "ort",
+                sources: SRC_RFDETRBASE,
+                families: &["rf-detr"],
+                runtime_only_reason: None,
+            },
+            Self::RfDetrLarge => SupportedModelInfo {
+                id: "rf-detr-large",
+                engine: EngineType::Vision,
+                engine_impl: "ort",
+                sources: SRC_RFDETRLARGE,
+                families: &["rf-detr"],
+                runtime_only_reason: None,
+            },
+            Self::PpocrV5Mobile => SupportedModelInfo {
+                id: "ppocrv5-mobile",
+                engine: EngineType::Ocr,
+                engine_impl: "paddle-ocr",
+                sources: &[],
+                families: &["ppocr"],
+                runtime_only_reason: Some(PPOCR_RUNTIME_ONLY_REASON),
+            },
+            Self::PpocrV5Server => SupportedModelInfo {
+                id: "ppocrv5-server",
+                engine: EngineType::Ocr,
+                engine_impl: "paddle-ocr",
+                sources: &[],
+                families: &["ppocr"],
+                runtime_only_reason: Some(PPOCR_RUNTIME_ONLY_REASON),
+            },
+            Self::PpocrV6Medium => SupportedModelInfo {
+                id: "ppocrv6-medium",
+                engine: EngineType::Ocr,
+                engine_impl: "paddle-ocr",
+                sources: &[],
+                families: &["ppocr"],
+                runtime_only_reason: Some(PPOCR_RUNTIME_ONLY_REASON),
+            },
+            Self::Microsoft_Mage_VL => SupportedModelInfo {
+                id: "microsoft/Mage-VL",
+                engine: EngineType::Llm,
+                engine_impl: "mage_vl",
+                sources: SRC_MICROSOFT_MAGE_VL,
+                families: &["mage-vl"],
+                runtime_only_reason: None,
+            },
+            Self::Gemma3_1B => SupportedModelInfo {
+                id: "gemma3-1b",
+                engine: EngineType::Llm,
+                engine_impl: "litert",
+                sources: SRC_GEMMA3_1B,
+                families: &["gemma3"],
+                runtime_only_reason: None,
+            },
+            Self::Phi4Mini => SupportedModelInfo {
+                id: "phi-4-mini",
+                engine: EngineType::Llm,
+                engine_impl: "litert",
+                sources: SRC_PHI4MINI,
+                families: &["phi4"],
+                runtime_only_reason: None,
+            },
+            Self::Qwen2_5_1_5B => SupportedModelInfo {
+                id: "qwen2.5-1.5b",
+                engine: EngineType::Llm,
+                engine_impl: "litert",
+                sources: SRC_QWEN2_5_1_5B,
+                families: &["qwen2"],
+                runtime_only_reason: None,
+            },
+            Self::Qwen_Qwen3_0_6B => SupportedModelInfo {
+                id: "Qwen/Qwen3-0.6B",
+                engine: EngineType::Llm,
+                engine_impl: "mistralrs",
+                sources: SRC_QWEN_QWEN3_0_6B,
+                families: &["qwen3"],
+                runtime_only_reason: None,
+            },
+            Self::Qwen_Qwen3_5_4B => SupportedModelInfo {
+                id: "Qwen/Qwen3.5-4B",
+                engine: EngineType::Llm,
+                engine_impl: "mistralrs",
+                sources: SRC_QWEN_QWEN3_5_4B,
+                families: &["qwen3_5"],
+                runtime_only_reason: None,
+            },
+            Self::Qwen_Qwen3_8_27B => SupportedModelInfo {
+                id: "Qwen/Qwen3.8-27B",
+                engine: EngineType::Llm,
+                engine_impl: "mistralrs",
+                sources: SRC_QWEN_QWEN3_8_27B,
+                families: &["qwen3_5"],
+                runtime_only_reason: None,
+            },
+            Self::Tencent_WeVisOne_VL_2B => SupportedModelInfo {
+                id: "tencent/WeVisOne-VL-2B",
+                engine: EngineType::Llm,
+                engine_impl: "mistralrs",
+                sources: SRC_TENCENT_WEVISONE_VL_2B,
+                families: &["qwen3-vl"],
+                runtime_only_reason: None,
+            },
+            Self::Tencent_WeVisOne_VL_4B => SupportedModelInfo {
+                id: "tencent/WeVisOne-VL-4B",
+                engine: EngineType::Llm,
+                engine_impl: "mistralrs",
+                sources: SRC_TENCENT_WEVISONE_VL_4B,
+                families: &["qwen3-vl"],
+                runtime_only_reason: None,
+            },
+        }
+    }
+
+    /// Model id as used in `/v1/models` and as the `model` field of a
+    /// request. (`CatalogEntry.id` on `/v1/models` prefixes it with the
+    /// engine: `llm/minicpm5-1b`.)
+    pub const fn id(self) -> &'static str {
+        self.info().id
+    }
+
+    /// The capability slot the model occupies.
+    pub const fn engine(self) -> EngineType {
+        self.info().engine
+    }
+
+    /// The engine implementation that serves the model.
+    pub const fn engine_impl(self) -> &'static str {
+        self.info().engine_impl
+    }
+
+    /// Architecture / weight-format family tags.
+    pub const fn families(self) -> &'static [&'static str] {
+        self.info().families
+    }
+
+    /// The model's declared download addresses, best first. The `hf-mirror`
+    /// twin of a `huggingface` address is not listed here —
+    /// [`Catalog::sources_of`](crate::models::Catalog::sources_of) offers it.
+    pub const fn sources(self) -> &'static [ModelSource] {
+        self.info().sources
+    }
+
+    /// Whether the model has at least one download address. `false` means
+    /// runtime-only — see [`SupportedModel::runtime_only_reason`].
+    pub const fn is_downloadable(self) -> bool {
+        !self.info().sources.is_empty()
+    }
+
+    /// Why the model cannot be pulled with one request, when it cannot.
+    pub const fn runtime_only_reason(self) -> Option<&'static str> {
+        self.info().runtime_only_reason
+    }
+
+    /// Whether this is the platform default ([`SupportedModel::DEFAULT`]).
+    pub const fn is_default(self) -> bool {
+        self as usize == Self::DEFAULT as usize
+    }
+
+    /// Whether the model belongs to the historical library: still
+    /// downloadable, no longer recommended.
+    pub fn is_legacy(self) -> bool {
+        crate::models::catalog::is_legacy_model(self.id())
+    }
+
+    /// The capability rows the default capability catalog declares for this
+    /// model — usually one, two when two engines serve the same id
+    /// (`sensevoice-small`).
+    pub fn capabilities(self) -> Vec<ModelCapabilities> {
+        crate::capabilities::catalog::default_capabilities()
+            .into_iter()
+            .filter(|caps| caps.model_id == self.id())
+            .collect()
+    }
+
+    /// What this implementation accepts as input, in the canonical modality
+    /// vocabulary (`text`, `image`, …) — the same words `/v1/models`
+    /// reports. Empty = the engine did not say.
+    pub fn input_modalities(self) -> Vec<&'static str> {
+        crate::capabilities::catalog::default_input_modalities(self.id())
+    }
+
+    /// Look a model up by its [`id`](Self::id).
+    pub fn parse(id: &str) -> Result<Self, String> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|model| model.id() == id)
+            .ok_or_else(|| {
+                format!(
+                    "unknown model: {id} — not one of the {} in SupportedModel::ALL",
+                    Self::ALL.len()
+                )
+            })
+    }
+}
+
+/// Why the PP-OCR models have no download address: a usable model directory
+/// is assembled from three upstream repos and a prep script.
+const PPOCR_RUNTIME_ONLY_REASON: &str =
+    "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs";
+
+impl FromStr for SupportedModel {
+    type Err = String;
+
+    fn from_str(id: &str) -> Result<Self, Self::Err> {
+        Self::parse(id)
+    }
+}
+
+impl fmt::Display for SupportedModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.id())
+    }
+}
+
+/// Serializes as the model id, so the enum drops into a host's own config
+/// and wire types.
+impl Serialize for SupportedModel {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.id())
+    }
+}
+
+impl<'de> Deserialize<'de> for SupportedModel {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let id = String::deserialize(deserializer)?;
+        Self::parse(&id).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capabilities::catalog::DEFAULT_MODEL_ID;
+    use crate::models::source::SourceRegistry;
+
+    fn source_rank(id: &str) -> usize {
+        SOURCE_PRIORITY
+            .iter()
+            .position(|p| *p == id)
+            .unwrap_or(SOURCE_PRIORITY.len())
+    }
+
+    #[test]
+    fn every_variant_is_one_distinct_model() {
+        let keys: Vec<String> = SupportedModel::ALL
+            .iter()
+            .map(|m| format!("{}/{}", m.engine().as_str(), m.id()))
+            .collect();
+        let mut unique = keys.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(
+            unique.len(),
+            keys.len(),
+            "two variants share one (engine, id)"
+        );
+        for model in SupportedModel::ALL {
+            assert!(!model.id().is_empty(), "{model:?}: empty id");
+            assert!(!model.engine_impl().is_empty(), "{model:?}: empty engine_impl");
+            assert_eq!(model.info().id, model.id());
+        }
+    }
+
+    #[test]
+    fn parse_round_trips_every_variant_and_nothing_else() {
+        for model in SupportedModel::ALL {
+            assert_eq!(SupportedModel::parse(model.id()), Ok(*model));
+            assert_eq!(model.to_string(), model.id());
+        }
+        let err = SupportedModel::parse("no-such-model-at-all").unwrap_err();
+        assert!(err.contains("no-such-model-at-all"), "{err}");
+        assert!("no-such-model-at-all".parse::<SupportedModel>().is_err());
+        // The `/v1/models` entry id is engine-prefixed and is NOT a model id.
+        assert!("llm/qwen3-0.6b".parse::<SupportedModel>().is_err());
+    }
+
+    /// ⚠️ **枚举 = 默认能力目录**（两个方向都钉）—— 少一枚变体 ⇒ ⇒ 上层
+    /// 引用不到那台模型；多一枚 ⇒ ⇒ 引用得到一台**没有能力行**的模型
+    /// （注册得上、每次请求都失败的那一族）。
+    #[test]
+    fn the_enum_and_the_capability_catalog_list_the_same_models() {
+        let caps = crate::capabilities::CapabilityCatalog::with_defaults();
+        let mut cap_ids = caps.list();
+        cap_ids.sort();
+        let mut enum_ids: Vec<String> =
+            SupportedModel::ALL.iter().map(|m| m.id().to_string()).collect();
+        enum_ids.sort();
+        assert_eq!(
+            cap_ids, enum_ids,
+            "SupportedModel::ALL and default_capabilities() list different models"
+        );
+        for model in SupportedModel::ALL {
+            assert!(
+                !model.capabilities().is_empty(),
+                "{}: no capability row",
+                model.id()
+            );
+        }
+    }
+
+    /// ⚠️ **没有下载地址的模型必须带着「为什么」** —— 否则「地址空」和
+    /// 「忘了写地址」长得一模一样。
+    #[test]
+    fn a_variant_is_downloadable_or_says_why_not() {
+        let mut runtime_only = 0;
+        for model in SupportedModel::ALL {
+            assert_eq!(
+                model.sources().is_empty(),
+                model.runtime_only_reason().is_some(),
+                "{}: sources and runtime_only_reason disagree",
+                model.id()
+            );
+            assert_eq!(model.is_downloadable(), !model.sources().is_empty());
+            if model.runtime_only_reason().is_some() {
+                runtime_only += 1;
+                assert!(
+                    model.runtime_only_reason().unwrap().len() > 20,
+                    "{}: the reason must say something",
+                    model.id()
+                );
+            }
+        }
+        assert!(runtime_only > 0, "no runtime-only model left? then this check is vacuous");
+    }
+
+    /// ⚠️ **地址里的源必须是默认源注册表里真有的源** —— 写了一个没注册的
+    /// 源 ⇒ ⇒ `/v1/models` 摆出一个客户端拉不动的地址（`unknown source`）。
+    #[test]
+    fn every_download_address_names_a_registered_source() {
+        let registry = SourceRegistry::with_defaults();
+        let mut addresses = 0;
+        for model in SupportedModel::ALL {
+            for source in model.sources() {
+                addresses += 1;
+                assert!(
+                    registry.get(source.source_id).is_some(),
+                    "{} names source {:?}, which the default SourceRegistry does not register",
+                    model.id(),
+                    source.source_id
+                );
+                assert_eq!(
+                    source.reference(),
+                    format!("{}:{}", source.source_id, source.repo)
+                );
+            }
+        }
+        assert!(addresses > 40, "only {addresses} addresses — did the table shrink?");
+    }
+
+    /// ⚠️ **多地址 = 同一个仓的多个端点，最优在前，一源一址**（判据 D1
+    /// 搬到了数据这一层 —— 以前只在 `/v1/models` 的输出上查，而且只在
+    /// 注册了 hf-mirror 时才查得到）。
+    ///
+    /// ⚠️ **`hf-mirror` 不许手写** —— 它是每个 `huggingface` 地址的镜像，
+    /// 由 `Catalog::sources_of` 派生；手写一行就是重复行。
+    #[test]
+    fn multi_address_models_offer_one_and_the_same_repo_best_first() {
+        let mut multi_address = 0;
+        for model in SupportedModel::ALL {
+            let mut ranks = Vec::new();
+            let mut repos = Vec::new();
+            for source in model.sources() {
+                ranks.push(source_rank(source.source_id));
+                repos.push(source.repo.to_ascii_lowercase());
+                assert_ne!(
+                    source.source_id, "hf-mirror",
+                    "{}: hf-mirror rows are derived, not declared",
+                    model.id()
+                );
+            }
+            assert!(
+                ranks.windows(2).all(|w| w[0] < w[1]),
+                "{}: addresses must follow SOURCE_PRIORITY with one per source, got {:?}",
+                model.id(),
+                model.sources().iter().map(|s| s.source_id).collect::<Vec<_>>()
+            );
+            repos.sort();
+            repos.dedup();
+            assert!(
+                repos.len() <= 1,
+                "{}: addresses point at different repos — 换源必须换端点、不换仓: {:?}",
+                model.id(),
+                model.sources().iter().map(|s| s.repo).collect::<Vec<_>>()
+            );
+            if model.sources().len() > 1 {
+                multi_address += 1;
+            }
+        }
+        assert!(
+            multi_address >= 4,
+            "only {multi_address} models carry several addresses — 这一格快成空检了"
+        );
+    }
+
+    #[test]
+    fn the_platform_default_is_a_variant() {
+        assert_eq!(SupportedModel::DEFAULT.id(), DEFAULT_MODEL_ID);
+        assert_eq!(
+            SupportedModel::parse(DEFAULT_MODEL_ID),
+            Ok(SupportedModel::DEFAULT)
+        );
+        let defaults: Vec<SupportedModel> = SupportedModel::ALL
+            .iter()
+            .copied()
+            .filter(|m| m.is_default())
+            .collect();
+        assert_eq!(defaults, vec![SupportedModel::DEFAULT]);
+    }
+
+    #[test]
+    fn serde_and_display_use_the_model_id() {
+        let json = serde_json::to_string(&SupportedModel::MiniCpm5_1B).unwrap();
+        assert_eq!(json, "\"minicpm5-1b\"");
+        let back: SupportedModel = serde_json::from_str("\"tencent/WeVisOne-VL-4B\"").unwrap();
+        assert_eq!(back, SupportedModel::Tencent_WeVisOne_VL_4B);
+        assert!(serde_json::from_str::<SupportedModel>("\"no-such-model-at-all\"").is_err());
+    }
+
+    #[test]
+    fn the_static_record_serializes() {
+        let info = SupportedModel::Qwen_Qwen3_8_27B.info();
+        let json = serde_json::to_value(info).unwrap();
+        assert_eq!(json["id"], "Qwen/Qwen3.8-27B");
+        assert_eq!(json["engine"], "llm");
+        assert_eq!(json["engine_impl"], "mistralrs");
+        assert_eq!(json["sources"][0]["source_id"], "modelscope");
+        assert_eq!(json["sources"][0]["repo"], "Qwen/Qwen3.8-27B");
+        assert!(json["runtime_only_reason"].is_null());
+        // 没有下载地址的那一枚 ⇒ ⇒ 带着原因。
+        let ppocr = serde_json::to_value(SupportedModel::PpocrV6Medium.info()).unwrap();
+        assert_eq!(ppocr["engine"], "ocr");
+        assert_eq!(ppocr["sources"], serde_json::json!([]));
+        assert!(ppocr["runtime_only_reason"].is_string());
+    }
+
+    #[test]
+    fn input_modalities_come_from_the_capability_catalog() {
+        let mut mage = SupportedModel::Microsoft_Mage_VL.input_modalities();
+        mage.sort();
+        // 部署真相 ≠ 模型卡真相：模型卡写 image and video，这条实现只吃文本＋图片。
+        assert_eq!(mage, vec!["image", "text"]);
+        assert_eq!(
+            SupportedModel::MiniCpm5_1B.input_modalities(),
+            vec!["text"]
+        );
+    }
+
+    #[test]
+    fn sense_voice_has_two_capability_rows() {
+        let rows = SupportedModel::SenseVoiceSmall.capabilities();
+        let mut engines: Vec<&str> = rows.iter().map(|c| c.engine_impl.as_str()).collect();
+        engines.sort();
+        assert_eq!(engines, vec!["sherpa", "tract"]);
+    }
+}

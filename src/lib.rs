@@ -56,6 +56,8 @@ pub use imagegen::{
     GeneratedImage, ImageGenImpl, ImageGenParams, ImageGenRuntime, ImageGenRuntimeRegistry,
 };
 pub use models::EngineType;
+// ⚠️ 远端把这两个从 models::catalog 拆进 models::supported ⇒ ⇒ 宿主的老路径在这里补一条重导出，不改调用点。
+pub use models::{ModelSource, SupportedModel};
 
 #[cfg(feature = "candle")]
 pub use embedding::MiniLmL6V2EmbeddingRuntime;

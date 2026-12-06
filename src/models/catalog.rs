@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::models::registry::EngineType;
 use crate::models::registry::Registry;
 use crate::models::source::SourceRegistry;
+use crate::models::supported::{SupportedModel, SOURCE_PRIORITY};
 
 /// Resolved source-override configuration, derived from
 /// `NeuronConfig`. Consumed by `SourceRegistry::resolve_for` to
@@ -42,19 +43,6 @@ impl CatalogConfig {
     }
 }
 
-/// A model family that neuron code can load and serve. Hardcoded
-/// at build time and matched against the on-disk registry to
-/// compute `available: bool` on the `/v1/models` response.
-#[derive(Debug, Clone)]
-pub struct SupportedModel {
-    pub id: &'static str,
-    pub engine: EngineType,
-    pub engine_impl: &'static str,
-    pub default_repo: &'static str,
-    pub source_id: &'static str,
-    pub families: &'static [&'static str],
-}
-
 /// 被新一代顶掉的**老模型** —— 仍然可下载（历史支持模型库），但
 /// 不再出现在推荐档里（`CatalogEntry::recommended == false`）。
 ///
@@ -80,544 +68,6 @@ pub fn is_legacy_model(id: &str) -> bool {
     LEGACY_MODEL_IDS.contains(&id)
 }
 
-/// The full list of models neuron currently knows how to serve.
-/// Single static slice so it can be referenced from tests and
-/// from the `/v1/models` handler without rebuilding.
-pub const SUPPORTED_CATALOG: &[SupportedModel] = &[
-    // HuggingFace models
-    SupportedModel {
-        id: "qwen2.5-0.5b",
-        engine: EngineType::Llm,
-        engine_impl: "candle",
-        default_repo: "huggingface:Qwen/Qwen2.5-0.5B-Instruct",
-        source_id: "huggingface",
-        families: &["qwen2"],
-    },
-    // MOSS-Image (OpenMOSS text-to-image, Apache 2.0). The whole
-    // pipeline — 5B DiT + Qwen3.5 text encoder + FLUX.2 VAE — lives
-    // in one repo (~27 GB); both sources dedup into a single catalog
-    // entry offering "download from HF / ModelScope".
-    SupportedModel {
-        id: "moss-image",
-        engine: EngineType::ImageGen,
-        engine_impl: "moss-image",
-        default_repo: "huggingface:OpenMOSS-Team/MOSS-Image-Base",
-        source_id: "huggingface",
-        families: &["moss-image"],
-    },
-    SupportedModel {
-        id: "moss-image",
-        engine: EngineType::ImageGen,
-        engine_impl: "moss-image",
-        default_repo: "modelscope:OpenMOSS-Team/MOSS-Image-Base",
-        source_id: "modelscope",
-        families: &["moss-image"],
-    },
-    SupportedModel {
-        id: "qwen3-0.6b",
-        engine: EngineType::Llm,
-        engine_impl: "candle",
-        default_repo: "huggingface:Qwen/Qwen3-0.6B",
-        source_id: "huggingface",
-        families: &["qwen3"],
-    },
-    SupportedModel {
-        id: "llama-3-8b",
-        engine: EngineType::Llm,
-        engine_impl: "candle",
-        default_repo: "huggingface:meta-llama/Meta-Llama-3-8B",
-        source_id: "huggingface",
-        families: &["llama"],
-    },
-    SupportedModel {
-        id: "phi-3-mini",
-        engine: EngineType::Llm,
-        engine_impl: "candle",
-        default_repo: "huggingface:microsoft/Phi-3-mini-4k-instruct",
-        source_id: "huggingface",
-        families: &["phi3"],
-    },
-    // Whisper (OpenAI, MIT). The candle runtime reads config.json +
-    // tokenizer.json + preprocessor_config.json + *.safetensors, and it
-    // ALSO needs `mel_filters.safetensors` in the same directory — that
-    // file lives in the `lmz/candle-whisper` space, not in the model
-    // repos, so it is a manual extra step after the pull.
-    SupportedModel {
-        id: "whisper-base",
-        engine: EngineType::Asr,
-        engine_impl: "candle",
-        default_repo: "huggingface:openai/whisper-base",
-        source_id: "huggingface",
-        families: &["whisper"],
-    },
-    SupportedModel {
-        id: "whisper-tiny",
-        engine: EngineType::Asr,
-        engine_impl: "candle",
-        default_repo: "huggingface:openai/whisper-tiny",
-        source_id: "huggingface",
-        families: &["whisper"],
-    },
-    SupportedModel {
-        id: "whisper-small",
-        engine: EngineType::Asr,
-        engine_impl: "candle",
-        default_repo: "huggingface:openai/whisper-small",
-        source_id: "huggingface",
-        families: &["whisper"],
-    },
-    SupportedModel {
-        id: "whisper-medium",
-        engine: EngineType::Asr,
-        engine_impl: "candle",
-        default_repo: "huggingface:openai/whisper-medium",
-        source_id: "huggingface",
-        families: &["whisper"],
-    },
-    SupportedModel {
-        id: "whisper-large-v3",
-        engine: EngineType::Asr,
-        engine_impl: "candle",
-        default_repo: "huggingface:openai/whisper-large-v3",
-        source_id: "huggingface",
-        families: &["whisper"],
-    },
-    SupportedModel {
-        id: "bge-reranker-base",
-        engine: EngineType::Rerank,
-        engine_impl: "candle",
-        default_repo: "huggingface:BAAI/bge-reranker-base",
-        source_id: "huggingface",
-        families: &["xlm-roberta"],
-    },
-    // mxbai-rerank-base-v2 (mixedbread, Apache-2.0) — cross-encoder
-    // reranker, served by the `mxbai` runtime
-    // (NEURON_RERANK_RUNTIME=mxbai).
-    SupportedModel {
-        id: "mxbai-rerank-base-v2",
-        engine: EngineType::Rerank,
-        engine_impl: "mxbai",
-        default_repo: "huggingface:mixedbread-ai/mxbai-rerank-base-v2",
-        source_id: "huggingface",
-        families: &["bert", "mxbai"],
-    },
-    // jina-reranker-base-v2 (jinaai, CC-BY-NC-4.0) — XLMRoberta
-    // cross-encoder, served by the `jina` runtime
-    // (NEURON_RERANK_RUNTIME=jina). The repo layout is exactly what the
-    // runtime expects: config.json + tokenizer.json + model.safetensors.
-    SupportedModel {
-        id: "jina-reranker-base-v2",
-        engine: EngineType::Rerank,
-        engine_impl: "jina",
-        default_repo: "huggingface:jinaai/jina-reranker-v2-base-multilingual",
-        source_id: "huggingface",
-        families: &["xlm-roberta", "jina"],
-    },
-    // SenseVoiceSmall (Alibaba FunAudioLLM, Apache-2.0) — zh/en/ja/ko/yue
-    // ASR with emotion + event tags. The repo below is the sherpa-onnx
-    // packaging (model.int8.onnx + tokens.txt) that the `sherpa` runtime
-    // reads directly. The `tract` runtime needs the prepped graph from
-    // `scripts/prep-sensevoice-onnx.py` instead.
-    SupportedModel {
-        id: "sensevoice-small",
-        engine: EngineType::Asr,
-        engine_impl: "sherpa",
-        default_repo: "huggingface:csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
-        source_id: "huggingface",
-        families: &["sensevoice"],
-    },
-    // VoxCPM2 (OpenBMB, Apache-2.0, 2026-04) — 2B / 48 kHz / 30 languages.
-    // The upstream checkpoint is loaded directly (config.json +
-    // tokenizer.json + model.safetensors + audiovae.pth); no conversion.
-    SupportedModel {
-        id: "voxcpm2",
-        engine: EngineType::Tts,
-        engine_impl: "burn",
-        default_repo: "huggingface:openbmb/VoxCPM2",
-        source_id: "huggingface",
-        families: &["voxcpm2"],
-    },
-    // MiniCPM5-2B (OpenBMB, Apache-2.0) — the 2B sibling of the platform
-    // default; same LlamaForCausalLM path, ~6-7 GB resident at BF16.
-    SupportedModel {
-        id: "minicpm5-2b",
-        engine: EngineType::Llm,
-        engine_impl: "candle",
-        default_repo: "huggingface:openbmb/MiniCPM5-2B",
-        source_id: "huggingface",
-        families: &["llama", "minicpm5"],
-    },
-    // ChatGLM3-6B (THUDM) — the `chatglm` architecture family.
-    SupportedModel {
-        id: "chatglm-3-6b",
-        engine: EngineType::Llm,
-        engine_impl: "candle",
-        default_repo: "huggingface:THUDM/chatglm3-6b",
-        source_id: "huggingface",
-        families: &["chatglm"],
-    },
-    // Mistral 7B Instruct v0.3 — gated on HuggingFace; set HF_TOKEN to
-    // pull it.
-    SupportedModel {
-        id: "mistral-7b",
-        engine: EngineType::Llm,
-        engine_impl: "candle",
-        default_repo: "huggingface:mistralai/Mistral-7B-Instruct-v0.3",
-        source_id: "huggingface",
-        families: &["mistral"],
-    },
-    // Mage-VL (Microsoft, Apache-2.0) — codec-native streaming VLM. The
-    // repo carries the LLM shards + `streammind_gate.safetensors` that
-    // the mage_vl runtime loads.
-    SupportedModel {
-        id: "microsoft/Mage-VL",
-        engine: EngineType::Llm,
-        engine_impl: "mage_vl",
-        default_repo: "huggingface:microsoft/Mage-VL",
-        source_id: "huggingface",
-        families: &["mage-vl"],
-    },
-    SupportedModel {
-        id: "voxcpm-0.5b",
-        engine: EngineType::Tts,
-        engine_impl: "burn",
-        default_repo: "huggingface:openbmb/VoxCPM-0.5B",
-        source_id: "huggingface",
-        families: &["voxcpm"],
-    },
-    // Embedding models. The candle runtime builds a
-    // `candle_transformers::models::bert::BertModel`, so any **BERT
-    // architecture** checkpoint works (config.json + tokenizer.json +
-    // model.safetensors). That covers the MiniLM / BGE / E5 / GTE
-    // families below — but NOT the XLM-R based ones (bge-m3) or the
-    // decoder-based embedding models (e5-mistral, Qwen3-Embedding).
-    SupportedModel {
-        id: "all-minilm-l6-v2",
-        engine: EngineType::Embedding,
-        engine_impl: "candle",
-        default_repo: "huggingface:sentence-transformers/all-MiniLM-L6-v2",
-        source_id: "huggingface",
-        families: &["bert", "minilm"],
-    },
-    SupportedModel {
-        id: "bge-base-en-v1.5",
-        engine: EngineType::Embedding,
-        engine_impl: "candle",
-        default_repo: "huggingface:BAAI/bge-base-en-v1.5",
-        source_id: "huggingface",
-        families: &["bert", "bge"],
-    },
-    SupportedModel {
-        id: "e5-base-v2",
-        engine: EngineType::Embedding,
-        engine_impl: "candle",
-        default_repo: "huggingface:intfloat/e5-base-v2",
-        source_id: "huggingface",
-        families: &["bert", "e5"],
-    },
-    SupportedModel {
-        id: "gte-base",
-        engine: EngineType::Embedding,
-        engine_impl: "candle",
-        default_repo: "huggingface:thenlper/gte-base",
-        source_id: "huggingface",
-        families: &["bert", "gte"],
-    },
-    // EmbeddingGemma 2 (Google, Apache-2.0, 2026-10): 744M-param
-    // multimodal embedding model on a Gemma-4-style tower. The
-    // upstream repo layout (config.json + tokenizer.json +
-    // model.safetensors, ~1.49 GB bf16) loads directly — no prep step.
-    // Served by the vendored bidirectional text tower
-    // (`src/embedding/gemma2/`, engine_impl "gemma2"); text-only
-    // inference ignores the vision/audio towers.
-    SupportedModel {
-        id: "embeddinggemma-2",
-        engine: EngineType::Embedding,
-        engine_impl: "gemma2",
-        default_repo: "modelscope:google/embeddinggemma-2",
-        source_id: "modelscope",
-        families: &["embeddinggemma2"],
-    },
-    SupportedModel {
-        id: "embeddinggemma-2",
-        engine: EngineType::Embedding,
-        engine_impl: "gemma2",
-        default_repo: "huggingface:google/embeddinggemma-2",
-        source_id: "huggingface",
-        families: &["embeddinggemma2"],
-    },
-    // LiteRT-LM (`litert`) family.
-    //
-    // The `lit` CLI that `litert_lm` pins (LiteRT-LM v0.7.0) has a
-    // baked-in download registry with exactly three entries, verified
-    // 2026-10-29 against the released `lit.windows_x86_64.exe`:
-    //   gemma3-1b  → litert-community/Gemma3-1B-IT
-    //   phi-4-mini → litert-community/Phi-4-mini-instruct
-    //   qwen2.5-1.5b → litert-community/Qwen2.5-1.5B-Instruct
-    // `lit pull` answers "model '<id>' not found in registry" for
-    // everything else — including all Gemma 3n / Gemma 4 spellings —
-    // so those ids must not be advertised as downloadable.
-    //
-    // NOTE: the litert runtime pulls through `lit pull` (its own cache),
-    // not through neuron's multi-source puller; these entries document
-    // which ids the engine can serve and where the weights live.
-    SupportedModel {
-        id: "gemma3-1b",
-        engine: EngineType::Llm,
-        engine_impl: "litert",
-        default_repo: "huggingface:litert-community/Gemma3-1B-IT",
-        source_id: "huggingface",
-        families: &["gemma3"],
-    },
-    SupportedModel {
-        id: "phi-4-mini",
-        engine: EngineType::Llm,
-        engine_impl: "litert",
-        default_repo: "huggingface:litert-community/Phi-4-mini-instruct",
-        source_id: "huggingface",
-        families: &["phi4"],
-    },
-    SupportedModel {
-        id: "qwen2.5-1.5b",
-        engine: EngineType::Llm,
-        engine_impl: "litert",
-        default_repo: "huggingface:litert-community/Qwen2.5-1.5B-Instruct",
-        source_id: "huggingface",
-        families: &["qwen2"],
-    },
-    // HF Mirror — China-friendly CDN that fronts the same HF repos
-    // without the gating/access checks. Same wire format, so the
-    // HF download logic works unchanged.
-    SupportedModel {
-        id: "gemma3-1b",
-        engine: EngineType::Llm,
-        engine_impl: "litert",
-        default_repo: "hf-mirror:litert-community/Gemma3-1B-IT",
-        source_id: "hf-mirror",
-        families: &["gemma3"],
-    },
-    SupportedModel {
-        id: "phi-4-mini",
-        engine: EngineType::Llm,
-        engine_impl: "litert",
-        default_repo: "hf-mirror:litert-community/Phi-4-mini-instruct",
-        source_id: "hf-mirror",
-        families: &["phi4"],
-    },
-    SupportedModel {
-        id: "qwen2.5-1.5b",
-        engine: EngineType::Llm,
-        engine_impl: "litert",
-        default_repo: "hf-mirror:litert-community/Qwen2.5-1.5B-Instruct",
-        source_id: "hf-mirror",
-        families: &["qwen2"],
-    },
-    // ModelScope models
-    SupportedModel {
-        id: "qwen2.5-0.5b",
-        engine: EngineType::Llm,
-        engine_impl: "candle",
-        default_repo: "modelscope:Qwen/Qwen2.5-0.5B-Instruct",
-        source_id: "modelscope",
-        families: &["qwen2"],
-    },
-    SupportedModel {
-        id: "qwen3-0.6b",
-        engine: EngineType::Llm,
-        engine_impl: "candle",
-        default_repo: "modelscope:Qwen/Qwen3-0.6B",
-        source_id: "modelscope",
-        families: &["qwen3"],
-    },
-    // ⚠️⚠️ **这里曾经有一行 `modelscope:openai-whisper/whisper-base`** ——
-    // 2026-11-26 查实：魔搭上**根本没有**那个仓（`/api/v1/models/…` 与
-    // `/repo/files` 两个端点都 `record not found`）⇒ ⇒ 它把 whisper 的
-    // **合并默认源**顶成了**一个不存在的仓** ⇒ ⇒ 手机上下必败（404）⇒ ⇒
-    // 失败长得像「模型没下载」。
-    //
-    // ⚠️⚠️ **而且它连仓名都对不上**：HF 那边是 `openai/whisper-base`，
-    // 它写的是 `openai-whisper/whisper-base` ⇒ ⇒ **魔搭的镜像约定是同名
-    // 同 owner** ⇒ ⇒ 那一行**不是镜像**，是**另一个仓** ⇒ ⇒ 删掉
-    // （判据 D1「多源必须同仓」钉的就是这一条）。
-    SupportedModel {
-        id: "bge-reranker-base",
-        engine: EngineType::Rerank,
-        engine_impl: "candle",
-        default_repo: "modelscope:BAAI/bge-reranker-base",
-        source_id: "modelscope",
-        families: &["xlm-roberta"],
-    },
-    // MiniCPM 5 1B — 1B-class SOTA from OpenBMB, LlamaForCausalLM
-    // architecture, Apache 2.0. On-device / edge deployment friendly
-    // with built-in hybrid reasoning (<think>). Platform default.
-    // ModelScope: https://modelscope.cn/models/OpenBMB/MiniCPM5-1B
-    SupportedModel {
-        id: "minicpm5-1b",
-        engine: EngineType::Llm,
-        engine_impl: "candle",
-        default_repo: "modelscope:OpenBMB/MiniCPM5-1B",
-        source_id: "modelscope",
-        families: &["llama", "minicpm5"],
-    },
-    // MiniCPM5-2B (OpenBMB, Apache-2.0) — ModelScope mirror.
-    SupportedModel {
-        id: "minicpm5-2b",
-        engine: EngineType::Llm,
-        engine_impl: "candle",
-        default_repo: "modelscope:OpenBMB/MiniCPM5-2B",
-        source_id: "modelscope",
-        families: &["llama", "minicpm5"],
-    },
-    // VoxCPM2 (OpenBMB, Apache-2.0) — ModelScope mirror.
-    SupportedModel {
-        id: "voxcpm2",
-        engine: EngineType::Tts,
-        engine_impl: "burn",
-        default_repo: "modelscope:OpenBMB/VoxCPM2",
-        source_id: "modelscope",
-        families: &["voxcpm2"],
-    },
-    // Vision models — served through the ONNX session path (`ort`).
-    //
-    // The vision runtime loads a *prepared* model directory
-    // (`model.onnx` + `config.json`); no upstream repo ships that layout,
-    // so a pull here only fetches the source checkpoint (the Ultralytics
-    // `.pt` weights / the DETR `model.safetensors`). Converting it is a
-    // manual step — see `docs/howto/vision-tasks.md` for the export
-    // commands and the config.json fields the decoders read.
-    //
-    // The candle YOLOv8 port is deliberately NOT listed: it is an
-    // approximation of the architecture (no PAN-FPN neck, different head
-    // layout) and cannot consume Ultralytics exports, so it would only
-    // ever fail at load time.
-    SupportedModel {
-        id: "yolov8n",
-        engine: EngineType::Vision,
-        engine_impl: "ort",
-        default_repo: "huggingface:Ultralytics/YOLOv8:yolov8n.pt",
-        source_id: "huggingface",
-        families: &["yolo"],
-    },
-    SupportedModel {
-        id: "yolov8s",
-        engine: EngineType::Vision,
-        engine_impl: "ort",
-        default_repo: "huggingface:Ultralytics/YOLOv8:yolov8s.pt",
-        source_id: "huggingface",
-        families: &["yolo"],
-    },
-    SupportedModel {
-        id: "yolov11n",
-        engine: EngineType::Vision,
-        engine_impl: "ort",
-        default_repo: "huggingface:Ultralytics/YOLO11:yolo11n.pt",
-        source_id: "huggingface",
-        families: &["yolo"],
-    },
-    // RT-DETR (transformer-based, no NMS needed) — ONNX session path.
-    SupportedModel {
-        id: "rtdetr-r50",
-        engine: EngineType::Vision,
-        engine_impl: "ort",
-        default_repo: "huggingface:PekingU/rtdetr_r50vd",
-        source_id: "huggingface",
-        families: &["rtdetr"],
-    },
-    // DETR (original transformer detector) — ONNX session path.
-    SupportedModel {
-        id: "detr-resnet50",
-        engine: EngineType::Vision,
-        engine_impl: "ort",
-        default_repo: "huggingface:facebook/detr-resnet-50",
-        source_id: "huggingface",
-        families: &["detr"],
-    },
-    // RF-DETR (Roboflow DETR with DINOv2 backbone) — ONNX session path.
-    SupportedModel {
-        id: "rf-detr-base",
-        engine: EngineType::Vision,
-        engine_impl: "ort",
-        default_repo: "huggingface:Roboflow/rf-detr-base",
-        source_id: "huggingface",
-        families: &["rf-detr"],
-    },
-    SupportedModel {
-        id: "rf-detr-large",
-        engine: EngineType::Vision,
-        engine_impl: "ort",
-        default_repo: "huggingface:Roboflow/rf-detr-large",
-        source_id: "huggingface",
-        families: &["rf-detr"],
-    },
-    // Florence-2 (vision-language, text-prompted) is intentionally absent:
-    // the ort decoder for the Florence2 output layout returns an empty
-    // detection list (its token decoding is not implemented), so the model
-    // cannot actually serve detections today.
-    // mistralrs runtime — high-throughput inference for Qwen3.
-    SupportedModel {
-        id: "Qwen/Qwen3-0.6B",
-        engine: EngineType::Llm,
-        engine_impl: "mistralrs",
-        default_repo: "huggingface:Qwen/Qwen3-0.6B",
-        source_id: "huggingface",
-        families: &["qwen3"],
-    },
-    // Qwen 3.5 on the mistralrs runtime. The candle backend rejects
-    // Qwen 3.5 (nested `text_config` + hybrid linear/full attention),
-    // but mistral.rs v0.8.22 ships the Qwen3_5 loader. Text chat only —
-    // this checkpoint has no vision tower, so it takes no images.
-    SupportedModel {
-        id: "Qwen/Qwen3.5-4B",
-        engine: EngineType::Llm,
-        engine_impl: "mistralrs",
-        default_repo: "huggingface:Qwen/Qwen3.5-4B",
-        source_id: "huggingface",
-        families: &["qwen3_5"],
-    },
-    // Qwen 3.8-27B — the config is the Qwen3.5 architecture verbatim
-    // (`model_type: "qwen3_5"`), so it rides the same mistralrs
-    // Qwen3_5 loader path measured by `examples/qwen3_8_27b_smoke.rs`.
-    // bf16 ≈54 GB: pull it only onto a disk that can hold it. Vision
-    // tower loads but stays unused (text chat only), same story as
-    // Qwen3.5-4B above.
-    SupportedModel {
-        id: "Qwen/Qwen3.8-27B",
-        engine: EngineType::Llm,
-        engine_impl: "mistralrs",
-        default_repo: "modelscope:Qwen/Qwen3.8-27B",
-        source_id: "modelscope",
-        families: &["qwen3_5"],
-    },
-    // Tencent WeVisOne-VL (WeChat Vision, Apache-2.0) — a perception VLM
-    // whose backbone is Qwen3-VL (`model_type: "qwen3_vl"`). The candle
-    // backend cannot load that architecture; mistral.rs v0.8.22 ships a
-    // first-class `Qwen3VLLoader` and neuron's mistralrs leg now sends
-    // image attachments with the request.
-    //
-    // ⚠️ The repos also carry a separate `mask_decoder.pt` (the
-    // pixel-level head for segmentation / alpha matting). It is a
-    // PyTorch file with no neuron runtime, so the pixel-level half of
-    // WeVisOne-VL is NOT served — only the object-level half
-    // (detection / referring / counting / pointing / OCR), which is
-    // plain next-token prediction over the Qwen3-VL backbone.
-    SupportedModel {
-        id: "tencent/WeVisOne-VL-2B",
-        engine: EngineType::Llm,
-        engine_impl: "mistralrs",
-        default_repo: "huggingface:tencent/WeVisOne-VL-2B",
-        source_id: "huggingface",
-        families: &["qwen3-vl"],
-    },
-    SupportedModel {
-        id: "tencent/WeVisOne-VL-4B",
-        engine: EngineType::Llm,
-        engine_impl: "mistralrs",
-        default_repo: "huggingface:tencent/WeVisOne-VL-4B",
-        source_id: "huggingface",
-        families: &["qwen3-vl"],
-    },
-];
-
 /// One source for a `CatalogEntry`. A single model can be hosted on
 /// multiple repositories (HuggingFace + ModelScope + ...); each
 /// becomes one `SourceRef` inside the `sources` array.
@@ -631,11 +81,9 @@ pub struct SourceRef {
     pub reference: String,
 }
 
-/// One row in the `/v1/models` response. Combines a hardcoded
-/// `SupportedModel` with the on-disk state (if any) returned by
-/// `Registry::get`. Multiple `SupportedModel` entries that share
-/// the same `(engine, id)` are merged into a single
-/// `CatalogEntry` whose `sources` lists every available repo.
+/// One row in the `/v1/models` response: a [`SupportedModel`] paired with
+/// the on-disk state (if any) returned by `Registry::get`. `sources` lists
+/// every address the model is offered from — see [`Catalog::sources_of`].
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct CatalogEntry {
     pub id: String,
@@ -668,15 +116,14 @@ pub struct CatalogEntry {
     pub source: String,
 }
 
-/// Glue between the hardcoded supported model list, a
-/// multi-directory on-disk registry, and a source registry. The
-/// `Catalog` is owned by `ServerState` and consulted by the
-/// `/v1/models` handler and the source-resolver.
+/// Glue between the supported-model enum, a multi-directory on-disk
+/// registry, and a source registry. The `Catalog` is owned by
+/// `ServerState` and consulted by the `/v1/models` handler and the
+/// source-resolver.
 pub struct Catalog {
     registry: Registry,
     sources: Arc<SourceRegistry>,
     config: CatalogConfig,
-    supported: &'static [SupportedModel],
 }
 
 /// ⚠️ **给一行 `huggingface:` 源配一行**同仓的 `hf-mirror:` 镜像行。
@@ -703,13 +150,20 @@ fn mirror_source_ref(source: &SourceRef, sources: &SourceRegistry) -> Option<Sou
     })
 }
 
+/// Where a source id sits in [`SOURCE_PRIORITY`]; sources not listed sort last.
+fn source_rank(source_id: &str) -> usize {
+    SOURCE_PRIORITY
+        .iter()
+        .position(|p| *p == source_id)
+        .unwrap_or(SOURCE_PRIORITY.len())
+}
+
 impl Catalog {
     pub fn new(registry: Registry, sources: Arc<SourceRegistry>, config: CatalogConfig) -> Self {
         Self {
             registry,
             sources,
             config,
-            supported: SUPPORTED_CATALOG,
         }
     }
 
@@ -725,62 +179,34 @@ impl Catalog {
         &self.config
     }
 
-    pub fn supported(&self) -> &[SupportedModel] {
-        self.supported
+    /// The models this catalog lists: every [`SupportedModel`] that has at
+    /// least one download address, in declaration order. Runtime-only models
+    /// (no address) are not listed — `/v1/models` shows those once their
+    /// weights are on disk.
+    pub fn supported(&self) -> impl Iterator<Item = SupportedModel> {
+        SupportedModel::ALL
+            .iter()
+            .copied()
+            .filter(|model| model.is_downloadable())
     }
 
-    /// Build the list of `CatalogEntry` for the `/v1/models` endpoint.
-    /// Each entry pairs a `SupportedModel` with the on-disk state
-    /// (if any) returned by `Registry::get`. Multiple
-    /// `SupportedModel` entries with the same `(engine, id)` —
-    /// i.e. the same model offered by different repositories —
-    /// are merged into one `CatalogEntry` whose `sources` array
-    /// carries one `SourceRef` per repo.
-    pub fn entries(&self) -> Vec<CatalogEntry> {
-        // Group SupportedModel rows by (engine, id) so that the same
-        // model hosted on HuggingFace and ModelScope shows up as a
-        // single CatalogEntry.
-        let mut groups: std::collections::BTreeMap<(String, String), CatalogEntry> =
-            std::collections::BTreeMap::new();
-
-        for s in self.supported {
-            let engine_str = s.engine.as_str().to_string();
-            let id_str = s.id.to_string();
-            let key = (engine_str.clone(), id_str.clone());
-            let on_disk = self.registry.get(s.engine, s.id);
-            let source = self.sources.get(s.source_id);
-
+    /// The download addresses of one model, as `/v1/models` offers them:
+    /// every address the model declares, plus the `hf-mirror` twin of each
+    /// `huggingface` one (when that source is registered), in
+    /// [`SOURCE_PRIORITY`] order.
+    pub fn sources_of(&self, model: SupportedModel) -> Vec<SourceRef> {
+        let mut out = Vec::new();
+        for source in model.sources() {
+            let registered = self.sources.get(source.source_id);
             let source_ref = SourceRef {
-                id: s.source_id.to_string(),
-                endpoint: source.and_then(|s| s.base_url().map(String::from)),
-                reference: s.default_repo.to_string(),
+                id: source.source_id.to_string(),
+                endpoint: registered.and_then(|s| s.base_url().map(String::from)),
+                reference: source.reference(),
             };
-
-            let entry = groups.entry(key).or_insert_with(|| CatalogEntry {
-                id: format!("{}/{}", engine_str, id_str),
-                engine: engine_str.clone(),
-                engine_impl: s.engine_impl,
-                recommended: !is_legacy_model(s.id),
-                capabilities: vec![engine_str.clone()],
-                // ⚠️ **引擎自报的模态**（同一份能力清单 ⇒ ⇒ 不另建第二份）
-                input_modalities: crate::capabilities::catalog::default_input_modalities(&id_str)
-                    .into_iter()
-                    .map(|s| s.to_string())
-                    .collect(),
-                available: on_disk.is_some(),
-                path: on_disk
-                    .as_ref()
-                    .map(|m| m.path.to_string_lossy().to_string()),
-                size_bytes: on_disk.as_ref().map(|m| m.size_bytes),
-                file_count: on_disk.as_ref().map(|m| m.file_count),
-                sources: Vec::new(),
-                default_repo: None,
-                source: String::new(),
-            });
 
             // ⚠️ **先算镜像行**（它要用 `source_ref` ⇒ ⇒ 得在 move 之前）。
             let mirror_ref = mirror_source_ref(&source_ref, &self.sources);
-            entry.sources.push(source_ref);
+            out.push(source_ref);
             // ⚠️⚠️ **hf-mirror ＝ huggingface 的镜像** ⇒ ⇒ **同一个仓、换一个
             // 端点** ⇒ ⇒ 目录里凡是 `huggingface:` 那一档，**自动补一行同仓的
             // `hf-mirror:`** ⇒ ⇒ 客户端拿 `default_repo` 发起 pull 时，落在
@@ -798,38 +224,63 @@ impl Catalog {
             // **逐字相同** ⇒ ⇒ 仓的**存在性**由 huggingface 那行继承
             // ⇒ ⇒ 不会凭空多出一个「据说存在」的仓（判据 D1 钉的就是这条）。
             if let Some(mirror) = mirror_ref
-                && !entry.sources.iter().any(|s| s.id == mirror.id)
+                && !out.iter().any(|s| s.id == mirror.id)
             {
-                entry.sources.push(mirror);
-            }
-            if entry.default_repo.is_none() {
-                entry.default_repo = Some(s.default_repo.to_string());
-            }
-            if entry.source.is_empty() {
-                entry.source = s.source_id.to_string();
+                out.push(mirror);
             }
         }
 
         // ⚠️ 源排序 = 国内可达性默认（2026-11-18 用户逐字：「国内模型
-        // 从魔搭社区下载 如果社区有的话」）：同一个 (engine, id) 有多
-        // 份仓库时，**ModelScope 排第一**（default_repo 跟着变），客户
-        // 端拿 `default_repo` 发起 pull 就落在魔搭上；hf-mirror（也是
-        // 国内可达的镜像）次之，HuggingFace 兜底。稳定排序 ⇒ 没有魔搭
-        // 镜像的模型保持原有顺序。历史清单里同 id 双源的行（qwen2.5/
-        // qwen3/whisper/bge/minicpm5/voxcpm/moss-image/embeddinggemma）
-        // 从此默认走魔搭。
-        for entry in groups.values_mut() {
-            // ⚠️ **同一个源 id 不许出现两次**（自动补的镜像行与清单里显式
-            // 写的那一行可能撞上）⇒ ⇒ 保留第一个（两者逐字相同）。
-            let mut seen_sources = std::collections::HashSet::new();
-            entry.sources.retain(|s| seen_sources.insert(s.id.clone()));
-            const SOURCE_PRIORITY: &[&str] = &["modelscope", "hf-mirror", "huggingface"];
-            entry.sources.sort_by_key(|s| {
-                SOURCE_PRIORITY
-                    .iter()
-                    .position(|p| *p == s.id)
-                    .unwrap_or(SOURCE_PRIORITY.len())
+        // 从魔搭社区下载 如果社区有的话」）：同一个模型有多份地址时，
+        // **ModelScope 排第一**（default_repo 跟着变），客户端拿
+        // `default_repo` 发起 pull 就落在魔搭上；hf-mirror（也是国内可达
+        // 的镜像）次之，HuggingFace 兜底。枚举里地址**本来就是按这个顺序
+        // 声明的** ⇒ ⇒ 这一步是幂等的保险（改了声明顺序也不改线上顺序）。
+        //
+        // ⚠️ **同一个源 id 不许出现两次** ⇒ ⇒ 保留第一个。
+        let mut seen_sources = std::collections::HashSet::new();
+        out.retain(|s| seen_sources.insert(s.id.clone()));
+        out.sort_by_key(|s| source_rank(&s.id));
+        out
+    }
+
+    /// Build the list of `CatalogEntry` for the `/v1/models` endpoint:
+    /// one entry per supported model, paired with the on-disk state (if
+    /// any) returned by `Registry::get`, plus one entry per on-disk model
+    /// the catalog does not know. Sorted by `(engine, id)`.
+    pub fn entries(&self) -> Vec<CatalogEntry> {
+        let mut groups: std::collections::BTreeMap<(String, String), CatalogEntry> =
+            std::collections::BTreeMap::new();
+
+        for model in self.supported() {
+            let engine_str = model.engine().as_str().to_string();
+            let id_str = model.id().to_string();
+            let key = (engine_str.clone(), id_str.clone());
+            let on_disk = self.registry.get(model.engine(), model.id());
+
+            let entry = groups.entry(key).or_insert_with(|| CatalogEntry {
+                id: format!("{}/{}", engine_str, id_str),
+                engine: engine_str.clone(),
+                engine_impl: model.engine_impl(),
+                recommended: !model.is_legacy(),
+                capabilities: vec![engine_str.clone()],
+                // ⚠️ **引擎自报的模态**（同一份能力清单 ⇒ ⇒ 不另建第二份）
+                input_modalities: crate::capabilities::catalog::default_input_modalities(&id_str)
+                    .into_iter()
+                    .map(|s| s.to_string())
+                    .collect(),
+                available: on_disk.is_some(),
+                path: on_disk
+                    .as_ref()
+                    .map(|m| m.path.to_string_lossy().to_string()),
+                size_bytes: on_disk.as_ref().map(|m| m.size_bytes),
+                file_count: on_disk.as_ref().map(|m| m.file_count),
+                sources: Vec::new(),
+                default_repo: None,
+                source: String::new(),
             });
+
+            entry.sources = self.sources_of(model);
             if let Some(first) = entry.sources.first() {
                 entry.default_repo = Some(first.reference.clone());
                 entry.source = first.id.clone();
@@ -1009,11 +460,183 @@ mod tests {
         };
         let catalog = Catalog::new(registry, sources, cfg);
         let entries = catalog.entries();
-        // After dedup by (engine, id) the count matches unique pairs.
-        let unique_count: std::collections::HashSet<_> =
-            SUPPORTED_CATALOG.iter().map(|m| (m.engine, m.id)).collect();
-        assert_eq!(entries.len(), unique_count.len());
+        // One entry per model that has a download address; runtime-only
+        // models (the PP-OCR family) only appear once their weights are on disk.
+        let downloadable = catalog.supported().count();
+        assert!(downloadable >= 40, "only {downloadable} downloadable models");
+        assert_eq!(entries.len(), downloadable);
         assert!(entries.iter().all(|e| !e.available));
+    }
+
+    /// ⚠️⚠️ **每个目录条目对外给出的下载地址（逐字节）** —— 2026-12-05 把
+    /// 「多源 = 多复制一行」的旧表（51 行 / 41 个模型）整理成「一模型一条
+    /// ＋ 有序地址」的枚举时，从旧表抄下来的读数。
+    ///
+    /// ⚠️ **为什么钉这一条**：整理表**不许丢地址、不许换仓、不许改顺序**
+    /// ⇒ ⇒ 少一条地址客户端就少一个可下载的端点；`default_repo` 是第一
+    /// 条 ⇒ ⇒ 顺序变了默认下载源就变了。
+    #[test]
+    fn every_catalog_entry_offers_exactly_the_addresses_the_old_table_did() {
+        const EXPECTED: &[(&str, &[&str])] = &[
+            ("asr/sensevoice-small", &[
+                "hf-mirror:csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
+                "huggingface:csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
+            ]),
+            ("asr/whisper-base", &["hf-mirror:openai/whisper-base", "huggingface:openai/whisper-base"]),
+            ("asr/whisper-large-v3", &["hf-mirror:openai/whisper-large-v3", "huggingface:openai/whisper-large-v3"]),
+            ("asr/whisper-medium", &["hf-mirror:openai/whisper-medium", "huggingface:openai/whisper-medium"]),
+            ("asr/whisper-small", &["hf-mirror:openai/whisper-small", "huggingface:openai/whisper-small"]),
+            ("asr/whisper-tiny", &["hf-mirror:openai/whisper-tiny", "huggingface:openai/whisper-tiny"]),
+            ("embedding/all-minilm-l6-v2", &[
+                "hf-mirror:sentence-transformers/all-MiniLM-L6-v2",
+                "huggingface:sentence-transformers/all-MiniLM-L6-v2",
+            ]),
+            ("embedding/bge-base-en-v1.5", &["hf-mirror:BAAI/bge-base-en-v1.5", "huggingface:BAAI/bge-base-en-v1.5"]),
+            ("embedding/e5-base-v2", &["hf-mirror:intfloat/e5-base-v2", "huggingface:intfloat/e5-base-v2"]),
+            ("embedding/embeddinggemma-2", &[
+                "modelscope:google/embeddinggemma-2",
+                "hf-mirror:google/embeddinggemma-2",
+                "huggingface:google/embeddinggemma-2",
+            ]),
+            ("embedding/gte-base", &["hf-mirror:thenlper/gte-base", "huggingface:thenlper/gte-base"]),
+            ("imagegen/moss-image", &[
+                "modelscope:OpenMOSS-Team/MOSS-Image-Base",
+                "hf-mirror:OpenMOSS-Team/MOSS-Image-Base",
+                "huggingface:OpenMOSS-Team/MOSS-Image-Base",
+            ]),
+            ("llm/Qwen/Qwen3-0.6B", &["hf-mirror:Qwen/Qwen3-0.6B", "huggingface:Qwen/Qwen3-0.6B"]),
+            ("llm/Qwen/Qwen3.5-4B", &["hf-mirror:Qwen/Qwen3.5-4B", "huggingface:Qwen/Qwen3.5-4B"]),
+            ("llm/Qwen/Qwen3.8-27B", &["modelscope:Qwen/Qwen3.8-27B"]),
+            ("llm/chatglm-3-6b", &["hf-mirror:THUDM/chatglm3-6b", "huggingface:THUDM/chatglm3-6b"]),
+            ("llm/gemma3-1b", &[
+                "hf-mirror:litert-community/Gemma3-1B-IT",
+                "huggingface:litert-community/Gemma3-1B-IT",
+            ]),
+            ("llm/llama-3-8b", &["hf-mirror:meta-llama/Meta-Llama-3-8B", "huggingface:meta-llama/Meta-Llama-3-8B"]),
+            ("llm/microsoft/Mage-VL", &["hf-mirror:microsoft/Mage-VL", "huggingface:microsoft/Mage-VL"]),
+            ("llm/minicpm5-1b", &["modelscope:OpenBMB/MiniCPM5-1B"]),
+            ("llm/minicpm5-2b", &[
+                "modelscope:OpenBMB/MiniCPM5-2B",
+                "hf-mirror:openbmb/MiniCPM5-2B",
+                "huggingface:openbmb/MiniCPM5-2B",
+            ]),
+            ("llm/mistral-7b", &[
+                "hf-mirror:mistralai/Mistral-7B-Instruct-v0.3",
+                "huggingface:mistralai/Mistral-7B-Instruct-v0.3",
+            ]),
+            ("llm/phi-3-mini", &["hf-mirror:microsoft/Phi-3-mini-4k-instruct", "huggingface:microsoft/Phi-3-mini-4k-instruct"]),
+            ("llm/phi-4-mini", &["hf-mirror:litert-community/Phi-4-mini-instruct", "huggingface:litert-community/Phi-4-mini-instruct"]),
+            ("llm/qwen2.5-0.5b", &[
+                "modelscope:Qwen/Qwen2.5-0.5B-Instruct",
+                "hf-mirror:Qwen/Qwen2.5-0.5B-Instruct",
+                "huggingface:Qwen/Qwen2.5-0.5B-Instruct",
+            ]),
+            ("llm/qwen2.5-1.5b", &[
+                "hf-mirror:litert-community/Qwen2.5-1.5B-Instruct",
+                "huggingface:litert-community/Qwen2.5-1.5B-Instruct",
+            ]),
+            ("llm/qwen3-0.6b", &["modelscope:Qwen/Qwen3-0.6B", "hf-mirror:Qwen/Qwen3-0.6B", "huggingface:Qwen/Qwen3-0.6B"]),
+            ("llm/tencent/WeVisOne-VL-2B", &["hf-mirror:tencent/WeVisOne-VL-2B", "huggingface:tencent/WeVisOne-VL-2B"]),
+            ("llm/tencent/WeVisOne-VL-4B", &["hf-mirror:tencent/WeVisOne-VL-4B", "huggingface:tencent/WeVisOne-VL-4B"]),
+            ("rerank/bge-reranker-base", &[
+                "modelscope:BAAI/bge-reranker-base",
+                "hf-mirror:BAAI/bge-reranker-base",
+                "huggingface:BAAI/bge-reranker-base",
+            ]),
+            ("rerank/jina-reranker-base-v2", &[
+                "hf-mirror:jinaai/jina-reranker-v2-base-multilingual",
+                "huggingface:jinaai/jina-reranker-v2-base-multilingual",
+            ]),
+            ("rerank/mxbai-rerank-base-v2", &[
+                "hf-mirror:mixedbread-ai/mxbai-rerank-base-v2",
+                "huggingface:mixedbread-ai/mxbai-rerank-base-v2",
+            ]),
+            ("tts/voxcpm-0.5b", &["hf-mirror:openbmb/VoxCPM-0.5B", "huggingface:openbmb/VoxCPM-0.5B"]),
+            ("tts/voxcpm2", &["modelscope:OpenBMB/VoxCPM2", "hf-mirror:openbmb/VoxCPM2", "huggingface:openbmb/VoxCPM2"]),
+            ("vision/detr-resnet50", &["hf-mirror:facebook/detr-resnet-50", "huggingface:facebook/detr-resnet-50"]),
+            ("vision/rf-detr-base", &["hf-mirror:Roboflow/rf-detr-base", "huggingface:Roboflow/rf-detr-base"]),
+            ("vision/rf-detr-large", &["hf-mirror:Roboflow/rf-detr-large", "huggingface:Roboflow/rf-detr-large"]),
+            ("vision/rtdetr-r50", &["hf-mirror:PekingU/rtdetr_r50vd", "huggingface:PekingU/rtdetr_r50vd"]),
+            ("vision/yolov11n", &["hf-mirror:Ultralytics/YOLO11:yolo11n.pt", "huggingface:Ultralytics/YOLO11:yolo11n.pt"]),
+            ("vision/yolov8n", &["hf-mirror:Ultralytics/YOLOv8:yolov8n.pt", "huggingface:Ultralytics/YOLOv8:yolov8n.pt"]),
+            ("vision/yolov8s", &["hf-mirror:Ultralytics/YOLOv8:yolov8s.pt", "huggingface:Ultralytics/YOLOv8:yolov8s.pt"]),
+        ];
+
+        let tmp = TempDir::new().unwrap();
+        let registry = Registry::new(tmp.path().to_path_buf());
+        let sources = Arc::new(SourceRegistry::with_defaults());
+        let catalog = Catalog::new(registry, sources, CatalogConfig::default());
+
+        let actual: std::collections::BTreeMap<String, Vec<String>> = catalog
+            .entries()
+            .into_iter()
+            .map(|e| {
+                (
+                    e.id.clone(),
+                    e.sources.iter().map(|s| s.reference.clone()).collect(),
+                )
+            })
+            .collect();
+        let expected: std::collections::BTreeMap<String, Vec<String>> = EXPECTED
+            .iter()
+            .map(|(id, refs)| {
+                (
+                    id.to_string(),
+                    refs.iter().map(|r| r.to_string()).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(actual, expected, "the addresses an entry offers changed");
+
+        // `default_repo` follows the first address on every entry.
+        let entries = catalog.entries();
+        for entry in &entries {
+            assert_eq!(
+                entry.default_repo.as_deref(),
+                entry.sources.first().map(|s| s.reference.as_str()),
+                "{}",
+                entry.id
+            );
+            assert_eq!(entry.source, entry.sources[0].id, "{}", entry.id);
+        }
+    }
+
+    /// ⚠️ **没注册 hf-mirror 就不摆镜像行**（客户端拉不动的源不许出现）
+    /// —— 而且声明里的 `huggingface` 地址照样在。
+    #[test]
+    fn sources_of_adds_the_mirror_only_when_that_source_is_registered() {
+        let empty_sources = Arc::new(SourceRegistry::new());
+        let catalog = Catalog::new(
+            Registry::new(TempDir::new().unwrap().path().to_path_buf()),
+            empty_sources,
+            CatalogConfig::default(),
+        );
+        let ids: Vec<String> = catalog
+            .sources_of(SupportedModel::Gemma3_1B)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(ids, vec!["huggingface"]);
+
+        let defaults = Arc::new(SourceRegistry::with_defaults());
+        let catalog = Catalog::new(
+            Registry::new(TempDir::new().unwrap().path().to_path_buf()),
+            defaults,
+            CatalogConfig::default(),
+        );
+        let ids: Vec<String> = catalog
+            .sources_of(SupportedModel::Gemma3_1B)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(ids, vec!["hf-mirror", "huggingface"]);
+        // A ModelScope address sorts ahead of both HF-family addresses.
+        let ids: Vec<String> = catalog
+            .sources_of(SupportedModel::Qwen3_0_6B)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(ids, vec!["modelscope", "hf-mirror", "huggingface"]);
     }
 
     #[test]
@@ -1079,7 +702,13 @@ mod tests {
     #[test]
     fn test_supported_catalog_includes_4_engines() {
         use std::collections::HashSet;
-        let engines: HashSet<EngineType> = SUPPORTED_CATALOG.iter().map(|m| m.engine).collect();
+        let catalog = Catalog::new(
+            Registry::new(TempDir::new().unwrap().path().to_path_buf()),
+            Arc::new(SourceRegistry::with_defaults()),
+            CatalogConfig::default(),
+        );
+        let engines: HashSet<EngineType> =
+            catalog.supported().map(|m| m.engine()).collect();
         assert!(engines.contains(&EngineType::Llm));
         assert!(engines.contains(&EngineType::Tts));
         assert!(engines.contains(&EngineType::Asr));

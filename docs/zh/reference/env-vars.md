@@ -37,7 +37,7 @@ neuron 在启动时从环境变量读取配置。下表完整列出每一个 `NE
 |---|---|---|
 | `NEURON_LLM_RUNTIME` | (未设置) | `candle` \| `litert` \| `mistralrs` \| `llamacpp` \| `mage_vl` — 加载哪个 LLM 引擎。`llamacpp` 需要 `llamacpp` Cargo 特性(构建需 cmake + C++ 工具链 + libclang)以及本地 GGUF 文件——见 [/zh/concepts/engines](/zh/concepts/engines) |
 | `NEURON_LLM_DEFAULT_MODEL` | (未设置) | llama.cpp 后端注册的模型 id(GGUF 路径,或按 `$NEURON_MODEL_DIRS/llamacpp/<id>/model.gguf` 解析的裸 id) |
-| `NEURON_LLM_DTYPE` | `f32` | `f32` \| `f16` \| `bf16` — candle 运行时物化权重(及 Llama KV cache)的存储 dtype。`f16`/`bf16` 让常驻权重内存减半;candle 的 CPU 后端没有 BF16 matmul,CPU 上省内存选 `f16` |
+| `NEURON_LLM_DTYPE` | `f32` | `f32` \| `f16` \| `bf16` — candle 运行时物化权重(及 Llama KV cache)的存储 dtype。`f16`/`bf16` 让常驻权重内存减半;candle 的 CPU 后端没有 BF16 matmul,CPU 上省内存选 `f16`。**V100 / Volta(sm70)上 `bf16` 根本跑不起来**——sm80 以下没有 bf16 matmul——那种卡上用 `f16`;盘上是每参数 2 字节时策略会自己落 `f16` |
 | `NEURON_USE_FLASH_ATTN` | (未设置) | `1` / `true` 在 candle 运行时启用 FlashAttention-2。需要 `flash-attn` Cargo 特性**且**有 CUDA 设备才有用 |
 | `NEURON_LLAMA_CPP_N_CTX` | `2048` | llama.cpp 后端 KV cache 的上下文长度(token)。每个在途请求分配一份该大小的全新上下文——7B f16 模型在 2048 时约需 1 GiB |
 | `NEURON_LLAMA_CPP_GPU_LAYERS` | 取自设备选择 | 覆盖 llama.cpp 的 GPU 卸载层数。`0` = 全 CPU;`u32::MAX`(或隐含它的设备)= 全卸载;中间数字 = 部分卸载 |

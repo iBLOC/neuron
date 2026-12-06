@@ -39,6 +39,9 @@ fn caps(device: DeviceKind, features: CompiledFeatures) -> HostCapabilities {
         vram_bytes: Some(24_000_000_000),
         vram_source: VramSource::CudaDriver,
         vram_devices: 1,
+        // ⚠ 计算能力默认**没测到**（`None`）⇒ ⇒ 按卡判的那两条硬门槛
+        // （bf16／FlashAttention）在这一格**不乱判**，旧判据的行为不变。
+        compute_cap: None,
         cores: Some(12),
         features,
     }
@@ -971,7 +974,8 @@ fn test_flash_attn_availability_needs_feature_device_arch_and_dtype_together() {
 #[test]
 fn test_explicit_flash_attn_request_names_the_missing_dtype_knob() {
     // 用户**明确要了** FA ⇒ ⇒ 策略必须回答「开不开得了，缺的是哪一个
-    // 前提」⇒ ⇒ 缺 dtype 时必须点名 `NEURON_LLM_DTYPE=bf16`。
+    // 前提」⇒ ⇒ 缺 dtype 时必须点名能跑的那一档 —— **`f16`**（全卡通用；
+    // sm80 及以上的卡 bf16 也可以，但这句话不许只给 bf16：V100 上它跑不了）。
     let mut f = no_features();
     f.candle = true;
     f.flash_attn = true;
@@ -990,7 +994,7 @@ fn test_explicit_flash_attn_request_names_the_missing_dtype_knob() {
     assert!(
         s.unavailable
             .iter()
-            .any(|u| u.contains("FA") && u.contains("NEURON_LLM_DTYPE=bf16")),
+            .any(|u| u.contains("FA") && u.contains("NEURON_LLM_DTYPE=f16")),
         "must answer the question that was asked: {:?}",
         s.unavailable
     );
@@ -1692,20 +1696,23 @@ fn qwen3_f32_on_cuda_with_flash_attn_is_not_runnable() {
         "qwen3",
         DTypeChoice::F32,
         true,
-        true
+        true,
+        None,
     ));
     // f16／bf16：到处都跑得起来。
     assert!(dtype_runnable_for_arch(
         "qwen3",
         DTypeChoice::BF16,
         true,
-        true
+        true,
+        None,
     ));
     assert!(dtype_runnable_for_arch(
         "qwen3",
         DTypeChoice::F16,
         true,
-        true
+        true,
+        None,
     ));
 }
 
@@ -1717,45 +1724,52 @@ fn the_constraint_stays_inside_the_cell_that_was_measured() {
         "qwen3",
         DTypeChoice::F32,
         false,
-        true
+        true,
+        None,
     ));
     assert!(dtype_runnable_for_arch(
         "qwen3",
         DTypeChoice::F32,
         false,
-        false
+        false,
+        None,
     ));
     assert!(dtype_runnable_for_arch(
         "qwen3",
         DTypeChoice::F32,
         true,
-        false
+        false,
+        None,
     ));
     // ⚠ qwen2／llama 实测 f32 生成成功 ⇒ ⇒ 不许被这条约束扫到。
     assert!(dtype_runnable_for_arch(
         "qwen2",
         DTypeChoice::F32,
         true,
-        true
+        true,
+        None,
     ));
     assert!(dtype_runnable_for_arch(
         "llama",
         DTypeChoice::F32,
         true,
-        true
+        true,
+        None,
     ));
     // qwen3.5 的两个拼写仍然是这一族（配置形状不支持是**另一件事**）。
     assert!(!dtype_runnable_for_arch(
         "qwen3_5",
         DTypeChoice::F32,
         true,
-        true
+        true,
+        None,
     ));
     assert!(!dtype_runnable_for_arch(
         "qwen3.5",
         DTypeChoice::F32,
         true,
-        true
+        true,
+        None,
     ));
 }
 
@@ -1860,7 +1874,7 @@ fn whatever_the_strategy_picks_is_either_runnable_or_reported() {
                 flash_attn: None,
             };
             let s = resolve_strategy(&caps_cuda_flash(), &model(arch, 1_000_000_000), &req);
-            let runnable = dtype_runnable_for_arch(arch, s.dtype, true, true);
+            let runnable = dtype_runnable_for_arch(arch, s.dtype, true, true, None);
             if !runnable {
                 assert!(
                     s.unavailable.iter().any(|u| u.contains("跑不起来")),
@@ -1871,4 +1885,140 @@ fn whatever_the_strategy_picks_is_either_runnable_or_reported() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// V100（Volta / sm70）那一刀（2026-12-06）：**按卡判的两条硬门槛**。
+//
+// ⚠ 这一刀的形状：仓里此前**从不读这张卡是第几代** ⇒ ⇒ 一个「装得下、
+// 算不出来」的档（V100 上的 bf16）会被策略放行，而「FA 可用」在
+// V100 上是假话（sm70 上根本没有 FA 内核）。
+// ---------------------------------------------------------------------------
+
+/// 造一份「V100 那张卡」的环境：16 GB、CUDA 设备、计算能力 7.0。
+fn caps_v100() -> HostCapabilities {
+    let mut c = caps(DeviceKind::Cuda, CompiledFeatures {
+        candle: true,
+        cuda: true,
+        metal: false,
+        flash_attn: true,
+        mistralrs: false,
+        llamacpp: false,
+    });
+    c.vram_bytes = Some(16_000_000_000);
+    c.compute_cap = Some(crate::accel::ComputeCapability::new(7, 0));
+    c
+}
+
+/// `nvidia-smi --query-gpu=index,compute_cap` 的解析：**取所有卡里最低的**。
+#[test]
+fn test_parse_nvidia_smi_compute_cap_takes_the_lowest_card() {
+    use crate::accel::{parse_nvidia_smi_compute_cap, ComputeCapability};
+    // 同代两张卡 ⇒ ⇒ 就是它。
+    assert_eq!(
+        parse_nvidia_smi_compute_cap("0, 7.0\n1, 7.0\n"),
+        Some(ComputeCapability::new(7, 0))
+    );
+    // 混插 ⇒ ⇒ 取最低（CUDA 序号与物理序号未必一致 ⇒ ⇒ 取第一张会读错卡）。
+    assert_eq!(
+        parse_nvidia_smi_compute_cap("0, 8.6\n1, 7.0\n"),
+        Some(ComputeCapability::new(7, 0))
+    );
+    // 认不出的行跳过；整份都不认识 ⇒ ⇒ 没测到（不是「不支持」）。
+    assert_eq!(parse_nvidia_smi_compute_cap("Failed to initialize NVML\n"), None);
+    assert_eq!(parse_nvidia_smi_compute_cap(""), None);
+    assert_eq!(
+        parse_nvidia_smi_compute_cap("0, [N/A]\n1, 9.0"),
+        Some(ComputeCapability::new(9, 0))
+    );
+}
+
+/// 两条门槛的代数：bf16 与 FA 都是 sm80 起。
+#[test]
+fn test_compute_capability_thresholds() {
+    use crate::accel::ComputeCapability;
+    for (major, minor, ok) in [(7, 0, false), (7, 5, false), (8, 0, true), (8, 6, true), (9, 0, true)] {
+        let cc = ComputeCapability::new(major, minor);
+        assert_eq!(cc.supports_bf16(), ok, "bf16 on {major}.{minor}");
+        assert_eq!(cc.supports_flash_attn(), ok, "FA on {major}.{minor}");
+        assert_eq!(cc.name(), format!("{major}.{minor}"));
+    }
+}
+
+/// 判据本体：**同一个 bf16 档，换一张卡就换答案**。
+#[test]
+fn test_bf16_is_not_runnable_on_a_volta_card() {
+    use crate::accel::{dtype_runnable_for_arch, ComputeCapability};
+    let v100 = Some(ComputeCapability::new(7, 0));
+    let a100 = Some(ComputeCapability::new(8, 0));
+    // V100：bf16 算不出来（不是慢，是没有 matmul）。
+    assert!(!dtype_runnable_for_arch("llama", DTypeChoice::BF16, true, false, v100));
+    // 同一份判据在 Ampere 上放行。
+    assert!(dtype_runnable_for_arch("llama", DTypeChoice::BF16, true, false, a100));
+    // f16 在 V100 上照跑。
+    assert!(dtype_runnable_for_arch("llama", DTypeChoice::F16, true, false, v100));
+    // **没测到** ⇒ ⇒ 不乱判（旧行为：bf16 在非 qwen3 族上是可跑的）。
+    assert!(dtype_runnable_for_arch("llama", DTypeChoice::BF16, true, false, None));
+    // 卡的能力只对 CUDA 说话 —— CPU 上没有「这张卡」。
+    assert!(dtype_runnable_for_arch("llama", DTypeChoice::BF16, false, false, v100));
+}
+
+/// 策略层：V100 上「盘上 2 字节、f32 装不下」**必须落 f16，不许落 bf16**。
+#[test]
+fn test_v100_downgrade_lands_on_f16_not_bf16() {
+    let c = caps_v100();
+    // 6.5 GB 权重（盘上 2 字节）⇒ f32 物化 13 GB ⇒ 16 GB 显存装得下…
+    // ⇒ ⇒ 换 9 GB：f32 18 GB 装不下，f16 9 GB 装得下。
+    let m = model("llama", 9_000_000_000);
+    let s = resolve_strategy(&c, &m, &req());
+    assert_eq!(s.dtype, DTypeChoice::F16, "V100 上没有 bf16 的 matmul，2 字节那一档只能是 f16");
+    // 理由里必须**点名这张卡**，不许只说「自动降精度」。
+    let joined = s.reasons.join("\n");
+    assert!(
+        joined.contains("7.0") || joined.contains("没有 bf16"),
+        "降级理由要点名卡的能力；got: {joined}"
+    );
+}
+
+/// 策略层：V100 上「FA 可用」**必须是假话**，且要说出缺的是哪一条。
+#[test]
+fn test_v100_flash_attn_is_never_available() {
+    let c = caps_v100();
+    let m = model("llama", 1_000_000_000);
+    let r = StrategyRequest {
+        device: Some(DeviceSelection::Nvidia),
+        dtype: Some(DTypeChoice::F16),
+        flash_attn: Some(true),
+    };
+    let s = resolve_strategy(&c, &m, &r);
+    assert!(!s.flash_attn_available, "sm70 上没有 candle 的 FA 内核");
+    let joined = s.unavailable.join("\n");
+    assert!(
+        joined.contains("8.0") || joined.contains("sm70") || joined.contains("V100"),
+        "要说出缺的那一条是「卡不够新」；got: {joined}"
+    );
+}
+
+/// 用户在 V100 上显式要 bf16 ⇒ ⇒ **照实拒**，并给出能跑的那一档。
+#[test]
+fn test_v100_explicit_bf16_is_refused_with_a_reason() {
+    let c = caps_v100();
+    let m = model("llama", 1_000_000_000);
+    let r = StrategyRequest {
+        device: Some(DeviceSelection::Nvidia),
+        dtype: Some(DTypeChoice::BF16),
+        flash_attn: None,
+    };
+    let s = resolve_strategy(&c, &m, &r);
+    // 用户显式要的档**不许偷偷换** ⇒ ⇒ dtype 仍是 bf16，但必须报「跑不起来」。
+    assert_eq!(s.dtype, DTypeChoice::BF16);
+    let joined = s.unavailable.join("\n");
+    assert!(
+        joined.contains("跑不起来"),
+        "显式要了跑不起来的档 ⇒ ⇒ 必须报；got: {joined}"
+    );
+    assert!(
+        joined.contains("7.0") || joined.contains("没有 bf16"),
+        "理由要点名卡；got: {joined}"
+    );
 }

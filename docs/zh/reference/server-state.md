@@ -197,17 +197,20 @@ pub struct Puller {
 
 ### `Catalog`
 
-受支持模型 + 本地可用模型的内存注册表,按源去重。
+把支持模型与盘上状态、下载地址配对。
 
 ```rust
 pub struct Catalog {
-    supported: Vec<SupportedModel>,    // hardcoded list of known-supported models
-    available: HashMap<String, ModelEntry>,  // dynamically populated by scanning model_dirs
-    sources: Arc<SourceRegistry>,
+    registry: Registry,            // 扫描模型目录,看哪些在盘上
+    sources: Arc<SourceRegistry>,  // 已注册的下载源
+    config: CatalogConfig,         // 按引擎 / 按模型的源覆盖
 }
 ```
 
-`/v1/models` 枚举去重后的 `supported × available` 笛卡尔积。
+支持模型是 `SupportedModel::ALL` 里带下载地址的那些变体。`entries()`
+为每台模型配上盘上状态与地址(`sources_of`:声明过的地址,加上每条
+`huggingface` 地址的 `hf-mirror` 镜像,最优在前),再补上目录不认识的
+盘上模型。`/v1/models` 返回的就是这些条目。
 
 ## Handler 如何使用 ServerState
 

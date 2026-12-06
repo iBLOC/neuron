@@ -114,20 +114,42 @@ export NEURON_SOURCE_HUGGINGFACE_TOKEN="..."
 export NEURON_SOURCE_MODELSCOPE_ENDPOINT="https://my-modelscope-mirror"
 ```
 
-## 目录去重
+## 目录：一个模型，多条地址
 
-同一个 `(engine, id)` 可能在 `SUPPORTED_CATALOG` 中出现多次（每个来源一次）。`Catalog::entries()` 会把它们合并成单个 `CatalogEntry`，其 `sources: Vec<SourceRef>` 为每个仓库携带一个条目，因此 `GET /v1/models` 中每个模型只出现一次，同时暴露所有可用的下载来源。
+每台支持模型都是 `SupportedModel` 枚举的一个变体
+（[`src/models/supported.rs`](https://github.com/iBLOC/neuron/blob/main/src/models/supported.rs)），
+在 `sources()` 里声明自己的下载地址，最优在前。一条地址 = 一个源 id + 该源上的仓库名。
+
+多地址的模型是**同一个仓放在多个源上**——换端点、不换仓；同一模型的
+几条地址若指向不同的仓，测试会失败。顺序是 `SOURCE_PRIORITY`：
+`modelscope`、`hf-mirror`、`huggingface`。
+
+`hf-mirror` 从不手写。它是每个 `huggingface` 地址的镜像，由
+`Catalog::sources_of` 补上——而且只在该源已注册时才补，所以 `/v1/models`
+不会摆出一个拉不动的地址。`Catalog::entries()` 用的是同一份列表，因此
+`GET /v1/models` 里每个模型只出现一次，带上全部可拉取的地址，
+`default_repo` 指向第一条。
+
+```rust
+use neuron_lib::SupportedModel;
+
+for source in SupportedModel::Qwen3_0_6B.sources() {
+    // 先是 modelscope:Qwen/Qwen3-0.6B，再是 huggingface:Qwen/Qwen3-0.6B
+    println!("{}", source.reference());
+}
+```
 
 ```json
 GET /v1/models
 {
   "data": [
     {
-      "id": "qwen2.5-0.5b",
+      "id": "llm/qwen3-0.6b",
+      "default_repo": "modelscope:Qwen/Qwen3-0.6B",
       "sources": [
-        {"id": "huggingface", "repo": "Qwen/Qwen2.5-0.5B-Instruct"},
-        {"id": "modelscope", "repo": "Qwen/Qwen2.5-0.5B-Instruct"},
-        {"id": "hf-mirror", "repo": "Qwen/Qwen2.5-0.5B-Instruct"}
+        {"id": "modelscope", "reference": "modelscope:Qwen/Qwen3-0.6B"},
+        {"id": "hf-mirror", "endpoint": "https://hf-mirror.com", "reference": "hf-mirror:Qwen/Qwen3-0.6B"},
+        {"id": "huggingface", "reference": "huggingface:Qwen/Qwen3-0.6B"}
       ]
     }
   ]

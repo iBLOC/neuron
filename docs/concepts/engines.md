@@ -138,6 +138,34 @@ curl -X POST http://localhost:8083/v1/chat/completions \
 - **candle**: native candle inference, no subprocess overhead. Its YOLOv8 port is an approximation that cannot serve real detections today — use the ONNX path.
 - **ort**: use when you have a model exported to ONNX (RF-DETR, Florence-2, custom architectures). Pluggable executors: `ort` (default), `tract` (pure Rust), `onnxruntime` (heaviest, fastest).
 
+## GPU generation: what an older card can and cannot do
+
+neuron reads the card's **compute capability** (`nvidia-smi --query-gpu=compute_cap`,
+lowest across all cards) and applies two hardware limits before any weights load:
+
+| | needs | on a V100 (7.0) |
+|---|---|---|
+| `bf16` weights | sm80 (Ampere) | **no bf16 matmul** — the weight would load and the forward pass would fail |
+| candle FlashAttention | sm80 (FA1 stops at sm75) | **no FA kernel** |
+
+What that means in practice:
+
+- On a **V100 / Volta card, serve `f16`, never `bf16`.** When the checkpoint is
+  already 2 bytes per parameter the strategy lands on `f16` by itself and says
+  why; when you set the dtype yourself, `NEURON_LLM_DTYPE=f16` is the value that
+  runs. `NEURON_LLM_DTYPE=bf16` on a V100 is refused at load with the card's
+  capability in the message — it is not silently downgraded.
+- `FLASH_ATTN=on` on a V100 answers "the card is older than 8.0" instead of
+  pretending FlashAttention is available.
+- The capability is **not measured** when `nvidia-smi` cannot answer (very old
+  drivers): the two limits are then not applied, exactly as before this check
+  existed. The strategy never guesses.
+
+`fp16` weights work on every card from 5.3 up; `f32` works everywhere but costs
+twice the memory. Pre-quantized formats (GGUF `Q4_K`, NVFP4, …) are a different
+story — see the backend that serves them.
+
+
 ## Performance considerations
 
 | Engine | Memory | Compile time | Cold start | Throughput |
@@ -168,6 +196,23 @@ cargo build --features candle,flash-attn  # FlashAttention (requires CUDA)
 ```
 
 `flash-attn` is an additional CUDA-only optimization for Llama 2/3, Mistral, and Qwen 2/2.5/3/3.5. It uses `candle-flash-attn` which requires `cudarc` to be installed.
+
+::: tip nvcc needs an older host C++ compiler than the newest GCC
+`candle-kernels` compiles its `.cu` files with `nvcc` at build time. CUDA 12.8's
+front end cannot parse GCC 15's libstdc++ headers (it fails on `__is_pointer`
+in `<type_traits>`), and `-allow-unsupported-compiler` does **not** fix that —
+the host compiler has to be GCC **13 or 14**. Point `NVCC_CCBIN` at it:
+
+```bash
+NVCC_CCBIN=/path/to/g++-13 CC=/path/to/gcc-13 CXX=/path/to/g++-13 \
+  CUDA_HOME=/path/to/cuda-12.8 \
+  cargo build --features candle,cuda
+```
+
+The same build also defines `NO_BF16_KERNEL` when the detected compute
+capability is below 8.0 (see [GPU generation](#gpu-generation-what-an-older-card-can-and-cannot-do)),
+so a CUDA build on a V100 is expected to work — but only with `f16` weights.
+:::
 
 ## Compile time expectations
 

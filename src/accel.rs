@@ -28,6 +28,12 @@
 //! 模型被 8 GB 的兜底常量**拒了** ⇒ ⇒ 所以显存必须**真的测**，而且
 //! **从哪儿测到的**（CUDA driver API 的 CUDA 序号／nvidia-smi 的物理序号）
 //! 必须写在脸上（`vram_source`）—— 测不到就说测不到，不许猜。
+//!
+//! ⇒ ⇒ 第六条（2026-12-06，V100 那一刀）：**「装得下」不等于「算得出来」** ——
+//! 卡是**第几代**也是一条硬前提：[`ComputeCapability`] 说明为什么 V100
+//! （Volta／sm70）上 bf16 权重与 candle 的 FlashAttention 都**不存在**
+//! （两者都从 sm80 起）⇒ ⇒ 这个模块按卡判，`compute_cap == None` 时
+//! **不乱判**（与显存同一条纪律：测不到就说测不到）。
 
 use crate::config::DeviceSelection;
 use crate::llm::LlmImpl;
@@ -168,6 +174,11 @@ pub struct HostCapabilities {
     pub vram_source: VramSource,
     /// 测到几张加速卡（driver／`nvidia-smi` 都能数）。
     pub vram_devices: usize,
+    /// 这张机器加速卡的**计算能力**（`None` ＝ 没测到）。
+    ///
+    /// ⚠ 这是**机器的事实**（与 build 编了什么无关）；bf16 与
+    /// FlashAttention 两条硬门槛都按它判 —— 见 [`ComputeCapability`]。
+    pub compute_cap: Option<ComputeCapability>,
     /// 逻辑核数。
     pub cores: Option<usize>,
     /// 本 build 编译进来的能力。
@@ -184,6 +195,7 @@ impl Default for HostCapabilities {
             vram_bytes: None,
             vram_source: VramSource::Unmeasured,
             vram_devices: 0,
+            compute_cap: None,
             cores: None,
             features: CompiledFeatures::current(),
         }
@@ -214,6 +226,7 @@ impl HostCapabilities {
             vram_bytes: vram.bytes,
             vram_source: vram.source,
             vram_devices: vram.devices,
+            compute_cap: detect_compute_capability(),
             cores: std::thread::available_parallelism().ok().map(|n| n.get()),
             features: CompiledFeatures::current(),
         }
@@ -417,6 +430,12 @@ pub enum DtypePrereq {
     None,
     /// 只认 f16/bf16：f32 会在**前向**炸（内核不收 f32）。
     HalfOnly,
+    /// **这张卡根本算不了这一档**（Volta 上没有 bf16 的 matmul）。
+    ///
+    /// ⚠ 与 `HalfOnly` 是两件事：`HalfOnly` 说的是「这一族只收半精度」，
+    /// 换 f16 就活了；这一条说的是「**bf16 这张卡做不到**」⇒ ⇒ 出路是
+    /// **换 f16**（不是换 f32）。
+    DeviceCapability,
 }
 
 /// 这一档的**前提**是什么（`DtypePrereq::None` ＝ 没有前提 ⇒ 跑得起来）。
@@ -452,9 +471,19 @@ pub fn dtype_prereq_for_arch(
     dtype: DTypeChoice,
     device_is_cuda: bool,
     flash_attn_compiled: bool,
+    compute_cap: Option<ComputeCapability>,
 ) -> DtypePrereq {
+    // ⚠ **卡的能力先判**（硬件事实盖过别的）—— Volta（sm70）没有 bf16 的
+    // matmul ⇒ ⇒ 这一档不是「慢」，是「算不出来」。`None` ＝ 没测到 ⇒ ⇒
+    // 不乱判（保持旧行为）。
+    if device_is_cuda
+        && matches!(dtype, DTypeChoice::BF16)
+        && compute_cap.is_some_and(|cc| !cc.supports_bf16())
+    {
+        return DtypePrereq::DeviceCapability;
+    }
     if !matches!(dtype, DTypeChoice::F32) {
-        // f16／bf16：到处都跑得起来。
+        // f16／bf16：到处都跑得起来（bf16 已在上面按卡挡掉）。
         return DtypePrereq::None;
     }
     if !qwen3_family(arch) {
@@ -475,8 +504,10 @@ pub fn dtype_runnable_for_arch(
     dtype: DTypeChoice,
     device_is_cuda: bool,
     flash_attn_compiled: bool,
+    compute_cap: Option<ComputeCapability>,
 ) -> bool {
-    dtype_prereq_for_arch(arch, dtype, device_is_cuda, flash_attn_compiled) == DtypePrereq::None
+    dtype_prereq_for_arch(arch, dtype, device_is_cuda, flash_attn_compiled, compute_cap)
+        == DtypePrereq::None
 }
 
 /// 「这一档跑不起来」的**成因**（人话）—— 进 reason／unavailable。
@@ -488,6 +519,50 @@ pub fn dtype_prereq_why(arch: &str) -> String {
          ⇒ ⇒ 那颗内核**只认 f16/bf16** ⇒ ⇒ f32 会**加载成功、前向炸**",
         arch
     )
+}
+
+/// 「这一档跑不起来」的成因 —— **先问卡，再问架构**。
+///
+/// ⚠ 两条轴都在这个函数里收口（调用方不必各判一遍）：
+/// · **卡做不到**（Volta 没有 bf16 的 matmul）⇒ ⇒ 说卡；
+/// · 否则退回架构那条规则（[`dtype_prereq_why`]）。
+pub fn dtype_prereq_why_for(
+    arch: &str,
+    dtype: DTypeChoice,
+    compute_cap: Option<ComputeCapability>,
+) -> String {
+    if matches!(dtype, DTypeChoice::BF16)
+        && let Some(cc) = compute_cap
+        && !cc.supports_bf16()
+    {
+        return format!(
+            "这张卡的计算能力是 {}（Volta／sm70）⇒ ⇒ **没有 bf16 的矩阵乘**\
+             （CUDA 的 bf16 从 sm80 起）⇒ ⇒ bf16 权重**加载得上、前向算不出来**",
+            cc.name()
+        );
+    }
+    dtype_prereq_why(arch)
+}
+
+/// 「自动降到 2 字节」这句话怎么说 —— 按**盘上的事实**与**卡的事实**。
+fn half_fallback_note(
+    two_byte: DTypeChoice,
+    card_forced_f16: bool,
+    on_disk_bytes: Option<u8>,
+) -> &'static str {
+    if card_forced_f16 {
+        if on_disk_bytes == Some(2) {
+            "盘上就是每参数 2 字节；⚠ 这张卡没有 bf16 ⇒ ⇒ 2 字节那一档只能是 **f16**\
+             （同字节宽，bf16→f16 改指数范围、不改字节数；不换设备就没有更便宜的出路）"
+        } else {
+            "⚠ 盘上不是每参数 2 字节 ⇒ ⇒ 这一档**会丢精度**；而且这张卡没有 bf16\
+             ⇒ ⇒ 2 字节那一档只能是 f16"
+        }
+    } else if on_disk_bytes == Some(2) {
+        "盘上就是每参数 2 字节 ⇒ ⇒ **不丢精度**"
+    } else {
+        "⚠ 盘上不是每参数 2 字节 ⇒ ⇒ 这一档**会丢精度**"
+    }
 }
 
 /// 权重按目标 dtype 物化后的字节数。
@@ -823,8 +898,9 @@ pub fn resolve_strategy(
     //    ⚠️ 盘上是 f32（每参数 4 字节）或量化（1 字节）⇒ ⇒ 降到 bf16 **会
     //    丢精度** ⇒ ⇒ **不许自动做** ⇒ ⇒ 那只是**建议**（见下面的 unavailable
     //    分支）—— 「悄悄换精度」是另一种形状的「说假话」。
-    let lossless_bf16 =
+    let lossless_half =
         req.dtype.is_none() && dtype == DTypeChoice::F32 && model.on_disk_bytes == Some(2);
+
 
     let start_device = device;
     let start_dtype = dtype;
@@ -841,15 +917,34 @@ pub fn resolve_strategy(
     //
     // ⚠ **判据是单一真相源**：[`dtype_runnable_for_arch`] —— 运行时（load 期
     // 兜底）读的是**同一个**函数 ⇒ ⇒ 两边不许各说各话。
+    // ⚠ **卡的代也要进判据** —— Volta（sm70）上没有 bf16 的 matmul
+    // ⇒ ⇒ 「装得下」的 bf16 档在这张卡上**跑不起来**（见
+    // [`DtypePrereq::DeviceCapability`]）。
     let runnable = |dev: DeviceSelection, dt: DTypeChoice| -> bool {
         dtype_runnable_for_arch(
             &model.arch,
             dt,
             matches!(dev, DeviceSelection::Nvidia),
             caps.features.flash_attn,
+            caps.compute_cap,
         )
     };
     let start_runnable = runnable(start_device, start_dtype);
+
+    // ⚠ **2 字节那一档具体是哪一种，由卡说了算** —— 盘上 2 字节的模型
+    // 在 Ampere 及以上落 bf16（无损：就是它本来的样子）；在 **Volta 上
+    // 只能落 f16** —— 那张卡没有 bf16 的 matmul ⇒ ⇒ bf16 档是
+    // 「装得下、算不出来」。两个都是 2 字节／参数 ⇒ ⇒ 与「换设备」比
+    // 代价为零，但 **f16 不是 bf16 的逐位复制**（指数范围不同）⇒ ⇒
+    // 理由里要照实说，不许拿「不丢精度」一句话盖过去。
+    let two_byte = if runnable(start_device, DTypeChoice::BF16) {
+        DTypeChoice::BF16
+    } else if runnable(start_device, DTypeChoice::F16) {
+        DTypeChoice::F16
+    } else {
+        DTypeChoice::BF16
+    };
+    let card_forced_f16 = two_byte == DTypeChoice::F16;
 
     // 候选序列＝**优先级**：从「最贴近用户要的」排到「最省的」。
     //
@@ -859,8 +954,8 @@ pub fn resolve_strategy(
     let start_pool = pool_of(start_device);
     let mut candidates: Vec<(DeviceSelection, DTypeChoice)> = vec![(start_device, start_dtype)];
     if start_pool.is_some() {
-        if lossless_bf16 {
-            candidates.push((start_device, DTypeChoice::BF16));
+        if lossless_half {
+            candidates.push((start_device, two_byte));
         }
         if req.device.is_none()
             && matches!(
@@ -869,7 +964,7 @@ pub fn resolve_strategy(
             )
         {
             candidates.push((DeviceSelection::Cpu, start_dtype));
-            if lossless_bf16 {
+            if lossless_half {
                 candidates.push((DeviceSelection::Cpu, DTypeChoice::BF16));
             }
         }
@@ -888,7 +983,7 @@ pub fn resolve_strategy(
                 .iter()
                 .any(|(d, dt)| *d == start_device && runnable(*d, *dt));
             if !already {
-                for alt in [DTypeChoice::BF16, DTypeChoice::F16] {
+                for alt in [two_byte, DTypeChoice::BF16, DTypeChoice::F16] {
                     if runnable(start_device, alt) {
                         candidates.insert(1, (start_device, alt));
                         break;
@@ -924,16 +1019,18 @@ pub fn resolve_strategy(
         if dt != start_dtype {
             if start_runnable {
                 reasons.push(format!(
-                    "dtype：{pool_name}装不下 f32（要 {orig} 字节，而{pool_name}只有 {pool} 字节）⇒ ⇒ **自动降到 bf16**（要 {need_here} 字节）—— 盘上就是每参数 2 字节 ⇒ ⇒ **不丢精度**",
+                    "dtype：{pool_name}装不下 f32（要 {orig} 字节，而{pool_name}只有 {pool} 字节）⇒ ⇒ **自动降到 {dt}**（要 {need_here} 字节）—— {lossless}",
                     orig = materialized_bytes(model, start_dtype),
                     pool = pool_of(dev).map(|p| p.0).unwrap_or(0),
+                    dt = dt.name(),
+                    lossless = half_fallback_note(two_byte, card_forced_f16, model.on_disk_bytes),
                 ));
             } else {
                 // ⚠ **「跑不起来」不是「装不下」** ⇒ ⇒ 两句话不许混。
                 reasons.push(format!(
                     "dtype：起始档 {start} **跑不起来**（{why}）⇒ ⇒ 自动落到 {dt}（要 {need_here} 字节）—— {lossless}",
                     start = start_dtype.name(),
-                    why = dtype_prereq_why(&model.arch),
+                    why = dtype_prereq_why_for(&model.arch, start_dtype, caps.compute_cap),
                     dt = dt.name(),
                     need_here = need_here,
                     lossless = if model.on_disk_bytes == Some(2) {
@@ -955,7 +1052,7 @@ pub fn resolve_strategy(
                 } else {
                     format!(
                         "GPU 上这一档**跑不起来**（{why}）",
-                        why = dtype_prereq_why(&model.arch)
+                        why = dtype_prereq_why_for(&model.arch, start_dtype, caps.compute_cap)
                     )
                 },
                 ram_note = if start_runnable {
@@ -979,10 +1076,10 @@ pub fn resolve_strategy(
         && let Some((_dev, dt, need_here)) = blocked_by_prereq
     {
         unavailable.push(format!(
-                "dtype：{dt} 这一档**装得下**（要 {need_here} 字节）但**跑不起来**（{why}）⇒ ⇒ 这一族要显式设 `NEURON_LLM_DTYPE=bf16`（或 f16）才跑得起来",
+                "dtype：{dt} 这一档**装得下**（要 {need_here} 字节）但**跑不起来**（{why}）⇒ ⇒ 显式设 `NEURON_LLM_DTYPE=f16`（或 f32）才跑得起来",
                 dt = dt.name(),
                 need_here = need_here,
-                why = dtype_prereq_why(&model.arch),
+                why = dtype_prereq_why_for(&model.arch, dt, caps.compute_cap),
         ));
     }
 
@@ -1020,7 +1117,7 @@ pub fn resolve_strategy(
         //   没做」要另找原因（**装完还是装不下**）⇒ ⇒ 不许拿「会丢精度」
         //   当挡箭牌（那是**说假话**）。
         if dtype == DTypeChoice::F32 {
-            let alt = DTypeChoice::BF16;
+            let alt = two_byte;
             let alt_bytes = materialized_bytes(model, alt);
             if alt_bytes <= pool {
                 let lossless = model.on_disk_bytes == Some(2);
@@ -1056,10 +1153,17 @@ pub fn resolve_strategy(
     let fa_arch_ok = fa_supported_arch(&model.arch);
     // 内核只接受 f16/bf16 —— f32 进不去。
     let fa_dtype_ok = !matches!(dtype, DTypeChoice::F32);
+    // ⚠ **卡也要够新** —— candle 的 FA 内核对 sm80 以下没有实现
+    // （V100／sm70 连 FA1 都到不了，FA1 只到 sm75）⇒ ⇒ 这一条和
+    // dtype 一样是**硬前提**。`None` ＝ 没测到 ⇒ ⇒ 不乱判（保持旧行为）。
+    let fa_cc_ok = caps
+        .compute_cap
+        .is_none_or(ComputeCapability::supports_flash_attn);
     let flash_attn_available = caps.features.flash_attn
         && matches!(device, DeviceSelection::Nvidia)
         && fa_arch_ok
-        && fa_dtype_ok;
+        && fa_dtype_ok
+        && fa_cc_ok;
 
     // 用户**明确要了** FA ⇒ ⇒ 那才轮到策略回答「这条路开不开得了」，
     // 并点名缺的那一个前提（**只报缺的那个**，不替用户改主意）。
@@ -1082,7 +1186,12 @@ pub fn resolve_strategy(
             }
             if !fa_dtype_ok {
                 missing.push(
-                    "权重 dtype 是 f32（FA 内核只认 f16/bf16 ⇒ ⇒ 显式设 `NEURON_LLM_DTYPE=bf16`）",
+                    "权重 dtype 是 f32（FA 内核只认 f16/bf16 ⇒ ⇒ 显式设 `NEURON_LLM_DTYPE=f16`；sm80 及以上的卡 bf16 也可以）",
+                );
+            }
+            if !fa_cc_ok {
+                missing.push(
+                    "这张卡的计算能力低于 8.0（V100／sm70 上没有 FA 内核）",
                 );
             }
             unavailable.push(format!(
@@ -1393,6 +1502,102 @@ fn parse_meminfo_kb(raw: &str, key: &str) -> Option<u64> {
         if let Some(rest) = line.strip_prefix(key) {
             let kb: u64 = rest.trim().trim_end_matches(" kB").trim().parse().ok()?;
             return Some(kb);
+        }
+    }
+    None
+}
+
+
+/// 一张加速卡的**计算能力**（CUDA 的 `major.minor`）。
+///
+/// ⚠ **这张表上的两条硬门槛都是硬件事实，不是策略偏好**：
+/// · `bf16`：CUDA 的 bf16 张量核心／cuBLAS bf16 从 **sm80（Ampere）** 起
+///   ⇒ ⇒ Volta（V100，sm70）上 bf16 的 matmul **根本不存在** ⇒ ⇒ 权重落在
+///   bf16 = 加载得上、前向炸（或慢到不可用）；
+/// · FlashAttention 2：candle 的 `flash-attn` feature 用的内核从 **sm80**
+///   起（FA1 也只到 sm75）⇒ ⇒ Volta 上没有 FA 内核可用。
+///
+/// ⇒ ⇒ 这两条**按卡判**，不按 build 判 —— 同一个 build 换一张卡，答案就变。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ComputeCapability {
+    pub major: u32,
+    pub minor: u32,
+}
+
+impl ComputeCapability {
+    pub const fn new(major: u32, minor: u32) -> Self {
+        Self { major, minor }
+    }
+
+    /// `7.0` —— 人话名字（日志／reason 用）。
+    pub fn name(self) -> String {
+        format!("{}.{}", self.major, self.minor)
+    }
+
+    /// bf16 能不能在这张卡上**算**（sm80 起）。
+    pub const fn supports_bf16(self) -> bool {
+        self.major >= 8
+    }
+
+    /// candle 的 FlashAttention 内核能不能在这张卡上跑（sm80 起）。
+    pub const fn supports_flash_attn(self) -> bool {
+        self.major >= 8
+    }
+}
+
+/// 从 `nvidia-smi --query-gpu=index,compute_cap --format=csv,noheader`
+/// 的输出里取**所有卡里最低的那个**计算能力。
+///
+/// ⚠ **为什么取最小值**：`nvidia-smi` 按**物理序号**列卡，CUDA 默认按
+/// `FASTEST_FIRST` 排 ⇒ ⇒ 两套序号在多卡机器上未必一致 ⇒ ⇒ 取「第一张」
+/// 会读错卡。取最小值只可能在「混插不同代卡」时**偏保守**（不给 bf16），
+/// 不会放行一张其实跑不了的卡 ⇒ ⇒ 方向永远安全。
+///
+/// ⚠ 认不出的行**跳过**（老驱动没有 `compute_cap` 字段 ⇒ ⇒ 整条查询就
+/// 失败了，调用方拿到 `None` ＝ **没测到**，不是「不支持」）。
+pub fn parse_nvidia_smi_compute_cap(raw: &str) -> Option<ComputeCapability> {
+    let mut lowest: Option<ComputeCapability> = None;
+    for line in raw.lines() {
+        // 形如 `0, 7.0`；有的驱动会带空格。
+        let Some((_, cap)) = line.rsplit_once(',') else {
+            continue;
+        };
+        let Some((major, minor)) = cap.trim().split_once('.') else {
+            continue;
+        };
+        let (Ok(major), Ok(minor)) = (major.trim().parse::<u32>(), minor.trim().parse::<u32>()) else {
+            continue;
+        };
+        let cc = ComputeCapability::new(major, minor);
+        lowest = Some(match lowest {
+            Some(prev) if prev <= cc => prev,
+            _ => cc,
+        });
+    }
+    lowest
+}
+
+/// 测这张机器的计算能力 —— **能测就测，测不到就说测不到**（`None`）。
+///
+/// 走 `nvidia-smi`：**不需要编 `cuda`**（全仓的出厂形态就是没编 cuda 的
+/// build，而「机器上的卡是什么代」是**机器的事实**）⇒ ⇒ 与显存那条腿
+/// 同一个纪律：不许让一个兜底常量冒充真值。
+pub fn detect_compute_capability() -> Option<ComputeCapability> {
+    for exe in nvidia_smi_candidates() {
+        let Ok(out) = Command::new(&exe)
+            .args([
+                "--query-gpu=index,compute_cap",
+                "--format=csv,noheader",
+            ])
+            .output()
+        else {
+            continue;
+        };
+        if !out.status.success() {
+            continue;
+        }
+        if let Some(cc) = parse_nvidia_smi_compute_cap(&String::from_utf8_lossy(&out.stdout)) {
+            return Some(cc);
         }
     }
     None

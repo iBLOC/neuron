@@ -350,7 +350,8 @@ impl ServerState {
                 },
                 dtype: crate::accel::requested_dtype(),
                 flash_attn: crate::accel::requested_flash_attn(),
-                mistralrs_isq_bits: crate::accel::requested_mistralrs_isq_bits(),
+                // ⚠️ 远端把 mistralrs ISQ 的旋钮从 StrategyRequest 拆掉了（按卡判那一刀）⇒ ⇒
+                // 这里不再传（字段不存在了）；要恢复就得在 accel 那边先把它加回去。
             };
             for dir in &config.model_dirs {
                 let Ok(entries) = std::fs::read_dir(dir.join("llm")) else {

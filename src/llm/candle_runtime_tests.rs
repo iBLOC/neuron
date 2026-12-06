@@ -1333,3 +1333,30 @@ fn the_miss_error_names_the_tried_dirs() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// ⚠ **f16 权重下流式不能空流**（2026-12-06，V100 真机撞出来）：
+/// `forward` 的 logits dtype 跟着权重走 ⇒ ⇒ 直接 `to_vec1::<f32>()` 报
+/// `unexpected dtype, expected: F32, got: F16` ⇒ ⇒ 流式整条流是空的。
+/// 判据：**同一条 f16 行**，不转 dtype 读不出来，走 `logits_row_to_f32` 读得出来。
+#[test]
+fn test_logits_row_is_readable_when_the_weights_are_f16() {
+    use candle::{DType, Device, Tensor};
+    let dev = Device::Cpu;
+    let f16_row = Tensor::from_vec(vec![1.5f32, -2.0, 0.0, 7.25], 4, &dev)
+        .expect("build")
+        .to_dtype(DType::F16)
+        .expect("cast to f16");
+    // 负控：**不转**就该失败（旧行为的形状）。
+    assert!(
+        f16_row.to_vec1::<f32>().is_err(),
+        "f16 logits 必须读不出来 —— 否则这条判据是空检"
+    );
+    let got = CandleLlmRuntime::logits_row_to_f32(&f16_row).expect("f16 行必须能读成 f32");
+    assert_eq!(got.len(), 4);
+    for (a, b) in got.iter().zip([1.5f32, -2.0, 0.0, 7.25]) {
+        assert!((a - b).abs() < 1e-3, "f16→f32 之后的数值不许漂：{a} vs {b}");
+    }
+    // f32 行照旧。
+    let f32_row = Tensor::from_vec(vec![1.0f32, 2.0], 2, &dev).expect("build");
+    assert_eq!(CandleLlmRuntime::logits_row_to_f32(&f32_row).unwrap(), vec![1.0, 2.0]);
+}
