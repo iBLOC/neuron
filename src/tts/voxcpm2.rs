@@ -951,4 +951,89 @@ mod tests {
             "must name the missing file, got: {err}"
         );
     }
+
+    /// **真权重端到端取证**（2026-12-05）—— voxcpm2 的音质至今只有 tiny
+    /// 权重的形状测试；真机首跑「推理很慢且无法发出正常的声音」⇒ 决定性
+    /// 实验＝**桌面真权重合成一次**（把手机的内存/算力变量摘掉：解码链路
+    /// 对不对，与机器快慢是两件事）。前提（所以 `#[ignore]`）：
+    ///   ① `--features voxcpm`；② 真权重在模型库根
+    ///      `~/.neuron/models/tts/voxcpm2/`（model.safetensors 4.37 GB ＋
+    ///      audiovae.pth 359 MB ＋ config/tokenizer，魔搭 `openbmb/VoxCPM2`）；
+    ///   ③ 桌面 ≥12 GB 空闲内存（f32 物化 ≈ 9.2 GB）；④ ndarray 纯 CPU ⇒
+    ///      一次合成 ≈ 分钟级。
+    /// 跑法：`cargo test --features voxcpm --lib real_weights -- --ignored --nocapture`
+    /// 产物落在 `%TEMP%\voxcpm2_real_check.wav` —— **人工要听**：程序判读只
+    /// 分「静音／噪声／有声」，「像不像人话」只有耳朵说了算。
+    #[tokio::test]
+    #[ignore]
+    async fn real_weights_end_to_end_synthesis() {
+        // ❶ 权重在库根（加载面与注册面同一把尺——顺带证根扫描）。
+        let path = VoxCpm2TtsRuntime::resolve_model_path("voxcpm2")
+            .expect("voxcpm2 真权重不在模型库根（~/.neuron/models/tts/voxcpm2/）");
+        eprintln!("weights: {}", path.display());
+
+        // ❷ 全产品链：runtime_for（miss ⇒ 就地懒注册〔账本准入〕→ load f32 物化）→ synthesize。
+        let config = std::sync::Arc::new(crate::config::NeuronConfig::new());
+        let registry = crate::tts::TtsRuntimeRegistry::new(config);
+        let rt = registry.runtime_for("voxcpm2").await.expect("runtime");
+        let audio = rt
+            .synthesize("你好，这是语音合成测试。", None)
+            .await
+            .expect("synthesize");
+        assert!(!audio.audio.is_empty(), "合成回了空音频");
+
+        // ❸ 落盘（人工听）＋程序判读（静音/噪声/有声三分类的原始证据）。
+        let out = std::env::temp_dir().join("voxcpm2_real_check.wav");
+        std::fs::write(&out, &audio.audio).expect("write wav");
+        let mut reader = hound::WavReader::new(std::io::Cursor::new(audio.audio.as_slice()))
+            .expect("WAV 头解不开");
+        let spec = reader.spec();
+        let samples: Vec<f32> = match spec.sample_format {
+            hound::SampleFormat::Float => reader
+                .samples::<f32>()
+                .map(|s| s.expect("sample"))
+                .collect(),
+            hound::SampleFormat::Int => reader
+                .samples::<i32>()
+                .map(|s| s.expect("sample") as f32 / 2147483648.0)
+                .collect(),
+        };
+        let n = samples.len();
+        let peak = samples.iter().fold(0.0f32, |a, s| a.max(s.abs()));
+        let rms = (samples.iter().map(|s| s * s).sum::<f32>() / n.max(1) as f32).sqrt();
+        // 50ms 窗的包络起伏：语音起伏大；稳态噪声平坦；静音≈0。
+        let win = (spec.sample_rate as usize / 20).max(1);
+        let mut win_rms = Vec::new();
+        for chunk in samples.chunks(win) {
+            let r = (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len().max(1) as f32).sqrt();
+            win_rms.push(r);
+        }
+        let w_mean = win_rms.iter().sum::<f32>() / win_rms.len().max(1) as f32;
+        let w_min = win_rms.iter().cloned().fold(f32::INFINITY, f32::min);
+        let w_max = win_rms.iter().cloned().fold(0.0f32, f32::max);
+        let duration = audio.duration_secs;
+        eprintln!(
+            "OUT {} ({} bytes) | struct: rate={} ch={} fmt={} dur={:.2}s | wav: rate={} ch={} bits={}",
+            out.display(),
+            audio.audio.len(),
+            audio.sample_rate,
+            audio.channels,
+            audio.format,
+            duration,
+            spec.sample_rate,
+            spec.channels,
+            spec.bits_per_sample
+        );
+        eprintln!(
+            "STATS peak={:.4} rms={:.4} | win_rms mean={:.4} min={:.4} max={:.4} (win={win})",
+            peak, rms, w_mean, w_min, w_max
+        );
+        // 取证断言（**不是音质断言**——「像不像人话」只有耳朵说了算）：
+        // 峰值非零 ⇒ 不是纯静音；时长与文本量级相称 ⇒ 不是半截。
+        assert!(peak > 0.01, "peak≈0 ⇒ 全静音（解码链路有问题的强证据）");
+        assert!(
+            duration > 0.5 && duration < 60.0,
+            "时长 {duration}s 不合量级（一句话 0.5~60s）"
+        );
+    }
 }
