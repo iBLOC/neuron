@@ -68,6 +68,7 @@ pub fn is_legacy_model(id: &str) -> bool {
     LEGACY_MODEL_IDS.contains(&id)
 }
 
+
 /// One source for a `CatalogEntry`. A single model can be hosted on
 /// multiple repositories (HuggingFace + ModelScope + ...); each
 /// becomes one `SourceRef` inside the `sources` array.
@@ -106,6 +107,13 @@ pub struct CatalogEntry {
     pub size_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_count: Option<u32>,
+    /// `Some(reason)` = **明确不支持**（原因面向用户）；`None` = 正常目录行。
+    ///
+    /// ⚠️ 这一行仍然出现在 `/v1/models` 里 —— 让它**消失**只会把用户推到
+    /// `model not found`，然后误以为「换个 loader 就能跑」。列出来并把
+    /// 原因写清楚，才是「不误导」。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unsupported: Option<String>,
     /// All repositories on which this model is offered. Empty
     /// when the model is only on disk (no catalog match).
     pub sources: Vec<SourceRef>,
@@ -204,6 +212,7 @@ impl Catalog {
                 reference: source.reference(),
             };
 
+
             // ⚠️ **先算镜像行**（它要用 `source_ref` ⇒ ⇒ 得在 move 之前）。
             let mirror_ref = mirror_source_ref(&source_ref, &self.sources);
             out.push(source_ref);
@@ -275,6 +284,9 @@ impl Catalog {
                     .map(|m| m.path.to_string_lossy().to_string()),
                 size_bytes: on_disk.as_ref().map(|m| m.size_bytes),
                 file_count: on_disk.as_ref().map(|m| m.file_count),
+                // ⚠️ 目录行（有下载地址那一族）默认「能服务」⇒ ⇒ 只有
+                // `UNSUPPORTED_MODELS` 与盘上那两个特例才会带原因。
+                unsupported: None,
                 sources: Vec::new(),
                 default_repo: None,
                 source: String::new(),
@@ -313,6 +325,10 @@ impl Catalog {
                         path: Some(m.path.to_string_lossy().to_string()),
                         size_bytes: Some(m.size_bytes),
                         file_count: Some(m.file_count),
+                        // ⚠️ 盘上有 ≠ 能服务：2.4T 就算被拖到本地也放不下
+                        // ⇒ ⇒ 仍然按「不支持」标出来（`available` 只说明文件在）。
+                        unsupported: crate::capabilities::catalog::unsupported_model(&m.id)
+                            .map(|u| u.reason.to_string()),
                         sources: Vec::new(),
                         default_repo: None,
                         source: String::new(),
@@ -322,14 +338,51 @@ impl Catalog {
             }
         }
 
+        // ⚠️⚠️ **不支持的那些也必须出现在目录里**（2026-12-06）：2.4T 与
+        // 云端三个 id 不在 `SUPPORTED_CATALOG` 里 ⇒ ⇒ 不列出来就只剩
+        // `model not found` ⇒ ⇒ 用户会以为「2.4T 只是没下、Qwen3.5 MoE
+        // loader 能跑」。这一行把「无法服务 + 为什么」直接摆在清单上。
+        for u in crate::capabilities::catalog::UNSUPPORTED_MODELS {
+            let engine_str = "llm".to_string();
+            let key = (engine_str.clone(), u.id.to_string());
+            if groups.contains_key(&key) {
+                continue;
+            }
+            groups.insert(
+                key,
+                CatalogEntry {
+                    id: format!("{}/{}", engine_str, u.id),
+                    engine: engine_str.clone(),
+                    engine_impl: u.engine_impl,
+                    recommended: false,
+                    capabilities: Vec::new(),
+                    input_modalities: Vec::new(),
+                    available: false,
+                    path: None,
+                    size_bytes: None,
+                    file_count: None,
+                    unsupported: Some(u.reason.to_string()),
+                    sources: Vec::new(),
+                    default_repo: None,
+                    source: String::new(),
+                },
+            );
+        }
+
         groups.into_values().collect()
     }
 
     /// Returns `(supported_count, available_count)`.
+    ///
+    /// ⚠️ `supported_count` **不含** `unsupported: Some(_)` 的行 —— 那些是
+    /// 为了让用户看懂「为什么不能跑」而列出来的，不是可服务模型。
     pub fn counts(&self) -> (usize, usize) {
         let entries = self.entries();
-        let supported = entries.len();
-        let available = entries.iter().filter(|e| e.available).count();
+        let supported = entries.iter().filter(|e| e.unsupported.is_none()).count();
+        let available = entries
+            .iter()
+            .filter(|e| e.available && e.unsupported.is_none())
+            .count();
         (supported, available)
     }
 }
@@ -460,12 +513,62 @@ mod tests {
         };
         let catalog = Catalog::new(registry, sources, cfg);
         let entries = catalog.entries();
-        // One entry per model that has a download address; runtime-only
-        // models (the PP-OCR family) only appear once their weights are on disk.
+        // ⚠️ 2026-12-06 合并后：`SupportedModel::ALL` 里含 **runtime-only**（ppocr 三枚
+        // ＋ Flash-Next 的 GGUF）—— 它们**没有下载地址** ⇒ ⇒ 不进 `/v1/models`
+        // ⇒ ⇒ 可比的分母是「有地址的那些」（`catalog.supported()`，与 `entries()` 同源）。
         let downloadable = catalog.supported().count();
-        assert!(downloadable >= 40, "only {downloadable} downloadable models");
-        assert_eq!(entries.len(), downloadable);
-        assert!(entries.iter().all(|e| !e.available));
+        let supported: Vec<_> = entries.iter().filter(|e| e.unsupported.is_none()).collect();
+        assert_eq!(supported.len(), downloadable);
+        assert!(supported.iter().all(|e| !e.available));
+    }
+
+    /// 明确不支持的 Qwen3.8 条目必须**出现在目录里**（而不是消失），
+    /// 带原因，且**不计入** `supported_count`。
+    #[test]
+    fn test_catalog_lists_unsupported_qwen3_8_models_with_reasons() {
+        let tmp = TempDir::new().unwrap();
+        let registry = Registry::new(tmp.path().to_path_buf());
+        let sources = Arc::new(SourceRegistry::with_defaults());
+        let cfg = CatalogConfig {
+            default_source_id: "huggingface".to_string(),
+            per_engine_source: HashMap::new(),
+            per_model_source: HashMap::new(),
+        };
+        let catalog = Catalog::new(registry, sources, cfg);
+        let entries = catalog.entries();
+
+        for id in [
+            "llm/Qwen/Qwen3.8-2.4T-A95B",
+            "llm/qwen3.8-max",
+            "llm/qwen3.8-flash",
+            "llm/qwen3.8-max-prime",
+        ] {
+            let row = entries
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap_or_else(|| panic!("{id} must be listed as unsupported"));
+            assert!(
+                row.unsupported.as_deref().is_some_and(|r| !r.is_empty()),
+                "{id} needs a user-readable reason"
+            );
+            assert!(!row.available, "{id} must not look downloadable");
+            assert!(!row.recommended, "{id} must not be recommended");
+            assert!(
+                row.default_repo.is_none(),
+                "{id} must not offer a pull target"
+            );
+        }
+
+        let (supported, _) = catalog.counts();
+        assert_eq!(
+            supported,
+            entries.iter().filter(|e| e.unsupported.is_none()).count(),
+            "unsupported rows must not be counted as supported"
+        );
+        assert_eq!(
+            supported,
+            entries.len() - crate::capabilities::catalog::UNSUPPORTED_MODELS.len()
+        );
     }
 
     /// ⚠️⚠️ **每个目录条目对外给出的下载地址（逐字节）** —— 2026-12-05 把
@@ -507,6 +610,13 @@ mod tests {
             ("llm/Qwen/Qwen3-0.6B", &["hf-mirror:Qwen/Qwen3-0.6B", "huggingface:Qwen/Qwen3-0.6B"]),
             ("llm/Qwen/Qwen3.5-4B", &["hf-mirror:Qwen/Qwen3.5-4B", "huggingface:Qwen/Qwen3.5-4B"]),
             ("llm/Qwen/Qwen3.8-27B", &["modelscope:Qwen/Qwen3.8-27B"]),
+            (
+                "llm/Qwen/Qwen3.8-Flash-Next",
+                &[
+                    "hf-mirror:Qwen/Qwen3.8-Flash-Next",
+                    "huggingface:Qwen/Qwen3.8-Flash-Next",
+                ],
+            ),
             ("llm/chatglm-3-6b", &["hf-mirror:THUDM/chatglm3-6b", "huggingface:THUDM/chatglm3-6b"]),
             ("llm/gemma3-1b", &[
                 "hf-mirror:litert-community/Gemma3-1B-IT",
@@ -567,9 +677,12 @@ mod tests {
         let sources = Arc::new(SourceRegistry::with_defaults());
         let catalog = Catalog::new(registry, sources, CatalogConfig::default());
 
+        // ⚠️ 2026-12-06：`entries()` 也会列出**明确不支持**的行（它们**没有地址**）
+        // ⇒ ⇒ 这条判据只比「有下载地址的目录行」。
         let actual: std::collections::BTreeMap<String, Vec<String>> = catalog
             .entries()
             .into_iter()
+            .filter(|e| e.unsupported.is_none())
             .map(|e| {
                 (
                     e.id.clone(),
@@ -591,6 +704,12 @@ mod tests {
         // `default_repo` follows the first address on every entry.
         let entries = catalog.entries();
         for entry in &entries {
+            // ⚠️ 明确不支持的行**没有地址** ⇒ ⇒ 跳过（它们的 `default_repo` 必须是 None，
+            // 由另一条判据 `test_catalog_lists_unsupported_qwen3_8_models_with_reasons` 钉着）。
+            if entry.sources.is_empty() {
+                assert!(entry.default_repo.is_none(), "{}", entry.id);
+                continue;
+            }
             assert_eq!(
                 entry.default_repo.as_deref(),
                 entry.sources.first().map(|s| s.reference.as_str()),

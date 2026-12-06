@@ -483,7 +483,10 @@ metal = ["candle/metal", "candle-nn/metal", "candle-transformers/metal"]
 # all, `--features mistralrs,cuda` compiles the CUDA kernels for candle but
 # leaves `mistralrs-core` without its `cuda` feature ⇒ ⇒ the mistralrs leg
 # silently runs on the CPU even though the user asked for the GPU.
-cuda = ["candle/cuda", "candle-nn/cuda", "candle-transformers/cuda", "mistralrs?/cuda", "llama-cpp-2?/cuda"]
+# `flash-attn`/`cutile` are forwarded the same way: Qwen3.8-Flash-Next's QSA
+# path needs them on CUDA (see mistral.rs model notes), and the `?` keeps a
+# `--features cuda` build without mistralrs from pulling that stack in.
+cuda = ["candle/cuda", "candle-nn/cuda", "candle-transformers/cuda", "mistralrs?/cuda", "mistralrs?/flash-attn", "mistralrs?/cutile", "llama-cpp-2?/cuda"]
 # ⚠⚠️ **刀 18（2026-11-26）—— `llamacpp-cuda`：只给 llama.cpp 开 CUDA，**不开 candle 的**
 # ⇒ ⇒ **为什么要有这一档** —— `cuda` 档会同时开 **candle 的 CUDA** 与 **llama.cpp 的 CUDA**
 # ⇒ ⇒ ⇒ 而这两个 GPU 后端在 **Windows 上链不到一起**（实测 `LNK2038` / `LNK1319`）：

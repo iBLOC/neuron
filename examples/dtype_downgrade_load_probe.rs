@@ -145,6 +145,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         device: None,
         dtype: neuron_lib::accel::requested_dtype(),
         flash_attn: None,
+        mistralrs_isq_bits: neuron_lib::accel::requested_mistralrs_isq_bits(),
     };
     let strategy = resolve_strategy(&caps, &facts, &req);
     let f32b = materialized_bytes(&facts, DTypeChoice::F32);

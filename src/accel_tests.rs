@@ -666,6 +666,7 @@ fn test_explicit_dtype_is_not_silently_swapped() {
             device: None,
             dtype: Some(DTypeChoice::F32),
             flash_attn: None,
+            mistralrs_isq_bits: None,
         },
     );
     assert_eq!(
@@ -966,6 +967,7 @@ fn test_flash_attn_availability_needs_feature_device_arch_and_dtype_together() {
             device: None,
             dtype: Some(DTypeChoice::BF16),
             flash_attn: None,
+            mistralrs_isq_bits: None,
         },
     );
     assert!(all_good.flash_attn_available);
@@ -987,6 +989,7 @@ fn test_explicit_flash_attn_request_names_the_missing_dtype_knob() {
             device: None,
             dtype: None,
             flash_attn: Some(true),
+            mistralrs_isq_bits: None,
         },
     );
     // 「要了但拿不到」⇒ ⇒ 答案在 `unavailable` 里（不是 `reasons`）——
@@ -1169,6 +1172,7 @@ fn test_explicit_device_request_wins_over_detection() {
             device: Some(DeviceSelection::Nvidia),
             dtype: None,
             flash_attn: None,
+            mistralrs_isq_bits: None,
         },
     );
     assert_eq!(s.device, DeviceSelection::Nvidia);
@@ -1193,6 +1197,7 @@ fn test_explicit_dtype_request_wins_over_the_default() {
             device: None,
             dtype: Some(DTypeChoice::BF16),
             flash_attn: None,
+            mistralrs_isq_bits: None,
         },
     );
     assert_eq!(s.dtype, DTypeChoice::BF16);
@@ -1807,6 +1812,7 @@ fn an_explicit_f32_on_a_pinned_gpu_is_reported_not_swapped() {
         device: Some(DeviceSelection::Nvidia),
         dtype: Some(DTypeChoice::F32),
         flash_attn: None,
+        mistralrs_isq_bits: None,
     };
     let s = resolve_strategy(&caps_cuda_flash(), &model("qwen3", 1_000_000_000), &req);
     assert_eq!(s.dtype, DTypeChoice::F32, "显式指定的档不许偷偷换");
@@ -1832,6 +1838,7 @@ fn an_explicit_f32_with_a_free_device_falls_back_to_cpu_not_to_another_dtype() {
         device: None,
         dtype: Some(DTypeChoice::F32),
         flash_attn: None,
+        mistralrs_isq_bits: None,
     };
     let s = resolve_strategy(&caps_cuda_flash(), &model("qwen3", 1_000_000_000), &req);
     assert_eq!(s.dtype, DTypeChoice::F32, "显式要的档不许偷偷换");
@@ -1872,6 +1879,7 @@ fn whatever_the_strategy_picks_is_either_runnable_or_reported() {
                 device: Some(DeviceSelection::Nvidia),
                 dtype: Some(d),
                 flash_attn: None,
+                mistralrs_isq_bits: None,
             };
             let s = resolve_strategy(&caps_cuda_flash(), &model(arch, 1_000_000_000), &req);
             let runnable = dtype_runnable_for_arch(arch, s.dtype, true, true, None);
@@ -1989,6 +1997,7 @@ fn test_v100_flash_attn_is_never_available() {
         device: Some(DeviceSelection::Nvidia),
         dtype: Some(DTypeChoice::F16),
         flash_attn: Some(true),
+        mistralrs_isq_bits: None,
     };
     let s = resolve_strategy(&c, &m, &r);
     assert!(!s.flash_attn_available, "sm70 上没有 candle 的 FA 内核");
@@ -2008,6 +2017,7 @@ fn test_v100_explicit_bf16_is_refused_with_a_reason() {
         device: Some(DeviceSelection::Nvidia),
         dtype: Some(DTypeChoice::BF16),
         flash_attn: None,
+        mistralrs_isq_bits: None,
     };
     let s = resolve_strategy(&c, &m, &r);
     // 用户显式要的档**不许偷偷换** ⇒ ⇒ dtype 仍是 bf16，但必须报「跑不起来」。
@@ -2020,5 +2030,121 @@ fn test_v100_explicit_bf16_is_refused_with_a_reason() {
     assert!(
         joined.contains("7.0") || joined.contains("没有 bf16"),
         "理由要点名卡；got: {joined}"
+    );
+}
+
+#[test]
+fn gguf_resident_bytes_are_the_quantized_file_size() {
+    let mut m = model("qwen4_exp", 90_000_000_000);
+    m.format = WeightFormat::Gguf;
+    m.on_disk_bytes = None;
+    assert_eq!(
+        runtime_weight_bytes(&m, DTypeChoice::F32, true, Some(4)),
+        90_000_000_000,
+        "GGUF 已是量化体积 ⇒ 不许再按 f32/bf16 放大"
+    );
+}
+
+#[test]
+fn mistralrs_isq_uses_quantized_bits_plus_metadata() {
+    let m = model("qwen4_exp", 360_000_000_000);
+    // q4：360GB bf16 → 90GB 权重 ＋ 10% 量化元数据 ≈ 99GB
+    assert_eq!(
+        runtime_weight_bytes(&m, DTypeChoice::F32, true, Some(4)),
+        99_000_000_000
+    );
+    // q8：180GB ＋ 10% ≈ 198GB
+    assert_eq!(
+        runtime_weight_bytes(&m, DTypeChoice::F32, true, Some(8)),
+        198_000_000_000
+    );
+    // ISQ 关闭 ⇒ 回到 dtype 物化
+    assert_eq!(
+        runtime_weight_bytes(&m, DTypeChoice::BF16, true, None),
+        360_000_000_000
+    );
+}
+
+#[test]
+fn candle_safetensors_keeps_dtype_materialization() {
+    let m = model("qwen3", 100_000_000_000);
+    assert_eq!(
+        runtime_weight_bytes(&m, DTypeChoice::BF16, false, Some(4)),
+        100_000_000_000,
+        "没有走 mistralrs ISQ ⇒ 忽略 ISQ 位宽"
+    );
+    assert_eq!(
+        runtime_weight_bytes(&m, DTypeChoice::F32, false, None),
+        200_000_000_000
+    );
+}
+
+#[test]
+fn model_facts_reads_a_single_quant_subdirectory() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("config.json"), r#"{"model_type":"qwen4_exp"}"#)
+        .expect("config");
+    let quant = dir.path().join("UD-IQ1_S");
+    std::fs::create_dir(&quant).expect("mkdir");
+    std::fs::write(
+        quant.join("Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00002.gguf"),
+        vec![0u8; 1024],
+    )
+    .expect("shard");
+
+    let facts = ModelFacts::from_dir(dir.path()).expect("facts");
+    assert_eq!(facts.format, WeightFormat::Gguf);
+    assert_eq!(facts.weight_bytes, 1024);
+}
+
+#[test]
+fn model_facts_refuses_multiple_quant_subdirectories() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("config.json"), r#"{"model_type":"qwen4_exp"}"#)
+        .expect("config");
+    for quant in ["Q4_K_M", "Q8_0"] {
+        let sub = dir.path().join(quant);
+        std::fs::create_dir(&sub).expect("mkdir");
+        std::fs::write(sub.join("model-00001-of-00002.gguf"), vec![0u8; 512]).expect("shard");
+    }
+
+    let facts = ModelFacts::from_dir(dir.path()).expect("facts");
+    assert_eq!(
+        facts.format,
+        WeightFormat::Unknown,
+        "两个量化目录 ⇒ 不许猜体积"
+    );
+    assert_eq!(facts.weight_bytes, 0);
+}
+
+#[cfg(feature = "mistralrs")]
+#[test]
+fn mistralrs_isq_budget_fits_flash_next_on_a_128gb_host() {
+    let features = CompiledFeatures {
+        candle: true,
+        cuda: false,
+        metal: false,
+        flash_attn: false,
+        mistralrs: true,
+        llamacpp: false,
+    };
+    let caps = caps_with_pools(DeviceKind::Cpu, features, Some(128_000_000_000), None);
+    let req = StrategyRequest {
+        device: None,
+        dtype: Some(DTypeChoice::F32),
+        flash_attn: None,
+        mistralrs_isq_bits: Some(4),
+    };
+    let s = resolve_strategy(&caps, &model("qwen4_exp", 360_000_000_000), &req);
+
+    assert_eq!(s.engine, Some(LlmImpl::MistralRs));
+    assert_eq!(
+        s.required_bytes, 99_000_000_000,
+        "360GB 的 Flash-Next 按 q4 记账，不再拿 bf16 原始体积去拒"
+    );
+    assert!(
+        s.reasons.iter().any(|r| r.contains("ISQ q4")),
+        "必须说明这是量化后的估算；got: {:?}",
+        s.reasons
     );
 }

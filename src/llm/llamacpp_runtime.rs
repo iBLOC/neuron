@@ -1415,14 +1415,27 @@ fn seed_for_request(req: &ChatRequest) -> u32 {
 ///   1. an absolute path
 ///   2. a relative path (resolved against CWD)
 ///   3. the bare `<id>` form, looked up under
-///      `$NEURON_MODEL_DIRS/candle/<id>/model.gguf` (legacy conv) or
-///      `$NEURON_MODEL_DIRS/llamacpp/<id>/model.gguf`
+///      `$NEURON_MODEL_DIRS/candle/<id>/` (legacy conv) or
+///      `$NEURON_MODEL_DIRS/llamacpp/<id>/`
+///
+/// A directory may hold either `model.gguf` or a split GGUF set
+/// (`*-00001-of-0000N.gguf`), directly or inside one quant subdirectory
+/// (unsloth layout); the first shard is returned and llama.cpp loads the
+/// remaining shards itself.
 fn resolve_gguf_path(model_id: &str) -> Result<PathBuf, String> {
     let raw = Path::new(model_id);
-    if raw.is_absolute() && raw.exists() {
-        return Ok(raw.to_path_buf());
-    }
     if raw.exists() {
+        if raw.is_dir() {
+            if let Some(found) = resolve_gguf_in_dir(raw) {
+                return Ok(found);
+            }
+            return Err(format!(
+                "no GGUF file found in directory {}. Expected model.gguf, a \
+                 split GGUF first shard named *-00001-of-*.gguf, or exactly one \
+                 quant subdirectory containing one of those",
+                raw.display()
+            ));
+        }
         return Ok(raw.canonicalize().unwrap_or_else(|_| raw.to_path_buf()));
     }
 
@@ -1440,21 +1453,78 @@ fn resolve_gguf_path(model_id: &str) -> Result<PathBuf, String> {
         }
         let expanded = expand_home(root);
         for sub in &["llamacpp", "candle"] {
-            let candidate = PathBuf::from(&expanded)
-                .join(sub)
-                .join(model_id)
-                .join("model.gguf");
-            if candidate.exists() {
-                return Ok(candidate);
+            let dir = PathBuf::from(&expanded).join(sub).join(model_id);
+            if let Some(found) = resolve_gguf_in_dir(&dir) {
+                return Ok(found);
             }
         }
     }
 
     Err(format!(
         "no GGUF file found for model_id={model_id:?}. \
-         Expected a path to a .gguf file, or a model directory under one of \
-         $NEURON_MODEL_DIRS/{{llamacpp,candle}}/{model_id}/model.gguf"
+         Expected a path to a .gguf file or a directory, or a model directory \
+         under one of $NEURON_MODEL_DIRS/{{llamacpp,candle}}/{model_id}/ \
+         containing model.gguf or a *-00001-of-*.gguf split shard (or a single \
+         quant subdirectory holding one)"
     ))
+}
+
+/// Find the loadable GGUF inside `dir`: `model.gguf` wins; otherwise
+/// return the single `*-00001-of-0000N.gguf` first shard. Multiple
+/// different split sets are ambiguous, so we refuse to guess.
+fn resolve_gguf_in_dir(dir: &Path) -> Option<PathBuf> {
+    if !dir.is_dir() {
+        return None;
+    }
+    if let Some(found) = resolve_gguf_in_dir_shallow(dir) {
+        return Some(found);
+    }
+
+    // Unsloth-style repos keep each quant in its own subdirectory
+    // (`.../UD-IQ1_S/Qwen3.8-...-00001-of-00003.gguf`). Look one level
+    // down, but only accept it when exactly one subdirectory is loadable
+    // — two quant dirs are ambiguous, so we refuse to guess.
+    let mut nested: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .filter_map(|entry| resolve_gguf_in_dir_shallow(&entry.path()))
+        .collect();
+    match nested.len() {
+        1 => nested.pop(),
+        _ => None,
+    }
+}
+
+/// One directory level only: `model.gguf`, or a single split first shard.
+fn resolve_gguf_in_dir_shallow(dir: &Path) -> Option<PathBuf> {
+    let legacy = dir.join("model.gguf");
+    if legacy.is_file() {
+        return Some(legacy);
+    }
+
+    let mut shards: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path.is_file() {
+                return None;
+            }
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if name.ends_with(".gguf") && name.contains("-00001-of-") {
+                Some(path)
+            } else {
+                None
+            }
+        })
+        .collect();
+    shards.sort();
+
+    match shards.len() {
+        1 => shards.pop(),
+        _ => None,
+    }
 }
 
 fn expand_home(p: &str) -> String {
@@ -1864,5 +1934,93 @@ mod tests {
         touch(&decoy);
 
         assert_eq!(resolve_mmproj_path(&text), None);
+    }
+
+    // ---- split GGUF first-shard resolution ----
+
+    #[test]
+    fn resolve_gguf_in_dir_prefers_model_gguf() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let model = dir.path().join("model.gguf");
+        let shard = dir.path().join("Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf");
+        touch(&model);
+        touch(&shard);
+
+        assert_eq!(resolve_gguf_in_dir(dir.path()), Some(model));
+    }
+
+    #[test]
+    fn resolve_gguf_in_dir_picks_first_split_shard() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let first = dir
+            .path()
+            .join("Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf");
+        let second = dir
+            .path()
+            .join("Qwen3.8-Flash-Next-UD-IQ1_S-00002-of-00003.gguf");
+        let third = dir
+            .path()
+            .join("Qwen3.8-Flash-Next-UD-IQ1_S-00003-of-00003.gguf");
+        let mmproj = dir.path().join("mmproj-Qwen3.8-Flash-Next-f16.gguf");
+        touch(&second);
+        touch(&third);
+        touch(&mmproj);
+        touch(&first);
+
+        assert_eq!(resolve_gguf_in_dir(dir.path()), Some(first));
+    }
+
+    #[test]
+    fn resolve_gguf_in_dir_refuses_ambiguous_split_sets() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        touch(&dir.path().join("model-a-00001-of-00002.gguf"));
+        touch(&dir.path().join("model-b-00001-of-00002.gguf"));
+
+        assert_eq!(
+            resolve_gguf_in_dir(dir.path()),
+            None,
+            "two split sets ⇒ 不猜"
+        );
+    }
+
+    #[test]
+    fn resolve_gguf_path_accepts_directory_with_split_shards() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let first = dir.path().join("model-00001-of-00002.gguf");
+        touch(&first);
+        touch(&dir.path().join("model-00002-of-00002.gguf"));
+
+        let got = resolve_gguf_path(dir.path().to_str().expect("utf-8 tempdir"))
+            .expect("directory should resolve to first shard");
+        assert_eq!(got, first);
+    }
+
+    #[test]
+    fn resolve_gguf_in_dir_finds_shard_in_single_quant_subdir() {
+        // Unsloth layout: the repo root holds one directory per quant.
+        let root = tempfile::tempdir().expect("tempdir");
+        let quant = root.path().join("UD-IQ1_S");
+        std::fs::create_dir(&quant).expect("mkdir");
+        let first = quant.join("Qwen3.8-Flash-Next-UD-IQ1_S-00001-of-00003.gguf");
+        touch(&first);
+        touch(&quant.join("Qwen3.8-Flash-Next-UD-IQ1_S-00002-of-00003.gguf"));
+
+        assert_eq!(resolve_gguf_in_dir(root.path()), Some(first));
+    }
+
+    #[test]
+    fn resolve_gguf_in_dir_refuses_multiple_quant_subdirs() {
+        let root = tempfile::tempdir().expect("tempdir");
+        for quant in ["Q4_K_M", "Q8_0"] {
+            let dir = root.path().join(quant);
+            std::fs::create_dir(&dir).expect("mkdir");
+            touch(&dir.join("model-00001-of-00002.gguf"));
+        }
+
+        assert_eq!(
+            resolve_gguf_in_dir(root.path()),
+            None,
+            "two quant dirs ⇒ 不猜"
+        );
     }
 }

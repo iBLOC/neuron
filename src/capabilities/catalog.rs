@@ -37,6 +37,75 @@ use super::{ApiStyle, Modality, ModelCapabilities};
 /// | `torch_dtype` | bfloat16 | bfloat16 |
 pub const DEFAULT_MODEL_ID: &str = "minicpm5-1b";
 
+/// 一枚**目录里必须显式标成「不支持」**的模型。
+///
+/// ⚠️ **「不列出」不等于「说清楚了」** —— 用户拿 `Qwen/Qwen3.8-2.4T-A95B`
+/// 或云端 id 去 `/v1/models` 找不到时，只会得到一个 `model not found`
+/// ⇒ ⇒ 很容易误以为「换个引擎 / 换个 loader 就能跑」。这里的每一条都把
+/// **为什么不能服务**写成可读事实，并同时出现在：
+///
+/// * `/v1/models`（`supported: false` + `unsupported_reason`）
+/// * `/v1/capabilities/llm`（`unsupported_models[]`）
+/// * `POST /v1/models/pull`（400 + 原因，避免把 2.4 TB 拉下来）
+///
+/// ⚠️ **放在 capabilities 而不是 models** —— `models` 已经依赖
+/// `capabilities`，反向引用会成环；而且这张表本身是「能力事实」，
+/// 不是「可下载清单」。
+#[derive(Debug, Clone, Copy)]
+pub struct UnsupportedModel {
+    /// 客户端使用的模型 id（与 `/v1/models` 的 `id` 去掉引擎前缀后一致）。
+    pub id: &'static str,
+    /// 它**看起来**会落到哪个引擎；`cloud` = 本地根本没有适配器。
+    pub engine_impl: &'static str,
+    /// 模型族。
+    pub family: &'static str,
+    /// 为什么 neuron 不能服务它（面向用户，必须能独立读懂）。
+    pub reason: &'static str,
+}
+
+/// 明确**不支持**的 Qwen3.8 条目。
+///
+/// 2.4T 有开源权重但单机放不下；cloud 三个 id 则连权重都没有。
+/// 两者都不在 `SUPPORTED_CATALOG` / `default_capabilities()` 里
+/// ⇒ ⇒ 不可下载、不可注册、不可服务。
+pub const UNSUPPORTED_MODELS: &[UnsupportedModel] = &[
+    UnsupportedModel {
+        id: "Qwen/Qwen3.8-2.4T-A95B",
+        engine_impl: "mistralrs",
+        family: "qwen3.8",
+        reason: "Open weights exist, but no single host can serve them: ~2.4T total / \
+                 ~95B active parameters means bf16 ≈4.8 TB (FP8 ≈2.4 TB, NVFP4 ≈1.2 TB). \
+                 neuron has no tensor/pipeline/expert parallelism or multi-node serving. \
+                 The Qwen3.5 MoE loader can parse the config, but parsing is not serving.",
+    },
+    UnsupportedModel {
+        id: "qwen3.8-max",
+        engine_impl: "cloud",
+        family: "qwen3.8",
+        reason: "Cloud API model only — no open weights, and neuron ships no Qwen Cloud \
+                 adapter, so there is no local loader path at all.",
+    },
+    UnsupportedModel {
+        id: "qwen3.8-flash",
+        engine_impl: "cloud",
+        family: "qwen3.8",
+        reason: "Cloud API model only — no open weights, and neuron ships no Qwen Cloud \
+                 adapter, so there is no local loader path at all.",
+    },
+    UnsupportedModel {
+        id: "qwen3.8-max-prime",
+        engine_impl: "cloud",
+        family: "qwen3.8",
+        reason: "Cloud API model only — no open weights, and neuron ships no Qwen Cloud \
+                 adapter, so there is no local loader path at all.",
+    },
+];
+
+/// 按模型 id 查「明确不支持」那一档。
+pub fn unsupported_model(id: &str) -> Option<&'static UnsupportedModel> {
+    UNSUPPORTED_MODELS.iter().find(|m| m.id == id)
+}
+
 pub struct CapabilityCatalog {
     by_model: RwLock<HashMap<String, ModelCapabilities>>,
 }
@@ -681,8 +750,19 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // `examples/qwen3_8_27b_smoke.rs` (the loader path against the
         // family weights; the 27B itself on the llamacpp leg).
         //
-        // Text only: same story as Qwen3.5-4B — the vision tower is
-        // loaded but unused on this backend.
+        // Declared surface = what neuron actually serves today:
+        // * Text only: the mistralrs leg sends text messages, so the
+        //   checkpoint's image tower is loaded but unused
+        //   (`TextInput`, no `ImageInput`).
+        // * Extended thinking is real: mistral.rs splits the model's
+        //   `<think>…</think>` into `reasoning_content`, and neuron
+        //   forwards it. The *controls* (`reasoning_effort`,
+        //   `preserve_thinking`) are not exposed by `ChatRequest`, so
+        //   they stay a documented gap rather than a claimed feature.
+        // * Tools are NOT wired: `ChatRequest` has no `tools` /
+        //   `tool_choice`, so the model's native tool use cannot be
+        //   driven through the embedded runtime.
+        // * Prompt caching is not exposed either.
         cap(
             "mistralrs",
             "Qwen/Qwen3.8-27B",
@@ -690,9 +770,46 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
             &[TextOutput],
             &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
             true,
-            false,
-            false,
-            false,
+            false, // tools: no tools/tool_choice channel in ChatRequest
+            false, // prompt caching: not exposed
+            true,  // extended thinking: reasoning_content is forwarded
+        ),
+        // Qwen 3.8-Flash-Next — the Qwen4 architecture preview
+        // (`model_type: "qwen4_exp"`, `Qwen4ExpForConditionalGeneration`).
+        // bf16 ≈360 GB; neuron's mistralrs leg loads it with ISQ q4 by
+        // default, and the memory planner accounts for that (~99 GB).
+        //
+        // * Text chat only: the vision/video encoder is not wired.
+        // * Thinking output is forwarded as reasoning_content; the
+        //   `reasoning_effort` / `preserve_thinking` control knobs are
+        //   not exposed by ChatRequest (same gap as 27B).
+        // * Tools are NOT wired (ChatRequest has no tools/tool_choice).
+        cap(
+            "mistralrs",
+            "Qwen/Qwen3.8-Flash-Next",
+            &[TextInput],
+            &[TextOutput],
+            &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
+            true,
+            false, // tools: no tools/tool_choice channel in ChatRequest
+            false, // prompt caching: not exposed
+            true,  // extended thinking: reasoning_content is forwarded
+        ),
+        // GGUF variant of the same model (llama.cpp arch `qwen4exp`).
+        // The upstream repo carries many quantizations, so it is not a
+        // one-click pull; instead, point neuron at a directory holding
+        // the chosen `*-00001-of-*.gguf` split set (first shard is
+        // resolved automatically). Text chat only, same gaps as above.
+        cap(
+            "llamacpp",
+            "unsloth/Qwen3.8-Flash-Next-GGUF",
+            &[TextInput],
+            &[TextOutput],
+            &[ApiStyle::openai_chat(), ApiStyle::anthropic_messages()],
+            true,
+            false, // tools: not wired through ChatRequest
+            false, // prompt caching: not exposed
+            true,  // extended thinking: reasoning_content is forwarded
         ),
         // Tencent WeVisOne-VL (WeChat Vision, Apache-2.0) — a
         // perception VLM whose `config.json` is Qwen3-VL's
@@ -846,6 +963,99 @@ mod tests {
         assert!(cat.lookup("voxcpm-0.5b").is_some());
         assert!(cat.lookup("gemma3-1b").is_some());
         assert!(cat.lookup("Qwen/Qwen3-0.6B").is_some());
+    }
+
+    /// Qwen3.8-27B is a multimodal checkpoint, but neuron only serves the
+    /// text path today. Pin the honest declaration so a future change cannot
+    /// silently advertise vision or tools before the wiring exists.
+    #[test]
+    fn test_qwen3_8_27b_declares_text_only_with_thinking_and_without_tools() {
+        let cat = CapabilityCatalog::with_defaults();
+        let caps = cat
+            .lookup("Qwen/Qwen3.8-27B")
+            .expect("Qwen3.8-27B should be in the default catalog");
+
+        assert_eq!(caps.engine_impl, "mistralrs");
+        assert!(caps.input_modalities.contains(&Modality::TextInput));
+        assert!(
+            !caps.input_modalities.contains(&Modality::ImageInput),
+            "the mistralrs leg sends text messages; the image tower is loaded but unused"
+        );
+        assert!(caps.output_modalities.contains(&Modality::TextOutput));
+        assert!(caps.supports_streaming);
+        assert!(
+            caps.supports_extended_thinking,
+            "mistral.rs forwards the split reasoning_content, so thinking output is real"
+        );
+        assert!(
+            !caps.supports_tools,
+            "ChatRequest has no tools/tool_choice; tool use must stay unadvertised"
+        );
+        assert!(
+            !caps.supports_prompt_caching,
+            "prompt caching is not exposed by the embedded runtime"
+        );
+    }
+
+    #[test]
+    fn test_qwen3_8_flash_next_declares_text_only_without_tools() {
+        let cat = CapabilityCatalog::with_defaults();
+        for (id, engine) in [
+            ("Qwen/Qwen3.8-Flash-Next", "mistralrs"),
+            ("unsloth/Qwen3.8-Flash-Next-GGUF", "llamacpp"),
+        ] {
+            let caps = cat
+                .lookup(id)
+                .unwrap_or_else(|| panic!("{id} should be in the default catalog"));
+
+            assert_eq!(caps.engine_impl, engine);
+            assert!(caps.input_modalities.contains(&Modality::TextInput));
+            assert!(
+                !caps.input_modalities.contains(&Modality::ImageInput),
+                "{id}: the vision/video encoder is not wired into neuron yet"
+            );
+            assert!(caps.output_modalities.contains(&Modality::TextOutput));
+            assert!(caps.supports_streaming);
+            assert!(
+                caps.supports_extended_thinking,
+                "{id}: reasoning_content is forwarded, so thinking output is real"
+            );
+            assert!(
+                !caps.supports_tools,
+                "{id}: ChatRequest has no tools/tool_choice; tool use must stay unadvertised"
+            );
+            assert!(
+                !caps.supports_prompt_caching,
+                "{id}: prompt caching is not exposed by the embedded runtime"
+            );
+        }
+    }
+
+    /// 「不支持」也必须是**可读事实**：2.4T 有开放权重但单机放不下
+    /// （无 TP/EP），云端三个 id 无开放权重且 neuron 没有 Cloud adapter。
+    /// 这些 id **不得**同时出现在可服务能力目录里（否则就是自相矛盾）。
+    #[test]
+    fn test_unsupported_qwen3_8_models_are_explicit_and_have_reasons() {
+        for id in [
+            "Qwen/Qwen3.8-2.4T-A95B",
+            "qwen3.8-max",
+            "qwen3.8-flash",
+            "qwen3.8-max-prime",
+        ] {
+            let m = unsupported_model(id)
+                .unwrap_or_else(|| panic!("{id} must be in UNSUPPORTED_MODELS"));
+            assert!(!m.reason.is_empty(), "{id} needs a reason a user can act on");
+            assert_eq!(m.family, "qwen3.8");
+            assert!(
+                default_catalog().lookup(id).is_none(),
+                "{id} must not be advertised as a servable capability"
+            );
+        }
+
+        // 同一族的可服务型号**不许**被误标成不支持。
+        assert!(unsupported_model("Qwen/Qwen3.8-27B").is_none());
+        assert!(unsupported_model("Qwen/Qwen3.8-Flash-Next").is_none());
+        assert!(unsupported_model("no-such-model-at-all").is_none());
     }
 
     #[test]
@@ -1053,6 +1263,7 @@ mod tests {
     #[test]
     fn test_capability_and_download_catalogs_agree() {
 
+
         let caps = CapabilityCatalog::with_defaults();
         let cap_ids = caps.list();
 
@@ -1113,8 +1324,8 @@ mod tests {
                         );
                     }
                 }
-                "candle" | "burn" | "sherpa" | "tract" | "mistralrs" | "mage_vl" | "litert"
-                | "mxbai" | "jina" => {}
+                "candle" | "burn" | "sherpa" | "tract" | "mistralrs" | "llamacpp" | "mage_vl"
+                | "litert" | "mxbai" | "jina" => {}
                 other => panic!(
                     "capability {model_id:?} declares engine_impl {other:?}, which no runtime parses"
                 ),

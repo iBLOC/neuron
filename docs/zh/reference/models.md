@@ -75,8 +75,10 @@ feature flag(见 [/zh/concepts/feature-flags](/zh/concepts/feature-flags))。
 | qwen2.5-1.5b | litert | 1.5B | 端侧(LiteRT-LM) |
 | Qwen/Qwen3-0.6B | mistralrs | 0.6B | ISQ 量化(默认 q4_0) |
 | Qwen/Qwen3.5-4B | mistralrs | 4B | Qwen 3.5 文本对话;该后端未接图像输入 |
-| Qwen/Qwen3.8-27B | mistralrs | 27B | Qwen 3.8 文本对话;架构即 Qwen3.5(`model_type: "qwen3_5"`),视觉塔装载但不用;见 `examples/qwen3_8_27b_smoke.rs` |
-| microsoft/Mage-VL | mage_vl | 4B | 本实现吃文本 + 图片(模型卡还列了视频,这里不提供),自研 candle 移植 |
+| Qwen/Qwen3.8-27B | mistralrs | 27B | Qwen 3.8 **仅文本对话**;架构即 Qwen3.5(`model_type: "qwen3_5"`)。thinking 输出经 `reasoning_content` 透传;视觉、tools、`reasoning_effort` / `preserve_thinking` 未接;见 `examples/qwen3_8_27b_smoke.rs` |
+| Qwen/Qwen3.8-Flash-Next | mistralrs | 125B + 51B N-gram(6B 激活) | Qwen4 架构预览(`model_type: "qwen4_exp"`)。bf16 约 360 GB;默认 ISQ q4 记账约 99 GB。CUDA 的 QSA 路径需要 `cuda,flash-attn,cutile` features。**仅文本对话**;thinking 输出透传;视觉、tools、YaRN/1M、thinking 控制项未接。见 `examples/qwen3_8_flash_next_smoke.rs` |
+| unsloth/Qwen3.8-Flash-Next-GGUF | llamacpp | 125B + 51B N-gram(6B 激活) | GGUF 架构 `qwen4exp`。支持 split:指向存放 `*-00001-of-*.gguf` 的目录即可自动解析第一片。验收同样仅文本,缺口与 mistralrs 条目一致 |
+| microsoft/Mage-VL | mage_vl | 4B | 图像+视频,自研 candle 移植 |
 
 ::: warning `litert` 的模型集合由内置 `lit` 二进制决定
 `litert_lm` 固定使用 LiteRT-LM **v0.7.0** 的 `lit` CLI,它的下载注册表里
@@ -92,6 +94,48 @@ Qwen 3.5(`model_type: "qwen3_5"`)把文本塔嵌在 `text_config` 下,且混合�
 的报错拒绝该配置。请改用 `mistralrs` 后端(mistral.rs 自带 Qwen3.5
 loader)或 `llamacpp` + GGUF。
 :::
+
+::: warning Qwen3.8-27B 按「仅文本」声明,缺口已知
+该 checkpoint 本身是图文模型,但 neuron 的 `mistralrs` 腿只发文本消息:
+视觉塔装载但不用,因此能力表不声明 `ImageInput`。扩展思考经
+`reasoning_content` 透传,但控制项(`reasoning_effort`、`preserve_thinking`)
+未暴露。工具调用在嵌入式运行时里不可用(`ChatRequest` 没有 `tools` /
+`tool_choice`)。原生上下文 262K,llama.cpp 腿受 `NEURON_LLAMA_CPP_N_CTX`
+限制(默认 2048)。验收入口见 `examples/qwen3_8_27b_smoke.rs`。
+:::
+
+::: warning Qwen3.8-Flash-Next:新的 Qwen4Exp 路径,按量化后体积记账
+Qwen3.8-Flash-Next **不是** Qwen3.5 变体:它使用 `model_type:
+"qwen4_exp"` / `Qwen4ExpForConditionalGeneration`,包含 GDN + QSA 注意力、
+Gated Residual 与 N-gram embedding。bf16 checkpoint 约 360 GB(其中 102 GB
+是 BF16 PLE/N-gram 表),因此 neuron 的 mistralrs 腿默认走 ISQ q4,内存策略
+也改为按量化后的常驻体积(约 99 GB)估算,而不是按 bf16 原始体积拒绝。
+只有在整机真能放下完整 checkpoint 时才应设 `NEURON_MISTRALRS_ISQ=none`。
+
+CUDA 上 mistral.rs 的 QSA 路径需要 `flash-attn` 与 `cutile` features,
+neuron 的 `cuda` feature 已同时转发。官方 safetensors 仓库已进下载目录;
+GGUF 仓库(`unsloth/Qwen3.8-Flash-Next-GGUF`)因包含多个量化与 split 分片,
+只作为 runtime-only:拉取选定的分片集后,把 `NEURON_MODEL_DIRS` 指向其目录,
+运行时会自动解析 `*-00001-of-*.gguf` 第一片。也接受单层量化子目录(unsloth
+布局);多个量化目录会被视为歧义并拒绝,而不是猜一个。
+
+当前验收仍是**仅文本**:图像/视频编码器未接,tools 与 thinking 控制项未暴露,
+1M YaRN 扩展也未接(`NEURON_LLAMA_CPP_N_CTX` 仍限制 llama.cpp 腿)。验收入口
+见 `examples/qwen3_8_flash_next_smoke.rs`。
+:::
+
+### 不支持:Qwen3.8-2.4T-A95B 与 Qwen3.8 云 API
+
+这些 id 会**特意**出现在 `/v1/models` 里,带 `supported: false` 与
+`unsupported_reason`;`/v1/capabilities/llm` 也会在 `unsupported_models`
+下列出它们,`POST /v1/models/pull` 会在下载前直接拒绝。它们**不可下载、
+不可服务** —— 列出来只是为了客户端能解释「为什么」,而不是只给一个
+`model not found`,让用户误以为「只是没下载」。
+
+| 模型 | neuron 为什么不能服务 |
+|---|---|
+| `Qwen/Qwen3.8-2.4T-A95B` | 有开放权重,但单机放不下:约 2.4T 总参 / ~95B 激活 ⇒ bf16 约 4.8 TB(FP8 约 2.4 TB,NVFP4 约 1.2 TB)。neuron 没有张量/流水/专家并行,也没有多机服务。Qwen3.5 MoE loader 能解析 config,**不等于**能服务。 |
+| `qwen3.8-max` / `qwen3.8-flash` / `qwen3.8-max-prime` | 仅云 API:没有开放权重,neuron 也没有 Qwen Cloud adapter ⇒ 本地根本没有加载路径。 |
 
 ### TTS(语音合成)
 

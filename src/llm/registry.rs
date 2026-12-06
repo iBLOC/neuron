@@ -140,6 +140,7 @@ impl LlmRuntimeRegistry {
                 },
                 dtype: crate::accel::requested_dtype(),
                 flash_attn: crate::accel::requested_flash_attn(),
+                mistralrs_isq_bits: crate::accel::requested_mistralrs_isq_bits(),
             };
             let plan = crate::accel::plan_with(caps, &candidate, &req)
                 .map_err(|e| TryRegisterDownloaded::Refused(format!("{model_id}: {e}")))?;

@@ -81,8 +81,10 @@ OCR engine) are noted separately. All entries require their feature flag
 | qwen2.5-1.5b | litert | 1.5B | on-device (LiteRT-LM) |
 | Qwen/Qwen3-0.6B | mistralrs | 0.6B | ISQ quantized (q4_0 default) |
 | Qwen/Qwen3.5-4B | mistralrs | 4B | Qwen 3.5 text chat; image input not wired on this backend |
-| Qwen/Qwen3.8-27B | mistralrs | 27B | Qwen 3.8 text chat; architecture is Qwen3.5 verbatim (`model_type: "qwen3_5"`), vision tower loaded but unused; see `examples/qwen3_8_27b_smoke.rs` |
-| microsoft/Mage-VL | mage_vl | 4B | text + image input on this implementation (the model card also lists video, which is not served here), own candle port |
+| Qwen/Qwen3.8-27B | mistralrs | 27B | Qwen 3.8 **text chat only**; architecture is Qwen3.5 verbatim (`model_type: "qwen3_5"`). Thinking output is forwarded as `reasoning_content`; vision, tools, and `reasoning_effort` / `preserve_thinking` are not wired. See `examples/qwen3_8_27b_smoke.rs` |
+| Qwen/Qwen3.8-Flash-Next | mistralrs | 125B + 51B N-gram (6B active) | Qwen4 architecture preview (`model_type: "qwen4_exp"`). ~360 GB bf16; default ISQ q4 budgets ~99 GB. CUDA QSA path needs the `cuda,flash-attn,cutile` features. **Text chat only**; thinking output is forwarded; vision, tools, YaRN/1M, and thinking-control knobs are not wired. See `examples/qwen3_8_flash_next_smoke.rs` |
+| unsloth/Qwen3.8-Flash-Next-GGUF | llamacpp | 125B + 51B N-gram (6B active) | GGUF arch `qwen4exp`. Split sets are supported: point at the directory holding `*-00001-of-*.gguf` and the first shard is resolved automatically. Text-only probe; same gaps as the mistralrs entry |
+| microsoft/Mage-VL | mage_vl | 4B | image+video, own candle port |
 
 ::: warning The `litert` model set is fixed by the bundled `lit` binary
 The `litert_lm` crate pins the LiteRT-LM **v0.7.0** `lit` CLI, whose download
@@ -100,6 +102,54 @@ has no module for that architecture, so `detect_arch` rejects the config
 with an explicit error. Serve Qwen 3.5 with the `mistralrs` backend
 (mistral.rs ships a Qwen3.5 loader) or with `llamacpp` from a GGUF.
 :::
+
+::: warning Qwen3.8-27B is declared text-only, with known gaps
+The checkpoint is image-text-to-text, but neuron's `mistralrs` leg sends text
+messages only: the vision tower is loaded and unused, so `ImageInput` is not
+advertised. Extended thinking is forwarded as `reasoning_content`, but the
+control knobs (`reasoning_effort`, `preserve_thinking`) are not exposed. Tool
+calling is not available through the embedded runtime (`ChatRequest` has no
+`tools` / `tool_choice`). Native context is 262K; the llama.cpp leg is capped
+by `NEURON_LLAMA_CPP_N_CTX` (default 2048). The acceptance probe is
+`examples/qwen3_8_27b_smoke.rs`.
+:::
+
+::: warning Qwen3.8-Flash-Next: new Qwen4Exp path, quantized-memory aware
+Qwen3.8-Flash-Next is **not** a Qwen3.5 variant: it uses `model_type:
+"qwen4_exp"` / `Qwen4ExpForConditionalGeneration`, with GDN + QSA attention,
+Gated Residual and N-gram embeddings. The bf16 checkpoint is ~360 GB (102 GB
+is the BF16 PLE/N-gram table); neuron's mistralrs leg therefore defaults to
+ISQ q4 and the memory planner now budgets the quantized resident size (~99 GB)
+instead of the bf16 raw size. Set `NEURON_MISTRALRS_ISQ=none` only on a host
+that can hold the full checkpoint.
+
+On CUDA, mistral.rs's QSA path expects the `flash-attn` and `cutile` features;
+neuron's `cuda` feature forwards both. The official safetensors repo is in the
+download catalog. The GGUF repo (`unsloth/Qwen3.8-Flash-Next-GGUF`) is
+runtime-only because it carries many quants and split shards — pull one shard
+set and point `NEURON_MODEL_DIRS` at its directory; the first
+`*-00001-of-*.gguf` is resolved automatically. A single quant subdirectory
+(unsloth layout) is accepted too; multiple quant directories are ambiguous
+and refused rather than guessed.
+
+The integration is still **text-only**: the image/video encoder is not wired,
+tools and thinking-control knobs are not exposed, and the 1M YaRN extension is
+not wired (`NEURON_LLAMA_CPP_N_CTX` still caps the llama.cpp leg). The
+acceptance probe is `examples/qwen3_8_flash_next_smoke.rs`.
+:::
+
+### Not supported: Qwen3.8-2.4T-A95B and the Qwen3.8 cloud API
+
+These ids are deliberately listed in `/v1/models` with `supported: false` and
+an `unsupported_reason`; `/v1/capabilities/llm` also reports them under
+`unsupported_models`, and `POST /v1/models/pull` refuses them up front. They
+are **not** downloadable or servable — they appear only so that clients can
+explain *why* instead of showing a bare `model not found`.
+
+| model | why neuron cannot serve it |
+|---|---|
+| `Qwen/Qwen3.8-2.4T-A95B` | Open weights exist, but one host cannot hold them: ~2.4T total / ~95B active parameters ⇒ bf16 ≈4.8 TB (FP8 ≈2.4 TB, NVFP4 ≈1.2 TB). neuron has no tensor/pipeline/expert parallelism or multi-node serving. The Qwen3.5 MoE loader can parse the config — that is **not** the same as serving it. |
+| `qwen3.8-max` / `qwen3.8-flash` / `qwen3.8-max-prime` | Cloud API only: no open weights, and neuron ships no Qwen Cloud adapter. There is no local loader path at all. |
 
 ### TTS (speech synthesis)
 

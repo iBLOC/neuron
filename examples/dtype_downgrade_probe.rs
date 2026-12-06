@@ -147,6 +147,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         device: None,
         dtype: None,
         flash_attn: None,
+        mistralrs_isq_bits: neuron_lib::accel::requested_mistralrs_isq_bits(),
     };
 
     // ---- 真模型目录模式 ----

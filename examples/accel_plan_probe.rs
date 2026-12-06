@@ -315,6 +315,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         device: None,
         dtype: neuron_lib::accel::requested_dtype(),
         flash_attn: neuron_lib::accel::requested_flash_attn(),
+        mistralrs_isq_bits: neuron_lib::accel::requested_mistralrs_isq_bits(),
     };
     let strategy = resolve_strategy(&real, &facts, &req);
     println!("device            = {:?}", strategy.device);

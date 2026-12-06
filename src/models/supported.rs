@@ -257,6 +257,12 @@ pub enum SupportedModel {
     Tencent_WeVisOne_VL_2B,
     /// `tencent/WeVisOne-VL-4B` — see [`SupportedModel::Tencent_WeVisOne_VL_2B`].
     Tencent_WeVisOne_VL_4B,
+    /// `Qwen/Qwen3.8-Flash-Next` — Qwen4 架构预览（`model_type: "qwen4_exp"`）。
+    /// bf16 约 360 GB；mistralrs 的 ISQ q4 是 neuron 的默认路径。
+    Qwen_Qwen3_8_Flash_Next,
+    /// `unsloth/Qwen3.8-Flash-Next-GGUF` — 同一个模型的 GGUF 量化（llamacpp 腿）。
+    /// 上游仓里有多套量化与分片 ⇒ ⇒ **只能手工挑一套**（见 runtime_only_reason）。
+    Unsloth_Qwen3_8_Flash_Next_Gguf,
 }
 
 /// 每个模型的下载地址切片 —— **`const` 项而不是内联字面量**：
@@ -403,6 +409,9 @@ ModelSource::huggingface("tencent/WeVisOne-VL-2B")
 const SRC_TENCENT_WEVISONE_VL_4B: &[ModelSource] = &[
 ModelSource::huggingface("tencent/WeVisOne-VL-4B")
 ];
+const SRC_QWEN_QWEN3_8_FLASH_NEXT: &[ModelSource] = &[
+ModelSource::huggingface("Qwen/Qwen3.8-Flash-Next")
+];
 
 impl SupportedModel {
     /// The platform default — the model `/v1/models` tags `is_default: true`.
@@ -456,6 +465,8 @@ impl SupportedModel {
         Self::Qwen_Qwen3_8_27B,
         Self::Tencent_WeVisOne_VL_2B,
         Self::Tencent_WeVisOne_VL_4B,
+        Self::Qwen_Qwen3_8_Flash_Next,
+        Self::Unsloth_Qwen3_8_Flash_Next_Gguf,
     ];
 
     /// The compile-time record behind this variant — the single place a
@@ -814,6 +825,22 @@ impl SupportedModel {
                 families: &["qwen3-vl"],
                 runtime_only_reason: None,
             },
+            Self::Qwen_Qwen3_8_Flash_Next => SupportedModelInfo {
+                id: "Qwen/Qwen3.8-Flash-Next",
+                engine: EngineType::Llm,
+                engine_impl: "mistralrs",
+                sources: SRC_QWEN_QWEN3_8_FLASH_NEXT,
+                families: &["qwen4_exp"],
+                runtime_only_reason: None,
+            },
+            Self::Unsloth_Qwen3_8_Flash_Next_Gguf => SupportedModelInfo {
+                id: "unsloth/Qwen3.8-Flash-Next-GGUF",
+                engine: EngineType::Llm,
+                engine_impl: "llamacpp",
+                sources: &[],
+                families: &["qwen4_exp"],
+                runtime_only_reason: Some(GGUF_FLASH_NEXT_RUNTIME_ONLY_REASON),
+            },
         }
     }
 
@@ -902,6 +929,12 @@ impl SupportedModel {
 
 /// Why the PP-OCR models have no download address: a usable model directory
 /// is assembled from three upstream repos and a prep script.
+/// `unsloth/Qwen3.8-Flash-Next-GGUF` 为什么不能一键拉：上游仓里有多套量化与分片，
+/// neuron 不替用户挑（挑错就是「下完了跑不起来」）。
+const GGUF_FLASH_NEXT_RUNTIME_ONLY_REASON: &str =
+    "upstream repo carries many GGUF quants and split shards; pull one shard set manually \
+     and point MODEL_DIRS at its directory";
+
 const PPOCR_RUNTIME_ONLY_REASON: &str =
     "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs";
 

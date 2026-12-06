@@ -29,6 +29,24 @@
 //!    also contain `</think>` — neuron never strips or truncates the
 //!   model's reasoning (a mid-think truncation fails the probe).
 //!
+//! ## Acceptance scope (current neuron reality, not the model card)
+//!
+//! This probe certifies the integration as it is today:
+//!
+//! * **text** — both legs must answer;
+//! * **thinking** — the model's reasoning must reach the caller. mistral.rs
+//!   splits it into `reasoning_content`; inline `<think>…</think>` must be
+//!   complete. The *control knobs* (`reasoning_effort`,
+//!   `preserve_thinking`) are not exposed by neuron's `ChatRequest`, so they
+//!   are a declared gap, not a claimed capability;
+//! * **tools** — NOT tested and NOT supported: `ChatRequest` has no
+//!   `tools` / `tool_choice`, so the model's native tool use cannot be
+//!   driven through the embedded runtime;
+//! * **vision** — NOT wired: the mistralrs leg sends text messages, so the
+//!   checkpoint's image tower is loaded but unused;
+//! * **context** — 262K native; the llamacpp leg is capped by
+//!   `NEURON_LLAMA_CPP_N_CTX` (default 2048).
+//!
 //! Readings: load time, answer time, tok/s (usage-based).
 //!
 //! Environment:
@@ -178,6 +196,25 @@ struct LegOutcome {
     answer_region: String,
 }
 
+/// Print what this probe does and does not certify BEFORE any leg runs.
+///
+/// The gaps are declared, not silently skipped: a green run must never be
+/// read as "vision/tools work".
+fn report_acceptance_scope() {
+    println!("acceptance scope:");
+    println!("  text          : checked below");
+    println!(
+        "  thinking      : checked below (output pass-through; \
+         reasoning_effort/preserve_thinking are a declared gap)"
+    );
+    println!("  tools         : DECLARED GAP — no tools/tool_choice channel in ChatRequest");
+    println!("  vision        : DECLARED GAP — text-only messages; vision tower loaded but unused");
+    println!(
+        "  context       : DECLARED LIMIT — 262K native; llamacpp capped by \
+         NEURON_LLAMA_CPP_N_CTX"
+    );
+}
+
 fn report_leg(name: &str, model_desc: &str, out: &LegOutcome) -> Result<(), String> {
     println!("leg       : {name}");
     println!("model     : {model_desc}");
@@ -246,6 +283,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(512);
     println!("question  : {question:?}");
     println!("max_tokens: {max_tokens}");
+    report_acceptance_scope();
 
     let mut legs_ran = 0usize;
     let mut failures: Vec<(String, String)> = Vec::new();

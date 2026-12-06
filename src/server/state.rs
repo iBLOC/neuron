@@ -350,8 +350,9 @@ impl ServerState {
                 },
                 dtype: crate::accel::requested_dtype(),
                 flash_attn: crate::accel::requested_flash_attn(),
-                // ⚠️ 远端把 mistralrs ISQ 的旋钮从 StrategyRequest 拆掉了（按卡判那一刀）⇒ ⇒
-                // 这里不再传（字段不存在了）；要恢复就得在 accel 那边先把它加回去。
+                // ⚠️ ISQ 位宽是 WIP 那一刀加回来的旋钮（`NEURON_MISTRALRS_ISQ`）
+                // ⇒ ⇒ 这里照传；没有它就是「按目标 dtype 物化」的估算。
+                mistralrs_isq_bits: crate::accel::requested_mistralrs_isq_bits(),
             };
             for dir in &config.model_dirs {
                 let Ok(entries) = std::fs::read_dir(dir.join("llm")) else {

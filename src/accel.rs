@@ -319,6 +319,43 @@ impl ModelFacts {
                 }
             }
         }
+
+        // Unsloth-style GGUF repos keep each quant in a subdirectory
+        // (`.../UD-IQ1_S/*.gguf`). Adopt it only when exactly one
+        // subdirectory holds weights; multiple quants are ambiguous, so
+        // leave the facts unknown rather than guessing a size.
+        if weight_bytes == 0 {
+            let mut nested: Vec<(WeightFormat, u64)> = Vec::new();
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                for e in rd.flatten() {
+                    let sub = e.path();
+                    if !sub.is_dir() {
+                        continue;
+                    }
+                    let mut bytes = 0u64;
+                    let mut fmt = WeightFormat::Unknown;
+                    if let Ok(files) = std::fs::read_dir(&sub) {
+                        for f in files.flatten() {
+                            if !f.file_name().to_string_lossy().ends_with(".gguf") {
+                                continue;
+                            }
+                            fmt = WeightFormat::Gguf;
+                            if let Ok(md) = f.metadata() {
+                                bytes = bytes.saturating_add(md.len());
+                            }
+                        }
+                    }
+                    if bytes > 0 {
+                        nested.push((fmt, bytes));
+                    }
+                }
+            }
+            if nested.len() == 1 {
+                let (fmt, bytes) = nested.pop().expect("len == 1");
+                format = fmt;
+                weight_bytes = bytes;
+            }
+        }
         let model_id = dir
             .file_name()
             .and_then(|n| n.to_str())
@@ -575,6 +612,33 @@ pub fn materialized_bytes(model: &ModelFacts, dtype: DTypeChoice) -> u64 {
     model.weight_bytes.saturating_mul(target) / on_disk
 }
 
+/// 权重在运行时真正要常驻的字节数。
+///
+/// - GGUF：文件本身已是量化后的体积（split 分片由 `ModelFacts` 求和），
+///   不能再按 bf16 放大。
+/// - safetensors ＋ mistralrs ISQ：按目标 bit 宽估算，并加 10% 量化元数据。
+/// - 其余：按目标 dtype 物化。
+pub fn runtime_weight_bytes(
+    model: &ModelFacts,
+    dtype: DTypeChoice,
+    engine_is_mistralrs: bool,
+    isq_bits: Option<u8>,
+) -> u64 {
+    if matches!(model.format, WeightFormat::Gguf) {
+        return model.weight_bytes;
+    }
+    if engine_is_mistralrs {
+        if let Some(bits) = isq_bits {
+            let on_disk = model.on_disk_bytes.unwrap_or(2).max(1) as u64;
+            let bits = bits.clamp(1, 16) as u64;
+            let quantized = model.weight_bytes.saturating_mul(bits)
+                / on_disk.saturating_mul(8);
+            return quantized.saturating_add(quantized / 10);
+        }
+    }
+    materialized_bytes(model, dtype)
+}
+
 /// 用户**显式**要的（旋钮）—— 策略先听用户的，再谈自动。
 ///
 /// 「自动」的意思是「**用户没说话**」，不是「**可以不听用户的**」。
@@ -590,6 +654,9 @@ pub struct StrategyRequest {
     /// （注册日志不许被一条没人提的要求刷屏）；提了才回答「这条路开不
     /// 开得了，缺的是哪一个前提」。
     pub flash_attn: Option<bool>,
+    /// mistralrs 的 ISQ 位宽：`Some(4)` / `Some(8)` 表示加载时会量化，
+    /// `None` 表示 ISQ 关闭、按 checkpoint 原始精度加载。
+    pub mistralrs_isq_bits: Option<u8>,
 }
 
 /// 注册面要的那份决策：**腿 ＋ 设备 ＋ 要占多少字节**。
@@ -599,7 +666,7 @@ pub struct RuntimePlan {
     pub engine: LlmImpl,
     pub device: DeviceSelection,
     pub dtype: DTypeChoice,
-    /// 按 `dtype` 物化后**真的要占**的字节。
+    /// 按实际权重格式／量化方式估算的**常驻**字节。
     pub required_bytes: u64,
     pub reasons: Vec<String>,
     pub unavailable: Vec<String>,
@@ -617,6 +684,20 @@ pub fn requested_flash_attn() -> Option<bool> {
             _ => None,
         },
         None => None,
+    }
+}
+
+/// mistralrs 的 ISQ 位宽（`NEURON_MISTRALRS_ISQ`）。
+///
+/// 与 `mistralrs_runtime` 共用同一个旋钮；默认 q4，`none`/`off` 表示不量化。
+pub fn requested_mistralrs_isq_bits() -> Option<u8> {
+    match crate::config::env_var("MISTRALRS_ISQ") {
+        Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+            "none" | "off" | "0" => None,
+            "8" | "q8" | "q8_0" => Some(8),
+            _ => Some(4),
+        },
+        None => Some(4),
     }
 }
 
@@ -694,6 +775,13 @@ pub fn resolve_strategy(
 ) -> AccelStrategy {
     let mut reasons: Vec<String> = Vec::new();
     let mut unavailable: Vec<String> = Vec::new();
+
+    // 引擎先选出来：内存记账要知道是不是 mistralrs（ISQ 会改变常驻体积）。
+    // 消息仍留到最后追加，保持「设备 → dtype → FA → 引擎」的原有阅读顺序。
+    let mut engine_reasons: Vec<String> = Vec::new();
+    let mut engine_unavailable: Vec<String> = Vec::new();
+    let engine = resolve_engine(caps, model, &mut engine_reasons, &mut engine_unavailable);
+    let engine_is_mistralrs = engine.as_ref().map(|e| e.as_str()) == Some("mistralrs");
 
     // ---- 1. 设备 ----
     //
@@ -863,8 +951,24 @@ pub fn resolve_strategy(
         }
     };
 
-    // 装得下吗 —— 按**实际会用的** dtype 算，不是按策略的愿望算。
-    let mut need = materialized_bytes(model, dtype);
+    // 装得下吗 —— 按实际权重格式／量化方式算，而不是无条件按 bf16 放大。
+    let isq_bits = req.mistralrs_isq_bits;
+    let mut need = runtime_weight_bytes(model, dtype, engine_is_mistralrs, isq_bits);
+    if matches!(model.format, WeightFormat::Gguf) {
+        reasons.push(
+            "内存：GGUF 权重按盘上文件字节记账（已是量化体积，不再按 bf16 放大）".to_string(),
+        );
+    } else if engine_is_mistralrs {
+        match isq_bits {
+            Some(bits) => reasons.push(format!(
+                "内存：mistralrs ISQ q{bits} 按量化后体积估算（每参数 {bits} bit ＋ 10% 量化元数据）"
+            )),
+            None => reasons.push(
+                "内存：mistralrs ISQ 关闭（`NEURON_MISTRALRS_ISQ=none`）⇒ 按目标 dtype 物化体积估算"
+                    .to_string(),
+            ),
+        }
+    }
 
     // ---- 2b. 自动降级：**先降精度，再换设备** ----
     //
@@ -1003,7 +1107,7 @@ pub fn resolve_strategy(
         let Some((pool, pool_name)) = pool_of(*dev) else {
             continue;
         };
-        let need_here = materialized_bytes(model, *dt);
+        let need_here = runtime_weight_bytes(model, *dt, engine_is_mistralrs, isq_bits);
         if need_here > pool {
             continue; // 装不下 ⇒ ⇒ 不是候选
         }
@@ -1020,7 +1124,7 @@ pub fn resolve_strategy(
             if start_runnable {
                 reasons.push(format!(
                     "dtype：{pool_name}装不下 f32（要 {orig} 字节，而{pool_name}只有 {pool} 字节）⇒ ⇒ **自动降到 {dt}**（要 {need_here} 字节）—— {lossless}",
-                    orig = materialized_bytes(model, start_dtype),
+                    orig = runtime_weight_bytes(model, start_dtype, engine_is_mistralrs, isq_bits),
                     pool = pool_of(dev).map(|p| p.0).unwrap_or(0),
                     dt = dt.name(),
                     lossless = half_fallback_note(two_byte, card_forced_f16, model.on_disk_bytes),
@@ -1100,8 +1204,7 @@ pub fn resolve_strategy(
         && need > pool
     {
         unavailable.push(format!(
-            "dtype：权重按 {} 物化要 {need} 字节，而{pool_name}只有 {pool} 字节 ⇒ 装不下",
-            dtype.name()
+            "dtype：权重常驻估算要 {need} 字节，而{pool_name}只有 {pool} 字节 ⇒ 装不下"
         ));
         // 给一条**可操作**的出路（是建议，不是偷偷改）。
         // ⚠ 只建议**更省**的那一档 —— 建议「升精度」是荒谬的。
@@ -1117,8 +1220,8 @@ pub fn resolve_strategy(
         //   没做」要另找原因（**装完还是装不下**）⇒ ⇒ 不许拿「会丢精度」
         //   当挡箭牌（那是**说假话**）。
         if dtype == DTypeChoice::F32 {
-            let alt = two_byte;
-            let alt_bytes = materialized_bytes(model, alt);
+            let alt = DTypeChoice::BF16;
+            let alt_bytes = runtime_weight_bytes(model, alt, engine_is_mistralrs, isq_bits);
             if alt_bytes <= pool {
                 let lossless = model.on_disk_bytes == Some(2);
                 reasons.push(format!(
@@ -1202,7 +1305,8 @@ pub fn resolve_strategy(
     }
 
     // ---- 4. 引擎 ----
-    let engine = resolve_engine(caps, model, &mut reasons, &mut unavailable);
+    reasons.append(&mut engine_reasons);
+    unavailable.append(&mut engine_unavailable);
 
     AccelStrategy {
         device,

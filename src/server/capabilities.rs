@@ -106,12 +106,33 @@ fn payload_support_section() -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// **明确不支持**的模型 —— 「判不了 / 没加载」与「永远不能服务」是三件事。
+///
+/// 这一节把 Qwen3.8-2.4T-A95B（单机放不下、无 TP/EP）和云端三个 id
+/// （无开放权重、无 Cloud adapter）写成可读事实，避免用户把
+/// 「Qwen3.5 MoE loader 能解析 config」误读成「可以服务」。
+fn unsupported_models_section() -> Vec<serde_json::Value> {
+    crate::capabilities::catalog::UNSUPPORTED_MODELS
+        .iter()
+        .map(|m| {
+            serde_json::json!({
+                "model_id": m.id,
+                "status": "unsupported",
+                "engine_impl": m.engine_impl,
+                "family": m.family,
+                "reason": m.reason,
+            })
+        })
+        .collect()
+}
+
 /// 读面 —— 本进程**此刻确知**的事实。
 pub async fn llm_capabilities(State(state): State<ServerState>) -> Json<serde_json::Value> {
     let engines = collect(&state);
     Json(serde_json::json!({
         "object": "llm_capabilities",
         "payload_support": payload_support_section(),
+        "unsupported_models": unsupported_models_section(),
         "engines": engines,
     }))
 }
@@ -200,6 +221,44 @@ mod tests {
             v.get("engines").and_then(|x| x.as_array()).is_some(),
             "engines must be an array even when nothing is registered"
         );
+    }
+
+    /// **明确不支持**的模型必须出现在读面里，并带原因 —— 用户不该靠
+    /// `model not found` 去猜「是不是少下了权重」。
+    #[tokio::test]
+    async fn test_unsupported_models_are_reported_with_reasons() {
+        let s = state();
+        let Json(v) = llm_capabilities(State(s)).await;
+        let list = v
+            .get("unsupported_models")
+            .and_then(|x| x.as_array())
+            .cloned()
+            .expect("unsupported_models must be an array");
+        let ids: Vec<&str> = list
+            .iter()
+            .filter_map(|m| m.get("model_id").and_then(|x| x.as_str()))
+            .collect();
+        for want in [
+            "Qwen/Qwen3.8-2.4T-A95B",
+            "qwen3.8-max",
+            "qwen3.8-flash",
+            "qwen3.8-max-prime",
+        ] {
+            assert!(ids.contains(&want), "{want} must be reported as unsupported");
+        }
+        for m in &list {
+            assert_eq!(
+                m.get("status").and_then(|x| x.as_str()),
+                Some("unsupported")
+            );
+            assert!(
+                !m.get("reason")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .is_empty(),
+                "every unsupported model needs a reason"
+            );
+        }
     }
 
     /// **四种载荷**（文本／图片／音频／视频）必须**逐格**出现在读面里

@@ -63,8 +63,13 @@ pub async fn list_models(
         })
         .collect();
 
-    let supported_count = filtered.len();
-    let available_count = filtered.iter().filter(|e| e.available).count();
+    // ⚠️ `supported_count` **不含** unsupported 行 —— 那些列出来是让人看懂
+    // 「为什么不能跑」，不是可服务模型。
+    let supported_count = filtered.iter().filter(|e| e.unsupported.is_none()).count();
+    let available_count = filtered
+        .iter()
+        .filter(|e| e.available && e.unsupported.is_none())
+        .count();
 
     let data: Vec<serde_json::Value> = filtered
         .into_iter()
@@ -77,6 +82,11 @@ pub async fn list_models(
                 "engine": e.engine,
                 "engine_impl": e.engine_impl,
                 "recommended": e.recommended,
+                // ⚠️ **「不支持」要显式说出来**（2026-12-06）：只把行从清单里
+                // 拿掉 ⇒ ⇒ 客户端只看到 `model not found` ⇒ ⇒ 用户会以为
+                // 「只是没下」。`supported: false` + 原因才不误导。
+                "supported": e.unsupported.is_none(),
+                "unsupported_reason": e.unsupported,
                 "capabilities": e.capabilities,
                 // ⚠️⚠️ **引擎自报的输入模态**（2026-11-24）—— **上游真值那一面
                 // 出仓** ⇒ ⇒ 消费方（端脑的读面、客户端）拿得到「这条实现
@@ -165,9 +175,23 @@ pub async fn get_model(
         .map_err(|e| ServerError::BadRequestWithParam(e, "id".to_string()))?;
 
     let registry = state.catalog().registry();
-    let m = registry.get(engine, &model_id).ok_or_else(|| {
-        ServerError::BadRequestWithParam("model not found".to_string(), "id".to_string())
-    })?;
+    let m = match registry.get(engine, &model_id) {
+        Some(m) => m,
+        // ⚠️ 「不支持」与「没下载」是两件事：前者换个时间也不会变
+        // ⇒ ⇒ 报原因，别让用户以为重试/下载就能解决。
+        None => {
+            if let Some(u) = crate::capabilities::catalog::unsupported_model(&model_id) {
+                return Err(ServerError::BadRequestWithParam(
+                    format!("model is not supported by neuron: {}", u.reason),
+                    "id".to_string(),
+                ));
+            }
+            return Err(ServerError::BadRequestWithParam(
+                "model not found".to_string(),
+                "id".to_string(),
+            ));
+        }
+    };
 
     // ⚠️ **引擎自报的输入模态**（与 `/v1/models` 那一面**同一份** ⇒ ⇒
     // 「一个字段不许只存在一张面上」—— 单模型这一面少一列 ⇒ ⇒ 客户端按
@@ -207,6 +231,15 @@ pub async fn pull_model(
         .map_err(|e| ServerError::BadRequestWithParam(e, "engine".to_string()))?;
     validate_model_id(&body.id)
         .map_err(|e| ServerError::BadRequestWithParam(e, "id".to_string()))?;
+
+    // ⚠️ **不许把 2.4 TB 拉下来**（2026-12-06）：单机放不下 ⇒ ⇒ 拉下来也
+    // 服务不了；云端 id 更是没有开放权重。下载前就把原因说清楚。
+    if let Some(u) = crate::capabilities::catalog::unsupported_model(&body.id) {
+        return Err(ServerError::BadRequestWithParam(
+            format!("model is not supported by neuron: {}", u.reason),
+            "id".to_string(),
+        ));
+    }
 
     let dest_dir = state
         .catalog()
@@ -408,6 +441,78 @@ mod tests {
         // ⇒ ⇒ 来源**没有**（`null` ⇒ 不许编一个来源顶上去）。
         assert!(modalities_of("llm/totally-unknown-model").is_empty());
         assert!(entry_of("llm/totally-unknown-model")["input_modalities_source"].is_null());
+    }
+
+    /// `/v1/models` 必须**列出**明确不支持的 Qwen3.8 条目并带原因，
+    /// 同时不把它们算进 `supported_count`。
+    #[tokio::test]
+    async fn the_model_list_marks_unsupported_models_without_counting_them() {
+        let state = ServerState::new(NeuronConfig::default());
+        let resp = list_models(State(state), Query(ListModelsQuery::default()))
+            .await
+            .expect("list_models 必须答");
+        let body = resp.0;
+        let data = body["data"].as_array().expect("data 必须是数组");
+
+        for id in [
+            "llm/Qwen/Qwen3.8-2.4T-A95B",
+            "llm/qwen3.8-max",
+            "llm/qwen3.8-flash",
+            "llm/qwen3.8-max-prime",
+        ] {
+            let row = data
+                .iter()
+                .find(|e| e["id"].as_str() == Some(id))
+                .unwrap_or_else(|| panic!("{id} must be listed as unsupported"));
+            assert_eq!(row["supported"].as_bool(), Some(false), "{id}");
+            assert_eq!(row["available"].as_bool(), Some(false), "{id}");
+            assert!(
+                !row["unsupported_reason"]
+                    .as_str()
+                    .unwrap_or("")
+                    .is_empty(),
+                "{id} needs a reason"
+            );
+        }
+
+        let supported_rows = data
+            .iter()
+            .filter(|e| e["supported"].as_bool() == Some(true))
+            .count();
+        assert_eq!(
+            body["supported_count"].as_u64().unwrap() as usize,
+            supported_rows,
+            "unsupported rows must not be counted as supported"
+        );
+    }
+
+    /// 「不支持」必须在**下载之前**就被拒绝 —— 拉 2.4 TB 下来也服务不了。
+    #[tokio::test]
+    async fn pulling_an_unsupported_model_is_refused_with_the_reason() {
+        let state = ServerState::new(NeuronConfig::default());
+        let err = pull_model(
+            State(state),
+            Json(PullBody {
+                reference: "huggingface:Qwen/Qwen3.8-2.4T-A95B".to_string(),
+                engine: "llm".to_string(),
+                id: "Qwen/Qwen3.8-2.4T-A95B".to_string(),
+                revision: None,
+                source: None,
+            }),
+        )
+        .await
+        .expect_err("unsupported models must not be pulled");
+
+        match err {
+            ServerError::BadRequestWithParam(msg, param) => {
+                assert_eq!(param, "id");
+                assert!(
+                    msg.contains("not supported"),
+                    "the error must say it is unsupported: {msg}"
+                );
+            }
+            other => panic!("expected BadRequestWithParam, got {other:?}"),
+        }
     }
 
     /// ⚠️⚠️ **判据钉的是「memory 这一列真的出了仓」**（2026-12-05「选得进
