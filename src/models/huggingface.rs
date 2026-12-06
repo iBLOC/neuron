@@ -164,16 +164,34 @@ impl Source for HuggingFaceSource {
         progress_tx: UnboundedSender<DownloadProgress>,
         cancel: DownloadCtl,
     ) -> Result<(), String> {
-        // Prefer the CLI when it's available — it handles auth,
-        // retries, and ETag caching for us. Fall back to direct
-        // HTTP if the CLI binary isn't on disk.
-        if self.cli_is_available() {
-            return self
-                .download_via_cli(reference, dest_dir, progress_tx, cancel, &[])
-                .await;
-        }
-        self.download_via_http(reference, dest_dir, progress_tx, &[], cancel)
+        // ⚠️⚠️ **默认走我们自己的 HTTP 腿**（2026-12-06 起）——
+        // ❶ **取消真能停**（CLI 是子进程，杀它那一格至今没有）；
+        // ❷ **进度＝盘上事实**（CLI 自报的是文件数）；
+        // ❸ **不依赖用户装了什么**（同一条腿手机／桌面同形）。
+        //
+        // ⚠️ **CLI 只当兜底**（HTTP 失败才试）—— 它仍有两样我们没有的：
+        // 文件级校验（ETag／sha）与多线程并发；门控／Xet 仓库也是它更稳。
+        // ⇒ ⇒ 两条腿都失败时**把两句话都带出去**（只报后一句＝掩盖真原因）。
+        match self
+            .download_via_http(reference, dest_dir, progress_tx.clone(), &[], cancel.clone())
             .await
+        {
+            Ok(()) => Ok(()),
+            Err(http_err) => {
+                if !self.cli_is_available() {
+                    return Err(http_err);
+                }
+                match self
+                    .download_via_cli(reference, dest_dir, progress_tx, cancel, &[])
+                    .await
+                {
+                    Ok(()) => Ok(()),
+                    Err(cli_err) => Err(format!(
+                        "自己下载失败（{http_err}）；再用 CLI 也失败（{cli_err}）"
+                    )),
+                }
+            }
+        }
     }
 
     /// ⚠️ **只拉引擎要的那套权重**（见 `filter_weight_files` 的口径）。
@@ -189,19 +207,39 @@ impl Source for HuggingFaceSource {
         preferred_weights: &[&str],
         cancel: DownloadCtl,
     ) -> Result<(), String> {
-        if self.cli_is_available() {
-            return self
-                .download_via_cli(
-                    reference,
-                    dest_dir,
-                    progress_tx,
-                    cancel,
-                    preferred_weights,
-                )
-                .await;
-        }
-        self.download_via_http(reference, dest_dir, progress_tx, preferred_weights, cancel)
+        // ⚠️ 默认 HTTP（同上那三条理由）；CLI 只兜底。
+        match self
+            .download_via_http(
+                reference,
+                dest_dir,
+                progress_tx.clone(),
+                preferred_weights,
+                cancel.clone(),
+            )
             .await
+        {
+            Ok(()) => Ok(()),
+            Err(http_err) => {
+                if !self.cli_is_available() {
+                    return Err(http_err);
+                }
+                match self
+                    .download_via_cli(
+                        reference,
+                        dest_dir,
+                        progress_tx,
+                        cancel,
+                        preferred_weights,
+                    )
+                    .await
+                {
+                    Ok(()) => Ok(()),
+                    Err(cli_err) => Err(format!(
+                        "自己下载失败（{http_err}）；再用 CLI 也失败（{cli_err}）"
+                    )),
+                }
+            }
+        }
     }
 }
 

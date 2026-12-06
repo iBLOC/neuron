@@ -171,16 +171,31 @@ impl Source for ModelScopeSource {
         progress_tx: UnboundedSender<DownloadProgress>,
         cancel: DownloadCtl,
     ) -> Result<(), String> {
-        // Try modelscope-cli first
-        if self.cli_path.exists() || which(&self.cli_path.to_string_lossy()).is_some() {
-            return self
-                .download_via_cli(reference, dest_dir, progress_tx, cancel, &[])
-                .await;
-        }
-
-        // Fallback: download via HTTP API
-        self.download_via_http(reference, dest_dir, progress_tx, &[], cancel)
+        // ⚠️⚠️ **默认走我们自己的 HTTP 腿**（2026-12-06 起，与 HuggingFace 腿同形）
+        // —— 取消真能停／进度＝盘上事实／不依赖用户装了什么。
+        // ⚠️ **CLI 只兜底**（HTTP 失败才试）；两条都失败 ⇒ 两句话都带出去。
+        match self
+            .download_via_http(reference, dest_dir, progress_tx.clone(), &[], cancel.clone())
             .await
+        {
+            Ok(()) => Ok(()),
+            Err(http_err) => {
+                let cli_ready = self.cli_path.exists()
+                    || which(&self.cli_path.to_string_lossy()).is_some();
+                if !cli_ready {
+                    return Err(http_err);
+                }
+                match self
+                    .download_via_cli(reference, dest_dir, progress_tx, cancel, &[])
+                    .await
+                {
+                    Ok(()) => Ok(()),
+                    Err(cli_err) => Err(format!(
+                        "自己下载失败（{http_err}）；再用 CLI 也失败（{cli_err}）"
+                    )),
+                }
+            }
+        }
     }
 
     /// ⚠️ **只拉引擎要的那套权重**（见 `filter_weight_files` 的口径）。
@@ -192,13 +207,35 @@ impl Source for ModelScopeSource {
         preferred_weights: &[&str],
         cancel: DownloadCtl,
     ) -> Result<(), String> {
-        if self.cli_path.exists() || which(&self.cli_path.to_string_lossy()).is_some() {
-            return self
-                .download_via_cli(reference, dest_dir, progress_tx, cancel, &[])
-                .await;
-        }
-        self.download_via_http(reference, dest_dir, progress_tx, preferred_weights, cancel)
+        // ⚠️ 默认 HTTP（同上那三条理由）；CLI 只兜底。
+        match self
+            .download_via_http(
+                reference,
+                dest_dir,
+                progress_tx.clone(),
+                preferred_weights,
+                cancel.clone(),
+            )
             .await
+        {
+            Ok(()) => Ok(()),
+            Err(http_err) => {
+                let cli_ready = self.cli_path.exists()
+                    || which(&self.cli_path.to_string_lossy()).is_some();
+                if !cli_ready {
+                    return Err(http_err);
+                }
+                match self
+                    .download_via_cli(reference, dest_dir, progress_tx, cancel, &[])
+                    .await
+                {
+                    Ok(()) => Ok(()),
+                    Err(cli_err) => Err(format!(
+                        "自己下载失败（{http_err}）；再用 CLI 也失败（{cli_err}）"
+                    )),
+                }
+            }
+        }
     }
 }
 
