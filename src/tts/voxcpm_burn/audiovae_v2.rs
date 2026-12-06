@@ -158,18 +158,17 @@ impl AudioVaeV2Config {
         }
     }
 
-    fn strides_array(&self) -> [usize; 4] {
+    /// The encoder strides are now variable length in `burn`'s config
+    /// (the gen-1 AudioVAE needed it for VoxCPM1.5's 5-stage encoder);
+    /// VoxCPM2's own VAE is still 4 stages, so the shape is asserted here
+    /// instead of being baked into the type.
+    fn strides_array(&self) -> Vec<usize> {
         assert!(
             self.encoder_rates.len() == 4,
             "AudioVaeV2: encoder_rates must have 4 entries (got {:?})",
             self.encoder_rates
         );
-        [
-            self.encoder_rates[0],
-            self.encoder_rates[1],
-            self.encoder_rates[2],
-            self.encoder_rates[3],
-        ]
+        self.encoder_rates.clone()
     }
 
     /// Mirror of upstream `CausalDecoder.__init__`: the layer Vec gets one

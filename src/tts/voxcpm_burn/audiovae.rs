@@ -18,31 +18,37 @@ use burn::{
 #[derive(Debug, Config)]
 pub struct AudioVaeConfig {
     #[config(default = 128)]
-    encoder_dim: usize,
-    #[config(default = "[2, 5, 8, 8]")]
-    encoder_rates: [usize; 4],
+    pub encoder_dim: usize,
+    /// WARN variable-length (2026-12-06): the three upstream generations do not
+    /// agree on the number of strides -- 0.5B and 2 use 4 ([2,5,8,8] /
+    /// [8,8,5,2]) but **1.5 uses 5** (encoder [2,3,6,7,7] / decoder
+    /// [7,7,6,3,2]) => a hardcoded `[usize; 4]` builds a module tree whose
+    /// depth does not match the checkpoint => the weights do not fit. The
+    /// length must come from the upstream config.
+    #[config(default = "vec![2, 5, 8, 8]")]
+    pub encoder_rates: Vec<usize>,
     #[config(default = "Some(64)")]
-    latent_dim: Option<usize>,
+    pub latent_dim: Option<usize>,
     #[config(default = 1536)]
-    decoder_dim: usize,
-    #[config(default = "[8, 8, 5, 2]")]
-    decoder_rates: [usize; 4],
+    pub decoder_dim: usize,
+    #[config(default = "vec![8, 8, 5, 2]")]
+    pub decoder_rates: Vec<usize>,
     #[config(default = true)]
-    depthwise: bool,
+    pub depthwise: bool,
     #[config(default = 16000)]
-    sample_rate: usize,
+    pub sample_rate: usize,
     #[config(default = false)]
-    use_noise_block: bool,
+    pub use_noise_block: bool,
 }
 
 impl Default for AudioVaeConfig {
     fn default() -> Self {
         Self {
             encoder_dim: 128,
-            encoder_rates: [2, 5, 8, 8],
+            encoder_rates: vec![2, 5, 8, 8],
             latent_dim: Some(64),
             decoder_dim: 1536,
-            decoder_rates: [8, 8, 5, 2],
+            decoder_rates: vec![8, 8, 5, 2],
             depthwise: true,
             sample_rate: 16000,
             use_noise_block: false,
@@ -60,10 +66,14 @@ impl AudioVaeConfig {
             encoder: CausalEncoderConfig::new()
                 .with_d_model(self.encoder_dim)
                 .with_latent_dim(latent_dim)
-                .with_strides(self.encoder_rates)
+                .with_strides(self.encoder_rates.clone())
                 .with_depthwise(self.depthwise)
                 .init(device),
-            decoder: CausalDecoderConfig::new(latent_dim, self.decoder_dim, self.decoder_rates)
+            decoder: CausalDecoderConfig::new(
+                latent_dim,
+                self.decoder_dim,
+                self.decoder_rates.clone(),
+            )
                 .with_depthwise(self.depthwise)
                 .with_use_noise_block(self.use_noise_block)
                 .init(device),
@@ -118,8 +128,8 @@ pub struct CausalEncoderConfig {
     d_model: usize,
     #[config(default = 32)]
     latent_dim: usize,
-    #[config(default = "[2, 4, 8, 8]")]
-    strides: [usize; 4],
+    #[config(default = "vec![2, 4, 8, 8]")]
+    strides: Vec<usize>,
     #[config(default = false)]
     depthwise: bool,
 }
@@ -132,7 +142,7 @@ impl CausalEncoderConfig {
                 .init(device),
         )];
         let mut d_model_n = self.d_model;
-        for stride in self.strides {
+        for stride in self.strides.iter().copied() {
             d_model_n *= 2;
             let groups = if self.depthwise { d_model_n / 2 } else { 1 };
             block.push(CausalEncoderLayerType::CausalEncoderBlock(
@@ -204,7 +214,8 @@ impl<B: Backend> CausalEncoder<B> {
 pub struct CausalDecoderConfig {
     input_channel: usize,
     channels: usize,
-    rates: [usize; 4],
+    /// Variable length (see `AudioVaeConfig::encoder_rates`): 1.5 uses 5.
+    rates: Vec<usize>,
     #[config(default = "false")]
     depthwise: bool,
     #[config(default = 1)]
@@ -419,7 +430,10 @@ pub struct NoiseBlock<B: Backend> {
 impl<B: Backend> NoiseBlock<B> {
     pub fn forward(&self, x: Tensor<B, 3>) -> Tensor<B, 3> {
         let [B, C, T] = x.dims();
-        let noise = Tensor::random([B, 1, T], Default::default(), &x.device());
+        // ⚠️ **上游是 `torch.randn`**（`modules/audiovae/audio_vae.py::NoiseBlock`）
+        // ⇒ ⇒ N(0,1)；burn 的 `Distribution::Default` 是 U(0,1) ⇒ ⇒ 这块噪声
+        // 直接加在**解码**出来的波形上 ⇒ ⇒ 分布不对 ⇒ ⇒ 波形不是人话。
+        let noise = super::voxcpm_model::initial_noise([B, 1, T], &x.device());
         let h = self.linear.forward(x.clone());
         let n = noise * h;
         x + n
@@ -862,6 +876,39 @@ mod tests {
             out_len, padded_in,
             "decode output should mirror the padded input length"
         );
+    }
+
+    /// **1.5 的 5 段 VAE**（2026-12-06）—— 段数写死 4 段时，1.5 的模块树
+    /// 层数与 checkpoint 对不上（权重装不进去）⇒ 这一格钉住「段数可变 ＋
+    /// 形状自洽」：5 段 encoder 的 hop = 2*3*6*7*7 = 1764（0.5B 的 4 段是
+    /// 640），且采样率走 config（44.1 kHz）。
+    #[test]
+    fn audiovae_five_stage_shape_builds_and_roundtrips() {
+        let device = NdArrayDevice::Cpu;
+        // The widths are deliberately small: what is under test here is the
+        // **number of stages** (5) and the self-consistency of the shapes,
+        // not the 1.5 widths (those are asserted on the wire side, in
+        // `voxcpm_model.rs`, against the upstream config verbatim).
+        let cfg = AudioVaeConfig::new()
+            .with_encoder_dim(16)
+            .with_encoder_rates(vec![2, 3, 6, 7, 7])
+            .with_latent_dim(Some(64))
+            .with_decoder_dim(512)
+            .with_decoder_rates(vec![7, 7, 6, 3, 2])
+            .with_sample_rate(44100);
+        let vae = cfg.init(&device);
+        assert_eq!(vae.chunk_size, 1764, "5 段 encoder 的 hop = 2*3*6*7*7");
+        assert_eq!(vae.sample_rate, 44100);
+        assert_eq!(vae.latent_dim, 64);
+
+        let n_samples = 1764; // exactly one hop
+        let x: Tensor<NdArray, 3> = Tensor::zeros([1, 1, n_samples], &device);
+        let z = vae.encode(x, Some(44100));
+        assert_eq!(z.dims()[1], 64);
+        let expected_frames = (n_samples + 1764 - 1) / 1764;
+        assert_eq!(z.dims()[2], expected_frames, "latent 时间维 = ceil(样本/hop)");
+        let y = vae.decode(z);
+        assert_eq!(y.dims()[2], expected_frames * 1764, "decode 长度镜像补齐后的输入");
     }
 
     #[test]
