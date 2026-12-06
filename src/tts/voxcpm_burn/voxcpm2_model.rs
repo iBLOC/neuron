@@ -362,6 +362,10 @@ pub struct GenerationOptions {
     pub max_len: usize,
     pub inference_timesteps: usize,
     pub cfg_value: f32,
+    /// Upstream `_generate(seed=...)` -> `apply_generation_seed(seed)` ->
+    /// `torch.manual_seed(seed)`. `None` keeps burn's own (OS-entropy) seed,
+    /// i.e. non-reproducible; `Some(s)` makes the run reproducible.
+    pub seed: Option<u64>,
 }
 
 impl Default for GenerationOptions {
@@ -371,6 +375,7 @@ impl Default for GenerationOptions {
             max_len: 2000,
             inference_timesteps: 10,
             cfg_value: 2.0,
+            seed: None,
         }
     }
 }
@@ -384,6 +389,26 @@ pub struct GenerationOutput<B: Backend> {
 
 #[allow(clippy::too_many_arguments)]
 impl<B: Backend> VoxCPM2<B> {
+    /// **上游那条 `max_len` 夹紧**（照 `voxcpm2.py::_generate` 逐行）：
+    /// `max_len = min(int(target_text_length * ratio + 10), max_len)`。
+    ///
+    /// ⚠️ **为什么 gen 2 也要（上游三代同形）**：原来 gen 2 跑
+    /// `GenerationOptions::default()`（`max_len = 2000`）⇒ 短句也会被顶到
+    /// 天花板 ⇒ ⇒ 慢到跑不完，且尾部长到不像话。上游同一句只给 ~20 patch。
+    pub(crate) fn clamped_options(
+        target_text: &str,
+        tokenizer: &VoxCpm2Tokenizer,
+        opts: &GenerationOptions,
+    ) -> Result<GenerationOptions, String> {
+        // 上游：`target_text_length = len(self.text_tokenizer(target_text))`
+        // （只算目标文本，不含 audio_start_token）。
+        let target_text_length = tokenizer.encode_ids(target_text)?.len();
+        let mut out = opts.clone();
+        out.max_len =
+            super::voxcpm_model::clamped_max_len(target_text_length, Some(opts.max_len), 6.0);
+        Ok(out)
+    }
+
     /// Full generate → latent. Decoding to waveform happens one call later via
     /// the VAE so callers can stream or post-process the latent.
     pub fn generate(
@@ -395,11 +420,19 @@ impl<B: Backend> VoxCPM2<B> {
         audio_vae: &AudioVaeV2<B>,
         device: &B::Device,
     ) -> Result<GenerationOutput<B>, String> {
+        // Upstream's seed semantics: one `manual_seed` before the sampling
+        // loop, so the whole noise stream is reproducible.
+        if let Some(seed) = opts.seed {
+            B::seed(device, seed);
+        }
         let (text_token, text_mask, audio_feat, audio_mask) =
             self.build_inputs(target_text, prompt, tokenizer, audio_vae, device)?;
 
+        // ⚠️ **上游那条 `max_len` 夹紧**（照 `_generate` 逐行）。
+        let opts = Self::clamped_options(target_text, tokenizer, opts)?;
+
         let (latent, patches) = self.inference(
-            text_token, text_mask, audio_feat, audio_mask, opts, device, None,
+            text_token, text_mask, audio_feat, audio_mask, &opts, device, None,
         )?;
         Ok(GenerationOutput {
             latent,
@@ -428,12 +461,15 @@ impl<B: Backend> VoxCPM2<B> {
         let (text_token, text_mask, audio_feat, audio_mask) =
             self.build_inputs(target_text, prompt, tokenizer, audio_vae, device)?;
 
+        // ⚠️ **上游那条 `max_len` 夹紧**（照 `_generate` 逐行）。
+        let opts = Self::clamped_options(target_text, tokenizer, opts)?;
+
         let (_latent, patches) = self.inference(
             text_token,
             text_mask,
             audio_feat,
             audio_mask,
-            opts,
+            &opts,
             device,
             Some(on_patch),
         )?;
@@ -852,9 +888,11 @@ impl<B: Backend> UnifiedCFMV2<B> {
 
         let [b, _c] = mu.dims();
         let t = patch_size;
+        // ⚠️ **上游是 `torch.randn`** ⇒ ⇒ **N(0,1)**；burn 的
+        // `Distribution::Default` 是 **U(0,1)** ⇒ ⇒ 扩散起点就错 ⇒ ⇒
+        // 轨迹整体偏 ⇒ ⇒ 出的不是人话。逐字理由见 `voxcpm_model.rs` 的同一处。
         let z: Tensor<B, 3> =
-            Tensor::random([b, self.in_channels, t], Default::default(), &mu.device())
-                * temperature;
+            super::voxcpm_model::initial_noise([b, self.in_channels, t], &mu.device()) * temperature;
 
         let t_span = Self::linespace(1.0, 0.0, (n_timesteps + 1) as u32, &mu.device());
         let t_span = t_span.clone()
@@ -900,8 +938,13 @@ impl<B: Backend> UnifiedCFMV2<B> {
                 let x_in = x_in
                     .clone()
                     .slice_assign([s![b..], s![..], s![..]], x.clone());
+                // ⚠️ **上游的 CFG 负分支是「无条件」那一半**：`unified_cfm.py`
+                // 里只有 `mu_in[:b] = mu` 一行 ⇒ ⇒ `mu_in[b:]` **保持全零**。
+                // 原来这里把 mu 也赋给了负分支 ⇒ ⇒ 两半输入相同 ⇒ ⇒
+                // `dphi_dt == cfg_dphi_dt` ⇒ ⇒ `st_star ≈ 1` ⇒ ⇒ CFG 整个
+                // 失效（`dphi_dt = cfg*st + v*(dphi - cfg*st)` 退化成 `dphi`）
+                // ⇒ ⇒ 潜变量错 ⇒ ⇒ 出不了人话。
                 let mu_in = mu_in.clone().slice_assign([s![..b], s![..]], mu.clone());
-                let mu_in = mu_in.clone().slice_assign([s![b..], s![..]], mu.clone());
                 let t_in = t_in.clone().slice_assign(s![..b], t.clone());
                 let t_in = t_in.clone().slice_assign(s![b..], t.clone());
                 let dt_in = dt_in.clone().slice_assign(s![..b], dt.clone());
@@ -984,91 +1027,28 @@ impl<B: Backend> UnifiedCFMV2<B> {
 /// HF `tokenizer.json` loader plus upstream's multichar-Chinese mask: any
 /// vocab entry of ≥2 pure-CJK chars is re-encoded as per-character ids, which
 /// is how VoxCPM2 was trained to read Chinese text.
-pub struct VoxCpm2Tokenizer {
-    tokenizer: Tokenizer,
-    /// Upstream `VoxCPM2Tokenizer._split_map`: token id → per-character ids.
-    /// Keyed by **id** (not by the token string) because the emitted token
-    /// often carries the SentencePiece marker (`▁中文`), while the expansion
-    /// is the non-marked character ids (`中`, `文`).
-    split_map: std::collections::HashMap<u32, Vec<u32>>,
-}
+///
+/// ⚠️ **The implementation moved to the shared module**
+/// (`super::tokenizer`) when gen 1 (0.5B / 1.5) needed the same rules ⇒ ⇒
+/// one implementation instead of two copies of the same code.
+///
+/// ⚠️ **And gen 2 turned out to use upstream's *same* path as gen 1**:
+/// upstream `core.py` never imports the HF convenience module
+/// (`tokenization_voxcpm2.py`), and `voxcpm2.py` wires the very same
+/// `mask_multichar_chinese_tokens` ⇒ ⇒ **no BOS**, CJK Unified only.
+pub use super::tokenizer::VoxCpmTokenizer as VoxCpm2Tokenizer;
 
-/// Upstream `VoxCPM2Tokenizer._is_cjk` — CJK Unified (incl. Ext-A), compat
-/// ideographs, and Ext-B. Using the narrower `4E00..9FFF` range silently
-/// skips rarer characters, which upstream does split.
-fn is_cjk(c: char) -> bool {
-    matches!(
-        c as u32,
-        0x4E00..=0x9FFF | 0x3400..=0x4DBF | 0xF900..=0xFAFF | 0x20000..=0x2A6DF
-    )
-}
-
+/// Upstream's CJK judgement — the CJK Unified block (`4E00..9FFF`), which is
+/// what `mask_multichar_chinese_tokens` (gen 1 **and** gen 2) uses. The HF
+/// convenience module's wider range (Ext-A / compat / Ext-B) belongs to a
+/// downstream helper, not to the weights' own inference path.
 fn is_pure_cjk(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(is_cjk)
+    !s.is_empty()
+        && s
+            .chars()
+            .all(|c| super::tokenizer::is_cjk(c, super::tokenizer::CjkRange::Basic))
 }
 
-impl VoxCpm2Tokenizer {
-    pub fn from_file(path: &Path) -> Result<Self, String> {
-        let tokenizer = Tokenizer::from_file(path)
-            .map_err(|e| format!("failed to load {}: {e}", path.display()))?;
-        let vocab = tokenizer.get_vocab(true);
-        let unk = vocab.get("<unk>").copied();
-
-        // Upstream `_build_split_map`: judge the token **after** stripping the
-        // SentencePiece marker, then expand it with the plain character ids.
-        // Judging the raw token misses every `▁中文`-style entry (the marker
-        // is not CJK), and the model then receives multi-character tokens it
-        // was never trained on — upstream's docstring calls this out as the
-        // cause of garbled Chinese audio.
-        let mut split_map = std::collections::HashMap::new();
-        for (token, &id) in vocab.iter() {
-            let clean: String = token.chars().filter(|&c| c != '\u{2581}').collect();
-            if clean.chars().count() < 2 || !is_pure_cjk(&clean) {
-                continue;
-            }
-            let mut expansion = Vec::with_capacity(clean.chars().count());
-            let mut expandable = true;
-            for ch in clean.chars() {
-                match vocab.get(&ch.to_string()) {
-                    Some(&char_id) if Some(char_id) != unk => expansion.push(char_id),
-                    _ => {
-                        expandable = false;
-                        break;
-                    }
-                }
-            }
-            if expandable {
-                split_map.insert(id, expansion);
-            }
-        }
-        Ok(Self {
-            tokenizer,
-            split_map,
-        })
-    }
-
-    /// Upstream `VoxCPM2Tokenizer.__call__` on a `LlamaTokenizerFast` whose
-    /// `add_bos_token` is true: the sequence starts with `<s>` (id 1) and the
-    /// multi-character CJK tokens are expanded per character.
-    pub fn encode_ids(&self, text: &str) -> Result<Vec<u32>, String> {
-        // `add_special_tokens = true` is what applies the tokenizer.json
-        // post-processor, i.e. the leading `<s>`. Turning it off shifted the
-        // whole sequence by one against what the model was trained on.
-        let encoding = self
-            .tokenizer
-            .encode(text, true)
-            .map_err(|e| format!("tokenization failed: {e}"))?;
-        let ids = encoding.get_ids();
-        let mut out = Vec::with_capacity(ids.len());
-        for &id in ids.iter() {
-            match self.split_map.get(&id) {
-                Some(expansion) => out.extend_from_slice(expansion),
-                None => out.push(id),
-            }
-        }
-        Ok(out)
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -1202,20 +1182,55 @@ mod tests {
     }
 
     #[test]
+    #[test]
     fn test_is_pure_cjk() {
         assert!(is_pure_cjk("你好"));
         assert!(!is_pure_cjk("你好a"));
         assert!(!is_pure_cjk(""));
         assert!(!is_pure_cjk("ab"));
-        // Upstream also splits Ext-A / compat / Ext-B ideographs.
-        assert!(is_pure_cjk("\u{3400}\u{3401}"));
-        assert!(is_pure_cjk("\u{F900}\u{F901}"));
+        // ⚠️ **上游只判 CJK Unified**（Ext-A / compat / Ext-B **不**拆）——
+        // 拆那些的是 HF 便利模块那份 `tokenization_voxcpm2.py`（给下游用）。
+        assert!(!is_pure_cjk("\u{3400}\u{3401}"));
+        assert!(!is_pure_cjk("\u{F900}\u{F901}"));
     }
 
-    /// The real `tokenizer.json` prepends `<s>` through its post-processor and
-    /// upstream's `LlamaTokenizerFast` runs with `add_bos_token: true` ⇒ the
-    /// model input starts with BOS. Encoding with special tokens **off**
-    /// shifted the whole sequence by one against the training format.
+    /// **gen 2 的 `max_len` 必须按上游夹紧**（2026-12-07 上游逐行核对）。
+    ///
+    /// ⚠️ 上游：`max_len = min(int(target_text_length * ratio + 10), max_len)`
+    /// ⇒ 短句不许被顶到 2000 patch 的天花板。
+    #[test]
+    fn gen2_max_len_is_clamped_by_target_text_length() {
+        let dir =
+            std::env::temp_dir().join(format!("neuron-voxcpm2-clamp-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tokenizer.json");
+        std::fs::write(&path, MINI_TOKENIZER_JSON).unwrap();
+        let tok = VoxCpm2Tokenizer::from_file(&path).expect("tokenizer loads");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let opts = GenerationOptions::default();
+        let clamped = VoxCPM2::<NdArray>::clamped_options("hello", &tok, &opts).expect("clamp");
+        assert_eq!(
+            clamped.max_len,
+            1 * 6 + 10,
+            "短句的上限必须是 len*6+10（不许顶到 2000）"
+        );
+        assert_eq!(clamped.min_len, opts.min_len, "min_len 不动");
+        assert_eq!(clamped.inference_timesteps, opts.inference_timesteps);
+        assert_eq!(clamped.cfg_value, opts.cfg_value);
+
+        // 长句也不得超过天花板。
+        let long = VoxCPM2::<NdArray>::clamped_options(&"hello ".repeat(500), &tok, &opts)
+            .expect("clamp");
+        assert!(long.max_len <= opts.max_len, "上限不得超过 ceiling");
+    }
+
+    /// The real `tokenizer.json` *does* prepend `<s>` through its
+    /// post-processor — but **upstream never goes through that path**: its
+    /// `mask_multichar_chinese_tokens` wrapper calls `tokenizer.tokenize()`,
+    /// which runs with `add_special_tokens=False` ⇒ ⇒ **no BOS**. Adding one
+    /// shifted the whole sequence by one against the training format ⇒ ⇒ the
+    /// real-weight output came out truncated (0.96 s / rms 0.0020).
     const BOS_TOKENIZER_JSON: &str = r#"{
         "version": "1.0",
         "truncation": null,
@@ -1246,20 +1261,33 @@ mod tests {
     }"#;
 
     #[test]
-    fn test_tokenizer_adds_bos_like_upstream() {
+    #[test]
+    fn test_tokenizer_matches_upstream_no_bos() {
         let dir = std::env::temp_dir().join(format!("neuron-voxcpm2-bos-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tokenizer.json");
         std::fs::write(&path, BOS_TOKENIZER_JSON).unwrap();
-        let tok = VoxCpm2Tokenizer::from_file(&path);
+        let upstream = VoxCpm2Tokenizer::from_file(&path);
+        let convenience = super::super::tokenizer::VoxCpmTokenizer::from_file_hf_convenience(&path);
         let _ = std::fs::remove_dir_all(&dir);
-        let tok = tok.expect("tokenizer loads");
+        let upstream = upstream.expect("tokenizer loads");
+        let convenience = convenience.expect("convenience tokenizer loads");
 
-        let ids = tok.encode_ids("你好").expect("encode");
+        // 上游口径：**无 BOS**，但多字 CJK 仍逐字拆（你好 → 你(1) 好(2)）。
+        let ids = upstream.encode_ids("你好").expect("encode");
+        assert_eq!(
+            ids,
+            vec![1, 2],
+            "上游口径的序列不许带 BOS，但仍要逐字拆 你好 → 你(1) 好(2)"
+        );
+
+        // 只有 HF 便利模块那份才带 BOS（它继承 LlamaTokenizerFast ⇒
+        // add_special_tokens 默认 True ⇒ 走 tokenizer.json 的 post-processor）。
+        let ids = convenience.encode_ids("你好").expect("encode");
         assert_eq!(
             ids,
             vec![5, 1, 2],
-            "sequence must start with BOS (5) and still split 你好 → 你(1) 好(2)"
+            "HF 便利模块的序列以 <s> 开头，且仍逐字拆 你好"
         );
     }
 
@@ -1286,21 +1314,34 @@ mod tests {
     }"#;
 
     #[test]
-    fn test_tokenizer_splits_prefixed_multichar_cjk() {
+    #[test]
+    fn test_prefixed_multichar_cjk_follows_upstream_rule() {
         let dir = std::env::temp_dir().join(format!("neuron-voxcpm2-pfx-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tokenizer.json");
         std::fs::write(&path, PREFIXED_TOKENIZER_JSON).unwrap();
-        let tok = VoxCpm2Tokenizer::from_file(&path);
+        let upstream = VoxCpm2Tokenizer::from_file(&path);
+        let convenience = super::super::tokenizer::VoxCpmTokenizer::from_file_hf_convenience(&path);
         let _ = std::fs::remove_dir_all(&dir);
-        let tok = tok.expect("tokenizer loads");
+        let upstream = upstream.expect("tokenizer loads");
+        let convenience = convenience.expect("convenience tokenizer loads");
 
+        // ⚠️ **上游的拆分集合按原始词表键建** ⇒ ⇒ `▁中文` 的 clean 形式
+        // `中文` **不在词表里** ⇒ ⇒ 上游不拆（整个 token 原样进模型）。
         assert!(
-            tok.split_map.contains_key(&5),
-            "▁中文 (id 5) must be in the split map — the marker is not CJK"
+            !upstream.split_map.contains_key(&5),
+            "上游: clean 形式不是词表条目 ⇒ 不进拆分表"
         );
-        let ids = tok.encode_ids("中文").expect("encode");
-        assert_eq!(ids, vec![6, 7], "▁中文 must expand to 中(6) 文(7)");
+        let ids = upstream.encode_ids("中文").expect("encode");
+        assert_eq!(ids, vec![5], "上游: token 原样通过");
+
+        // HF 便利模块按 wide 范围拆它（它不要求 clean 形式在词表里）。
+        assert!(
+            convenience.split_map.contains_key(&5),
+            "HF 便利模块: ▁中文 在拆分表里"
+        );
+        let ids = convenience.encode_ids("中文").expect("encode");
+        assert_eq!(ids, vec![6, 7], "HF 便利模块: ▁中文 → 中(6) 文(7)");
     }
 
     /// Upstream only registers a split when **every** character has a real
@@ -1325,20 +1366,32 @@ mod tests {
     }"#;
 
     #[test]
+    #[test]
     fn test_tokenizer_skips_split_when_a_char_is_missing() {
         let dir = std::env::temp_dir().join(format!("neuron-voxcpm2-pc-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tokenizer.json");
         std::fs::write(&path, PARTIAL_CHARS_TOKENIZER_JSON).unwrap();
-        let tok = VoxCpm2Tokenizer::from_file(&path);
+        let upstream = VoxCpm2Tokenizer::from_file(&path);
+        let convenience = super::super::tokenizer::VoxCpmTokenizer::from_file_hf_convenience(&path);
         let _ = std::fs::remove_dir_all(&dir);
-        let tok = tok.expect("tokenizer loads");
+        let upstream = upstream.expect("tokenizer loads");
+        let convenience = convenience.expect("convenience tokenizer loads");
 
+        // HF 便利模块：`中` 不在词表 ⇒ 不许用 <unk> 猜 ⇒ 不拆。
         assert!(
-            !tok.split_map.contains_key(&5),
-            "中 is missing from the vocab ⇒ no expansion (upstream parity)"
+            !convenience.split_map.contains_key(&5),
+            "中 is missing from the vocab ⇒ no expansion"
         );
-        let ids = tok.encode_ids("中文").expect("encode");
+        let ids = convenience.encode_ids("中文").expect("encode");
+        assert_eq!(ids, vec![5], "token passes through unsplit");
+
+        // 上游：clean 形式 `中文` 本身不是词表条目 ⇒ 同样不拆。
+        assert!(
+            !upstream.split_map.contains_key(&5),
+            "上游: clean 形式不是词表条目 ⇒ 不拆"
+        );
+        let ids = upstream.encode_ids("中文").expect("encode");
         assert_eq!(ids, vec![5], "token passes through unsplit");
     }
 
@@ -1422,6 +1475,7 @@ mod tests {
             max_len: 3,
             inference_timesteps: 2,
             cfg_value: 2.0,
+            seed: None,
         };
 
         let out = model
@@ -1457,6 +1511,7 @@ mod tests {
             max_len: 2,
             inference_timesteps: 2,
             cfg_value: 2.0,
+            seed: None,
         };
 
         // One second of 16 kHz reference audio, padded to the patch grid.
@@ -1492,6 +1547,7 @@ mod tests {
             max_len: 4,
             inference_timesteps: 2,
             cfg_value: 2.0,
+            seed: None,
         };
 
         // Reference point: collect-all generate.
@@ -1627,6 +1683,7 @@ mod cuda_f16_tests {
             max_len: 3,
             inference_timesteps: 2,
             cfg_value: 2.0,
+            seed: None,
         };
 
         let out = model
@@ -1649,4 +1706,5 @@ mod cuda_f16_tests {
             chunk.dims()
         );
     }
+
 }
