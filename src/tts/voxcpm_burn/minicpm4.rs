@@ -699,11 +699,17 @@ impl MiniCPMLongRoPEconfig {
             // `from_floats` always produces f32 data — on an f16 device that
             // would make the RoPE cache f32 while the queries are f16, and
             // the rotary multiply would be rejected as a dtype mismatch.
+            // ⚠️ **上游是 `1.0 / (base ** (arange(0, dim, 2) / dim))`**
+            // （main / dev_1.5 / dev_2.0 三个分支逐字相同）—— 少了这个**取倒数**，
+            // 旋转频率会从 `base^(-x)` 变成 `base^(+x)`（dim=64：0.7499 vs 1.3335；
+            // dim=128：0.8660 vs 1.1548）⇒ ⇒ LM 读到的是训练时没见过的旋转
+            // ⇒ ⇒ 三代的输出都不是人话（真权重级证据：上游 Python
+            // 2.88 s / peak 0.4979 / rms 0.0752 vs neuron 0.96 s / peak 0.0205 / rms 0.0033）。
             inv_freq: Tensor::from_floats([self.rope_theta], device)
                 .cast(dtype)
                 .powf(
-                    Tensor::<B, 1, Int>::arange_step(0i64..dim as i64, 2, &device.clone()).float()
-                        / dim as f32,
+                    -(Tensor::<B, 1, Int>::arange_step(0i64..dim as i64, 2, &device.clone()).float()
+                        / dim as f32),
                 ),
             max_seq_len_cached: 0,
             cos_cached: Tensor::empty([0, 0], device),
@@ -822,6 +828,53 @@ impl<B: Backend> StaticKVCache<B> {
         ret
     }
 
+    /// **把一块 key/value 写进缓存的某一层**（2026-12-07 修 —— 决定性根因）。
+    ///
+    /// ⚠️ **旧写法用 `0..usize::MAX` 表示「整维」⇒ ⇒ 这个写法在 burn 0.21
+    /// 的 `slice_assign` 上是坏的**：3 维张量上它 **panic**（形状不匹配），
+    /// **6 维张量上它静默不写**（写完读回来全是 0）⇒ ⇒
+    /// `StaticKVCache` 的 `fill_cache`／`append` 全部写不进去 ⇒ ⇒
+    /// **KV cache 永远是全零** ⇒ ⇒ 增量解码时注意力只看得到自己那一个
+    /// token（其余是零）⇒ ⇒ 与上游逐值对照时分岔落在「LM 的 decode step」
+    /// （std 差 30%、absmax 差 3×）⇒ ⇒ 三代都出不来人话、stop head 不触发
+    /// （0.5B：上游 1.600 s／rms 0.0964 vs neuron 6.96 s／rms 0.0776）。
+    ///
+    /// ⇒ ⇒ 修法：**每一维都用显式上界**，并且把写入**收成这一处**
+    /// （`fill_cache` 与 `append` 共用 ⇒ 不会再有「这一处忘了换」的漏网）。
+    fn write_block(
+        &mut self,
+        kv_cache_index: usize,
+        start: usize,
+        key: Tensor<B, 4>,
+        value: Tensor<B, 4>,
+    ) {
+        // key/value arrive as [batch, kv_heads, n, head_dim]; reshape to the
+        // exact shape of the cache slice being written so burn's
+        // slice_assign never has to rely on rank alignment.
+        let [b, h, n, d] = key.dims();
+        let [vb, vh, vn, vd] = value.dims();
+        debug_assert_eq!((vb, vh, vn, vd), (b, h, n, d), "key/value 形状必须一致");
+        let key = key.reshape([1, 1, b, h, n, d]);
+        let value = value.reshape([1, 1, b, h, n, d]);
+
+        // 槽位 0 = key，槽位 1 = value；**每一维都用显式上界**（不许 usize::MAX）。
+        for (slot, block) in [(0usize, key), (1usize, value)] {
+            self.kv_cache.inplace(move |t| {
+                t.slice_assign(
+                    [
+                        slot..slot + 1,
+                        kv_cache_index..kv_cache_index + 1,
+                        0..b,
+                        0..h,
+                        start..start + n,
+                        0..d,
+                    ],
+                    block,
+                )
+            });
+        }
+    }
+
     pub fn append(
         &mut self,
         kv_cache_index: usize,
@@ -829,42 +882,7 @@ impl<B: Backend> StaticKVCache<B> {
         key: Tensor<B, 4>,
         value: Tensor<B, 4>,
     ) {
-        // key/value arrive as [batch, kv_heads, 1, head_dim]; reshape to the
-        // exact shape of the cache slice being written so burn's
-        // slice_assign never has to rely on rank alignment.
-        let [b, h, _one, d] = key.dims();
-        let key = key.reshape([1, 1, b, h, 1, d]);
-        let [b, h, _one, d] = value.dims();
-        let value = value.reshape([1, 1, b, h, 1, d]);
-
-        self.kv_cache.inplace(|t| {
-            let full = 0..usize::MAX;
-            t.slice_assign(
-                [
-                    0..1,
-                    kv_cache_index..kv_cache_index + 1,
-                    full.clone(),
-                    full.clone(),
-                    position_id..position_id + 1,
-                    full,
-                ],
-                key,
-            )
-        });
-        self.kv_cache.inplace(|t| {
-            let full = 0..usize::MAX;
-            t.slice_assign(
-                [
-                    1..2,
-                    kv_cache_index..kv_cache_index + 1,
-                    full.clone(),
-                    full.clone(),
-                    position_id..position_id + 1,
-                    full,
-                ],
-                value,
-            )
-        });
+        self.write_block(kv_cache_index, position_id, key, value);
     }
 
     pub fn fill_cache(&mut self, kv_caches: Vec<(Tensor<B, 4>, Tensor<B, 4>)>) {
@@ -872,36 +890,197 @@ impl<B: Backend> StaticKVCache<B> {
         self.kv_cache = self.kv_cache.zeros_like();
 
         for i in 0..self.num_layers {
-            let [b, h, len, d] = kv_caches[i].0.dims();
-            let key = kv_caches[i].clone().0.reshape([1, 1, b, h, len, d]);
-            let value = kv_caches[i].clone().1.reshape([1, 1, b, h, len, d]);
-            let full = 0..usize::MAX;
-            self.kv_cache.inplace(|t| {
-                t.slice_assign(
-                    [
-                        0..1,
-                        i..i + 1,
-                        full.clone(),
-                        full.clone(),
-                        0..self.current_length,
-                        full.clone(),
-                    ],
-                    key,
-                )
-            });
-            self.kv_cache.inplace(|t| {
-                t.slice_assign(
-                    [
-                        1..2,
-                        i..i + 1,
-                        full.clone(),
-                        full.clone(),
-                        0..self.current_length,
-                        full,
-                    ],
-                    value,
-                )
-            });
+            let (key, value) = kv_caches[i].clone();
+            self.write_block(i, 0, key, value);
         }
     }
+}
+
+#[cfg(all(test, feature = "voxcpm"))]
+mod tests {
+    use super::*;
+    use burn::backend::ndarray::{NdArray, NdArrayDevice};
+
+    /// **RoPE 的 `inv_freq` 必须与上游逐字同口径**（2026-12-07 真权重级纠错）。
+    ///
+    /// ⚠️ 上游：`inv_freq = 1.0 / (base ** (arange(0, dim, 2) / dim))`
+    /// （main / dev_1.5 / dev_2.0 三个分支逐字相同）。少了这个**取倒数**，频率
+    /// 会从 `base^(-x)` 变成 `base^(+x)` ⇒ ⇒ LM 读到的旋转训练时没见过 ⇒ ⇒
+    /// 三代都出不来人话（真权重级：上游 2.88 s/rms 0.0752 vs neuron
+    /// 0.96 s/rms 0.0033）。
+    #[test]
+    fn rope_inv_freq_matches_upstream_formula() {
+        let device = NdArrayDevice::Cpu;
+        // hidden 1024 / 16 heads ⇒ dim 64 ⇒ inv_freq 32 项（与上游的
+        // arange(0, 64, 2) 逐字对应）。
+        let rope: MiniCPMLongRoPE<NdArray> = MiniCPMLongRoPEconfig::new(
+            1024,
+            16,
+            10000.0,
+            vec![1.0; 32],
+            vec![1.0; 32],
+            32768,
+            32768,
+        )
+        .init(&device);
+        let dim = 64usize;
+        let expected: Vec<f32> = (0..dim / 2)
+            .map(|i| 1.0 / 10000f32.powf((2 * i) as f32 / dim as f32))
+            .collect();
+        let got = rope.inv_freq.to_data().to_vec::<f32>().expect("inv_freq");
+        assert_eq!(got.len(), expected.len(), "inv_freq 的长度必须是 dim/2");
+        for (i, (g, e)) in got.iter().zip(expected.iter()).enumerate() {
+            assert!(
+                (g - e).abs() < 1e-5,
+                "inv_freq[{i}] 必须是上游口径 base^(-x)：neuron {g} vs upstream {e}"
+            );
+        }
+    }
+
+    /// **增量解码一步必须等于整段前向的同一位置**（2026-12-07）。
+    ///
+    /// ⚠️ 为什么需要这条：真权重对照把分岔锁定在「LM 的 decode step（KV cache
+    /// 那一段）」—— 预填充三段（lm_hidden／residual_hidden／dit_hidden）与上游
+    /// 逐值吻合，但 step1 的 lm_hidden 与上游差 30%（std 0.178 vs 0.138）。
+    /// 而**上游自己**的 step 是「同一个模型的一次前向」在数学上等价的写法 ⇒ ⇒
+    /// 于是这条判据**不依赖上游、不依赖真权重**就能分辨：
+    ///   · 绿 ⇒ neuron 的 step 与 neuron 的整段前向自洽 ⇒ 分岔在上游口径那一侧
+    ///         （或在这条输入上）⇒ ⇒ 继续往「step 的输入」追；
+    ///   · 红 ⇒ neuron 的 step / KV cache 那一段自身就错 ⇒ ⇒ 根因在本地实现。
+    ///
+    /// ⚠️ 口径：整段前向走 `forward(..., is_causal=true)`（tril 掩码），增量走
+    /// `forward_step`（掩码 `arange(0..keys) <= position_id` ＋ KV cache）⇒ ⇒
+    /// 两者在数学上必须给出同一个 hidden。
+    #[test]
+    fn incremental_step_matches_full_forward() {
+        use burn::tensor::s;
+
+        let device = NdArrayDevice::Cpu;
+        let hidden = 32usize;
+        let heads = 4usize;
+        let head_dim = hidden / heads; // 8
+        let rope = RopeScalingConfig::new(
+            "longrope".to_string(),
+            vec![1.0; head_dim / 2],
+            vec![1.0; head_dim / 2],
+            64,
+        );
+        let mut cfg = MiniCPMConfig::new(
+            1,      // bos_token_id
+            2,      // eos_token_id
+            hidden, // hidden_size
+            64,     // intermediate_size
+            64,     // max_position_embeddings
+            heads,  // num_attention_heads
+            2,      // num_hidden_layers
+            2,      // num_key_value_heads（GQA：2 个 kv 头 ⇒ reps=2）
+            1e-5,   // rms_norm_eps
+            rope,   // rope_scaling
+            16,     // vocab_size
+            false,  // use_mup
+            1.0,    // scale_emb
+            1,      // dim_model_base
+            1.4,    // scale_depth
+            10000.0,// rope_theta
+        );
+        cfg.kv_channels = Some(head_dim);
+
+        let mut model: MiniCPMModel<NdArray> = cfg.init(Some((1, 64)), &device);
+
+        // 5 个 token 的输入：前 4 个做预填充，第 5 个做那一步增量。
+        let inputs = Tensor::<NdArray, 3>::random(
+            [1, 5, hidden],
+            burn::tensor::Distribution::Normal(0.0, 1.0),
+            &device,
+        );
+
+        // 参照：整段 5 个 token 的前向，取最后一个位置。
+        let (full, _) = model.forward(inputs.clone(), true);
+        let full_last = full.slice([s![..], s![4], s![..]]).squeeze_dim::<2>(0);
+
+        // 增量：预填充 4 个 → 填 KV cache → 在 position 4 上走一步。
+        let prefill = inputs.clone().slice([s![..], s![0..4], s![..]]);
+        let (_, kv) = model.forward(prefill, true);
+        model.kv_cache.as_mut().unwrap().fill_cache(kv);
+        let step_in = inputs
+            .clone()
+            .slice([s![..], s![4..5], s![..]])
+            .squeeze_dim::<2>(0);
+        let stepped = model.forward_step(step_in, 4);
+
+        let a = stepped.to_data().to_vec::<f32>().expect("step 输出");
+        let b = full_last.to_data().to_vec::<f32>().expect("整段输出");
+        assert_eq!(a.len(), b.len(), "两边的 hidden 长度必须一致");
+        let max_diff = a
+            .iter()
+            .zip(b.iter())
+            .fold(0.0f32, |acc, (x, y)| acc.max((x - y).abs()));
+        assert!(
+            max_diff < 1e-3,
+            "增量解码一步必须等于整段前向的同一位置：max|Δ| = {max_diff}（step vs full）"
+        );
+    }
+
+    /// **KV cache 的写入必须真的落盘**（2026-12-07 —— 决定性根因的判据）。
+    ///
+    /// ⚠️ 旧写法用 `0..usize::MAX` 表示「整维」⇒ ⇒ burn 0.21 的 `slice_assign`
+    /// 在 6 维张量上**静默不写**（3 维上 panic）⇒ ⇒ `fill_cache`／`append` 全部
+    /// 写不进去 ⇒ ⇒ **KV cache 永远是全零** ⇒ ⇒ 增量解码只看得到自己那一个
+    /// token ⇒ ⇒ 三代都出不来人话。
+    ///
+    /// ⇒ ⇒ 这条判据把「写进去」和「读出来」逐值比 ⇒ ⇒ 静默不写会当场红。
+    #[test]
+    fn kv_cache_roundtrip_preserves_values() {
+        use burn::tensor::s;
+
+        let device = NdArrayDevice::Cpu;
+        let mut cache = StaticKVCache::<NdArray>::new(2, 2, 8, 1, &device, 16);
+        // key/value 形状 [b=1, h=2, len=4, d=8]，值取连续数 ⇒ 错位一眼可见。
+        let key = Tensor::<NdArray, 1, Int>::arange(0..64i64, &device)
+            .float()
+            .reshape([1, 2, 4, 8]);
+        let value = Tensor::<NdArray, 1, Int>::arange(100..164i64, &device)
+            .float()
+            .reshape([1, 2, 4, 8]);
+        cache.fill_cache(vec![(key.clone(), value.clone()), (key.clone(), value.clone())]);
+
+        for layer in 0..2 {
+            let (ck, cv) = cache.get_layer_cache(layer);
+            assert_eq!(ck.dims(), [1, 2, 16, 8], "缓存读出的形状必须是 [b,h,max_len,d]");
+            let got_k = ck.slice([s![..], s![..], s![0..4], s![..]]);
+            let got_v = cv.slice([s![..], s![..], s![0..4], s![..]]);
+            assert_eq!(
+                maxdiff(&got_k, &key),
+                0.0,
+                "layer{layer} 的 key 必须逐值写进缓存（静默不写 ⇒ KV cache 全零）"
+            );
+            assert_eq!(
+                maxdiff(&got_v, &value),
+                0.0,
+                "layer{layer} 的 value 必须逐值写进缓存（静默不写 ⇒ KV cache 全零）"
+            );
+        }
+
+        // append：写第 5 个位置（增量那一步）。
+        let k5 = Tensor::<NdArray, 1, Int>::arange(200..216i64, &device)
+            .float()
+            .reshape([1, 2, 1, 8]);
+        cache.append(0, 4, k5.clone(), k5.clone());
+        let (ck, _) = cache.get_layer_cache(0);
+        let got5 = ck.slice([s![..], s![..], s![4..5], s![..]]);
+        assert_eq!(
+            maxdiff(&got5, &k5),
+            0.0,
+            "append 写到 position 4 的那一格必须逐值落盘"
+        );
+    }
+
+    fn maxdiff<const D: usize>(a: &Tensor<NdArray, D>, b: &Tensor<NdArray, D>) -> f32 {
+        let x = a.to_data().to_vec::<f32>().unwrap();
+        let y = b.to_data().to_vec::<f32>().unwrap();
+        x.iter()
+            .zip(y.iter())
+            .fold(0.0f32, |acc, (p, q)| acc.max((p - q).abs()))
+    }
+
 }
