@@ -81,7 +81,9 @@ pub fn load_checkpoint_into<B: Backend, M: ModuleSnapshot<B>>(
     module: &mut M,
     path: &Path,
 ) -> Result<LoadReport, String> {
-    load_checkpoint_into_with_dtype(module, path, DType::F32)
+    let report = load_checkpoint_into_with_dtype(module, path, DType::F32)?;
+    report.ensure_complete(&path.display().to_string())?;
+    Ok(report)
 }
 
 /// Like [`load_checkpoint_into`], but materializes the checkpoint tensors in
@@ -92,6 +94,24 @@ pub fn load_checkpoint_into_with_dtype<B: Backend, M: ModuleSnapshot<B>>(
     dtype: DType,
 ) -> Result<LoadReport, String> {
     load_checkpoint_impl(module, path, dtype, true)
+}
+
+/// **诊断档**：同一条适配管线，但**不挂完整性闸** => => 即便有模块张量
+/// 没找到 checkpoint 来源、或 checkpoint 里有多出来的键，也**照样返回
+/// 报告**（而不是 Err）。
+///
+/// 为什么要有这一档（2026-12-07）：`ensure_complete` 只查
+/// 「模块 -> checkpoint」这一**正向**方向 => => checkpoint 里**多出来**的
+/// 键（上游有的、neuron 模块树缺的子模块）会被**静默忽略** => => 那些
+/// 子模块留在**随机初始化**状态 => => 加载绿、输出是垃圾 => => 「加载绿」
+/// 这一格**证明不了**「权重对」。
+///
+/// 这一档只给诊断用（examples/voxcpm_load_report.rs），产品路径不走它。
+pub fn load_checkpoint_reporting<B: Backend, M: ModuleSnapshot<B>>(
+    module: &mut M,
+    path: &Path,
+) -> Result<LoadReport, String> {
+    load_checkpoint_impl(module, path, DType::F32, true)
 }
 
 /// 与 [`load_checkpoint_into`] 同一条适配管线，但**不做 VoxCPM2 的 VAE
@@ -108,7 +128,9 @@ pub fn load_checkpoint_into_upstream_nesting<B: Backend, M: ModuleSnapshot<B>>(
     module: &mut M,
     path: &Path,
 ) -> Result<LoadReport, String> {
-    load_checkpoint_impl(module, path, DType::F32, false)
+    let report = load_checkpoint_impl(module, path, DType::F32, false)?;
+    report.ensure_complete(&path.display().to_string())?;
+    Ok(report)
 }
 
 fn load_checkpoint_impl<B: Backend, M: ModuleSnapshot<B>>(
@@ -133,7 +155,6 @@ fn load_checkpoint_impl<B: Backend, M: ModuleSnapshot<B>>(
             .map(|e| e.to_string())
             .collect::<Vec<_>>(),
     };
-    report.ensure_complete(&path.display().to_string())?;
     Ok(report)
 }
 

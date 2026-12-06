@@ -170,12 +170,13 @@ impl TtsRuntime for VoxCpmTtsRuntime {
         // ⚠️ **wire 面解析**（2026-12-06）—— burn Config derive 的反序列化
         // 不认 defaulted 字段 ⇒ 上游 config.json（没有 `no_rope` 等键）必须
         // 走 [`voxcpm_burn::voxcpm_model::VoxCPMConfigJson`] 这个 serde 面。
-        let config: voxcpm_burn::voxcpm_model::VoxCPMConfig =
+        let config_json_parsed: voxcpm_burn::voxcpm_model::VoxCPMConfigJson =
             voxcpm_burn::voxcpm_model::VoxCPMConfigJson::from_json(&config_json)
                 .map_err(|e| {
                     NeuronError::not_implemented(format!("failed to parse config.json: {}", e))
-                })?
-                .to_burn_config();
+                })?;
+        let config: voxcpm_burn::voxcpm_model::VoxCPMConfig =
+            config_json_parsed.to_burn_config();
 
         // Weights: the first complete set wins (see `select_weight_files`).
         // `BurnpackStore::from_file` is infallible in burn-store 0.21; the
@@ -195,7 +196,13 @@ impl TtsRuntime for VoxCpmTtsRuntime {
 
         let mut model: voxcpm_burn::voxcpm_model::VoxCPM<NdArray> = config.init(&dev);
 
-        let audiovae_config = voxcpm_burn::audiovae::AudioVaeConfig::default();
+        // The AudioVAE shape comes from the upstream `config.json` when it
+        // carries an `audio_vae_config` block (VoxCPM1.5 does: 5-stage
+        // encoder, 44.1 kHz) => otherwise the upstream defaults (0.5B:
+        // 4-stage, 16 kHz -- the very same ones the upstream loader uses).
+        let audiovae_config = config_json_parsed
+            .to_vae_config()
+            .unwrap_or_default();
         let mut audio_vae: voxcpm_burn::audiovae::AudioVae<NdArray> = audiovae_config.init(&dev);
 
         if lm_weights.extension().and_then(|e| e.to_str()) == Some("mpk") {
@@ -324,6 +331,13 @@ impl TtsRuntime for VoxCpmTtsRuntime {
             false,
             0,
             6.0,
+            // ⚠️ **上游口径的 seed**（上游 `_generate(seed=...)` ⇒
+            // `torch.manual_seed(seed)`）—— 不给 ⇒ burn 用 OS 熵做种子 ⇒ ⇒
+            // 同一句话每次跑出来都不一样 ⇒ ⇒ 不可复现、也没法与上游对照。
+            // 用 `NEURON_TTS_SEED` 暴露（空/非法 ⇒ 不播种）。
+            crate::config::env_var_result("NEURON_TTS_SEED")
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok()),
             &audio_vae,
             &device,
             &device,
@@ -746,19 +760,17 @@ mod tests {
         // ❸ 落盘（人工听）＋程序判读（静音/噪声/有声三分类的原始证据）。
         let out = std::env::temp_dir().join("voxcpm05b_real_check.wav");
         std::fs::write(&out, &audio.audio).expect("write wav");
-        let mut reader = hound::WavReader::new(std::io::Cursor::new(audio.audio.as_slice()))
-            .expect("WAV 头解不开");
-        let spec = reader.spec();
-        let samples: Vec<f32> = match spec.sample_format {
-            hound::SampleFormat::Float => reader
-                .samples::<f32>()
-                .map(|s| s.expect("sample"))
-                .collect(),
-            hound::SampleFormat::Int => reader
-                .samples::<i32>()
-                .map(|s| s.expect("sample") as f32 / 2147483648.0)
-                .collect(),
+        // ⚠️ **读法走共用那一处**（2026-12-07）：旧写法在这里按 i32 满量程
+        // （2³¹）归一化**16-bit** 的 WAV ⇒ ⇒ 幅度缩小 65536 倍 ⇒ ⇒
+        // `peak` 打成 0.0000 ⇒ ⇒ 「合成结果是静音」是**判据自己造的**。
+        let probe = crate::tts::wav_probe::probe_wav(&audio.audio).expect("WAV 读不开");
+        let spec = hound::WavSpec {
+            channels: probe.channels,
+            sample_rate: probe.sample_rate,
+            bits_per_sample: probe.bits_per_sample,
+            sample_format: hound::SampleFormat::Int,
         };
+        let samples: Vec<f32> = probe.samples.clone();
         let n = samples.len();
         let peak = samples.iter().fold(0.0f32, |a, s| a.max(s.abs()));
         let rms = (samples.iter().map(|s| s * s).sum::<f32>() / n.max(1) as f32).sqrt();
@@ -794,6 +806,99 @@ mod tests {
         assert!(
             duration > 0.5 && duration < 60.0,
             "时长 {duration}s 不合量级（一句话 0.5~60s）"
+        );
+    }
+
+    /// **VoxCPM1.5 的真权重加载**（2026-12-06）—— 中间那一代此前在 neuron
+    /// 里**根本没有 id**：0.5B 与 2 各自有腿，1.5 既没有登记，也没有它的
+    /// AudioVAE 形状（5 段 strides ＋ 44.1 kHz）⇒ ⇒ 这一格是「1.5 真装得
+    /// 进 burn 模块树」的唯一决定性读数：`ensure_complete` 会把每一个没
+    /// 落位的张量逐字报出来。
+    ///
+    /// 前提（所以 `#[ignore]`）：① `--features voxcpm`；② 真权重在模型库根
+    ///   `~/.neuron/models/tts/voxcpm-1.5/`（model.safetensors 1.60 GB ＋
+    ///   audiovae.pth 346 MB ＋ config/tokenizer，`openbmb/VoxCPM1.5`）；
+    ///   ③ 桌面 ≥ 8 GB 空闲内存（f32 物化 ≈ 3.6 GB）。
+    /// 跑法：
+    /// `cargo test --features voxcpm --lib real_weights_voxcpm15 -- --ignored --nocapture`
+    #[cfg(feature = "voxcpm")]
+    #[tokio::test]
+    #[ignore]
+    async fn real_weights_voxcpm15_load() {
+        let path = VoxCpmTtsRuntime::resolve_model_path("voxcpm-1.5")
+            .expect("voxcpm-1.5 真权重不在模型库根（~/.neuron/models/tts/voxcpm-1.5/）");
+        eprintln!("weights: {}", path.display());
+        let (lm, vae) = VoxCpmTtsRuntime::select_weight_files(&path)
+            .expect("上游权重组必须被认出来（safetensors ＋ pth）");
+        eprintln!("selected: lm={} vae={}", lm.display(), vae.display());
+        assert_eq!(
+            lm.file_name().unwrap(),
+            "model.safetensors",
+            "上游 1.5 发的是 model.safetensors（不是 pytorch_model.bin）"
+        );
+        assert_eq!(vae.file_name().unwrap(), "audiovae.pth");
+
+        let rt = VoxCpmTtsRuntime::load("voxcpm-1.5", &DeviceSelection::Cpu)
+            .await
+            .expect("1.5 真权重必须加载成功（5 段 VAE ＋ 8 层 LM 都要落位）");
+        eprintln!("loaded ok: {}", rt.name());
+    }
+
+    /// **VoxCPM1.5 的真权重端到端合成**（2026-12-06）—— 全产品链：
+    /// 懒注册（账本准入）→ 加载 → 合成 → 落盘。产物在
+    /// `%TEMP%\voxcpm15_real_check.wav`，**人工要听**（程序只判静音/噪声/
+    /// 有声）。跑法：
+    /// `cargo test --features voxcpm --lib real_weights_voxcpm15 -- --ignored --nocapture`
+    #[cfg(feature = "voxcpm")]
+    #[tokio::test]
+    #[ignore]
+    async fn real_weights_voxcpm15_end_to_end_synthesis() {
+        let path = VoxCpmTtsRuntime::resolve_model_path("voxcpm-1.5")
+            .expect("voxcpm-1.5 真权重不在模型库根（~/.neuron/models/tts/voxcpm-1.5/）");
+        eprintln!("weights: {}", path.display());
+
+        let config = std::sync::Arc::new(crate::config::NeuronConfig::new());
+        let registry = crate::tts::TtsRuntimeRegistry::new(config);
+        let rt = registry.runtime_for("voxcpm-1.5").await.expect("runtime");
+        let audio = rt
+            .synthesize("你好，这是 VoxCPM1.5 的合成测试。", None)
+            .await
+            .expect("synthesize");
+        assert!(!audio.audio.is_empty(), "合成回了空音频");
+
+        let out = std::env::temp_dir().join("voxcpm15_real_check.wav");
+        std::fs::write(&out, &audio.audio).expect("write wav");
+        // ⚠️ **读法走共用那一处**（2026-12-07）：旧写法在这里按 i32 满量程
+        // （2³¹）归一化**16-bit** 的 WAV ⇒ ⇒ 幅度缩小 65536 倍 ⇒ ⇒
+        // `peak` 打成 0.0000 ⇒ ⇒ 「合成结果是静音」是**判据自己造的**。
+        let probe = crate::tts::wav_probe::probe_wav(&audio.audio).expect("WAV 读不开");
+        let spec = hound::WavSpec {
+            channels: probe.channels,
+            sample_rate: probe.sample_rate,
+            bits_per_sample: probe.bits_per_sample,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let samples: Vec<f32> = probe.samples.clone();
+        let n = samples.len();
+        let peak = samples.iter().fold(0.0f32, |a, s| a.max(s.abs()));
+        let rms = (samples.iter().map(|s| s * s).sum::<f32>() / n.max(1) as f32).sqrt();
+        eprintln!(
+            "OUT {} ({} bytes) | rate={} ch={} dur={:.2}s | wav rate={} | peak={:.4} rms={:.4}",
+            out.display(),
+            audio.audio.len(),
+            audio.sample_rate,
+            audio.channels,
+            audio.duration_secs,
+            spec.sample_rate,
+            peak,
+            rms
+        );
+        // 取证断言（**不是音质断言**）：峰值非零 ⇒ 不是纯静音；时长合量级。
+        assert!(peak > 0.01, "peak≈0 ⇒ 全静音（解码链路有问题的强证据）");
+        assert!(
+            audio.duration_secs > 0.5 && audio.duration_secs < 60.0,
+            "时长 {}s 不合量级（一句话 0.5~60s）",
+            audio.duration_secs
         );
     }
 }
