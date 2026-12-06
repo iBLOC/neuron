@@ -336,6 +336,10 @@ fn main() {
             max_len: 10,
             inference_timesteps: 10,
             cfg_value: 2.0,
+            // 上游 `_generate(seed=...)` ⇒ `torch.manual_seed(seed)`；不给
+            // ⇒ burn 用 OS 熵 ⇒ 同一句话每次都不一样 ⇒ 不可复现、也没法
+            // 与上游逐值对照（这一刀给 GenerationOptions 加了 seed 字段）。
+            seed: None,
         };
         println!(
             "[stage-b] generating {} patches with the 2B LM (slow on CPU)...",
