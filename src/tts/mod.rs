@@ -44,6 +44,11 @@ pub mod clone_audio;
 
 pub mod registry;
 pub use registry::TtsRuntimeRegistry;
+/// **WAV 取证的唯一读法**（三代 VoxCPM 的端到端判据共用）——
+/// ⚠️ 位深与归一化除数必须**成对**（16-bit ⇒ 32768，32-bit ⇒ 2^31）；
+/// 旧写法按 i32 满量程除 16-bit ⇒ 幅度缩小 65536 倍 ⇒ 「全静音」是判据造的。
+pub mod wav_probe;
+
 
 /// **TTS 那条腿的权重目录解析** —— 显式 env 覆盖优先，miss 后扫**模型库根**。
 ///
