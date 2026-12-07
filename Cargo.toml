@@ -386,6 +386,22 @@ name = "whisper_ref_forward"
 name = "qwen3asr_ref_forward"
 required-features = ["candle"]
 
+# ONNX graph-rewrite tools, ported to Rust (no new cargo dependency -- the
+# protobuf layer is hand-written). prep_onnx_refactor replaces
+# scripts/prep-laya-onnx.py / prep-sensevoice-onnx.py / prep-ppocr-onnx.py and
+# carries its own semantic comparator (--verify). verify_laya_dql replaces
+# scripts/verify-laya-dql.py and needs the optional "ort" feature to judge
+# (without it it reports "cannot decide" and exits 2) -- so it must stay
+# buildable in the default profile.
+[[example]]
+name = "onnx_min_proto"
+
+[[example]]
+name = "prep_onnx_refactor"
+
+[[example]]
+name = "verify_laya_dql"
+
 [[example]]
 name = "mtp_ab_probe"
 required-features = ["mistralrs"]
