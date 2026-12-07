@@ -143,7 +143,12 @@ llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "70cd1f
 burn = { version = "0.21", default-features = false, features = ["ndarray"], optional = true }
 burn-store = { version = "0.21", features = ["safetensors"], optional = true }
 hound = "3.5"
-symphonia = { version = "0.5", features = ["mp3", "flac", "vorbis", "pcm"], optional = true }
+# ⚠️ "wav" 这一格是**采样率那一刀**加的（2026-12-07）—— WAV 与
+# MP3／FLAC／OGG **必须走同一条解码通路**：以前 WAV 走一份手写解码器，
+# 它把样本重采样到 16 kHz 却把**源采样率**一起返回 ⇒ ⇒ 调用方拿它写 WAV 头
+# ⇒ ⇒ 44.1 kHz 的音频被标成 44.1 kHz 却装着 16 kHz 的样本 ⇒ ⇒ 播放快
+# 2.76 倍 ⇒ ⇒ 转写**长得像成功、内容全错**。⇒ ⇒ 统一走 symphonia。
+symphonia = { version = "0.5", features = ["mp3", "flac", "vorbis", "pcm", "wav"], optional = true }
 rubato = { version = "3", optional = true }
 
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
@@ -470,6 +475,14 @@ required-features = ["llamacpp"]
 [[test]]
 name = "qwen3_asr_endpoint_parity"
 required-features = ["llamacpp"]
+
+# ⚠️⚠️ **采样率那一格的判据** —— 44.1／48 kHz 的输入必须被规范化成
+# 16 kHz（Qwen3-ASR 的音频塔只吃 16 kHz）⇒ ⇒ 而且要**与上游 transformers
+# 基准逐字对照**（上游那份是 16 kHz 口径 ⇒ ⇒ 重采样对了才可能对上）。
+# ⇒ ⇒ 需要 asr-audio（解码器）＋ llamacpp（真权重那条腿）。
+[[test]]
+name = "qwen3_asr_rate_parity"
+required-features = ["llamacpp", "asr-audio"]
 
 [[example]]
 name = "vision_api_comprehensive"

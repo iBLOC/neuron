@@ -132,12 +132,19 @@ impl LlamaCppAsrRuntime {
         #[cfg(feature = "asr-audio")]
         {
             if let Ok((samples, rate)) = crate::asr::audio::decode_to_pcm16k_mono(bytes) {
-                let secs = if rate > 0 {
-                    Some(samples.len() as f32 / rate as f32)
-                } else {
-                    None
-                };
-                return (encode_wav_pcm16_mono(&samples, rate), secs);
+                // ⚠️⚠️ **契约那一格**（2026-12-07 实测踩到过）：
+                // `decode_to_pcm16k_mono` 报出来的采样率**永远是 16 kHz**
+                // —— 它**不是**源采样率。旧实现报的是**源**采样率 ⇒ ⇒ 于是
+                // 这个 WAV 头里写着 44.1 kHz、装的却是 16 kHz 的样本 ⇒ ⇒
+                // 播放快 2.76 倍 ⇒ ⇒ 转写**长得像成功、内容全错**。
+                //
+                // ⇒ ⇒ 契约被破时**不猜**：**不规范化**，把原始字节交给 mtmd
+                // （它自己会重采样 —— 2026-12-07 实测：44.1／48 kHz 进去，
+                // 出来的音频分片数与 16 kHz 一致）⇒ ⇒ 宁可「宽」，不可「错」。
+                if rate == crate::asr::audio::TARGET_SAMPLE_RATE {
+                    let secs = Some(samples.len() as f32 / rate as f32);
+                    return (encode_wav_pcm16_mono(&samples, rate), secs);
+                }
             }
         }
         // ❸ 原样。
@@ -148,6 +155,11 @@ impl LlamaCppAsrRuntime {
     fn sniff_audio_mime(bytes: &[u8]) -> &'static str {
         if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
             "audio/wav"
+        } else if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+            // ⚠️ MP4 家族（m4a／aac）：**本腿不支持**（解码器没有 aac／mp4
+            // feature）⇒ ⇒ 它会一路走到 mtmd ⇒ ⇒ mtmd 也解不了 ⇒ ⇒ 响亮失败
+            // ⇒ ⇒ 但**错误信息里要报对 MIME**（不然读的人会以为是 wav 坏了）。
+            "audio/mp4"
         } else if bytes.len() >= 4 && &bytes[0..4] == b"fLaC" {
             "audio/flac"
         } else if bytes.len() >= 3 && &bytes[0..3] == b"ID3" {
