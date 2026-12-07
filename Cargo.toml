@@ -310,6 +310,20 @@ required-features = ["mistralrs"]
 name = "bert_ref_forward"
 required-features = ["candle"]
 
+# Independent Rust baseline producer for the EmbeddingGemma 2 parity fixture.
+# Standalone implementation (no product code, no candle tower) -- it regenerates
+# the upstream reference tensor next to the committed anchor.
+[[example]]
+name = "gemma2_ref_forward"
+required-features = ["candle"]
+
+# Rust-side baseline producer for the Laya decision golden vectors: the same
+# ONNX graph executed through the Rust ort binding (plus the exact-integer
+# MatMulInteger decomposition the golden relies on).
+[[example]]
+name = "laya_ref_logits"
+required-features = ["ort"]
+
 [[example]]
 name = "mtp_ab_probe"
 required-features = ["mistralrs"]
