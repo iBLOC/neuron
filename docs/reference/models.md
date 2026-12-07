@@ -85,6 +85,7 @@ OCR engine) are noted separately. All entries require their feature flag
 | Qwen/Qwen3.8-Flash-Next | mistralrs | 125B + 51B N-gram (6B active) | Qwen4 architecture preview (`model_type: "qwen4_exp"`). ~360 GB bf16; default ISQ q4 budgets ~99 GB. CUDA QSA path needs the `cuda,flash-attn,cutile` features. **Text chat only**; thinking output is forwarded; vision, tools, YaRN/1M, and thinking-control knobs are not wired. See `examples/qwen3_8_flash_next_smoke.rs` |
 | unsloth/Qwen3.8-Flash-Next-GGUF | llamacpp | 125B + 51B N-gram (6B active) | GGUF arch `qwen4exp`. Split sets are supported: point at the directory holding `*-00001-of-*.gguf` and the first shard is resolved automatically. Text-only probe; same gaps as the mistralrs entry |
 | microsoft/Mage-VL | mage_vl | 4B | image+video, own candle port |
+| qwen2.5-1.5b | mnn | 1.5B | **MNN's C++ LLM engine via a Rust FFI binding** (`MNN::Transformer::Llm`). The registered id comes from `NEURON_LLM_DEFAULT_MODEL` (default `qwen2.5-1.5b`); the weights are the `.mnn` four-file set — see [MNN weights](#mnn-weights-the-four-file-set) |
 
 ::: warning The `litert` model set is fixed by the bundled `lit` binary
 The `litert_lm` crate pins the LiteRT-LM **v0.7.0** `lit` CLI, whose download
@@ -137,6 +138,34 @@ tools and thinking-control knobs are not exposed, and the 1M YaRN extension is
 not wired (`NEURON_LLAMA_CPP_N_CTX` still caps the llama.cpp leg). The
 acceptance probe is `examples/qwen3_8_flash_next_smoke.rs`.
 :::
+
+### MNN weights (the four-file set)
+
+The `mnn` engine reads neither safetensors nor GGUF. Its weights are MNN's own
+LLM export layout, and they are **four files that must sit in the same
+directory**:
+
+| file | what it is |
+|---|---|
+| `llm.mnn` | the graph |
+| `llm.mnn.weight` | the separate weights (the bulk of the bytes) |
+| `tokenizer.mtok` | the tokenizer |
+| `config.json` | the model config — MNN resolves the weight names **relative to this file** |
+
+Missing one file ⇒ the load fails. neuron's loader (`resolve_model_config_in`,
+`src/llm/mnn_runtime.rs:154`) looks for `config.json` under
+`<root>/mnn/<id>`, `<root>/<id>` or `<root>/llm/<id>`; the explicit
+`NEURON_MNN_MODEL_PATH` overrides that search.
+
+**Where the weights come from**: they are **not** in neuron's download
+catalog. The `.mnn` set is produced **outside** neuron — by MNN's own export
+tooling in the MNN source tree (`transformers/llm/export/`:
+`safetensors2mnn.py` / `llmexport.py`) — and the resulting directory is
+dropped into a model root by hand; `POST /v1/models/pull` has no `.mnn`
+address for this id. The benchmark round used the `qwen2.5-1.5b` export
+(`llm.mnn` 1 243 656 B + `llm.mnn.weight` 820 955 378 B +
+`tokenizer.mtok` 4 109 683 B) carried in the benchmark payload, which lives
+outside this repository.
 
 ### Not supported: Qwen3.8-2.4T-A95B and the Qwen3.8 cloud API
 
@@ -354,6 +383,7 @@ env vars:
 | sherpa | `NEURON_ASR_RUNTIME=sherpa` (ASR) / `NEURON_TTS_RUNTIME=sherpa` (TTS) / `NEURON_VAD_RUNTIME=sherpa` (VAD) — one binding, three capability slots |
 | burn | `NEURON_TTS_RUNTIME=voxcpm` / `voxcpm2` |
 | litert | `NEURON_LLM_RUNTIME=litert` |
+| mnn | `NEURON_LLM_RUNTIME=mnn` |
 | mistralrs | `NEURON_LLM_RUNTIME=mistralrs` |
 | mage_vl | `NEURON_LLM_RUNTIME=mage_vl` |
 | cohere | `NEURON_RERANK_RUNTIME=cohere` (hosted) |

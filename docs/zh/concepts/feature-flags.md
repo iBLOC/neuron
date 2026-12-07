@@ -21,6 +21,8 @@ neuron 把完整的特性集暴露为 Cargo 特性，宿主二进制只需为实
 | `asr-audio` | `symphonia`、`rubato` | — | MP3 / FLAC / OGG-Vorbis ASR 解码（否则仅 WAV） |
 | `mistralrs` | `mistralrs` + （复用 candle） | — | 经 mistral.rs 引擎的 LLM（40+ 模型家族） |
 | `tract` | `tract-onnx`、`ndarray`、`tokenizers`、`rustfft` | — | 纯 Rust ONNX 推理（Laya `POST /v1/decisions` + 经 `model.prepped.onnx` 的自有 ONNX SenseVoiceSmall ASR） |
+| `mnn` | `mnn-rs`(0.1.7) | — | 经 Rust FFI 直连阿里 MNN 的 C++ 引擎(`MNN::Transformer::Llm`)的 LLM。MNN 的 C++ **静态编进产物**——构建期需要 MNN 的 C++ 源码 + cmake(Android 上还要 NDK) |
+| `mnn-vulkan` | `mnn` + `mnn-rs/vulkan` | — | 在上一条之上再加 MNN 的 Vulkan 后端 |
 | `sherpa` | `sherpa-onnx` | — | `sherpa-onnx` 官方 Rust 绑定（1.13.x）。构建时从 GitHub releases 下载预构建静态库——宿主无需 cmake / C++ 工具链。支撑三条运行时:sherpa-onnx **ASR**(SenseVoiceSmall)、**TTS**(VITS —— `vits-zh-aishell3` 42 MB、`vits-melo-tts-zh_en` 约 60 MB、`vits-zh-hf-fanchen-C` 约 124 MB)与 **VAD**(Silero,1.8 MB)。一个绑定、三条能力腿。 |
 
 ## 构建配方
@@ -63,6 +65,34 @@ cargo build --release --features candle,voxcpm,litert,mistralrs,asr-audio,flash-
 cargo build --release --no-default-features --features candle
 # Optionally: --features candle,litert for on-device LLM
 ```
+
+## `mnn` 特性:C++ 静态进产物,设备侧要另带一份 `.so`
+
+`mnn` 与 `mnn-vulkan` **默认都关**——两者都不在 `default` 特性集里 ⇒ ⇒ 默认档
+的构建里**一点 MNN 都没有**。
+
+**MNN 的 C++ 是编进产物里的。** `mnn` 特性打开 `mnn-rs/static` ⇒ ⇒ MNN 的 C++
+引擎**静态**链进二进制 ⇒ ⇒ **没有**单独的 MNN `.so` 需要随产物分发。
+
+| 构建 | `neuron_server` 体积 |
+|---|---|
+| 不带 MNN | 25 590 424 B |
+| 带 MNN(`--features mnn`) | 30 720 376 B |
+| **增量** | **+5 129 952 B(+4.9 MiB,+20%)** |
+
+(实测于 MNN 那一轮——与 [/zh/benchmarks/](/zh/benchmarks/) 里的 Android 数字是同一轮。)
+
+**Android 上还要多带一份文件:NDK 的 `libc++_shared.so`**(9 486 376 B)。cc-rs 在
+Android 上链的是**共享** libc++,而 MNN 自己是用 `c++_static` 编的 ⇒ ⇒ 不带这一份,
+设备上直接起不来,逐字是
+`CANNOT LINK EXECUTABLE ... _ZTTNSt6__ndk119basic_ostringstream...`。
+
+**构建期前置条件**:MNN 的 C++ 源码(`MNN_SOURCE_PATH`)+ cmake +(Android 上)
+**API 24** 的 NDK——`libvulkan.so` 的桩库只在 API 24 起才有。
+
+**实测那一轮的编译集**(`CMakeCache` 逐字):`MNN_BUILD_LLM=ON` / `MNN_VULKAN=ON` /
+**`MNN_OPENCL=OFF`** / `MNN_NNAPI=OFF` / `MNN_QNN=OFF` / `MNN_CUDA=OFF` ⇒ ⇒
+这套编集开了什么、漏了什么,见 [/zh/benchmarks/](/zh/benchmarks/) 的实测。
 
 ## 哪些内容不受特性开关控制
 

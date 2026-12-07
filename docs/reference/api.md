@@ -116,6 +116,52 @@ DELETE /v1/scheduler/models/{id}    (administrative eviction; 409 while in use)
 
 Memory-bounded LLM model swapping: requests queue while resident work drains, idle residents evict LRU-first, weights recycle after idle timeout. Currently wired for the LLM capability. See [/concepts/scheduler](/concepts/scheduler).
 
+### Test pin readback (neuron-specific)
+
+```
+GET /v1/test/pin
+```
+
+Reports the **pinned** backend and accelerator values of this process, so a
+benchmark can confirm that the cell it set up is the cell that is running.
+
+```json
+{
+  "object": "test_pin",
+  "backend_pins": {"llm": "mnn"},
+  "accel_pins": {"mnn-device": "cpu"},
+  "effective": {
+    "device": "auto",
+    "dtype": null,
+    "isq_bits": 4,
+    "flash_attn": null,
+    "mnn_device": "cpu"
+  },
+  "env": {
+    "NEURON_TEST_BACKEND": "llm=mnn",
+    "NEURON_TEST_ACCEL": "mnn-device=cpu"
+  }
+}
+```
+
+- `backend_pins` — one entry per pinned capability slot (`llm`, `asr`,
+  `tts`, `embedding`, `rerank`, `vision`, `ocr`, `vad`).
+- `accel_pins` — the pinned accelerator knobs; the whitelist is `device`,
+  `dtype`, `isq`, `flash-attn`, `mnn-device`.
+- **A knob that is not pinned does not appear** — empty means "not pinned",
+  which means the production automatic scheduling applies.
+- `effective` — the values the runtime would use right now: the configured
+  device, the requested dtype / ISQ width / FlashAttention, and the MNN tier.
+- `env` — the raw `NEURON_TEST_BACKEND` / `NEURON_TEST_ACCEL` strings.
+
+::: warning This face proves the pin took effect, not that the backend took effect
+`accel_pins` and `effective.mnn_device` report the **requested** tier. When the
+accelerator silently falls back — e.g. MNN's Vulkan tier falling back to CPU —
+the pin still reads back the tier that was **asked for** ⇒ ⇒ proving that the
+*backend* really ran needs independent evidence (GPU occupancy, CPU-time share).
+The readback face alone cannot tell those two apart.
+:::
+
 ### Models (neuron-specific)
 
 ```

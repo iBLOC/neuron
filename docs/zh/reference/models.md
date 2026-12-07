@@ -79,6 +79,7 @@ feature flag(见 [/zh/concepts/feature-flags](/zh/concepts/feature-flags))。
 | Qwen/Qwen3.8-Flash-Next | mistralrs | 125B + 51B N-gram(6B 激活) | Qwen4 架构预览(`model_type: "qwen4_exp"`)。bf16 约 360 GB;默认 ISQ q4 记账约 99 GB。CUDA 的 QSA 路径需要 `cuda,flash-attn,cutile` features。**仅文本对话**;thinking 输出透传;视觉、tools、YaRN/1M、thinking 控制项未接。见 `examples/qwen3_8_flash_next_smoke.rs` |
 | unsloth/Qwen3.8-Flash-Next-GGUF | llamacpp | 125B + 51B N-gram(6B 激活) | GGUF 架构 `qwen4exp`。支持 split:指向存放 `*-00001-of-*.gguf` 的目录即可自动解析第一片。验收同样仅文本,缺口与 mistralrs 条目一致 |
 | microsoft/Mage-VL | mage_vl | 4B | 图像+视频,自研 candle 移植 |
+| qwen2.5-1.5b | mnn | 1.5B | **MNN 的 C++ LLM 引擎,经 Rust FFI 直连**(`MNN::Transformer::Llm`)。注册的 id 取自 `NEURON_LLM_DEFAULT_MODEL`(默认 `qwen2.5-1.5b`);权重是 `.mnn` 四件套——见 [MNN 权重](#mnn-权重四件套) |
 
 ::: warning `litert` 的模型集合由内置 `lit` 二进制决定
 `litert_lm` 固定使用 LiteRT-LM **v0.7.0** 的 `lit` CLI,它的下载注册表里
@@ -123,6 +124,31 @@ GGUF 仓库(`unsloth/Qwen3.8-Flash-Next-GGUF`)因包含多个量化与 split 分
 1M YaRN 扩展也未接(`NEURON_LLAMA_CPP_N_CTX` 仍限制 llama.cpp 腿)。验收入口
 见 `examples/qwen3_8_flash_next_smoke.rs`。
 :::
+
+### MNN 权重四件套
+
+`mnn` 引擎既不读 safetensors 也不读 GGUF。它的权重是 MNN 自己的 LLM 导出布局,
+而且是**必须同目录的四件套**:
+
+| 文件 | 是什么 |
+|---|---|
+| `llm.mnn` | 图 |
+| `llm.mnn.weight` | 分离权重(字节的大头) |
+| `tokenizer.mtok` | tokenizer |
+| `config.json` | 模型 config——MNN 按**这个文件所在的目录**解析权重名 |
+
+缺一件就加载失败。neuron's 加载面(`resolve_model_config_in`,
+`src/llm/mnn_runtime.rs:154`)在 `<root>/mnn/<id>`、`<root>/<id>`、
+`<root>/llm/<id>` 下找 `config.json`;显式的 `NEURON_MNN_MODEL_PATH`
+压过这个查找。
+
+**权重从哪来**:它们**不在** neuron's 下载目录里。这份 `.mnn` 是在 **neuron 之外**
+产出的——用 MNN 源码树里自带的导出工具(`transformers/llm/export/`:
+`safetensors2mnn.py` / `llmexport.py`)——然后把导出的目录手工放进某个模型根;
+`POST /v1/models/pull` 对这个 id **没有** `.mnn` 地址。基准那一轮用的是
+`qwen2.5-1.5b` 的导出(`llm.mnn` 1 243 656 B + `llm.mnn.weight`
+820 955 378 B + `tokenizer.mtok` 4 109 683 B),由基准 payload 携带——那份 payload
+在本仓之外。
 
 ### 不支持:Qwen3.8-2.4T-A95B 与 Qwen3.8 云 API
 
@@ -313,6 +339,7 @@ checkpoint)。请通过环境变量显式注册,见
 | sherpa | `NEURON_ASR_RUNTIME=sherpa`(ASR)/ `NEURON_TTS_RUNTIME=sherpa`(TTS)/ `NEURON_VAD_RUNTIME=sherpa`(VAD)—— 一个绑定、三条能力腿 |
 | burn | `NEURON_TTS_RUNTIME=voxcpm` / `voxcpm2` |
 | litert | `NEURON_LLM_RUNTIME=litert` |
+| mnn | `NEURON_LLM_RUNTIME=mnn` |
 | mistralrs | `NEURON_LLM_RUNTIME=mistralrs` |
 | mage_vl | `NEURON_LLM_RUNTIME=mage_vl` |
 | cohere | `NEURON_RERANK_RUNTIME=cohere`(托管) |

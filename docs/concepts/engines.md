@@ -13,6 +13,7 @@ neuron supports **3 ML frameworks** and **multiple impls per framework** to cove
 | LLM | candle | `candle` | ✅ | Qwen 2/2.5/3/3.5, Llama 2/3, Phi-3, Mistral, ChatGLM, **MiniCPM5-1B / MiniCPM5-2B** via `candle-transformers` |
 | LLM | litert_lm | `litert` | — | `gemma3-1b` / `phi-4-mini` / `qwen2.5-1.5b` via Google LiteRT-LM subprocess (shells out to the pinned `lit` v0.7.0 binary — its registry holds exactly those three) |
 | LLM | mistralrs | `mistralrs` | — | 40+ model families via mistral.rs engine (PagedAttention, prefix caching, KV cache, ISQ) |
+| LLM | mnn | `mnn` | — | **Alibaba MNN's C++ LLM engine reached through a Rust FFI binding** (`MNN::Transformer::Llm`, via the `mnn-rs` 0.1.7 crate). The MNN C++ is **compiled into the binary** — the build needs the MNN C++ sources + cmake. See [The MNN engine](#the-mnn-engine) |
 | LLM | mage_vl | (default `candle`) | — | **neuron-native candle port of Microsoft Mage-VL**: MageViT 24-layer codec-native ViT (3D RoPE, I/P-frame patch sparsity) + Qwen3-4B-Instruct-2507 decoder + StreamMind gate; reaches OpenAI `/v1/chat/completions` + Anthropic `/v1/messages` via the `adapter_dispatch` system |
 | TTS | burn (VoxCpm) | `voxcpm` | — | **All three VoxCPM generations are loadable** (burn 0.21 + `hound`): 0.5B, 1.5 and 2. 0.5B / 1.5: the upstream checkpoints are read directly (`pytorch_model.bin` / `model.safetensors` + `audiovae.pth`, no conversion step); 1.5 additionally brings its own AudioVAE shape (5-stage encoder, 44.1 kHz), read from the upstream `config.json`. VoxCPM2 (2B, 48 kHz, 30 languages): loads the upstream `openbmb/VoxCPM2` checkpoints directly (no conversion), ~10 GB RAM |
 | ASR | candle (Whisper) | `candle` | ✅ | Whisper via `candle-transformers` |
@@ -67,6 +68,9 @@ NEURON_LLM_RUNTIME=candle neuron-host-binary
 # Use mistralrs for LLM
 NEURON_LLM_RUNTIME=mistralrs neuron-host-binary
 
+# Use MNN's C++ engine (needs a build with --features mnn)
+NEURON_LLM_RUNTIME=mnn neuron-host-binary
+
 # Use cohere for rerank (no local weights needed)
 NEURON_RERANK_RUNTIME=cohere NEURON_COHERE_API_KEY=... neuron-host-binary
 ```
@@ -109,6 +113,7 @@ curl -X POST http://localhost:8083/v1/chat/completions \
 - **candle (default)**: best for development + small models on CPU/Mac. Covers Qwen 2/2.5/3/3.5 + Llama 2/3 + Phi-3 + Mistral + ChatGLM + MiniCPM5-1B / MiniCPM5-2B. Fast iteration, no extra dependencies. `minicpm5-1b` is the platform default (1B, fits on 2-core 4 GB edge devices); `minicpm5-2b` is the server-grade alternative (2.52B, ~6–7 GB VRAM).
 - **litert_lm**: when you need on-device LLM (Android, iOS, embedded Linux). Requires the `lit` binary on `PATH` (LiteRT-LM v0.7.0, downloaded on demand) and one of the three registry models: `gemma3-1b`, `phi-4-mini`, `qwen2.5-1.5b`. Good for edge deployment with no GPU.
 - **mistralrs**: when you need production-grade multi-family support with PagedAttention / prefix caching / KV cache. Covers 40+ families. Use for serving multiple models concurrently with high throughput.
+- **mnn**: when you want Alibaba's MNN C++ engine on-device (Android, embedded Linux), reached through a Rust FFI binding instead of a subprocess. Needs the `mnn` Cargo feature (MNN C++ sources + cmake at build time) and a `.mnn` model directory (four files, same directory). See [The MNN engine](#the-mnn-engine).
 - **mage_vl**: use when you need a VLM (image + multi-frame video understanding) backed by Microsoft Mage-VL with codec-native 75% token reduction. Requires `NEURON_MAGE_VL_SHARD_DIR` pointing at the two `model-0000X-of-00002.safetensors` shards from `microsoft/Mage-VL`. Reaches both OpenAI and Anthropic wire formats via the same `MageVlRuntime`. First accuracy pass on POPE / MME / MMStar landed 2026-10-13 — see the [VLM benchmark spec](/superpowers/specs/2026-10-13-mage-vl-vlm-bench) for scores and the 0-token diagnosis; reproduction harness lives in `scripts/vlm-bench/`.
 
 ### TTS
@@ -165,6 +170,73 @@ What that means in practice:
 twice the memory. Pre-quantized formats (GGUF `Q4_K`, NVFP4, …) are a different
 story — see the backend that serves them.
 
+
+## The MNN engine
+
+**MNN** is Alibaba's inference engine. neuron's MNN leg reaches it through a
+**Rust FFI binding** — the `mnn-rs` crate (0.1.7) ships a C++ shim over MNN's
+`MNN::Transformer::Llm` class, and the MNN C++ engine itself is **compiled
+into neuron's binary** (the `mnn-rs/static` feature ⇒ ⇒ there is no separate
+MNN `.so` to ship; see [/concepts/feature-flags](/concepts/feature-flags)).
+
+| piece | where |
+|---|---|
+| Engine id | `mnn` — `LlmImpl::Mnn` serialises to `"mnn"` (`src/llm/mod.rs:242`) |
+| Runtime | `src/llm/mnn_runtime.rs` |
+| Tier knob | `MnnDevice` + `NEURON_MNN_DEVICE` (`src/accel.rs:765`) |
+| Load branch | `src/llm/registry.rs:267` |
+| Capability-slot dispatch | `src/server/state.rs:238` |
+
+- **Which model it serves**: the `Some("mnn")` arm of the capability-slot
+  dispatch registers exactly one LLM, whose id comes from
+  `NEURON_LLM_DEFAULT_MODEL` (default `qwen2.5-1.5b`), with an 8 GB lazy-load
+  budget. The benchmark matrix names the same model for this engine
+  (`src/bench/model_matrix.rs:347`).
+- **Picking the accelerator tier**: `NEURON_MNN_DEVICE=cpu|opencl|vulkan|npu`
+  (see [/reference/env-vars](/reference/env-vars)). `resolve_tier`
+  (`src/llm/mnn_runtime.rs:205`) reads the **test pin first**
+  (`NEURON_TEST_ACCEL=mnn-device=…`), then `NEURON_MNN_DEVICE`, then the
+  `DeviceSelection` (`cpu`→cpu, `vulkan`→vulkan, `auto`→cpu); anything it
+  cannot map is an **error, not a guess**.
+- **Status in the product chain (neuron side)**: the Cargo feature, the
+  capability-slot dispatch and the registry branch all exist and are wired, and
+  the leg produces real output on a real device (numbers in
+  [/benchmarks/](/benchmarks/)). The hop that **forwards this engine to the App**
+  is **not** connected — it lives outside this repository ⇒ ⇒ today the App
+  side cannot reach this tier. (That hop's own state belongs to the App-side
+  repository's known-gaps list, not to this page.)
+- **Weights**: a `.mnn` LLM export is **four files that must sit in the same
+  directory** — `llm.mnn` (graph) + `llm.mnn.weight` (separate weights) +
+  `tokenizer.mtok` + `config.json` — because MNN resolves the weight names
+  relative to the config file. See [/reference/models](/reference/models).
+
+::: warning The backend enum has two different sets of numbers
+Upstream MNN's `MNNForwardType` and the same-named constants in
+`mnn-rs-sys` 0.1.7 **disagree in four places**:
+
+- CPU: upstream `0`, crate `0` — the only tier the two sides agree on
+- OPENCL: upstream `3`, crate `1`
+- VULKAN: upstream `7`, crate `3`
+- NPU / NN: upstream `5`, crate `6`
+- CUDA: upstream `2`, crate `5`
+
+⇒ ⇒ therefore **only the string tier** may enter MNN's config — upstream's own
+`backend_type_convert` maps `"cpu"` / `"opencl"` / `"vulkan"` / `"npu"`
+onto the enum. **Numbers never enter the config**: `backend_config_json`
+(`src/llm/mnn_runtime.rs:89`) emits exactly `{"backend_type":"cpu"}`, and the
+table at `src/llm/mnn_runtime.rs:48` records **both** number sets so the
+conflict is documented rather than stepped on again. This is also why the tier
+knob exposes **no `AUTO`**: the crate's `AUTO` and `CPU` are both 0.
+:::
+
+::: warning Token counts come from MNN, never from a character estimate
+MNN's LLM face has no `usage.completion_tokens` shape ⇒ ⇒ the only authoritative
+source is `MNNLlmContext` (`prompt_len` / `gen_seq_len` / `all_seq_len`) ⇒ ⇒
+`usage_from_mnn_context` (`src/llm/mnn_runtime.rs:98`) maps it onto neuron's
+`Usage`, with `total_tokens` = the larger of `all_seq_len` and
+prompt + generated, so the total is never understated. **Never fall back to
+`chars/4`.**
+:::
 
 ## Performance considerations
 

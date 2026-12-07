@@ -75,6 +75,30 @@ GPU-resident weights are invisible to process RSS, so on `cuda`/`metal`
 platforms the shipped reference estimates are used as-is; RSS-driven
 correction runs on `cpu` only.
 
+## Test pins vs. the scheduler
+
+Two **test-only** variables can override what a host process picks, so a
+benchmark can measure one cell at a time:
+
+| Variable | Overrides | Read back at |
+|---|---|---|
+| `NEURON_TEST_BACKEND=llm=mnn` | the production runtime selection of the `llm` slot (`NEURON_LLM_RUNTIME`) | `GET /v1/test/pin` → `backend_pins.llm` |
+| `NEURON_TEST_ACCEL=device=vulkan,mnn-device=cpu` | the accelerator knob of the same name (`NEURON_DEVICE`, `NEURON_MNN_DEVICE`, …) | `GET /v1/test/pin` → `accel_pins` |
+
+**The boundary**: a pin changes **which backend / which tier is asked for** — it
+does **not** change the scheduler's *policy*. The memory budget, the lease
+accounting, the LRU eviction and the idle recycle are untouched, and with both
+variables unset the automatic scheduling behaves exactly as before.
+
+⚠️ Pinning a backend is also **not** a guarantee that the backend ran: the
+readback face reports the **requested** tier, so a silent accelerator fallback
+stays invisible there. See [/reference/api](/reference/api).
+
+⚠️ Because a pin **overrides** the production switch, it is a **test knob, not
+a configuration surface** — the backend pin is consumed when the server state
+is built (`src/server/state.rs:121`), the accelerator pins are read wherever
+the corresponding knob is read.
+
 ## Next steps
 
 - [/howto/ocr](/howto/ocr) — the OCR pipeline (not scheduler-managed; its

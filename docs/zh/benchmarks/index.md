@@ -301,6 +301,69 @@ YOLOv8n 可池化中间量 ≈ 32 MB,不池化峰值 ~200 MB(约 6× 削减)。
 | bge-reranker-base (rerank) | ~1.08 GB | |
 | yolov8n (vision) | ~6 MB | 可池化中间量 ~32 MB |
 
+## MNN 在 Android 上的读数(Z Fold 5,2026-12-07)
+
+MNN 的 LLM 腿([MNN 引擎](/zh/concepts/engines#mnn-引擎))在 **三星 Z Fold 5**
+(SM-F946U、骁龙 8 Gen 2、Android 15、arm64-v8a)上实测。模型是 `qwen2.5-1.5b`
+的 `.mnn` 四件套;1 次预热 + 3 次测量取中位;每一格用同一条提示词与同一套生成参数。
+
+### 怎么跑
+
+⚠️ **基准入口在 shadow 仓**——neuron 自己没有独立的 Android 跑批器:
+
+| 是什么 | 路径 |
+|---|---|
+| 矩阵生成器 | `C:\Projects\iBLOC\shadow\scripts\gen-neuron-android-matrix.mjs`(`--check` 校验仓里那份矩阵) |
+| 矩阵清单 | `C:\Projects\iBLOC\shadow\benchmark\suites\neuron-android-matrix.json`(＋生成出来的 `benchmark\docs\neuron-android-matrix.md`) |
+| 执行器(真机跑批) | `C:\Projects\iBLOC\shadow\benchmark\tools\neuron-android-cells.mjs` |
+| 判据 / 纯函数层 | `C:\Projects\iBLOC\shadow\benchmark\src\neuron_android.rs` |
+| 报告闸 | `C:\Projects\iBLOC\shadow\scripts\check-neuron-android-report.mjs`(`--allow-subset` 用于子集报告) |
+
+```powershell
+# 生成 / 校验矩阵
+node scripts/gen-neuron-android-matrix.mjs --check
+
+# 在连着的设备上跑格
+node benchmark/tools/neuron-android-cells.mjs --backend mnn --model qwen2.5-1.5b
+
+# 判报告(本轮是 4 格子集 ⇒ --allow-subset)
+node scripts/check-neuron-android-report.mjs --report <report.json> --allow-subset
+```
+
+**一格是怎么钉的**:每一格在设备侧起**一个独立** neuron 实例(bench payload 推到
+`/data/local/tmp/neuron-bench`),带 `NEURON_TEST_BACKEND=llm=mnn` 与
+`NEURON_TEST_ACCEL=mnn-device=<档>`;然后用 `GET /v1/test/pin` 把钉住的值读回来核对。
+
+### 读数
+
+| 档 | tok/s | TTFT | 常驻 RSS | 峰值 RSS | 显存 | 加速档真生效 |
+|---|---|---|---|---|---|---|
+| `mnn-device=cpu` | 31.915 | 944 ms | 884 944 896 B | 1 134 231 552 B | 0 B(实测) | ✔ |
+| `mnn-device=vulkan` | 30.534 | 882 ms | 886 509 568 B | 1 134 239 744 B | 0 B(实测) | **✖ 回落 CPU** |
+| `mnn-device=opencl` | 9.888 | 4 199 ms | 884 703 232 B | 1 134 477 312 B | 0 B(实测) | **✖ 回落 CPU 且慢 3.2×** |
+| `mnn-device=npu` | 28.080 | 981 ms | 886 255 616 B | 1 134 174 208 B | 0 B(实测) | **✖ 回落 CPU** |
+
+⚠️ **「旋钮生效」≠「后端生效」**:读回面报的是**请求的**那一档。真跑在哪一档要看别处
+——四档里这个进程都**不在** `dumpsys gpu` 的 per-proc 列表中 ⇒ ⇒ 显存 0 是**实测的 0**
+(不是「没测到」);而 CPU 时间占比是 3.86 核(cpu)、3.81(vulkan)、3.84(npu)——同一量级
+⇒ ⇒ 这三档都回落了 CPU;opencl 是 7.65 核 ⇒ ⇒ 它回落之后**还多付**了 OpenCL 档的
+mask-cache 开销。
+
+### 已知限制
+
+- **流式是「整块到达」,不是真·增量。** crate 的流式面只接受一段 prompt(多轮模板由
+  MNN 自己应用)⇒ ⇒ 上表的 TTFT **等于 total**——它不是真·首 token 延迟。
+- **OpenCL 那一档没编进。** Android 上要真跑 OpenCL,需要厂商的 OpenCL 库做**链接期**
+  依赖(NDK 不带)⇒ ⇒ 编译集里 `MNN_OPENCL=OFF` ⇒ ⇒ 那一格回落 CPU。
+- **NPU 轴未测到。** `/dev/adsprpc-smd` 的权限位是 `crw-rw-r--` ⇒ ⇒ 设备侧开不了
+  DSP 节点;且编译集里 `MNN_NNAPI=OFF` / `MNN_QNN=OFF`(压根没有 NPU 后端)。
+- **Windows 侧的 MNN 矩阵未跑**——这份报告只覆盖 Android。
+- **把它转发给 App 的那一跳没接**——那一跳在本仓之外 ⇒ ⇒ 今天 App 侧拿不到这一档。
+
+这些数字背后的报告在
+`C:\Projects\iBLOC\shadow\benchmark\reports-neuron-android\20261207T125500\neuron-android-report.json`。
+那个目录被 gitignore ⇒ ⇒ 数字来自那里,不来自本仓。
+
 ## 复现
 
 ```bash

@@ -21,6 +21,8 @@ neuron exposes its full feature set as Cargo features, so the host binary pays c
 | `asr-audio` | `symphonia`, `rubato` | — | MP3 / FLAC / OGG-Vorbis ASR decoding (otherwise WAV only) |
 | `mistralrs` | `mistralrs` + (re-uses candle) | — | LLM via mistral.rs engine (40+ model families) |
 | `tract` | `tract-onnx`, `ndarray`, `tokenizers`, `rustfft` | — | Pure-Rust ONNX inference (Laya `POST /v1/decisions` + own-ONNX SenseVoiceSmall ASR via `model.prepped.onnx`) |
+| `mnn` | `mnn-rs` (0.1.7) | — | LLM via Alibaba MNN's C++ engine (`MNN::Transformer::Llm`), reached through a Rust FFI binding. The MNN C++ is **compiled into the binary** — the build needs the MNN C++ sources + cmake (+ an NDK on Android) |
+| `mnn-vulkan` | `mnn` + `mnn-rs/vulkan` | — | Adds MNN's Vulkan backend to the above |
 | `sherpa` | `sherpa-onnx` | — | `sherpa-onnx` official Rust binding (1.13.x). Downloads prebuilt static libs from GitHub releases at build time — no cmake / C++ toolchain on the host. Backs three runtimes: sherpa-onnx **ASR** (SenseVoiceSmall), **TTS** (VITS — `vits-zh-aishell3` 42 MB, `vits-melo-tts-zh_en` ~60 MB, `vits-zh-hf-fanchen-C` ~124 MB) and **VAD** (Silero, 1.8 MB). One binding, three capability slots. |
 
 ## Build recipes
@@ -63,6 +65,39 @@ Everything. ~12-15 min cold build.
 cargo build --release --no-default-features --features candle
 # Optionally: --features candle,litert for on-device LLM
 ```
+
+## The `mnn` feature: static C++ in, one extra `.so` on the device
+
+`mnn` and `mnn-vulkan` are **off by default** — neither is in the `default`
+feature set, so a default build carries none of MNN.
+
+**MNN's C++ is compiled into the artifact.** The `mnn` feature turns on
+`mnn-rs/static`, so MNN's C++ engine is linked **statically** ⇒ ⇒ there is
+**no separate MNN `.so`** to ship alongside the binary.
+
+| build | `neuron_server` size |
+|---|---|
+| without MNN | 25 590 424 B |
+| with MNN (`--features mnn`) | 30 720 376 B |
+| **delta** | **+5 129 952 B (+4.9 MiB, +20%)** |
+
+(measured in the MNN round — the same round as the Android numbers in
+[/benchmarks/](/benchmarks/).)
+
+**On Android you must ship one more file: the NDK's `libc++_shared.so`**
+(9 486 376 B). cc-rs links the **shared** libc++ on Android while MNN itself is
+built with `c++_static` ⇒ ⇒ without that file the device refuses to load the
+process with `CANNOT LINK EXECUTABLE ... _ZTTNSt6__ndk119basic_ostringstream...`
+(verbatim from the device).
+
+**Build prerequisites**: the MNN C++ sources (`MNN_SOURCE_PATH`) + cmake + (on
+Android) an NDK with **API 24** — the stub library for `libvulkan.so` only
+exists from API 24 on.
+
+**The compile set used in the measured round** (verbatim from `CMakeCache`):
+`MNN_BUILD_LLM=ON` / `MNN_VULKAN=ON` / **`MNN_OPENCL=OFF`** /
+`MNN_NNAPI=OFF` / `MNN_QNN=OFF` / `MNN_CUDA=OFF` ⇒ ⇒ what that set enables
+and what it leaves out is measured in [/benchmarks/](/benchmarks/).
 
 ## What's NOT feature-gated
 

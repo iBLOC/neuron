@@ -135,9 +135,12 @@ pub async fn test_pin(State(state): State<ServerState>) -> Json<serde_json::Valu
     }
 
     let mut accel_pins = serde_json::Map::new();
-    // ⚠️ **`mnn-device` 是 MNN 腿的加速档**（2026-12-07）—— MNN 运行时
-    // 还没接进 neuron，但旋钮已经能钉、也能读回 ⇒ ⇒ 矩阵里「MNN × 加速档」
-    // 这一列有**读回面**，不是靠猜（读回面只回**钉过的**旋钮 ⇒ 没钉就是空的）。
+    // ⚠️ **`mnn-device` 是 MNN 腿的加速档**（2026-12-07）—— MNN 的 LLM 腿**已接进
+    // neuron**（`src/llm/mnn_runtime.rs`）⇒ ⇒ 这一列既是真能跑的档位，也有**读回面**，
+    // 不是靠猜（读回面只回**钉过的**旋钮 ⇒ 没钉就是空的）。
+    // ⚠️ **读回的是「钉住的」那一档，不是「引擎实际用的」那一档** —— 加速档回落时
+    // （例如 MNN 的 Vulkan 档静默回落 CPU），pin 仍然读回**所请求的**档位 ⇒ ⇒
+    // 「pin 生效」与「后端生效」是**两件事**，要证后者得另找证据（GPU 占用 / CPU 时间占比）。
     for knob in ["device", "dtype", "isq", "flash-attn", "mnn-device"] {
         if let Some(v) = crate::config::test_accel_pin(knob) {
             accel_pins.insert(knob.to_string(), serde_json::json!(v));

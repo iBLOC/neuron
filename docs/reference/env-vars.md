@@ -31,7 +31,8 @@ neuron reads its configuration from environment variables on startup. The full m
 
 | Variable | Default | Description |
 |---|---|---|
-| `NEURON_LLM_RUNTIME` | (unset) | `candle` \| `litert` \| `mistralrs` \| `llamacpp` \| `mage_vl` — which LLM engine to load. `llamacpp` requires the `llamacpp` Cargo feature (cmake + a C++ toolchain + libclang on PATH) and a local GGUF file — see [/concepts/engines](/concepts/engines) |
+| `NEURON_LLM_RUNTIME` | (unset) | `candle` \| `litert` \| `mistralrs` \| `llamacpp` \| `mnn` \| `mage_vl` — which LLM engine to load. `llamacpp` requires the `llamacpp` Cargo feature (cmake + a C++ toolchain + libclang on PATH) and a local GGUF file — see [/concepts/engines](/concepts/engines). `mnn` requires the `mnn` Cargo feature (MNN C++ sources + cmake at build time) and a `.mnn` model directory (four files, same directory) — see [/concepts/engines](/concepts/engines) |
+| `NEURON_MNN_DEVICE` | (unset) | `cpu` \| `opencl` \| `vulkan` \| `npu` — the accelerator tier of the **MNN** LLM leg. The value is written into MNN's config as the **string** `backend_type` (`{"backend_type":"cpu"}`) — never as a number. **No `AUTO`**: the `mnn-rs` crate's `AUTO` and `CPU` constants are both 0, so an "auto" tier would be indistinguishable from CPU; a value that is not recognised is ignored (neuron never guesses). The test pin `NEURON_TEST_ACCEL=mnn-device=…` takes precedence over this variable — see [/concepts/engines](/concepts/engines) |
 | `NEURON_LLM_DEFAULT_MODEL` | (unset) | Model id registered by the llama.cpp backend (its path or a bare id resolved under `$NEURON_MODEL_DIRS/llamacpp/<id>/model.gguf`) |
 | `NEURON_LLM_DTYPE` | `f32` | `f32` \| `f16` \| `bf16` — storage dtype the candle runtime materialises weights (and the Llama KV cache) in. `f16`/`bf16` halve resident weight memory; candle's CPU backend has no BF16 matmul, so `f16` is the memory-lean choice on CPU. **On a V100 / Volta card (sm70) `bf16` cannot run at all** — no bf16 matmul below sm80 — so use `f16` there; the strategy lands on `f16` by itself when the checkpoint is 2 bytes per parameter |
 | `NEURON_USE_FLASH_ATTN` | (unset) | `1` / `true` opts into FlashAttention-2 in the candle runtime. Requires the `flash-attn` Cargo feature **and** a CUDA device to be useful |
@@ -173,6 +174,22 @@ The first time neuron starts, it registers a default model per capability based 
 | `NEURON_DEFAULT_EMBEDDING_MODEL` | (system) | Model id for embedding requests |
 | `NEURON_DEFAULT_VISION_MODEL` | (system) | Model id for vision requests |
 
+## Test pins (benchmark only)
+
+These two variables exist so a benchmark can **pin one cell** of the matrix
+("this model × this backend × this accelerator tier") instead of letting the
+automatic scheduling choose. They are **not** production semantics: with them
+unset, neuron behaves exactly as before.
+
+| Variable | Default | Description |
+|---|---|---|
+| `NEURON_TEST_BACKEND` | (unset) | `llm=mnn,asr=tract` — pins a capability slot to a backend. The pin **overrides the production runtime switch** for that slot (`llm=mnn` wins over `NEURON_LLM_RUNTIME`, see `src/server/state.rs:121`). Today the production dispatch consumes the pin for the **llm** slot; the other slot names are echoed by the readback face. |
+| `NEURON_TEST_ACCEL` | (unset) | `device=vulkan,dtype=bf16,isq=q4_0,mnn-device=opencl` — pins an accelerator knob. The pin **overrides the production knob of the same name**: `device` over `NEURON_DEVICE`, `dtype` over `NEURON_LLM_DTYPE`, `isq` over `NEURON_MISTRALRS_ISQ`, `flash-attn` over `NEURON_USE_FLASH_ATTN`, `mnn-device` over `NEURON_MNN_DEVICE`. |
+
+Read the pinned values back with `GET /v1/test/pin` — that face reports the
+**pinned** values, which proves the pin took effect, **not** that the backend
+actually ran on that tier. See [/reference/api](/reference/api).
+
 ## Benchmarks & tooling
 
 These are read by the benchmark harnesses and smoke examples under `benches/` and `examples/` — not by the embedded server.
@@ -234,14 +251,22 @@ export RUST_LOG=warn
 
 ## Validation
 
-neuron reads all `NEURON_*` env vars at startup. If a value is invalid (e.g. unknown runtime name, malformed source URL), you'll see a clear error in stderr:
+neuron reads all `NEURON_*` env vars at startup. Some of them are **validated**
+there (a malformed source URL, an unparsable port, …) and the process fails
+fast on those.
 
-```
-Error: invalid value for NEURON_LLM_RUNTIME: "candl" (expected one of: candle, litert, mistralrs, llamacpp, mage_vl)
-Error: invalid value for NEURON_RERANK_RUNTIME: "coher" (expected one of: candle, bge, mxbai, jina, cohere)
-```
+::: warning The runtime knobs are **not** validated at startup — they fail later
+`NEURON_LLM_RUNTIME` / `NEURON_RERANK_RUNTIME` / `NEURON_TTS_RUNTIME` …
+are dispatched by `match` statements whose catch-all arm is **empty**
+(`src/server/state.rs:313` for the LLM slot, the same shape for the others)
+⇒ ⇒ an **unknown value is silently ignored**: the process starts, but **no
+engine is registered for that slot** ⇒ ⇒ the failure shows up on the first
+request, as a "no engine for model" error — not as a startup error.
 
-The startup fails fast — you can't accidentally boot with a bad config.
+So a typo like `NEURON_LLM_RUNTIME=candl` does **not** print a list of valid
+values. To confirm which engine a running process actually uses, read the pin
+face back: `GET /v1/test/pin` (see [/reference/api](/reference/api)).
+:::
 
 ## Next steps
 

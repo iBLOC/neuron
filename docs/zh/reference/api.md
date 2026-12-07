@@ -116,6 +116,49 @@ DELETE /v1/scheduler/models/{id}    (administrative eviction; 409 while in use)
 
 内存受限的 LLM 模型换入换出:请求排队等待常驻任务排空,空闲常驻模型按 LRU 优先驱逐,权重在空闲超时后回收。目前仅接入 LLM 能力。见 [/concepts/scheduler](/zh/concepts/scheduler)。
 
+### Test pin 读回(neuron 专属)
+
+```
+GET /v1/test/pin
+```
+
+把本进程**钉住的**后端与加速档原样报出来,让 benchmark 能确认「我搭好的那一格」
+就是「正在跑的那一格」。
+
+```json
+{
+  "object": "test_pin",
+  "backend_pins": {"llm": "mnn"},
+  "accel_pins": {"mnn-device": "cpu"},
+  "effective": {
+    "device": "auto",
+    "dtype": null,
+    "isq_bits": 4,
+    "flash_attn": null,
+    "mnn_device": "cpu"
+  },
+  "env": {
+    "NEURON_TEST_BACKEND": "llm=mnn",
+    "NEURON_TEST_ACCEL": "mnn-device=cpu"
+  }
+}
+```
+
+- `backend_pins`——每个被钉住的能力槽一条(`llm`、`asr`、`tts`、`embedding`、
+  `rerank`、`vision`、`ocr`、`vad`)。
+- `accel_pins`——被钉住的加速旋钮;白名单是 `device`、`dtype`、`isq`、
+  `flash-attn`、`mnn-device`。
+- **没钉的旋钮不出现**——空＝没钉＝走生产自动调度。
+- `effective`——此刻运行时真正会用的取值:配置的设备、请求的 dtype / ISQ 位宽 /
+  FlashAttention,以及 MNN 的加速档。
+- `env`——`NEURON_TEST_BACKEND` / `NEURON_TEST_ACCEL` 两串原文。
+
+::: warning 这一面证的是「pin 生效」,不是「后端生效」
+`accel_pins` 与 `effective.mnn_device` 报的是**请求的**那一档。加速档静默回落时
+(例如 MNN 的 Vulkan 档回落 CPU),pin 仍然读回**被要求的那一档** ⇒ ⇒ 要证
+「*后端*真的跑起来了」得另找证据(GPU 占用、CPU 时间占比)。光看读回面分不开这两件事。
+:::
+
 ### Models(模型管理,neuron 专属)
 
 ```

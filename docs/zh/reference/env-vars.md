@@ -36,7 +36,8 @@ neuron 在启动时从环境变量读取配置。下表完整列出每一个 `NE
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `NEURON_LLM_RUNTIME` | (未设置) | `candle` \| `litert` \| `mistralrs` \| `llamacpp` \| `mage_vl` — 加载哪个 LLM 引擎。`llamacpp` 需要 `llamacpp` Cargo 特性(构建需 cmake + C++ 工具链 + libclang)以及本地 GGUF 文件——见 [/zh/concepts/engines](/zh/concepts/engines) |
+| `NEURON_LLM_RUNTIME` | (未设置) | `candle` \| `litert` \| `mistralrs` \| `llamacpp` \| `mnn` \| `mage_vl` — 加载哪个 LLM 引擎。`llamacpp` 需要 `llamacpp` Cargo 特性(构建需 cmake + C++ 工具链 + libclang)以及本地 GGUF 文件——见 [/zh/concepts/engines](/zh/concepts/engines)。`mnn` 需要 `mnn` Cargo 特性(构建期需要 MNN 的 C++ 源码 + cmake)与一份 `.mnn` 模型目录(四件套同目录)——见 [/zh/concepts/engines](/zh/concepts/engines) |
+| `NEURON_MNN_DEVICE` | (未设置) | `cpu` \| `opencl` \| `vulkan` \| `npu` —— **MNN** 这条 LLM 腿的加速档。该取值以**字符串** `backend_type`(`{"backend_type":"cpu"}`)写进 MNN 的 config,**绝不以数字**。**不暴露 `AUTO`**:`mnn-rs` crate 的 `AUTO` 与 `CPU` 常量都是 0,"自动"这一档与 CPU 无法区分;认不出来的取值一律忽略(neuron 从不猜)。测试 pin `NEURON_TEST_ACCEL=mnn-device=…` 压过本变量——见 [/zh/concepts/engines](/zh/concepts/engines) |
 | `NEURON_LLM_DEFAULT_MODEL` | (未设置) | llama.cpp 后端注册的模型 id(GGUF 路径,或按 `$NEURON_MODEL_DIRS/llamacpp/<id>/model.gguf` 解析的裸 id) |
 | `NEURON_LLM_DTYPE` | `f32` | `f32` \| `f16` \| `bf16` — candle 运行时物化权重(及 Llama KV cache)的存储 dtype。`f16`/`bf16` 让常驻权重内存减半;candle 的 CPU 后端没有 BF16 matmul,CPU 上省内存选 `f16`。**V100 / Volta(sm70)上 `bf16` 根本跑不起来**——sm80 以下没有 bf16 matmul——那种卡上用 `f16`;盘上是每参数 2 字节时策略会自己落 `f16` |
 | `NEURON_USE_FLASH_ATTN` | (未设置) | `1` / `true` 在 candle 运行时启用 FlashAttention-2。需要 `flash-attn` Cargo 特性**且**有 CUDA 设备才有用 |
@@ -174,6 +175,20 @@ neuron 首次启动时,会根据已安装的 feature 为每个能力注册一个
 | `NEURON_DEFAULT_EMBEDDING_MODEL` | (系统) | 嵌入向量请求使用的模型 id |
 | `NEURON_DEFAULT_VISION_MODEL` | (系统) | 视觉请求使用的模型 id |
 
+## 测试 pin(仅基准测试用)
+
+这两个变量是为了让 benchmark 能把矩阵里的**一格**钉死("这枚模型 × 这个后端 ×
+这一档加速"),而不是让自动调度去挑。它们**不是生产语义**:不设时 neuron's 行为
+与从前完全一样。
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `NEURON_TEST_BACKEND` | (未设置) | `llm=mnn,asr=tract` —— 把某个能力槽**钉死**在某个后端。pin **压过该槽的生产开关**(`llm=mnn` 压过 `NEURON_LLM_RUNTIME`,见 `src/server/state.rs:121`)。今天生产分派消费的是 **llm** 这一槽的 pin;其余槽名只被读回面回显。 |
+| `NEURON_TEST_ACCEL` | (未设置) | `device=vulkan,dtype=bf16,isq=q4_0,mnn-device=opencl` —— 钉死某个加速旋钮。pin **压过同名的生产旋钮**:`device` 压过 `NEURON_DEVICE`、`dtype` 压过 `NEURON_LLM_DTYPE`、`isq` 压过 `NEURON_MISTRALRS_ISQ`、`flash-attn` 压过 `NEURON_USE_FLASH_ATTN`、`mnn-device` 压过 `NEURON_MNN_DEVICE`。 |
+
+用 `GET /v1/test/pin` 把钉住的值**读回**——那一面报的是**钉住的**值,它证明
+「pin 生效了」,**不**证明「后端真的跑在那一档上」。见 [/zh/reference/api](/zh/reference/api)。
+
 ## 基准与工具
 
 这些变量由 `benches/` 与 `examples/` 下的基准 harness 和 smoke 示例读取——内嵌服务器本身不用它们。
@@ -235,14 +250,19 @@ export RUST_LOG=warn
 
 ## 校验
 
-neuron 在启动时读取所有 `NEURON_*` 环境变量。若有取值非法(如未知的 runtime 名称、格式错误的源 URL),stderr 会输出清晰的错误:
+neuron 在启动时读取所有 `NEURON_*` 环境变量。其中一部分**会**被校验（源 URL 格式不对、端口解析不了……）⇒ ⇒ 这几种会让进程**快速失败**。
 
-```
-Error: invalid value for NEURON_LLM_RUNTIME: "candl" (expected one of: candle, litert, mistralrs, llamacpp, mage_vl)
-Error: invalid value for NEURON_RERANK_RUNTIME: "coher" (expected one of: candle, bge, mxbai, jina, cohere)
-```
+::: warning runtime 旋钮**不在启动时校验** —— 它是**后来**才失败的
+`NEURON_LLM_RUNTIME` / `NEURON_RERANK_RUNTIME` / `NEURON_TTS_RUNTIME` ……
+是**用 `match` 分派**的，而那些 match 的兜底分支是**空的**
+（LLM 那一槽见 `src/server/state.rs:313`，其余几槽同形）
+⇒ ⇒ **未知取值被静默忽略**：进程照样起来，但**那个槽位没有注册任何引擎**
+⇒ ⇒ 失败要到**第一个请求**才出现（报「没有可用引擎」），**不是**启动时报。
 
-启动会快速失败——不会带着错误的配置意外启动。
+所以像 `NEURON_LLM_RUNTIME=candl` 这种拼错**不会**打印一串合法取值。
+要确认「这个进程此刻真的用着哪条腿」，用读回面：`GET /v1/test/pin`
+（见 [/reference/api](/reference/api)）。
+:::
 
 ## 后续步骤
 

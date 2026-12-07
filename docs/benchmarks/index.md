@@ -333,6 +333,80 @@ Poolable YOLOv8n intermediates ≈ 32 MB vs ~200 MB peak without pooling
 | bge-reranker-base (rerank) | ~1.08 GB | |
 | yolov8n (vision) | ~6 MB | poolable intermediates ~32 MB |
 
+## MNN on Android (Z Fold 5, 2026-12-07)
+
+The MNN LLM leg ([the MNN engine](/concepts/engines#the-mnn-engine)) measured on
+a **Samsung Z Fold 5** (SM-F946U, Snapdragon 8 Gen 2, Android 15, arm64-v8a).
+Model = the `qwen2.5-1.5b` `.mnn` four-file set; 1 warmup + 3 measured reps,
+median taken; the same prompt and generation parameters in every cell.
+
+### How to run it
+
+⚠️ **The benchmark entry point lives in the shadow repository** — neuron has no
+standalone Android cell driver of its own:
+
+| what | path |
+|---|---|
+| matrix generator | `C:\Projects\iBLOC\shadow\scripts\gen-neuron-android-matrix.mjs` (`--check` validates the checked-in matrix) |
+| matrix | `C:\Projects\iBLOC\shadow\benchmark\suites\neuron-android-matrix.json` (+ the generated `benchmark\docs\neuron-android-matrix.md`) |
+| executor (real device) | `C:\Projects\iBLOC\shadow\benchmark\tools\neuron-android-cells.mjs` |
+| verdict / pure-function layer | `C:\Projects\iBLOC\shadow\benchmark\src\neuron_android.rs` |
+| report gate | `C:\Projects\iBLOC\shadow\scripts\check-neuron-android-report.mjs` (`--allow-subset` for a subset report) |
+
+```powershell
+# regenerate / validate the matrix
+node scripts/gen-neuron-android-matrix.mjs --check
+
+# run the cells on the connected device
+node benchmark/tools/neuron-android-cells.mjs --backend mnn --model qwen2.5-1.5b
+
+# gate the report (this round was a 4-cell subset ⇒ --allow-subset)
+node scripts/check-neuron-android-report.mjs --report <report.json> --allow-subset
+```
+
+**How a cell is pinned**: every cell starts its **own** neuron instance on the
+device (the bench payload is pushed to `/data/local/tmp/neuron-bench`), with
+`NEURON_TEST_BACKEND=llm=mnn` and `NEURON_TEST_ACCEL=mnn-device=<tier>`;
+the pinned values are then read back with `GET /v1/test/pin`.
+
+### The numbers
+
+| tier | tok/s | TTFT | resident RSS | peak RSS | VRAM | accelerator really in effect |
+|---|---|---|---|---|---|---|
+| `mnn-device=cpu` | 31.915 | 944 ms | 884 944 896 B | 1 134 231 552 B | 0 B (measured) | ✔ |
+| `mnn-device=vulkan` | 30.534 | 882 ms | 886 509 568 B | 1 134 239 744 B | 0 B (measured) | **✖ fell back to CPU** |
+| `mnn-device=opencl` | 9.888 | 4 199 ms | 884 703 232 B | 1 134 477 312 B | 0 B (measured) | **✖ fell back to CPU, 3.2× slower** |
+| `mnn-device=npu` | 28.080 | 981 ms | 886 255 616 B | 1 134 174 208 B | 0 B (measured) | **✖ fell back to CPU** |
+
+⚠️ **"the knob took effect" ≠ "the backend took effect"**: the readback face
+reports the **requested** tier. What actually ran has to be read elsewhere —
+the process is **absent** from `dumpsys gpu`'s per-process list in all four
+tiers ⇒ ⇒ the 0 B of VRAM is a **measured 0** (not "not measured"), and the
+CPU-time share is 3.86 cores (cpu) / 3.81 (vulkan) / 3.84 (npu) — the same
+order ⇒ ⇒ those three fell back to CPU; opencl is 7.65 cores ⇒ ⇒ it fell back
+**and** paid the OpenCL tier's mask-cache cost on top.
+
+### Known limitations
+
+- **Streaming is whole-block, not incremental.** The crate's streaming face
+  takes a single prompt (MNN applies the multi-turn template itself) ⇒ ⇒ the
+  TTFT above **equals the total** — it is not a real first-token latency.
+- **OpenCL is not compiled in.** Running OpenCL on Android needs the vendor's
+  OpenCL library as a **link-time** dependency (the NDK does not ship one) ⇒ ⇒
+  `MNN_OPENCL=OFF` in the compile set ⇒ ⇒ that cell fell back to CPU.
+- **The NPU axis was never reached.** `/dev/adsprpc-smd` is mode
+  `crw-rw-r--` ⇒ ⇒ the DSP node cannot be opened from the device; and the
+  compile set has `MNN_NNAPI=OFF` / `MNN_QNN=OFF` (no NPU backend at all).
+- **The Windows side of the MNN matrix was not run** — this report covers
+  Android only.
+- **The hop that forwards this engine to the App is not connected** — it lives
+  outside this repository ⇒ ⇒ the App side cannot reach this tier today.
+
+The report behind these numbers is at
+`C:\Projects\iBLOC\shadow\benchmark\reports-neuron-android\20261207T125500\neuron-android-report.json`.
+That directory is git-ignored ⇒ ⇒ the numbers come from there, not from this
+repository.
+
 ## Reproducing
 
 ```bash

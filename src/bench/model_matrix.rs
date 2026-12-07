@@ -126,11 +126,14 @@ impl Capability {
                     id: "litert",
                     feature: "litert",
                 },
-                // ⚠️ **MNN 预留位**（2026-12-07）—— MNN **还没有接进 neuron**：
-                // 没有 cargo feature `mnn`、生产分派里没有 mnn 分支 ⇒ ⇒ 这里只登记
-                // 「neuron 打算有一个 mnn 后端位」这一事实。
-                // ⚠️ **它不会进生产行**：`default_rows()` 只放行 `available` 集合里
-                // 的 feature，而 "mnn" 永远不在那个集合里 ⇒ ⇒ 生产路径不受影响。
+                // ⚠️ **MNN 的 LLM 腿已接进 neuron**（2026-12-07）—— cargo feature `mnn`
+                // 存在、`LlmImpl::Mnn` 已注册、生产分派里有 `Some("mnn")` 分支
+                // （`src/server/state.rs`）⇒ ⇒ 这里登记的是一个**真的**后端位。
+                // ⚠️ **它进不进生产行取决于 `default_rows()` 的 `available` 集合** ——
+                // 那张集合按当前构建的 feature 集组装，"mnn" 不在里面时这一行被**滤掉**
+                // ⇒ ⇒ 而今天那张集合里**还没有** `mnn` 的条目（没有
+                // `#[cfg(feature = "mnn")] s.insert("mnn")`）⇒ ⇒ 这一行在**任何**构建里
+                // 都被滤掉 ⇒ ⇒ 只有把 `mnn` 补进那张集合之后，开了 feature 的构建才有它。
                 // 代价与路线评估：shadow 仓 benchmark/docs/neuron-mnn-backend-feasibility.md
                 Engine {
                     id: "mnn",
@@ -335,10 +338,12 @@ fn model_ids_for(cap: Capability, engine_id: &str) -> &'static [&'static str] {
         (Capability::Llm, "candle") => &["minicpm5-1b"],
         (Capability::Llm, "mistralrs") => &["minicpm5-1b"],
         (Capability::Llm, "litert") => &["gemma-3n-e2b-it"],
-        // ⚠️ **MNN 预留位** —— 这一行是「**有货、没接线**」：
-        //   · 货：bench payload 里已经有这枚模型的 .mnn 两件套（图 + 分离权重）；
-        //   · 接线：MNN 运行时还没进 neuron（无 cargo feature、无分派分支）⇒ ⇒
-        //     这一格今天**跑不起来**，矩阵里记「不可用 ＋ 原因」，不许假装能跑。
+        // ⚠️ **MNN 这一行是「货在、接线在」**（2026-12-07）—— MNN 的 LLM 腿已接进
+        // neuron（feature `mnn` ＋ `LlmImpl::Mnn` ＋ 分派分支），并在真机上跑出了
+        // 读数（Z Fold 5 / SM-F946U / Android 15）。
+        //   ⚠️ **但权重必须齐四件套、且同目录**：`llm.mnn`（图）＋ `llm.mnn.weight`
+        //   （分离权重）＋ `tokenizer.mtok` ＋ `config.json` ⇒ ⇒ MNN 按 config 里的
+        //   **相对路径**找权重 ⇒ ⇒ 缺一件就加载失败。
         (Capability::Llm, "mnn") => &["qwen2.5-1.5b"],
         (Capability::Tts, _) => &["voxcpm-0.5b"],
         (Capability::Asr, "sherpa") | (Capability::Asr, "tract") => &["sensevoice-small"],

@@ -13,6 +13,7 @@ neuron 支持 **3 个 ML 框架**以及**每个框架的多个实现**，覆盖�
 | LLM | candle | `candle` | ✅ | 经 `candle-transformers` 支持 Qwen 2/2.5/3/3.5、Llama 2/3、Phi-3、Mistral、ChatGLM、**MiniCPM5-1B / MiniCPM5-2B** |
 | LLM | litert_lm | `litert` | — | 经 Google LiteRT-LM 子进程支持 `gemma3-1b` / `phi-4-mini` / `qwen2.5-1.5b`（shell 出固定版本的 `lit` v0.7.0 二进制,它的注册表只有这三个） |
 | LLM | mistralrs | `mistralrs` | — | 经 mistral.rs 引擎支持 40+ 模型家族（PagedAttention、prefix caching、KV cache、ISQ） |
+| LLM | mnn | `mnn` | — | **阿里 MNN 的 C++ LLM 引擎，经 Rust FFI 直连**（`MNN::Transformer::Llm`，走 `mnn-rs` 0.1.7 crate）。MNN 的 C++ **静态编进产物**——构建期需要 MNN 的 C++ 源码 + cmake。见 [MNN 引擎](#mnn-引擎) |
 | LLM | mage_vl | （默认 `candle`） | — | **neuron 原生的 Microsoft Mage-VL candle 移植**：MageViT 24 层 codec 原生 ViT（3D RoPE、I/P 帧补丁稀疏化）+ Qwen3-4B-Instruct-2507 解码器 + StreamMind 门控；经 `adapter_dispatch` 系统覆盖 OpenAI `/v1/chat/completions` 与 Anthropic `/v1/messages` |
 | TTS | burn (VoxCpm) | `voxcpm` | — | **VoxCPM 三代均可加载**（burn 0.21 + `hound`）：0.5B、1.5、2。0.5B / 1.5：直接读上游 checkpoint（`pytorch_model.bin` / `model.safetensors` + `audiovae.pth`，无转换步骤）；1.5 另带自己的 AudioVAE 形状（5 段 encoder、44.1 kHz），来自上游 `config.json`。VoxCPM2（2B、48 kHz、30 种语言）：直接加载上游 `openbmb/VoxCPM2` 检查点（无需转换），约需 10 GB 内存 |
 | ASR | candle (Whisper) | `candle` | ✅ | 经 `candle-transformers` 的 Whisper |
@@ -67,6 +68,9 @@ NEURON_LLM_RUNTIME=candle neuron-host-binary
 # Use mistralrs for LLM
 NEURON_LLM_RUNTIME=mistralrs neuron-host-binary
 
+# Use MNN's C++ engine (needs a build with --features mnn)
+NEURON_LLM_RUNTIME=mnn neuron-host-binary
+
 # Use cohere for rerank (no local weights needed)
 NEURON_RERANK_RUNTIME=cohere NEURON_COHERE_API_KEY=... neuron-host-binary
 ```
@@ -112,6 +116,7 @@ curl -X POST http://localhost:8083/v1/chat/completions \
 - **candle（默认）**：最适合开发 + CPU/Mac 上的小模型。覆盖 Qwen 2/2.5/3/3.5 + Llama 2/3 + Phi-3 + Mistral + ChatGLM + MiniCPM5-1B / MiniCPM5-2B。迭代快，无额外依赖。`minicpm5-1b` 是平台默认（1B，可放进 2 核 4 GB 的边缘设备）；`minicpm5-2b` 是服务器级备选（2.52B，约 6–7 GB 显存）。
 - **litert_lm**：需要端上 LLM（Android、iOS、嵌入式 Linux）时。要求 `PATH` 上有 `lit` 二进制（LiteRT-LM v0.7.0，按需下载）与注册表里的三个模型之一：`gemma3-1b`、`phi-4-mini`、`qwen2.5-1.5b`。适合无 GPU 的边缘部署。
 - **mistralrs**：需要生产级多家族支持（PagedAttention / prefix caching / KV cache）时。覆盖 40+ 家族。适合高吞吐并发服务多个模型。
+- **mnn**：需要在端上跑阿里 MNN 的 C++ 引擎时（Android、嵌入式 Linux），经 Rust FFI 直连而非子进程。要求 `mnn` Cargo 特性（构建期需要 MNN 的 C++ 源码 + cmake）与一份 `.mnn` 模型目录（四件套同目录）。见 [MNN 引擎](#mnn-引擎)。
 - **mage_vl**：需要 VLM（图像 + 多帧视频理解）、且由带 codec 原生 75% token 缩减的 Microsoft Mage-VL 支撑时使用。要求 `NEURON_MAGE_VL_SHARD_DIR` 指向来自 `microsoft/Mage-VL` 的两个 `model-0000X-of-00002.safetensors` 分片。经同一个 `MageVlRuntime` 同时覆盖 OpenAI 与 Anthropic 线上格式。2026-10-13 首次在 POPE / MME / MMStar 上跑了精度评估 — 分数与 0-token 诊断见 [VLM 评测 spec](/superpowers/specs/2026-10-13-mage-vl-vlm-bench)，复现脚本在 `scripts/vlm-bench/`。
 
 ### TTS
@@ -163,6 +168,63 @@ neuron 会读加速卡的**计算能力**（`nvidia-smi --query-gpu=compute_cap`
 
 `fp16` 权重在 5.3 以上的卡上都能跑；`f32` 到处能跑，但内存翻倍。预量化格式
 （GGUF `Q4_K`、NVFP4 等）是另一回事，见提供它们的后端。
+
+## MNN 引擎
+
+**MNN** 是阿里的推理引擎。neuron 的 MNN 腿经一条 **Rust FFI 绑定**直达它——
+`mnn-rs` crate（0.1.7）自带一层 C++ shim，包住 MNN 的 `MNN::Transformer::Llm`；
+而 MNN 的 C++ 引擎本身**静态编进 neuron's 二进制**（`mnn-rs/static` 特性 ⇒ ⇒
+**没有**单独的 MNN `.so` 可供分发；见 [/zh/concepts/feature-flags](/zh/concepts/feature-flags)）。
+
+| 部件 | 位置 |
+|---|---|
+| 引擎 id | `mnn`——`LlmImpl::Mnn` 序列化成 `"mnn"`（`src/llm/mod.rs:242`） |
+| 运行时 | `src/llm/mnn_runtime.rs` |
+| 加速档旋钮 | `MnnDevice` + `NEURON_MNN_DEVICE`（`src/accel.rs:765`） |
+| 加载分支 | `src/llm/registry.rs:267` |
+| 能力槽分派 | `src/server/state.rs:238` |
+
+- **服务哪枚模型**：能力槽分派的 `Some("mnn")` 分支只注册**一台** LLM，id 取自
+  `NEURON_LLM_DEFAULT_MODEL`（默认 `qwen2.5-1.5b`），记账预算 8 GB 惰性加载。
+  基准矩阵给这个引擎标的也是同一枚模型（`src/bench/model_matrix.rs:347`）。
+- **加速档怎么选**：`NEURON_MNN_DEVICE=cpu|opencl|vulkan|npu`（见
+  [/zh/reference/env-vars](/zh/reference/env-vars)）。`resolve_tier`
+  （`src/llm/mnn_runtime.rs:205`）**先读测试 pin**
+  （`NEURON_TEST_ACCEL=mnn-device=…`），再读 `NEURON_MNN_DEVICE`，最后按
+  `DeviceSelection` 推（`cpu`→cpu、`vulkan`→vulkan、`auto`→cpu）；推不出来
+  就**报错，不猜**。
+- **它在产品链里的状态（neuron 这一侧）**：Cargo 特性、能力槽分派、注册表分支
+  都在且已接线，这条腿在真机上真的出了字（读数见 [/zh/benchmarks/](/zh/benchmarks/)）。
+  而**把它转发给 App 的那一跳没接**——那一跳在本仓之外 ⇒ ⇒ 今天 App 侧拿不到这一档
+  （那一跳自己的状态记在 App 侧那个仓的 known_gaps 里，不记在这一页）。
+- **权重**：一份 `.mnn` LLM 导出是**必须同目录的四件套**——`llm.mnn`（图）+
+  `llm.mnn.weight`（分离权重）+ `tokenizer.mtok` + `config.json`——因为 MNN
+  按 config 文件所在目录解析权重名。见 [/zh/reference/models](/zh/reference/models)。
+
+::: warning 后端枚举有两套数字
+上游 MNN 的 `MNNForwardType` 与 `mnn-rs-sys` 0.1.7 的同名常量**四处硬冲突**：
+
+- CPU：上游 `0`，crate `0`——**唯一**两侧一致的一档
+- OPENCL：上游 `3`，crate `1`
+- VULKAN：上游 `7`，crate `3`
+- NPU / NN：上游 `5`，crate `6`
+- CUDA：上游 `2`，crate `5`
+
+⇒ ⇒ 所以**只有字符串档位**能进 MNN 的 config——上游自己的 `backend_type_convert`
+把 `"cpu"` / `"opencl"` / `"vulkan"` / `"npu"` 映射成枚举。**数字一律不进
+config**：`backend_config_json`（`src/llm/mnn_runtime.rs:89`）产出的就是
+`{"backend_type":"cpu"}`，而 `src/llm/mnn_runtime.rs:48` 那张表**两套数字都记着**
+⇒ ⇒ 冲突因此是**被记录的**，不是被重新踩的。这也是加速档旋钮**不暴露 `AUTO`** 的
+理由：crate 的 `AUTO` 与 `CPU` 都是 0。
+:::
+
+::: warning token 数只认 MNN 的计数器,绝不按字符折算
+MNN 的 LLM 面**没有** `usage.completion_tokens` 形状 ⇒ ⇒ 唯一权威来源是
+`MNNLlmContext`（`prompt_len` / `gen_seq_len` / `all_seq_len`）⇒ ⇒
+`usage_from_mnn_context`（`src/llm/mnn_runtime.rs:98`）把它映到 neuron 的
+`Usage`，其中 `total_tokens` 取 `all_seq_len` 与「prompt + 生成」里**大的那个**
+⇒ ⇒ 总数不会被报小。**绝不回退 `chars/4`。**
+:::
 
 ## 性能考量
 

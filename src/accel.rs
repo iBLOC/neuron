@@ -744,14 +744,23 @@ pub fn requested_dtype() -> Option<DTypeChoice> {
     }
 }
 
-/// MNN 腿的执行后端（`NEURON_MNN_DEVICE`）—— **预留旋钮**（2026-12-07）。
+/// MNN 腿的执行后端（`NEURON_MNN_DEVICE`）—— **已被 MNN 腿消费的旋钮**（2026-12-07）。
 ///
-/// ⚠️ **MNN 还没有接进 neuron**（没有 cargo feature `mnn`、生产分派里没有
-/// mnn 分支）⇒ ⇒ 这个旋钮今天只做三件事：① 解析取值；② 让 benchmark 能把它
-/// **钉死**（`NEURON_TEST_ACCEL=mnn-device=opencl`）；③ 让 `/v1/test/pin`
-/// 能**读回**它 ⇒ ⇒ 矩阵里「MNN 的加速档」因此有名字、有读回面，而不是靠猜。
+/// ⚠️ **MNN 的 LLM 腿已经接进 neuron**（cargo feature `mnn`、`LlmImpl::Mnn`、
+/// 生产分派里的 `Some("mnn")` 分支、`src/llm/mnn_runtime.rs` 的运行时）⇒ ⇒
+/// 这个旋钮**不再是预留位** ⇒ ⇒ 它由 `MnnLlmRuntime::resolve_tier` 消费 ⇒ ⇒
+/// 写进 MNN config 的是**字符串档位**（`{"backend_type":"cpu"}`），**不是任何数字**
+/// （上游枚举与 crate 常量对不上 ⇒ ⇒ 见 `src/llm/mnn_runtime.rs` 的后端表）。
 ///
 /// 取值与 MNN 的 `MNNForwardType` 对齐：`cpu` / `opencl` / `vulkan` / `npu`。
+///
+/// ⚠️ **不暴露 `AUTO`** —— crate 的 `AUTO=0` 与 `CPU=0` **撞值** ⇒ ⇒ 「自动选后端」
+/// 在这套 crate 里是假的 ⇒ ⇒ 本枚举**没有** AUTO 那一档 ⇒ ⇒ 认不出来的值返回
+/// `None`（**不猜**），让调用方自己出声。
+///
+/// ⚠️ **优先级**：测试 pin（`NEURON_TEST_ACCEL=mnn-device=opencl`）**压过**
+/// `NEURON_MNN_DEVICE` ⇒ ⇒ 矩阵里「MNN × 加速档」那一列既能**钉死**、也能经
+/// `/v1/test/pin` **读回** ⇒ ⇒ 但读回的是**请求的**档位，不是引擎实际用的那一档。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MnnDevice {
     Cpu,

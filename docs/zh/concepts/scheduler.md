@@ -54,6 +54,26 @@ curl -X DELETE http://localhost:8085/v1/scheduler/models/minicpm5-1b
 
 GPU 常驻权重对进程 RSS 不可见，因此 `cuda`/`metal` 平台直接使用随包的参考估计；RSS 驱动的修正只在 `cpu` 上运行。
 
+## 测试 pin 与调度器的关系
+
+有两个**仅测试用**的变量可以覆盖宿主进程挑的那一档,让 benchmark 一次只量一格:
+
+| 变量 | 压过 | 在哪儿读回 |
+|---|---|---|
+| `NEURON_TEST_BACKEND=llm=mnn` | `llm` 槽的生产运行时选择(`NEURON_LLM_RUNTIME`) | `GET /v1/test/pin` → `backend_pins.llm` |
+| `NEURON_TEST_ACCEL=device=vulkan,mnn-device=cpu` | 同名的加速旋钮(`NEURON_DEVICE`、`NEURON_MNN_DEVICE` 等) | `GET /v1/test/pin` → `accel_pins` |
+
+**边界**:pin 改的是「**请求哪个后端 / 哪一档**」,**不改**调度器的*策略*。内存预算、
+租约记账、LRU 换出、空闲回收都不受影响;两个变量都不设时,自动调度的行为与从前
+完全一样。
+
+⚠️ 钉住某个后端**也不保证**那个后端真的跑了:读回面报的是**请求的**那一档 ⇒ ⇒
+加速档静默回落这件事在读回面上**看不出来**。见 [/zh/reference/api](/zh/reference/api)。
+
+⚠️ 正因为 pin **压过**生产开关,它是**测试旋钮,不是配置面**——后端 pin 在构造
+服务器状态时被消费(`src/server/state.rs:121`),加速档 pin 则在对应旋钮被读到的
+地方被读。
+
 ## 下一步
 
 - [/howto/ocr](/zh/howto/ocr) — OCR 管线（不受调度器管理；其模型很小且为显式注册）
