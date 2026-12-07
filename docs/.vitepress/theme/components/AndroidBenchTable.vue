@@ -72,7 +72,9 @@ const runs = computed(() =>
   }),
 )
 
-const selectedDir = ref(RUN_INDEX.length ? RUN_INDEX[0].dir : null)
+// ⚠️ **默认选最新一次 run**（快照索引按 `started_at` **升序** ⇒ ⇒ 最后一条＝最新）。
+//    否则读者一进页面看到的是**最旧**那次的读数 ⇒ ⇒ 新跑的格得手动切 run 才看得到。
+const selectedDir = ref(RUN_INDEX.length ? RUN_INDEX[RUN_INDEX.length - 1].dir : null)
 const selected = computed(() => runs.value.find((r) => r.dir === selectedDir.value) || null)
 const manifest = computed(() => (selected.value ? selected.value.manifest : null))
 const rows = computed(() => (selected.value && selected.value.cells ? selected.value.cells : []))
@@ -208,7 +210,11 @@ function tps(c) {
   const m = cellMeasurement(c)
   if (!m) return noReading(c.reason ? T.unavailable + '：' + c.reason : T.unavailable)
   const v = fmtNum(m.tokens_per_s_median, 3)
-  return v === null ? noReading(T.noReading) : v
+  if (v === null) return noReading(T.noReading)
+  // ⚠️ **窗口口径必须显式** —— 不流式的后端（整块到达：首个 token 与末个 token
+  //    同时到）只能落「整段窗口」⇒ ⇒ 与「解码窗口」的数字**不可直接并排比**。
+  const w = m.tokens_per_s_window
+  return w === 'end-to-end' ? v + (ZH ? '（整段窗口）' : ' (end-to-end)') : v
 }
 
 function rss(c) {
