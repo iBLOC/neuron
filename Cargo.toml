@@ -253,6 +253,13 @@ required-features = ["llamacpp"]
 name = "qwen3_asr_probe"
 required-features = ["llamacpp"]
 
+# ⚠️ **采样率那一格的探针**（2026-12-07 刀）—— 44.1／48 kHz 的手机录音进
+# /v1/audio/transcriptions 那条腿，量「规范化在不在哪一档生效」＋「mtmd 自己
+# 重不重采样」（音频分片数在 llama.cpp 的 stderr 里）。
+[[example]]
+name = "qwen3_asr_rate_probe"
+required-features = ["llamacpp"]
+
 # Per-capability x per-engine x per-device model matrix. Drives a running
 # neuron server (start with examples/neuron_server) and reports latency /
 # peak RSS / RTF per row.
@@ -350,6 +357,17 @@ required-features = ["candle"]
 [[example]]
 name = "laya_ref_logits"
 required-features = ["ort"]
+
+# Independent Rust baseline producer for the ASR (Whisper) family.
+# Standalone re-implementation of the upstream transformers Whisper stack --
+# it writes its own log-mel features, encoder, decoder, greedy loop and
+# GPT-2 BPE, and touches NEITHER the product's candle Whisper tower NOR
+# candle_transformers -- so the transcript fixture it produces stays an
+# independent reference. Cross-checked word-for-word against the committed
+# upstream anchor (fixtures/neuron-asr-upstream-golden.json in the parent
+# repo) via shadow/scripts/check-asr-baseline-parity.mjs.
+[[example]]
+name = "whisper_ref_forward"
 
 [[example]]
 name = "mtp_ab_probe"
