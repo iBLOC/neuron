@@ -641,14 +641,14 @@ fn synthesize_generic<B: Backend>(
     let mut model = model.lock().map_err(|_| {
         "VoxCPM2 model lock is poisoned (an earlier synthesis panicked)".to_string()
     })?;
-    let out = model.generate(
-        text,
-        prompt,
-        tokenizer,
-        &GenerationOptions::default(),
-        audio_vae,
-        device,
-    )?;
+    let mut opts = GenerationOptions::default();
+    // ⚠️ **上游口径的 seed**（上游 `_generate(seed=...)` ⇒
+    // `torch.manual_seed(seed)`）—— 不给 ⇒ burn 用 OS 熵做种子 ⇒ ⇒ 同一句
+    // 话每次跑出来都不一样。用 `NEURON_TTS_SEED` 暴露（空/非法 ⇒ 不播种）。
+    opts.seed = crate::config::env_var_result("NEURON_TTS_SEED")
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    let out = model.generate(text, prompt, tokenizer, &opts, audio_vae, device)?;
     // Reference-isolation cloning decodes only the generated continuation
     // (context_len = 0 → no front trim).
     let audio = audio_vae.decode(out.latent, None);
@@ -985,19 +985,17 @@ mod tests {
         // ❸ 落盘（人工听）＋程序判读（静音/噪声/有声三分类的原始证据）。
         let out = std::env::temp_dir().join("voxcpm2_real_check.wav");
         std::fs::write(&out, &audio.audio).expect("write wav");
-        let mut reader = hound::WavReader::new(std::io::Cursor::new(audio.audio.as_slice()))
-            .expect("WAV 头解不开");
-        let spec = reader.spec();
-        let samples: Vec<f32> = match spec.sample_format {
-            hound::SampleFormat::Float => reader
-                .samples::<f32>()
-                .map(|s| s.expect("sample"))
-                .collect(),
-            hound::SampleFormat::Int => reader
-                .samples::<i32>()
-                .map(|s| s.expect("sample") as f32 / 2147483648.0)
-                .collect(),
+        // ⚠️ **读法走共用那一处**（2026-12-07）：旧写法按 i32 满量程（2³¹）
+        // 归一化**16-bit** 的 WAV ⇒ ⇒ 幅度缩小 65536 倍 ⇒ ⇒ 「全静音」是
+        // **判据自己造的**（原始 i16 峰值 699、rms 65 ⇒ 真有声）。
+        let probe = crate::tts::wav_probe::probe_wav(&audio.audio).expect("WAV 读不开");
+        let spec = hound::WavSpec {
+            channels: probe.channels,
+            sample_rate: probe.sample_rate,
+            bits_per_sample: probe.bits_per_sample,
+            sample_format: hound::SampleFormat::Int,
         };
+        let samples: Vec<f32> = probe.samples.clone();
         let n = samples.len();
         let peak = samples.iter().fold(0.0f32, |a, s| a.max(s.abs()));
         let rms = (samples.iter().map(|s| s * s).sum::<f32>() / n.max(1) as f32).sqrt();
