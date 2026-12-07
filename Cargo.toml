@@ -551,6 +551,25 @@ face-embedding = ["dep:tract-onnx"]
 # API + NVRTC with dynamic-loading fallback), but at runtime the CUDA
 # toolkit's `bin` directory must be on PATH so NVRTC can be loaded.
 voxcpm-cuda = ["voxcpm", "burn/cuda"]
+# Burn-side GPU backend for the VoxCPM2 TTS runtime (burn's wgpu/CubeCL
+# stack running on the **Vulkan** graphics API).
+#
+# This is the **mobile** GPU path: burn has no QNN backend at all, and
+# Vulkan is the graphics API it can reach on a phone (Android 7+ with a
+# working Vulkan driver). The compiler is CubeCL's **WGSL** one (the
+# default), not the SPIR-V one — burn picks the compiler by cargo feature,
+# and the WGSL path is the one burn's own GPU CI exercises.
+#
+# ⚠️ **真机读数（2026-12-07，三星 Z Fold 5 / Adreno 740）**：这条档在真机上
+# 能初始化、能调度、能做逐元素运算，**但归约型内核（matmul）算出错值**
+# （2×2 得 26/38、4×4 得 38、8×8 得 0；CPU 分别是 54／184.25／1217.25）
+# ⇒ ⇒ SPIR-V 与 WGSL 两条编译器路**都复现** ⇒ ⇒ **实验档，不许进出厂渠道**。
+# 详见父仓台账（2026-12-07 那一条）。
+#
+# No build-time CUDA/NDK toolkit is required beyond the usual Android
+# cross-compile toolchain; at runtime the device needs a Vulkan 1.1+
+# driver (Android 7+ with a working ICD, or the Adreno/Samsung drivers).
+voxcpm-vulkan = ["voxcpm", "burn/std", "burn/wgpu"]
 litert = ["dep:litert-lm"]
 asr-audio = ["dep:symphonia", "dep:rubato"]
 mistralrs = ["dep:mistralrs", "candle"]

@@ -22,6 +22,18 @@
 //! default, or the GPU (burn's CubeCL CUDA backend) with
 //! `--features voxcpm-cuda` and `NEURON_DEVICE=nvidia`. `auto` prefers the
 //! GPU when the CUDA runtime is usable and falls back to the CPU otherwise.
+//!
+//! **Mobile GPUs** go through burn's wgpu backend on the Vulkan API: build
+//! with `--features voxcpm-vulkan` and select it with
+//! `NEURON_DEVICE=vulkan`. burn has **no QNN backend** — QNN lives on the
+//! MNN leg of this repo, not on burn's.
+//!
+//! ⚠️ **真机读数（2026-12-07，三星 Z Fold 5 / Adreno 740 / Android 15）**：
+//! 这条档在真机上**能初始化、能调度、能做逐元素运算，但归约型内核
+//! （matmul）算出的是错值**（2×2 得 26/38、4×4 得 38、8×8 得 0，CPU 分别是
+//! 54／184.25／1217.25）⇒ ⇒ SPIR-V 与 WGSL **两条编译器路都复现**（
+//! `poll` 返回 `QueueEmpty` ⇒ ⇒ 不是读早了，是内核算错）⇒ ⇒ **这一档在
+//! 修好之前不许进任何出厂渠道**（它现在是 opt-in 的实验档）。
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -34,6 +46,10 @@ use burn::backend::{cuda::Cuda as CudaBackend, cuda::CudaDevice};
 use burn::prelude::Backend;
 #[cfg(feature = "voxcpm-cuda")]
 use burn::tensor::f16;
+#[cfg(feature = "voxcpm-vulkan")]
+use burn::backend::wgpu::{
+    graphics::Vulkan as VulkanGraphicsApi, Wgpu as WgpuBackend, WgpuDevice,
+};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -94,6 +110,24 @@ enum LoadedVoxCpm2 {
         device: CudaDevice,
         sample_rate: u32,
     },
+    /// Vulkan backend (burn's wgpu/CubeCL stack on the Vulkan API, f32) —
+    /// enabled by the `voxcpm-vulkan` feature.
+    ///
+    /// This is the **mobile** GPU path: burn has no QNN backend at all, and
+    /// Vulkan is the graphics API it can reach on a phone. The adapter is
+    /// really there (measured on a Snapdragon device: `Adreno (TM) 740`
+    /// over the `Qualcomm Adreno Vulkan Driver`) and element-wise kernels
+    /// are right — but reduction kernels (matmul) currently return wrong
+    /// values on that driver, so this arm stays **opt-in and unverified**
+    /// until a device-level check says otherwise.
+    #[cfg(feature = "voxcpm-vulkan")]
+    Vulkan {
+        model: Arc<Mutex<VoxCPM2<WgpuBackend>>>,
+        audio_vae: Arc<AudioVaeV2<WgpuBackend>>,
+        tokenizer: Arc<VoxCpm2Tokenizer>,
+        device: WgpuDevice,
+        sample_rate: u32,
+    },
 }
 
 #[cfg(feature = "voxcpm")]
@@ -103,6 +137,8 @@ impl LoadedVoxCpm2 {
             Self::NdArray { sample_rate, .. } => *sample_rate,
             #[cfg(feature = "voxcpm-cuda")]
             Self::Cuda { sample_rate, .. } => *sample_rate,
+            #[cfg(feature = "voxcpm-vulkan")]
+            Self::Vulkan { sample_rate, .. } => *sample_rate,
         }
     }
 }
@@ -186,7 +222,21 @@ impl VoxCpm2TtsRuntime {
                 // opt into the GPU explicitly.
                 Ok(BackendChoice::NdArray)
             }
-            DeviceSelection::Apple | DeviceSelection::Vulkan => {
+            DeviceSelection::Vulkan => {
+                #[cfg(feature = "voxcpm-vulkan")]
+                {
+                    Ok(BackendChoice::Vulkan)
+                }
+                #[cfg(not(feature = "voxcpm-vulkan"))]
+                {
+                    eprintln!(
+                        "[neuron] voxcpm2: device {:?} has no burn backend here, using the CPU",
+                        device
+                    );
+                    Ok(BackendChoice::NdArray)
+                }
+            }
+            DeviceSelection::Apple => {
                 eprintln!(
                     "[neuron] voxcpm2: device {:?} has no burn backend here, using the CPU",
                     device
@@ -203,6 +253,8 @@ enum BackendChoice {
     NdArray,
     #[cfg(feature = "voxcpm-cuda")]
     Cuda,
+    #[cfg(feature = "voxcpm-vulkan")]
+    Vulkan,
 }
 
 /// Configure the CUDA device for f16 and report whether it is usable.
@@ -228,6 +280,42 @@ fn configure_cuda_device() -> Result<CudaDevice, String> {
         Err(e) => return Err(format!("failed to configure the CUDA device: {e}")),
     }
     Ok(device)
+}
+
+/// Initialize burn's Vulkan (wgpu/SPIR-V) runtime once per process and
+/// hand back the device the tensors live on.
+///
+/// The setup is **global to the process**: cubecl registers one compute
+/// client per device, so the second call would fail with "already
+/// initialized" ⇒ ⇒ it is memoized here instead of being re-run per
+/// load. A device without a Vulkan driver must produce a clear error, not
+/// a process abort ⇒ ⇒ the setup is wrapped in `catch_unwind` (the
+/// underlying `init_setup` panics when no adapter can be found).
+#[cfg(feature = "voxcpm-vulkan")]
+fn configure_vulkan_device() -> Result<WgpuDevice, String> {
+    static INIT: std::sync::OnceLock<std::result::Result<WgpuDevice, String>> =
+        std::sync::OnceLock::new();
+    INIT.get_or_init(|| {
+        let device = WgpuDevice::default();
+        let setup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            burn::backend::wgpu::init_setup::<VulkanGraphicsApi>(&device, Default::default())
+        }));
+        match setup {
+            Ok(setup) => {
+                eprintln!(
+                    "[neuron] voxcpm2: burn Vulkan backend initialized on {:?}",
+                    setup.adapter.get_info().name
+                );
+                Ok(device)
+            }
+            Err(_) => Err(
+                "NEURON_DEVICE=vulkan needs a working Vulkan driver: burn's wgpu backend \
+                 could not find a Vulkan adapter on this machine"
+                    .to_string(),
+            ),
+        }
+    })
+    .clone()
 }
 
 impl Default for VoxCpm2TtsRuntime {
@@ -314,6 +402,31 @@ impl TtsRuntime for VoxCpm2TtsRuntime {
                     sample_rate,
                 }
             }
+            #[cfg(feature = "voxcpm-vulkan")]
+            BackendChoice::Vulkan => {
+                // The Vulkan (SPIR-V) backend keeps f32: burn's Vulkan
+                // backend supports f16 but not bf16, and the upstream
+                // checkpoint is materialized as f32 anyway.
+                let dev = configure_vulkan_device().map_err(NeuronError::not_implemented)?;
+
+                let mut vae_model: AudioVaeV2<WgpuBackend> = audio_vae_config.init(&dev);
+                load_checkpoint_into(&mut vae_model, &path.join("audiovae.pth"))
+                    .map_err(|e| NeuronError::not_implemented(e))?;
+                let sample_rate = vae_model.out_sample_rate as u32;
+
+                let mut model: VoxCPM2<WgpuBackend> = config.init(&dev);
+                load_checkpoint_into(&mut model, &path.join("model.safetensors"))
+                    .map_err(|e| NeuronError::not_implemented(e))?;
+
+                eprintln!("[neuron] voxcpm2: loaded on the burn Vulkan backend (f32)");
+                LoadedVoxCpm2::Vulkan {
+                    model: Arc::new(Mutex::new(model)),
+                    audio_vae: Arc::new(vae_model),
+                    tokenizer,
+                    device: dev,
+                    sample_rate,
+                }
+            }
         };
 
         let runtime = VoxCpm2TtsRuntime::new();
@@ -370,6 +483,26 @@ impl TtsRuntime for VoxCpm2TtsRuntime {
             }
             #[cfg(feature = "voxcpm-cuda")]
             LoadedVoxCpm2::Cuda {
+                model,
+                audio_vae,
+                tokenizer,
+                device,
+                ..
+            } => {
+                tokio::task::spawn_blocking(move || {
+                    synthesize_generic(
+                        &model,
+                        &audio_vae,
+                        &tokenizer,
+                        &device,
+                        &text,
+                        ClonePrompt::None,
+                    )
+                })
+                .await
+            }
+            #[cfg(feature = "voxcpm-vulkan")]
+            LoadedVoxCpm2::Vulkan {
                 model,
                 audio_vae,
                 tokenizer,
@@ -485,6 +618,29 @@ impl TtsRuntime for VoxCpm2TtsRuntime {
                 })
                 .await
             }
+            #[cfg(feature = "voxcpm-vulkan")]
+            LoadedVoxCpm2::Vulkan {
+                model,
+                audio_vae,
+                tokenizer,
+                device,
+                ..
+            } => {
+                tokio::task::spawn_blocking(move || {
+                    let audio_tensor = reference_tensor::<WgpuBackend>(&reference, &device);
+                    synthesize_generic(
+                        &model,
+                        &audio_vae,
+                        &tokenizer,
+                        &device,
+                        &text,
+                        ClonePrompt::Reference {
+                            audio: audio_tensor,
+                        },
+                    )
+                })
+                .await
+            }
         }
         .map_err(|e| NeuronError::not_implemented(format!("synthesis task panicked: {e}")))?
         .map_err(|e| NeuronError::not_implemented(e))?;
@@ -568,6 +724,26 @@ impl TtsRuntime for VoxCpm2TtsRuntime {
                 sample_rate,
             } => {
                 let reference = reference.map(|r| reference_tensor::<CudaF16>(&r, &device));
+                stream_generic(
+                    model,
+                    audio_vae,
+                    tokenizer,
+                    device,
+                    text,
+                    reference,
+                    format,
+                    sample_rate,
+                )
+            }
+            #[cfg(feature = "voxcpm-vulkan")]
+            LoadedVoxCpm2::Vulkan {
+                model,
+                audio_vae,
+                tokenizer,
+                device,
+                sample_rate,
+            } => {
+                let reference = reference.map(|r| reference_tensor::<WgpuBackend>(&r, &device));
                 stream_generic(
                     model,
                     audio_vae,
