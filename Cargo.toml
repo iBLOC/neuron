@@ -244,6 +244,15 @@ required-features = ["llamacpp"]
 name = "moe_cpu_moe_probe"
 required-features = ["llamacpp"]
 
+# ⚠️⚠️ **Qwen3-ASR 的真权重探针** —— 它直接驱动
+# `neuron_lib::llm::LlamaCppLlmRuntime` ⇒ ⇒ 没有 llamacpp feature 就编不过
+# ⇒ ⇒ 必须补 required-features ⇒ ⇒ 否则「全树编得过」那一闸（默认档
+# `cargo check --all-targets`）**当场红**（2026-12-07 实测：E0432
+# `no LlamaCppLlmRuntime in llm` —— 上一刀加了探针却没补这道门）。
+[[example]]
+name = "qwen3_asr_probe"
+required-features = ["llamacpp"]
+
 # Per-capability x per-engine x per-device model matrix. Drives a running
 # neuron server (start with examples/neuron_server) and reports latency /
 # peak RSS / RTF per row.

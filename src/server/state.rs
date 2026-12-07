@@ -739,6 +739,24 @@ impl ServerState {
                     eprintln!("[neuron] NEURON_ASR_RUNTIME=sherpa but sherpa feature not enabled");
                 }
             }
+            // ⚠️⚠️ **llama.cpp 那条腿**（2026-12-07 刀）—— Qwen3-ASR。
+            // ⚠️ 权重是**成对**的（文本 GGUF ＋ mmproj 投影器）⇒ ⇒ 内存账按
+            // 那一对估（Q8_0：804,749,536 ＋ 214,392,544 B ⇒ ⇒ ≈ 1.02 GB）。
+            Some("llamacpp") | Some("qwen3-asr") => {
+                #[cfg(feature = "llamacpp")]
+                {
+                    let _ = asr_registry.register(
+                        "qwen3-asr-0.6b".into(),
+                        crate::asr::AsrImpl::LlamaCpp,
+                        device,
+                        1_200_000_000,
+                    );
+                }
+                #[cfg(not(feature = "llamacpp"))]
+                {
+                    eprintln!("[neuron] NEURON_ASR_RUNTIME=llamacpp but llamacpp feature not enabled");
+                }
+            }
             _ => {}
         }
 

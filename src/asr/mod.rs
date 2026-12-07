@@ -10,6 +10,10 @@
 //!   through the official sherpa-onnx Rust binding (onnxruntime-backed).
 //!   The last two exist side by side so `benches/asr_speed.rs` can run
 //!   one graph on both engines and report the gap.
+//! * `LlamaCppAsrRuntime` (feature `llamacpp`) -- **Qwen3-ASR** through
+//!   llama.cpp's mtmd **audio** projector (`PROJECTOR_TYPE_QWEN3A`).
+//!   ⚠️ That family ships its weights as a **pair**: the text GGUF plus an
+//!   `mmproj-*.gguf` audio projector -- neither half loads alone.
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -26,6 +30,15 @@ pub enum AsrImpl {
     Tract,
     #[cfg(feature = "sherpa")]
     Sherpa,
+    /// ⚠️⚠️ **llama.cpp 那条腿**（2026-12-07 刀）—— **Qwen3-ASR**。
+    ///
+    /// ⚠️ **为什么它是 ASR 家族的一枚变体、而不是复用 LLM 那条腿**：
+    /// llama.cpp 把 Qwen3-ASR 暴露成 mtmd 的**音频投影器** ⇒ ⇒ 走的是
+    /// 「多模态 chat 通路」（`chat_with_media` ＋ 音频附件）⇒ ⇒ 但对外
+    /// 仍然是**转写** ⇒ ⇒ 必须落在 `AsrRuntime` 这条契约上 ⇒ ⇒
+    /// `/v1/audio/transcriptions` 才认它。
+    #[cfg(feature = "llamacpp")]
+    LlamaCpp,
 }
 
 /// ⚠️⚠️ **从盘上事实推引擎**（2026-11-26）—— **不猜**。
@@ -68,8 +81,158 @@ pub fn infer_asr_impl_from_dir(dir: &std::path::Path) -> Option<AsrImpl> {
             return Some(AsrImpl::Sherpa);
         }
     }
+    #[cfg(feature = "llamacpp")]
+    {
+        // ⚠️⚠️ **GGUF 布局**（Qwen3-ASR 那条腿）—— 权重是**成对**的：
+        // 文本 GGUF ＋ `mmproj-*.gguf`（音频投影器）⇒ ⇒ 盘上**只有投影器**
+        // ⇒ ⇒ 推不出能跑的引擎 ⇒ ⇒ **不注册**（「判不了 ≠ 有」不许破）。
+        if has_asr_text_gguf(dir) {
+            return Some(AsrImpl::LlamaCpp);
+        }
+    }
     let _ = (&has, &has_ext);
     None
+}
+
+/// ⚠️⚠️ **GGUF 那条腿的权重布局** —— **成对**（2026-12-07 刀）。
+///
+/// ⚠️ **为什么必须成对**：llama.cpp 把 Qwen3-ASR 做成 mtmd 的**音频投影器**
+/// ⇒ ⇒ 文本模型与投影器是**两个 GGUF 文件** ⇒ ⇒ **少任何一半都起不来**
+/// ⇒ ⇒ 「能跑」这一格必须按**两份文件都在**来判，不能只看有没有 `.gguf`。
+///
+/// ⚠️ **投影器那一半的名字约定**（llama.cpp 的 HF 转换口径）：
+/// `mmproj-<...>.gguf`（首选）／`model.mmproj.gguf`／`mmproj.gguf`。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AsrGgufPair {
+    /// 文本模型（LLM 解码器那一半）。
+    pub text: std::path::PathBuf,
+    /// 多模态投影器（音频编码器 ＋ projector 那一半）。
+    pub projector: std::path::PathBuf,
+}
+
+/// **这个目录里有没有「文本 GGUF」**（投影器不算）—— 纯函数，零 env 读取。
+pub fn has_asr_text_gguf(dir: &std::path::Path) -> bool {
+    list_gguf_files(dir).into_iter().any(|(name, _)| !is_projector_gguf(&name))
+}
+
+/// **投影器那一份的三个名字约定**（逐字对齐 llama.cpp 的 HF 转换口径）。
+fn is_projector_gguf(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("mmproj-") || lower == "mmproj.gguf" || lower == "model.mmproj.gguf"
+}
+
+/// 目录里全部 `*.gguf`（文件名 ＋ 路径），排序后返回 —— 纯函数。
+fn list_gguf_files(dir: &std::path::Path) -> Vec<(String, std::path::PathBuf)> {
+    let mut out: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|e| {
+                    let path = e.path();
+                    if !path.is_file() {
+                        return None;
+                    }
+                    let is_gguf = path
+                        .extension()
+                        .and_then(|x| x.to_str())
+                        .map(|x| x.eq_ignore_ascii_case("gguf"))
+                        .unwrap_or(false);
+                    if !is_gguf {
+                        return None;
+                    }
+                    let name = e.file_name().to_string_lossy().to_string();
+                    Some((name, path))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// ⚠️⚠️ **成对 GGUF 的解析器**（Qwen3-ASR 那条腿）—— 纯函数，零 env 读取。
+///
+/// ⚠️ **口径**：
+///   · 文本那一份 ⇒ ⇒ **恰好一份**（多于一份 ⇒ **不猜** ⇒ ⇒ 报「歧义」）；
+///     若目录里有 `model.gguf` ⇒ ⇒ 它优先（llama.cpp 的通用约定）。
+///   · 投影器那一份 ⇒ ⇒ **恰好一份**（**缺 ⇒ ⇒ 响亮失败**，不许悄悄
+///     当成「纯文本模型」⇒ ⇒ 那样失败会长得像「模型算得不对」）。
+pub fn resolve_asr_gguf_pair(dir: &std::path::Path) -> Result<AsrGgufPair, String> {
+    let files = list_gguf_files(dir);
+    let mut text: Vec<std::path::PathBuf> = files
+        .iter()
+        .filter(|(name, _)| !is_projector_gguf(name))
+        .map(|(_, path)| path.clone())
+        .collect();
+    let mut projector: Vec<std::path::PathBuf> = files
+        .iter()
+        .filter(|(name, _)| is_projector_gguf(name))
+        .map(|(_, path)| path.clone())
+        .collect();
+
+    let text_path = match text.len() {
+        0 => {
+            return Err(format!(
+                "no text GGUF in {} (Qwen3-ASR ships a pair: the text model + mmproj-*.gguf)",
+                dir.display()
+            ));
+        }
+        1 => text.remove(0),
+        _ => {
+            // ⚠️ 多于一份 ⇒ ⇒ 只在 `model.gguf` 唯一命中时才有把握。
+            let generic: Vec<&std::path::PathBuf> = text
+                .iter()
+                .filter(|path| {
+                    path.file_name()
+                        .map(|n| n.to_string_lossy().eq_ignore_ascii_case("model.gguf"))
+                        .unwrap_or(false)
+                })
+                .collect();
+            if generic.len() == 1 {
+                generic[0].clone()
+            } else {
+                return Err(format!(
+                    "ambiguous ASR weights in {}: {} text GGUFs ({}) — pick one by hand",
+                    dir.display(),
+                    text.len(),
+                    text.iter()
+                        .map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
+    };
+
+    let projector_path = match projector.len() {
+        0 => {
+            return Err(format!(
+                "no mmproj projector in {} — Qwen3-ASR needs the audio projector \
+                 (mmproj-*.gguf) next to the text GGUF; the text model alone cannot \
+                 transcribe (it is the same 'half the weights are missing' failure the \
+                 catalog warns about)",
+                dir.display()
+            ));
+        }
+        1 => projector.remove(0),
+        _ => {
+            return Err(format!(
+                "ambiguous ASR projector in {}: {} mmproj GGUFs ({}) — pick one by hand",
+                dir.display(),
+                projector.len(),
+                projector
+                    .iter()
+                    .map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+    };
+
+    Ok(AsrGgufPair {
+        text: text_path,
+        projector: projector_path,
+    })
 }
 
 impl AsrImpl {
@@ -81,7 +244,18 @@ impl AsrImpl {
             Self::Tract => "tract",
             #[cfg(feature = "sherpa")]
             Self::Sherpa => "sherpa",
-            #[cfg(not(any(feature = "candle", feature = "tract", feature = "sherpa")))]
+            #[cfg(feature = "llamacpp")]
+            Self::LlamaCpp => "llamacpp",
+            // ⚠️⚠️ **这条兜底臂必须把 llamacpp 也列进去**（2026-12-07 刀）
+            // ⇒ ⇒ 否则「只开 llamacpp」的构建里 `as_str()` **一个臂都没有**
+            // ⇒ ⇒ 编译不过；⇒ ⇒ 而「llamacpp 那条腿在不在」这件事
+            // **由这一行决定** ⇒ ⇒ 漏掉它 = 那一刀把一条腿编译没了。
+            #[cfg(not(any(
+                feature = "candle",
+                feature = "tract",
+                feature = "sherpa",
+                feature = "llamacpp"
+            )))]
             _ => "unavailable",
         }
     }
@@ -94,6 +268,8 @@ impl AsrImpl {
             "tract" => Ok(Self::Tract),
             #[cfg(feature = "sherpa")]
             "sherpa" => Ok(Self::Sherpa),
+            #[cfg(feature = "llamacpp")]
+            "llamacpp" => Ok(Self::LlamaCpp),
             #[allow(unused_variables)]
             other => Err(format!("unknown AsrImpl: {other}")),
         }
@@ -260,6 +436,12 @@ pub mod sherpa;
 
 #[cfg(feature = "sherpa")]
 pub use sherpa::SherpaAsrRuntime;
+
+#[cfg(feature = "llamacpp")]
+pub mod llamacpp;
+
+#[cfg(feature = "llamacpp")]
+pub use llamacpp::LlamaCppAsrRuntime;
 
 #[cfg(feature = "asr-audio")]
 pub mod audio;

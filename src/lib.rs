@@ -38,6 +38,8 @@ pub use asr::sensevoice::TractSenseVoiceRuntime;
 pub use asr::sherpa::SherpaAsrRuntime;
 #[cfg(feature = "candle")]
 pub use asr::whisper::WhisperAsrRuntime;
+#[cfg(feature = "llamacpp")]
+pub use asr::llamacpp::LlamaCppAsrRuntime;
 pub use config::{DeviceSelection, NeuronConfig};
 #[cfg(feature = "tract")]
 pub use decision::tract_session::TractDecisionRuntime;

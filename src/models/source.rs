@@ -106,9 +106,10 @@ pub fn preferred_weight_extensions(
         | EngineType::Rerank
         | EngineType::Vision
         | EngineType::ImageGen => &["safetensors"],
-        // ⚠️ ASR 有两族：candle 那族吃 safetensors、sherpa/tract 那族吃
-        // onnx ⇒ ⇒ 两个都留着（真仓里只有其中一套）。
-        EngineType::Asr => &["safetensors", "onnx"],
+        // ⚠️ ASR 有**三族**：candle 那族吃 safetensors、sherpa/tract 那族吃
+        // onnx、**llamacpp 那族吃 gguf**（Qwen3-ASR 成对 GGUF）⇒ ⇒ 三个都
+        // 留着（真仓里只有其中一套）。
+        EngineType::Asr => &["safetensors", "onnx", "gguf"],
         EngineType::Ocr => &["onnx"],
         // ⚠️ **VAD 那一族吃 onnx**（Silero VAD 的图就是 `silero_vad.onnx`）
         // ⇒ ⇒ 扩展名口径对它成立（白名单另见 `required_files_for_model`）。
@@ -255,6 +256,17 @@ pub fn required_files_for_model(model_id: &str) -> Option<&'static [&'static str
         // （`silero_vad.onnx` 1,807,522 B）⇒ ⇒ 同仓那 **1.15 GB** 的测试
         // 媒体（`Obama.mov` 564 MB／`lei-jun.mov` 412 MB…）**一个都不下**。
         "vad" => Some(&["silero_vad.onnx"]),
+        // ⚠️⚠️ **Qwen3-ASR 的 GGUF 仓** —— **成对**（2026-12-07 刀）。
+        // ⚠️ 仓里躺着**四份** GGUF：BF16 的文本（1,509,343,456 B）＋ BF16 的
+        // 投影器（378,575,584 B）＋ **Q8_0 的文本（804,749,536 B）** ＋
+        // **Q8_0 的投影器（214,392,544 B）** ⇒ ⇒ 只下 Q8_0 那一对
+        // ⇒ ⇒ ≈ 1.02 GB（不下 BF16 ⇒ ⇒ 省 1.89 GB）。
+        // ⚠️ **清单式（白名单）** ⇒ ⇒ 仓里没列的一律不下 ⇒ ⇒ 仓若改名 ⇒ ⇒
+        // 下载缺件 ⇒ ⇒ 加载面报「缺哪个」（响亮失败，不是静悄悄少一个）。
+        "Qwen3-ASR-0.6B-GGUF" => Some(&[
+            "Qwen3-ASR-0.6B-Q8_0.gguf",
+            "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
+        ]),
         _ => None,
     }
 }
@@ -688,13 +700,57 @@ mod tests {
             preferred_weight_extensions(EngineType::Llm),
             &["safetensors"]
         );
-        // ⚠️ ASR 有两族：candle 吃 safetensors、sherpa/tract 吃 onnx
-        // ⇒ ⇒ 两个都要留（真仓里只有其中一套）。
+        // ⚠️ ASR 有**三族**（2026-12-07 加了 llamacpp 那族）：candle 吃
+        // safetensors、sherpa/tract 吃 onnx、**llamacpp 吃 gguf**（Qwen3-ASR
+        // 成对 GGUF）⇒ ⇒ 三个都要留（真仓里只有其中一套）。
         let asr = preferred_weight_extensions(EngineType::Asr);
         assert!(
-            asr.contains(&"safetensors") && asr.contains(&"onnx"),
-            "ASR 的偏好必须同时容下两族：{asr:?}"
+            asr.contains(&"safetensors") && asr.contains(&"onnx") && asr.contains(&"gguf"),
+            "ASR 的偏好必须同时容下三族：{asr:?}"
         );
         assert_eq!(preferred_weight_extensions(EngineType::Ocr), &["onnx"]);
+    }
+
+    /// ⚠️⚠️ **Qwen3-ASR 的 GGUF 仓只下「成对的 Q8_0」**（2026-12-07 刀）——
+    /// 判据：下载面那一格。
+    ///
+    /// ⚠️ **仓里真实躺着八份东西**（实测 HF API
+    /// `ggml-org/Qwen3-ASR-0.6B-GGUF/tree/main` 的逐字清单）⇒ ⇒ 白名单
+    /// 之外的一个都不许下 ⇒ ⇒ BF16 那一对（1,887,919,040 B）省掉。
+    #[test]
+    fn the_qwen3_asr_gguf_repo_pulls_only_the_q8_0_pair() {
+        let required = required_files_for_model("ggml-org/Qwen3-ASR-0.6B-GGUF")
+            .expect("the Qwen3-ASR GGUF repo must have a required-files whitelist");
+        assert_eq!(
+            required,
+            &["Qwen3-ASR-0.6B-Q8_0.gguf", "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf"]
+        );
+
+        // ⚠️ **上游仓的逐字清单**（HF API 实测，2026-12-07）。
+        let repo: Vec<String> = [
+            ".gitattributes",
+            ".src_sha",
+            "Qwen3-ASR-0.6B-BF16.gguf",
+            "Qwen3-ASR-0.6B-Q8_0.gguf",
+            "README.md",
+            "convert.log",
+            "mmproj-Qwen3-ASR-0.6B-BF16.gguf",
+            "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+
+        let kept = filter_to_required_files(&repo, required);
+        assert_eq!(
+            kept,
+            vec![
+                "Qwen3-ASR-0.6B-Q8_0.gguf".to_string(),
+                "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf".to_string(),
+            ],
+            "只下成对的 Q8_0；BF16 那一对不该被拖下来"
+        );
+        // ⚠️ **两个半都必须在里面**（少一半就起不来：文本模型不带音频塔）。
+        assert_eq!(kept.len(), 2);
     }
 }

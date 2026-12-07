@@ -166,6 +166,16 @@ pub enum SupportedModel {
     /// The address is the sherpa-onnx packaging (int8 ONNX + tokens); the
     /// `tract` engine needs the graph from `scripts/prep-sensevoice-onnx.py`.
     SenseVoiceSmall,
+    /// `qwen3-asr-0.6b` — Qwen3-ASR 0.6B (Alibaba, Apache-2.0) through the
+    /// **llama.cpp** leg: llama.cpp exposes it as an mtmd **audio** projector
+    /// (PROJECTOR_TYPE_QWEN3A), so the weights are a **pair** — the text
+    /// GGUF plus an `mmproj-*.gguf` audio projector — and the transcription
+    /// goes through the multimodal chat path.
+    /// ⚠️ The download address is the **upstream authoritative** repo
+    /// (`ggml-org/`), not a third-party re-conversion: the two ship
+    /// different chat templates and only the upstream one renders under
+    /// llama.cpp's template engine.
+    Qwen3Asr0_6B,
 
     // ---- Rerank ----
     /// `bge-reranker-base` — XLM-RoBERTa cross-encoder.
@@ -479,6 +489,15 @@ ModelSource::huggingface("tencent/WeVisOne-VL-4B")
 const SRC_QWEN_QWEN3_8_FLASH_NEXT: &[ModelSource] = &[
 ModelSource::huggingface("Qwen/Qwen3.8-Flash-Next")
 ];
+/// ⚠️⚠️ **Qwen3-ASR 的权威仓是上游 ggml-org/**（2026-12-07 刀）。
+///
+/// ⚠️ **为什么不用第三方那份**：两家（unslothai/ 与 ggml-org/）的
+/// **chat_template 不同** ⇒ ⇒ 第三方那份写的是 message['role'] 下标风格
+/// ⇒ ⇒ llama.cpp 的模板引擎渲染不出来 ⇒ ⇒ 上一刀是**手写** ChatML 帧
+/// 绕过去的 ⇒ ⇒ 「能跑」≠「按上游口径跑」⇒ ⇒ 本刀只认上游那份。
+const SRC_QWEN3_ASR_0_6B: &[ModelSource] = &[
+ModelSource::huggingface("ggml-org/Qwen3-ASR-0.6B-GGUF")
+];
 
 impl SupportedModel {
     /// The platform default — the model `/v1/models` tags `is_default: true`.
@@ -502,6 +521,7 @@ impl SupportedModel {
         Self::WhisperMedium,
         Self::WhisperLargeV3,
         Self::SenseVoiceSmall,
+        Self::Qwen3Asr0_6B,
         Self::BgeRerankerBase,
         Self::MxbaiRerankBaseV2,
         Self::JinaRerankerBaseV2,
@@ -655,6 +675,14 @@ impl SupportedModel {
                 engine_impl: "sherpa",
                 sources: SRC_SENSEVOICESMALL,
                 families: &["sensevoice"],
+                runtime_only_reason: None,
+            },
+            Self::Qwen3Asr0_6B => SupportedModelInfo {
+                id: "qwen3-asr-0.6b",
+                engine: EngineType::Asr,
+                engine_impl: "llamacpp",
+                sources: SRC_QWEN3_ASR_0_6B,
+                families: &["qwen3-asr", "gguf"],
                 runtime_only_reason: None,
             },
             Self::BgeRerankerBase => SupportedModelInfo {

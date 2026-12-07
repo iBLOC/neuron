@@ -351,6 +351,24 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
             false,
             false,
         ),
+        // Qwen3-ASR (Alibaba, Apache-2.0) — served by the **llama.cpp** leg:
+        // llama.cpp exposes Qwen3-ASR as an mtmd **audio** projector
+        // (PROJECTOR_TYPE_QWEN3A), so the weights ship as a **pair** (the
+        // text GGUF + mmproj-*.gguf) and the transcription goes through the
+        // multimodal chat path.
+        // ⚠️ The id must match SupportedModel::Qwen3Asr0_6B **verbatim** —
+        // the capability/download catalog agreement test is bidirectional.
+        cap(
+            "llamacpp",
+            "qwen3-asr-0.6b",
+            &[AudioInput],
+            &[TextOutput],
+            &[ApiStyle::openai_audio()],
+            false,
+            false,
+            false,
+            false,
+        ),
         // Rerankers — each family has its **own** engine, because the
         // three checkpoints are three different architectures:
         // bge = XLM-RoBERTa cross-encoder (candle),

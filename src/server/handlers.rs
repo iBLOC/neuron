@@ -656,6 +656,11 @@ pub async fn images_generations(
 #[derive(Debug, Serialize)]
 pub struct TranscriptionResponse {
     pub text: String,
+    /// ⚠️ **检测到的语种**（2026-12-07 刀）—— Qwen3-ASR 自己判语种并把它
+    /// 放在回包里 ⇒ ⇒ 这一格**加字段是加法**（没检测出来就不出现）⇒ ⇒
+    /// 不许拿它当「客户端指定了语种」的回执。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 pub async fn audio_transcriptions(
@@ -664,6 +669,11 @@ pub async fn audio_transcriptions(
 ) -> Result<Json<TranscriptionResponse>, ServerError> {
     let mut file_bytes: Option<Vec<u8>> = None;
     let mut language: Option<String> = None;
+    // ⚠️⚠️ **model 字段**（2026-12-07 刀）—— 以前这一格**整个不存在** ⇒ ⇒
+    // ⇒ 端点只认「兜底那一枚」⇒ ⇒ 目录里挂着几枚 ASR 权重时，客户端递
+    // `model=qwen3-asr-0.6b` 也只会打到兜底那一枚 ⇒ ⇒ **请求与权重对不上**
+    // ⇒ ⇒ 失败长得像「模型算得不对」（其实压根没加载它）。
+    let mut model: Option<String> = None;
 
     while let Some(field) = multipart
         .next_field()
@@ -686,20 +696,41 @@ pub async fn audio_transcriptions(
                     .await
                     .map_err(|e| ServerError::BadRequest(format!("language read: {}", e)))?,
             );
+        } else if name == "model" {
+            model = Some(
+                field
+                    .text()
+                    .await
+                    .map_err(|e| ServerError::BadRequest(format!("model read: {}", e)))?,
+            );
         }
     }
 
     let bytes =
         file_bytes.ok_or_else(|| ServerError::BadRequest("file is required".to_string()))?;
 
-    let transcription = state
-        .asr
+    // ⚠️ **按 model 路由**（口径抄 /v1/audio/speech 那条：显式未知 id ⇒ ⇒
+    // 400；其余失败 ⇒ ⇒ 回落兜底）⇒ ⇒ 打错的 id **响亮失败**，而不是
+    // 静悄悄拿另一枚权重转写。
+    let runtime = match model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+        Some(id) => match state.asr_registry.runtime_for(id).await {
+            Ok(rt) => rt,
+            Err(e) if e.error_type == "model_not_registered" => {
+                return Err(ServerError::BadRequest(e.message));
+            }
+            Err(_) => state.asr.clone(),
+        },
+        None => state.asr.clone(),
+    };
+
+    let transcription = runtime
         .transcribe(&bytes, language.as_deref())
         .await
         .map_err(|e| ServerError::Internal(e.to_string()))?;
 
     Ok(Json(TranscriptionResponse {
         text: transcription.text,
+        language: transcription.language,
     }))
 }
 

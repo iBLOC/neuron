@@ -305,6 +305,13 @@ fn detect_compatible_engines(path: &Path) -> Vec<String> {
                     engines.push("candle".to_string());
                 } else if name.ends_with(".mpk") {
                     engines.push("burn".to_string());
+                } else if name.ends_with(".gguf") {
+                    // ⚠️⚠️ **GGUF 那一族**（2026-12-07 刀）—— Qwen3-ASR 走
+                    // llama.cpp 那条腿 ⇒ ⇒ 以前 .gguf **不被任何引擎认**
+                    // ⇒ ⇒ 盘上放一份 Qwen3-ASR，compatible_engines 是
+                    // **空数组** ⇒ ⇒ 客户端自动发现**走不到它** ⇒ ⇒
+                    // 「支持」这一格在目录面上是空的。
+                    engines.push("llamacpp".to_string());
                 }
             }
         }

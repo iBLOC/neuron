@@ -590,6 +590,14 @@ mod tests {
             ("asr/whisper-medium", &["hf-mirror:openai/whisper-medium", "huggingface:openai/whisper-medium"]),
             ("asr/whisper-small", &["hf-mirror:openai/whisper-small", "huggingface:openai/whisper-small"]),
             ("asr/whisper-tiny", &["hf-mirror:openai/whisper-tiny", "huggingface:openai/whisper-tiny"]),
+            // ⚠️⚠️ **Qwen3-ASR（llama.cpp 那条腿）** —— 2026-12-07 刀。
+            // ⚠️ **权重是成对的**（文本 GGUF ＋ mmproj 投影器）⇒ ⇒ 仓里躺着
+            // BF16 与 Q8_0 两对 ⇒ ⇒ 下载面用「必需文件」白名单**只取 Q8_0
+            // 那一对**（见 source.rs::required_files_for_model）。
+            ("asr/qwen3-asr-0.6b", &[
+                "hf-mirror:ggml-org/Qwen3-ASR-0.6B-GGUF",
+                "huggingface:ggml-org/Qwen3-ASR-0.6B-GGUF",
+            ]),
             ("embedding/all-minilm-l6-v2", &[
                 "hf-mirror:sentence-transformers/all-MiniLM-L6-v2",
                 "huggingface:sentence-transformers/all-MiniLM-L6-v2",

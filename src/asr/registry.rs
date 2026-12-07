@@ -14,6 +14,8 @@ use crate::WhisperAsrRuntime;
 use crate::asr::SherpaAsrRuntime;
 #[cfg(feature = "tract")]
 use crate::asr::TractSenseVoiceRuntime;
+#[cfg(feature = "llamacpp")]
+use crate::asr::LlamaCppAsrRuntime;
 
 pub struct AsrRuntimeRegistry {
     pub registered: Arc<Mutex<Vec<RegisteredAsr>>>,
@@ -178,7 +180,7 @@ impl AsrRuntimeRegistry {
                     .iter()
                     .find(|r| r.model_id == model_id)
                     .cloned()
-                    .ok_or_else(|| NeuronError::new(format!("ModelNotRegistered: {model_id}")))?
+                    .ok_or_else(|| NeuronError::model_not_registered(model_id))?
             }
         };
 
@@ -230,6 +232,20 @@ impl AsrRuntimeRegistry {
                 )
                 .await
                 .map_err(|e| NeuronError::new(format!("SherpaAsrRuntime load failed: {e}")))?;
+                Arc::from(loaded)
+            }
+            // ⚠️⚠️ **llama.cpp 那条腿**（2026-12-07 刀）—— Qwen3-ASR。
+            // ⚠️ 权重是**成对**的（文本 GGUF ＋ mmproj 投影器）⇒ ⇒ 加载面
+            // 自己解那一对 ⇒ ⇒ 缺任何一半都**响亮失败**（不是「起不来」）。
+            #[cfg(feature = "llamacpp")]
+            AsrImpl::LlamaCpp => {
+                let loaded = LlamaCppAsrRuntime::load_with_roots(
+                    &entry.model_id,
+                    &entry.device,
+                    &self.config.model_dirs,
+                )
+                .await
+                .map_err(|e| NeuronError::new(format!("LlamaCppAsrRuntime load failed: {e}")))?;
                 Arc::from(loaded)
             }
         };
