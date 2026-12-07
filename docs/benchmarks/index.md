@@ -333,6 +333,21 @@ Poolable YOLOv8n intermediates ≈ 32 MB vs ~200 MB peak without pooling
 | bge-reranker-base (rerank) | ~1.08 GB | |
 | yolov8n (vision) | ~6 MB | poolable intermediates ~32 MB |
 
+## Android device benchmarks — rendered from the structured data
+
+The Android numbers below are also available as a **filterable table rendered
+from the committed structured snapshot** (run.json + cells.jsonl), with the
+filter dimensions mapped one-to-one onto the schema's flat fields, and with
+each cell's provenance attached:
+
+- [/benchmarks/android](/benchmarks/android) — the rendered, filterable table
+
+::: warning Which is the source of truth
+The **structured snapshot** is the source of truth; the markdown tables on this
+page are historical projections of earlier runs. Where they disagree with a
+snapshot, the snapshot wins.
+:::
+
 ## MNN on Android (Z Fold 5, 2026-12-07)
 
 The MNN LLM leg ([the MNN engine](/concepts/engines#the-mnn-engine)) measured on

@@ -301,6 +301,19 @@ YOLOv8n 可池化中间量 ≈ 32 MB,不池化峰值 ~200 MB(约 6× 削减)。
 | bge-reranker-base (rerank) | ~1.08 GB | |
 | yolov8n (vision) | ~6 MB | 可池化中间量 ~32 MB |
 
+## Android 真机基准 —— 由结构化数据渲染
+
+下面的 Android 读数还有一份**由已提交的结构化快照渲染出来的可筛选表**
+（run.json ＋ cells.jsonl），过滤维度与 schema 的扁平字段逐字对应，
+每格自带出处：
+
+- [/zh/benchmarks/android](/zh/benchmarks/android) —— 渲染出来的可筛选表
+
+::: warning 哪一份是事实源
+**结构化快照**是事实源；本页的 markdown 表是更早几轮跑测的历史投影。
+两者不一致时，**以快照为准**。
+:::
+
 ## MNN 在 Android 上的读数(Z Fold 5,2026-12-07)
 
 MNN 的 LLM 腿([MNN 引擎](/zh/concepts/engines#mnn-引擎))在 **三星 Z Fold 5**

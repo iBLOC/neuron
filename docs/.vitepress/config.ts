@@ -61,6 +61,7 @@ export default defineConfig({
               text: 'Benchmarks',
               items: [
                 { text: 'Speed, Latency & Accuracy', link: '/benchmarks/' },
+                { text: 'Android Device Benchmarks', link: '/benchmarks/android' },
               ],
             },
           ],
@@ -170,6 +171,7 @@ export default defineConfig({
               text: '基准测试',
               items: [
                 { text: '速度、延迟与精度', link: '/zh/benchmarks/' },
+                { text: 'Android 真机基准', link: '/zh/benchmarks/android' },
               ],
             },
           ],

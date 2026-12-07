@@ -1,0 +1,313 @@
+#!/usr/bin/env node
+/**
+ * 把 shadow 侧新跑出来的一次 run **同步进 neuron 仓的快照目录** ＋ 重建快照索引。
+ *
+ * ## 为什么脚本在 neuron 侧
+ * 数据是**提交进 git 的快照副本**（neuron 仓 docs/benchmarks/data/android/）⇒ ⇒
+ * 文档构建**不许**依赖 shadow 仓在场。本脚本是**人工同步步骤**（拷文件 ＋ 重建索引），
+ * 不是构建步骤：构建只读仓内已有的快照。
+ *
+ * ## 用法
+ *
+ *   node scripts/sync-android-benchmark-snapshot.mjs --source <run 目录> [--target <快照根>] [--dry-run]
+ *
+ *   --source <dir>   必填。含 run.json ＋ cells.jsonl 的目录
+ *                     （shadow 侧：benchmark/reports-neuron-android/<run_id>/）。
+ *   --target <dir>   快照根，默认 docs/benchmarks/data/android。
+ *   --dry-run        只校验 ＋ 打印将要做的事，不落盘。
+ *
+ * ## 它做什么
+ * 1. 读 run.json（manifest）＋ cells.jsonl（逐格记录）。
+ * 2. 逐条校验：schema_version 一致、run_id 一致、cell_id 不重复、
+ *    manifest.counts 与 cells 现算一致（**不许**信 manifest 里的计数）。
+ * 3. 把 run.json ＋ cells.jsonl **原样**拷进 <target>/<run_id>/（字节不改）。
+ * 4. 重建 <target>/index.json —— 列出每个可用 run 的出处与时间
+ *    （来源仓 ＋ commit ／ 设备 ／ 起止时间 ／ schema_version）。
+ * 5. 该 run 目录里**没有** README.md 时，按数据生成一份（不手写数字）。
+ *
+ * ## 退出码（与仓内其它闸同款）
+ * · 0 = 通过；1 = 判红（口径不一致）；2 = 判不了（文件不在／读不了）——**判不了不是绿**。
+ *
+ * ## 与权威闸的关系
+ * 本脚本只做**搬运与索引**的一致性检查；**权威判据**在 shadow 侧：
+ *
+ *   node scripts/check-neuron-android-data.mjs --run <run.json> --cells <cells.jsonl>
+ *
+ * 那一道按 schema 逐条校验（schema 与闸都在 shadow 仓的 feat/bench-rust-data 分支）。
+ * 建议先跑权威闸，再跑本脚本同步。
+ */
+
+import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync } from 'node:fs'
+import { dirname, resolve, join, basename } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const REPO = resolve(HERE, '..')
+
+const EXPECTED_SCHEMA = 'shadow.neuron-android-data/1'
+
+function parseArgs(argv) {
+  const out = { source: null, target: join(REPO, 'docs', 'benchmarks', 'data', 'android'), dryRun: false }
+  for (let i = 2; i < argv.length; i++) {
+    const a = argv[i]
+    const next = () => {
+      i += 1
+      const v = argv[i]
+      if (v === undefined) {
+        console.error('缺值：' + a)
+        process.exit(2)
+      }
+      return v
+    }
+    if (a === '--source') out.source = next()
+    else if (a === '--target') out.target = resolve(next())
+    else if (a === '--dry-run') out.dryRun = true
+    else {
+      console.error('unknown arg: ' + a)
+      process.exit(2)
+    }
+  }
+  if (!out.source) {
+    console.error('用法：node scripts/sync-android-benchmark-snapshot.mjs --source <run 目录> [--target <快照根>] [--dry-run]')
+    process.exit(2)
+  }
+  out.source = resolve(out.source)
+  return out
+}
+
+/** 计数现算 —— 不信 manifest 里写好的那一份。 */
+function countAvailabilities(cells) {
+  const c = { total: cells.length, available: 0, partial: 0, unavailable: 0, not_measured: 0 }
+  for (const cell of cells) {
+    const a = cell.availability
+    if (a === 'available') c.available += 1
+    else if (a === 'partial') c.partial += 1
+    else if (a === 'unavailable') c.unavailable += 1
+    else c.not_measured += 1
+  }
+  return c
+}
+
+function readRun(source) {
+  const runPath = join(source, 'run.json')
+  const cellsPath = join(source, 'cells.jsonl')
+  if (!existsSync(runPath)) {
+    console.error('判不了：找不到 ' + runPath)
+    process.exit(2)
+  }
+  if (!existsSync(cellsPath)) {
+    console.error('判不了：找不到 ' + cellsPath)
+    process.exit(2)
+  }
+  let manifest
+  try {
+    manifest = JSON.parse(readFileSync(runPath, 'utf8'))
+  } catch (e) {
+    console.error('判不了：run.json 解析失败：' + e.message)
+    process.exit(2)
+  }
+  let cells
+  try {
+    cells = readFileSync(cellsPath, 'utf8')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+  } catch (e) {
+    console.error('判不了：cells.jsonl 解析失败：' + e.message)
+    process.exit(2)
+  }
+  return { manifest, cells, runPath, cellsPath }
+}
+
+function check(manifest, cells) {
+  const problems = []
+  if (manifest.schema_version !== EXPECTED_SCHEMA) {
+    problems.push('run.json 的 schema_version 不是 ' + EXPECTED_SCHEMA + '（是 ' + manifest.schema_version + '）')
+  }
+  for (const [i, cell] of cells.entries()) {
+    if (cell.schema_version !== EXPECTED_SCHEMA) {
+      problems.push('第 ' + (i + 1) + ' 条的 schema_version 不是 ' + EXPECTED_SCHEMA)
+    }
+    if (cell.run_id !== manifest.run_id) {
+      problems.push('第 ' + (i + 1) + ' 条的 run_id（' + cell.run_id + '）与 manifest（' + manifest.run_id + '）不一致')
+    }
+  }
+  const seen = new Set()
+  for (const cell of cells) {
+    if (seen.has(cell.cell_id)) problems.push('cell_id 重复：' + cell.cell_id)
+    seen.add(cell.cell_id)
+  }
+  const manifestIds = Array.isArray(manifest.cell_ids) ? manifest.cell_ids : []
+  const cellIds = cells.map((c) => c.cell_id)
+  const missing = manifestIds.filter((id) => !cellIds.includes(id))
+  const extra = cellIds.filter((id) => !manifestIds.includes(id))
+  if (missing.length) problems.push('manifest 列了但 cells.jsonl 没有的 cell id：' + missing.join(', '))
+  if (extra.length) problems.push('cells.jsonl 有但 manifest 没列的 cell id：' + extra.join(', '))
+  const counted = countAvailabilities(cells)
+  const declared = manifest.counts || {}
+  for (const k of Object.keys(counted)) {
+    if (declared[k] !== counted[k]) {
+      problems.push('manifest.counts.' + k + '＝' + declared[k] + '，但 cells.jsonl 现算是 ' + counted[k])
+    }
+  }
+  return { problems, counted }
+}
+
+/** 按数据生成一份 README（**不手写任何数字**）。 */
+function renderReadme(manifest, cells, counted) {
+  const d = manifest.device || {}
+  const g = manifest.generation || {}
+  const L = []
+  L.push('---')
+  L.push('title: Android benchmark snapshot — ' + manifest.run_id)
+  L.push('---')
+  L.push('')
+  L.push('# Android benchmark snapshot — ' + manifest.run_id)
+  L.push('')
+  L.push('> **这个目录是本次跑测的唯一事实源。**')
+  L.push('> 人读的 markdown 报告是这两份文件的**投影**，不是反过来。')
+  L.push('> 下面的数字由 `cells.jsonl` 渲染而来 —— **不要手改**。')
+  L.push('')
+  L.push('## 出处')
+  L.push('')
+  L.push('| 字段 | 值 |')
+  L.push('|---|---|')
+  L.push('| run_id | ' + manifest.run_id + ' |')
+  L.push('| schema_version | ' + manifest.schema_version + ' |')
+  L.push('| generated_at | ' + manifest.generated_at + ' |')
+  L.push('| started_at → finished_at | ' + manifest.started_at + ' → ' + manifest.finished_at + ' |')
+  L.push('| mode | ' + manifest.mode + ' |')
+  L.push('| suite | ' + manifest.suite_id + ' (' + (manifest.suite_path || '') + ') |')
+  L.push('| prompt_set_id | ' + manifest.prompt_set_id + ' |')
+  L.push('| device | ' + d.model + ' (' + d.codename + ' / ' + d.soc + ' / Android ' + d.android + ' / ' + d.abi + ') |')
+  L.push('| device serial | ' + d.serial + ' |')
+  L.push('| power state | ' + (d.power_state || '') + ' |')
+  L.push('| shadow repo | ' + (manifest.shadow && manifest.shadow.repo) + ' @ ' + (manifest.shadow && manifest.shadow.commit) + ' |')
+  L.push('| neuron repo | ' + (manifest.neuron && manifest.neuron.repo) + ' @ ' + (manifest.neuron && manifest.neuron.commit) + ' |')
+  L.push('| matrix | ' + ((manifest.matrix && manifest.matrix.path) || '') + ' (' + ((manifest.matrix && manifest.matrix.total_cells) || 0) + ' cells total, ' + ((manifest.matrix && manifest.matrix.android_cells) || 0) + ' on android) |')
+  L.push('| generation | max_tokens=' + g.max_tokens + ' · temperature=' + g.temperature + ' · reps=' + g.reps + ' · warmup=' + g.warmup + ' |')
+  L.push('| cells | ' + counted.total + ' total — available ' + counted.available + ' · partial ' + counted.partial + ' · unavailable ' + counted.unavailable + ' · not measured ' + counted.not_measured + ' |')
+  L.push('')
+  L.push('## 文件')
+  L.push('')
+  L.push('| 文件 | 是什么 |')
+  L.push('|---|---|')
+  L.push('| `run.json` | 本次跑测的 manifest —— **头部**：run id、schema version、时间戳、两仓 commit、设备、提示词集与生成参数、遥测配置、cell id 清单、汇总计数。 |')
+  L.push('| `cells.jsonl` | 逐格记录，一行一条 JSON：稳定 cell id（带权重件身份）、扁平可枚举维度、可用性、读数、正确性判定、回落判定、出处。 |')
+  L.push('')
+  L.push('## 怎么验')
+  L.push('')
+  L.push('权威闸在 **shadow** 仓（schema 与闸都在那条分支上）：')
+  L.push('')
+  L.push('~~~powershell')
+  L.push('node scripts/check-neuron-android-data.mjs --run <run.json> --cells <cells.jsonl>')
+  L.push('# 退出码：0 = 通过；1 = 判红；2 = 判不了（判不了不是绿）')
+  L.push('~~~')
+  L.push('')
+  L.push('## 读这份数据时')
+  L.push('')
+  L.push('* **可用性是三值** —— available / partial（加速旋钮回落）/ unavailable。')
+  L.push('  不可用的格带原因，**不带**速度与内存读数。')
+  L.push('* **答错了不等于跑不起来。** correctness.verdict 是 pass / mismatch / fail / error；')
+  L.push('  跑起来了但答错，仍是 available ＋ mismatch。')
+  L.push('* **稳定 cell id 带权重身份**（sha256 前缀 ＋ 字节数 ＋ 量化/dtype）⇒ ⇒ 同一模型的多档量化不会塌成一格。')
+  L.push('* **量化与 dtype 从权重件本身读**（GGUF general.file_type / config.json torch_dtype）—— 目录名只是声明，不是事实。')
+  L.push('* **出处与自由说明是独立字段**（sources / notes），**不参与过滤**。')
+  L.push('')
+  return L.join('\n')
+}
+
+/** 重建索引：列出每个可用 run 的出处与时间。 */
+function rebuildIndex(target) {
+  const runs = []
+  let entries = []
+  try {
+    entries = readdirSync(target, { withFileTypes: true })
+  } catch (e) {
+    console.error('判不了：读不了快照根 ' + target + '：' + e.message)
+    process.exit(2)
+  }
+  for (const dirent of entries) {
+    if (!dirent.isDirectory()) continue
+    const dir = dirent.name
+    const runPath = join(target, dir, 'run.json')
+    if (!existsSync(runPath)) continue
+    let m
+    try {
+      m = JSON.parse(readFileSync(runPath, 'utf8'))
+    } catch (e) {
+      console.error('判不了：' + runPath + ' 解析失败：' + e.message)
+      process.exit(2)
+    }
+    const d = m.device || {}
+    runs.push({
+      run_id: m.run_id,
+      dir,
+      path: 'docs/benchmarks/data/android/' + dir,
+      schema_version: m.schema_version,
+      mode: m.mode,
+      suite_id: m.suite_id,
+      prompt_set_id: m.prompt_set_id,
+      started_at: m.started_at,
+      finished_at: m.finished_at,
+      generated_at: m.generated_at,
+      device: {
+        model: d.model,
+        codename: d.codename,
+        soc: d.soc,
+        android: d.android,
+        abi: d.abi,
+        power_state: d.power_state,
+        serial: d.serial,
+      },
+      source: {
+        shadow: m.shadow || {},
+        neuron: m.neuron || {},
+      },
+      counts: m.counts || {},
+    })
+  }
+  runs.sort((a, b) => String(a.started_at || '').localeCompare(String(b.started_at || '')))
+  const index = {
+    schema_version: EXPECTED_SCHEMA,
+    generated_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+    generator: 'neuron scripts/sync-android-benchmark-snapshot.mjs',
+    runs,
+  }
+  return index
+}
+
+function main() {
+  const args = parseArgs(process.argv)
+  const { manifest, cells, runPath, cellsPath } = readRun(args.source)
+  const { problems, counted } = check(manifest, cells)
+  if (problems.length) {
+    console.error('[sync] 判红：')
+    for (const p of problems) console.error('  ✖ ' + p)
+    process.exit(1)
+  }
+  const runId = manifest.run_id
+  const destDir = join(args.target, runId)
+  console.log('[sync] 校验通过：' + runId + '（' + counted.total + ' 格）')
+  console.log('[sync] 目标目录：' + destDir)
+  if (args.dryRun) {
+    console.log('[sync] --dry-run：不落盘。')
+    return
+  }
+  mkdirSync(destDir, { recursive: true })
+  copyFileSync(runPath, join(destDir, 'run.json'))
+  copyFileSync(cellsPath, join(destDir, 'cells.jsonl'))
+  const readmePath = join(destDir, 'README.md')
+  if (!existsSync(readmePath)) {
+    writeFileSync(readmePath, renderReadme(manifest, cells, counted), 'utf8')
+    console.log('[sync] 生成 README.md（按数据渲染）')
+  } else {
+    console.log('[sync] README.md 已存在，保持原样（不覆盖）')
+  }
+  const index = rebuildIndex(args.target)
+  writeFileSync(join(args.target, 'index.json'), JSON.stringify(index, null, 2) + '\n', 'utf8')
+  console.log('[sync] 重建 index.json（' + index.runs.length + ' 个 run）')
+}
+
+main()
