@@ -326,6 +326,24 @@ required-features = ["candle"]
 name = "gemma2_ref_forward"
 required-features = ["candle"]
 
+# Independent Rust baseline producer for the MOSS-Image parity fixtures (the
+# GDN chunk kernel and the 4-axis-RoPE DiT). It re-implements the upstream
+# semantics from scratch -- std arithmetic only, no candle, no product code --
+# so the fixtures it produces stay an independent reference. Cross-checked
+# value-for-value against the committed upstream anchors in
+# src/imagegen/moss_image/testdata/.
+[[example]]
+name = "moss_ref_forward"
+
+# Independent Rust baseline producer for the Laya prompt-grammar family.
+# Standalone re-implementation of laya.common's grammar -- it does NOT use
+# the product's src/decision/prompt.rs, so the fixture it produces stays an
+# independent reference. Cross-checked value-for-value against the committed
+# upstream anchor (neuron/tests/fixtures/laya_prompt_golden.json).
+[[example]]
+name = "laya_prompt_ref"
+required-features = ["candle"]
+
 # Rust-side baseline producer for the Laya decision golden vectors: the same
 # ONNX graph executed through the Rust ort binding (plus the exact-integer
 # MatMulInteger decomposition the golden relies on).
