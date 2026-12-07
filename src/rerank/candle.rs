@@ -16,7 +16,7 @@ use candle_transformers::models::xlm_roberta::{
 };
 use tokenizers::Tokenizer;
 
-use crate::config::{DeviceSelection, ensure_dir};
+use crate::config::DeviceSelection;
 use crate::llm::{ChatResult, ModelInfo, NeuronError};
 
 use super::{RerankRequest, RerankResponse, RerankResult, RerankRuntime, RerankUsage};
@@ -40,42 +40,17 @@ impl CandleRerankRuntime {
         }
     }
 
+    /// **加载面按注册面那份根找盘上目录**（2026-12-07 真机撞出来的第三层）。
+    ///
+    /// ⚠️ 老路（`load()`）用 env 那一层；生产路
+    /// （`load_with_roots()`）用**注册面递下来的那份根**
+    /// ⇒ ⇒ 两面判成同一个结论。
+    ///
+    /// ⚠️ 只剩**本文件的判据**在用（生产路走 `load_with_roots`）⇒ ⇒ 标
+    /// `#[cfg(test)]` ⇒ ⇒ 非测试构建里它是死代码 ⇒ ⇒ 不许留告警。
+    #[cfg(test)]
     fn resolve_model_path(model: &str) -> Result<PathBuf, String> {
-        let path = match crate::config::env_var_result("RERANK_MODEL_PATH") {
-            Ok(p) => PathBuf::from(p),
-            Err(_) => {
-                return Err(format!(
-                    "CandleRerankRuntime: set NEURON_RERANK_MODEL_PATH to a directory containing \
-                     config.json + tokenizer.json + *.safetensors for model '{}'. \
-                     Download BAAI/bge-reranker-base from HuggingFace and set the path.",
-                    model
-                ));
-            }
-        };
-        ensure_dir(&path, "NEURON_RERANK_MODEL_PATH")?;
-        let config_path = path.join("config.json");
-        let tokenizer_path = path.join("tokenizer.json");
-        let has_weights = std::fs::read_dir(&path)
-            .map(|entries| {
-                entries.filter_map(|e| e.ok()).any(|e| {
-                    e.path()
-                        .extension()
-                        .map(|ext| ext == "safetensors")
-                        .unwrap_or(false)
-                })
-            })
-            .unwrap_or(false);
-
-        if !config_path.exists() {
-            return Err(format!("config.json not found in {}", path.display()));
-        }
-        if !tokenizer_path.exists() {
-            return Err(format!("tokenizer.json not found in {}", path.display()));
-        }
-        if !has_weights {
-            return Err(format!("No .safetensors files found in {}", path.display()));
-        }
-        Ok(path)
+        super::resolve_rerank_model_dir(model, &super::rerank_model_roots())
     }
 
     fn map_device(device: &DeviceSelection) -> Result<Device, String> {
@@ -112,13 +87,27 @@ impl Default for CandleRerankRuntime {
     }
 }
 
-#[async_trait]
-impl RerankRuntime for CandleRerankRuntime {
-    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn RerankRuntime>>
-    where
-        Self: Sized,
-    {
-        let path = Self::resolve_model_path(model).map_err(NeuronError::not_implemented)?;
+impl CandleRerankRuntime {
+    /// **加载面按注册面那份根找盘上目录**（生产入口；2026-12-07 真机撞出来的第三层）。
+    ///
+    /// ⚠️ **为什么必须递根进来**（而不是各腿自己读环境）：注册面（懒注册）用的是
+    /// `config.model_dirs`（端脑启动时由 `NEURON_MODELS_DIR` 指到宿主给的
+    /// `<data_dir>/models`）⇒ ⇒ 加载面若用别的根 ⇒ ⇒ **同一个模型在两个决策里被判成
+    /// 两个相反的结论** ⇒ ⇒ 「引擎注册上了、权重找不到」。
+    pub async fn load_with_roots(
+        model: &str,
+        device: &DeviceSelection,
+        roots: &[PathBuf],
+    ) -> ChatResult<Box<dyn RerankRuntime>> {
+        let path =
+            super::resolve_rerank_model_dir(model, roots).map_err(NeuronError::not_implemented)?;
+        if !path.is_dir() {
+            return Err(NeuronError::not_implemented(format!(
+                "rerank model dir not found: {}",
+                path.display()
+            )));
+        }
+        super::validate_rerank_model_dir(&path).map_err(NeuronError::not_implemented)?;
         let dev = Self::map_device(device).map_err(NeuronError::not_implemented)?;
 
         let config_path = path.join("config.json");
@@ -149,6 +138,17 @@ impl RerankRuntime for CandleRerankRuntime {
         });
         Ok(Box::new(runtime))
     }
+}
+
+#[async_trait]
+impl RerankRuntime for CandleRerankRuntime {
+    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn RerankRuntime>>
+    where
+        Self: Sized,
+    {
+        // 老路（没有递进来的根）⇒ ⇒ 自己读 env 那一层；生产路见 `load_with_roots`。
+        Self::load_with_roots(model, device, &super::rerank_model_roots()).await
+    }
 
     async fn rerank(&self, req: RerankRequest) -> ChatResult<RerankResponse> {
         if req.documents.is_empty() {
@@ -171,20 +171,12 @@ impl RerankRuntime for CandleRerankRuntime {
         let mut results = Vec::with_capacity(req.documents.len());
 
         for (i, doc) in req.documents.iter().enumerate() {
-            let encoding = tokenizer
-                .encode(req.query.as_str(), true)
-                .map_err(|e| NeuronError::not_implemented(format!("tokenize query: {}", e)))?;
-            let doc_encoding = tokenizer
-                .encode(doc.as_str(), true)
-                .map_err(|e| NeuronError::not_implemented(format!("tokenize doc: {}", e)))?;
-
-            let mut input_ids: Vec<u32> = encoding.get_ids().to_vec();
-            let mut attention_mask: Vec<u32> = encoding.get_attention_mask().to_vec();
-            let mut token_type_ids: Vec<u32> = encoding.get_type_ids().to_vec();
-
-            input_ids.extend(doc_encoding.get_ids());
-            attention_mask.extend(doc_encoding.get_attention_mask());
-            token_type_ids.extend(doc_encoding.get_type_ids());
+            // ⚠️ **成对编码走共用入口**（`super::encode_rerank_pair`）⇒ ⇒ 分隔符由
+            // tokenizer 自己的 pair 模板决定（上游口径 `<s> A </s> </s> B </s>`）
+            // ⇒ ⇒ 不许在这里「各自 encode 再拼接」（那会多一个 `<s>`、少一个 `</s>`）。
+            let (mut input_ids, mut attention_mask, mut token_type_ids) =
+                super::encode_rerank_pair(&tokenizer, req.query.as_str(), doc.as_str())
+                    .map_err(NeuronError::not_implemented)?;
 
             if input_ids.len() > DEFAULT_MAX_LENGTH {
                 input_ids.truncate(DEFAULT_MAX_LENGTH);

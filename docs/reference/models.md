@@ -155,8 +155,78 @@ explain *why* instead of showing a bare `model not found`.
 
 | model | engine | notes |
 |---|---|---|
-| voxcpm-0.5b | burn | pre-converted burn weights, edge tier |
+| voxcpm-0.5b | burn | VoxCPM-0.5B; the upstream checkpoint is read directly (`pytorch_model.bin` + `audiovae.pth` — no conversion step); edge tier, ~2 GB RAM |
+| voxcpm-1.5 | burn | VoxCPM1.5; the upstream checkpoint is read directly (`model.safetensors` + `audiovae.pth`); every shape (8-layer encoder/DiT/residual LM, `patch_size: 4`, 5-stage 44.1 kHz AudioVAE) is read from the upstream `config.json`, not hardcoded per generation; ~4 GB RAM (f32) |
 | voxcpm2 | burn | 2.29B, 48 kHz, 30 languages, voice cloning; ~10 GB RAM (f32). Model-level streaming via `POST /v1/audio/speech/stream`; opt-in GPU backend (`--features voxcpm-cuda`, f16 weights, ~4.6 GB VRAM) |
+| vits-zh-aishell3 | sherpa | **small-footprint fallback tier** (`--features sherpa`): int8 VITS 中文 (aishell3), 174 speakers. The download is **42 MB** (int8 onnx 39,870,124 B + lexicon + tokens + 4 rule FSTs) versus the upstream repo's 822 MB — `pytorch_model.bin`/`rule.far`/the fp32 graph are never pulled. It sounds rougher than VoxCPM2; the point is that it **fits** and starts in seconds |
+| vits-melo-tts-zh_en | sherpa | **中英双语** melo-tts (`--features sherpa`). Whitelist pulls `model.int8.onnx` (53,517,430 B) + lexicon (6,837,671 B) + 4 rule FSTs ⇒ **≈ 60.6 MB** (the fp32 `model.onnx` is 170 MB and is skipped) |
+| vits-zh-hf-fanchen-C | sherpa | **187 speakers** (`--features sherpa`). Upstream ships **only the fp32 graph** (`vits-zh-hf-fanchen-C.onnx` 121,266,652 B) ⇒ **≈ 124 MB** |
+
+::: tip The sherpa TTS tier is about weight size, not quality
+These three exist so that a phone can answer with a human voice when no burn
+model fits: 42 MB / 60 MB / 124 MB against VoxCPM2's ~10 GB budget. Every one of
+them is pulled through a **per-family file whitelist**
+(`src/models/source.rs::required_files_for_model`), so an `.onnx` being "present
+in the repo" is never enough to bloat the download.
+
+⚠️ **Voices**: none of them has an entry in the built-in voice catalog yet
+(`synapse/src/providers/voices.rs`) ⇒ the UI says "this model has no built-in
+voice list" and synthesis falls back to speaker 0. Multi-speaker families
+(aishell3's 174, fanchen-C's 187) accept a numeric `voice` (the speaker id).
+:::
+
+### VAD (voice activity detection)
+
+| model | engine | notes |
+|---|---|---|
+| silero-vad | sherpa | **1.8 MB** Silero VAD (`--features sherpa`): `silero_vad.onnx` 1,807,522 B (v5: `silero_vad_v5.onnx` 2,313,101 B). The whitelist pulls **`silero_vad.onnx` only** — not the v5 graph, and none of the 1.15 GB of test media the same repo (`csukuangfj/vad`) carries (`Obama.mov`, `lei-jun.mov`…). A hand-placed `silero_vad_v5.onnx` is still accepted by the loader (its 1024-sample window is detected from the file name) |
+
+`POST /v1/audio/vad` takes the **same multipart shape** as
+`/v1/audio/transcriptions` (`file` + optional `model`) and answers segmentation,
+not audio:
+
+```json
+{ "model": "silero-vad", "sample_rate": 16000, "duration": 3.2,
+  "speech": 2.1, "speech_ratio": 0.66,
+  "segments": [{ "start": 0.35, "end": 2.45 }] }
+```
+
+Input is resampled to the 16 kHz Silero expects (`LinearResampler`) and
+multi-channel audio is mixed down first — Silero is mono-only, and not mixing
+would make every timestamp wrong. The capability row advertises
+`text_output` (segments as JSON), **not** `audio_output`.
+
+::: warning Silero must be fed window by window
+Silero is a **stateful 512-sample-window model**, and the binding does not
+check how much you push at once. Handing it the whole buffer at once does not
+error — it silently reports a **short bogus segment at the tail**. Measured on
+real weights (2026-12-07) with a 1.44 s synthesized Chinese sentence:
+
+| feeding | speech reported |
+|---|---|
+| whole buffer in one call | **0.314 s (22%)**, tail only (1.126–1.440 s) |
+| 512-sample windows (this runtime) | **1.338 s (92.9%)**, starting at 0.102 s |
+| 1024-sample windows | 1.306 s (90.7%) |
+
+⇒ `detect` always advances window by window; `detect_whole_buffer` is kept
+only as the negative control for that check. The same audio at 44.1 kHz / 48 kHz
+(through the resampler) yields 77% / 58% — the ratio tracks how much of each
+clip is actually speech.
+:::
+
+⚠️ **Which sherpa model families get their own capability slot** is decided by
+whether telencephalon has a slot for them, not by what the binding can do:
+
+| sherpa family | slot | decision |
+|---|---|---|
+| TTS (VITS / Matcha / Kokoro / Kitten / ZipVoice / Pocket / Supertonic) | `tts` | own slot (TTS row above) |
+| ASR (Transducer / Paraformer / SenseVoice / Whisper / … 18 families) | `asr` | own slot |
+| **VAD** (Silero / TenVad) | `vad` | **own slot** (this row) |
+| punctuation (offline / online) | none | ASR post-processing |
+| denoise (GTCRN / DPDFNet) | none | ASR pre-processing |
+| speaker diarization / speaker embedding | none | part of ASR |
+| spoken-language identification | none | part of ASR |
+| keyword spotting (KWS) | none | **no slot** — catalogued ids that no endpoint can serve are exactly the "selectable but uncallable" bug |
 
 ### ASR (transcription)
 
@@ -257,7 +327,8 @@ See the spec: `docs/superpowers/specs/2026-10-30-moss-image-text-to-image.md`.
 
 `/v1/models` lists the models **registered in this process**, each id
 prefixed with its capability: `llm/…`, `tts/…`, `rerank/…`, `embedding/…`,
-`decision/…`, `ocr/…`, `vision/…`, `chronos2/…`, `imagegen/…` (the part
+`asr/…`, `tts/…`, `vad/…`, `decision/…`, `ocr/…`, `vision/…`, `chronos2/…`,
+`imagegen/…` (the part
 after the slash is the `model` id a request takes). Vision and
 Chronos2 were missing from that list until 2026-10-29 — a client could not
 discover which detection models or forecasters the server could serve.
@@ -280,7 +351,7 @@ env vars:
 | candle | `NEURON_LLM_RUNTIME=candle` / vision `candle-yolo` / rerank runtimes |
 | tract | `NEURON_ASR_RUNTIME=tract`, `NEURON_DECISION_RUNTIME=tract`, OCR executor |
 | ort | vision `NEURON_VISION_RUNTIME=ort`, OCR executor `NEURON_OCR_EXECUTOR=ort` |
-| sherpa | `NEURON_ASR_RUNTIME=sherpa` |
+| sherpa | `NEURON_ASR_RUNTIME=sherpa` (ASR) / `NEURON_TTS_RUNTIME=sherpa` (TTS) / `NEURON_VAD_RUNTIME=sherpa` (VAD) — one binding, three capability slots |
 | burn | `NEURON_TTS_RUNTIME=voxcpm` / `voxcpm2` |
 | litert | `NEURON_LLM_RUNTIME=litert` |
 | mistralrs | `NEURON_LLM_RUNTIME=mistralrs` |

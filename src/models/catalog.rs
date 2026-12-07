@@ -662,7 +662,17 @@ mod tests {
                 "huggingface:mixedbread-ai/mxbai-rerank-base-v2",
             ]),
             ("tts/voxcpm-0.5b", &["hf-mirror:openbmb/VoxCPM-0.5B", "huggingface:openbmb/VoxCPM-0.5B"]),
+            ("tts/voxcpm-1.5", &["modelscope:OpenBMB/VoxCPM1.5", "hf-mirror:openbmb/VoxCPM1.5", "huggingface:openbmb/VoxCPM1.5"]),
             ("tts/voxcpm2", &["modelscope:OpenBMB/VoxCPM2", "hf-mirror:openbmb/VoxCPM2", "huggingface:openbmb/VoxCPM2"]),
+            // ⚠️ **sherpa VITS 中文（小体积兜底档）** —— 只有 HF 侧有这个仓
+            // ⇒ ⇒ 无 modelscope 行 ⇒ ⇒ 镜像双生自动补上。
+            ("tts/vits-zh-aishell3", &["hf-mirror:csukuangfj/vits-zh-aishell3", "huggingface:csukuangfj/vits-zh-aishell3"]),
+            // ⚠️ **sherpa 那三族**（2026-12-07 扩容）—— 同样只有 HF 侧有仓
+            // ⇒ ⇒ 镜像双生自动补上。
+            ("tts/vits-melo-tts-zh_en", &["hf-mirror:csukuangfj/vits-melo-tts-zh_en", "huggingface:csukuangfj/vits-melo-tts-zh_en"]),
+            ("tts/vits-zh-hf-fanchen-C", &["hf-mirror:csukuangfj/vits-zh-hf-fanchen-C", "huggingface:csukuangfj/vits-zh-hf-fanchen-C"]),
+            // ⚠️ **VAD** —— 仓 id 的尾巴就叫 `vad`（`csukuangfj/vad`）。
+            ("vad/silero-vad", &["hf-mirror:csukuangfj/vad", "huggingface:csukuangfj/vad"]),
             ("vision/detr-resnet50", &["hf-mirror:facebook/detr-resnet-50", "huggingface:facebook/detr-resnet-50"]),
             ("vision/rf-detr-base", &["hf-mirror:Roboflow/rf-detr-base", "huggingface:Roboflow/rf-detr-base"]),
             ("vision/rf-detr-large", &["hf-mirror:Roboflow/rf-detr-large", "huggingface:Roboflow/rf-detr-large"]),

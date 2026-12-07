@@ -19,7 +19,8 @@ neuron reads its configuration from environment variables on startup. The full m
 |---|---|---|
 | `NEURON_MODEL_DIRS` | `~/.neuron/models/` | Colon-separated list of roots scanned for downloaded model weights (use `NEURON_MODEL_DIR` for the single legacy value) |
 | `NEURON_LLM_MODEL_PATH` | (unset) | Path to the LLM model directory (must contain `config.json` + `tokenizer.json` + `*.safetensors`) |
-| `NEURON_TTS_MODEL_PATH` | (unset) | Path to the TTS model directory (VoxCpm: `config.json` + `tokenizer.json` + `model.mpk` + `audiovae.mpk`) |
+| `NEURON_TTS_MODEL_PATH` | (unset) | Path to the TTS model directory. burn: `config.json` + `tokenizer.json` + `model.mpk` + `audiovae.mpk` (or the upstream `*.safetensors`/`*.bin` + `audiovae.pth`); sherpa VITS: the `.onnx` graph + `lexicon.txt` + `tokens.txt` (+ optional `date.fst` / `number.fst` / `phone.fst` / `new_heteronym.fst`) |
+| `NEURON_VAD_MODEL_PATH` | (unset) | Path to the VAD model directory (the Silero `.onnx` graph; `silero_vad.onnx` or `silero_vad_v5.onnx`). Falls back to scanning `<NEURON_MODEL_DIRS>/vad/<id>/` |
 | `NEURON_ASR_MODEL_PATH` | (unset) | Path to the ASR model directory (Whisper: `config.json` + `tokenizer.json` + `*.safetensors` + `mel_filters.safetensors`; SenseVoiceSmall: `model.onnx` or `model.int8.onnx` + `tokens.txt`; tract path also wants the `model.prepped.onnx` produced by `scripts/prep-sensevoice-onnx.py`) |
 | `NEURON_RERANK_MODEL_PATH` | (unset) | Path to the Rerank model directory (BGE/mxbai/jina; not used for cohere) |
 | `NEURON_EMBEDDING_MODEL_PATH` | (unset) | Path to the Embedding model directory (MiniLM BERT; EmbeddingGemma 2: `config.json` + `tokenizer.json` + `model.safetensors` — unset falls back to `<model root>/gemma2/embeddinggemma-2/`) |
@@ -51,7 +52,10 @@ neuron reads its configuration from environment variables on startup. The full m
 | `NEURON_MISTRALRS_THROUGHPUT_LOGGING` | (unset, off) | `on` turns on the engine Throughput line, the only place the MTP accept rate is printed. |
 | `NEURON_EMBEDDING_RUNTIME` | (unset) | `candle` (MiniLM BERT) \| `gemma2` (EmbeddingGemma 2, 768-d MRL embeddings) — which Embedding engine to load |
 | `NEURON_EMBEDDING_GEMMA2_MAX_SEQ` | `2048` | Right-truncation limit (tokens) for the EmbeddingGemma 2 runtime. The bidirectional attention mask costs `batch × seq² × 4 bytes`, so this caps it; the model itself accepts 8192. |
-| `NEURON_TTS_RUNTIME` | (unset) | `voxcpm` / `burn` (0.5B, requires `--features voxcpm`) \| `voxcpm2` (2B/48 kHz, same feature; loads upstream checkpoints directly, ~10 GB RAM) |
+| `NEURON_TTS_RUNTIME` | (unset) | `voxcpm` / `burn` (0.5B, requires `--features voxcpm`) \| `voxcpm2` (2B/48 kHz, same feature; loads upstream checkpoints directly, ~10 GB RAM) \| `ming3` (requires `--features ming3`) \| `sherpa` (VITS fallback tier — `vits-zh-aishell3`, requires `--features sherpa`; ~42 MB of weights) |
+| `NEURON_TTS_SHERPA_NUM_THREADS` | (unset, default 2) | Thread count for the sherpa-onnx TTS engine |
+| `NEURON_VAD_RUNTIME` | (unset) | `sherpa` (Silero VAD via the official binding, requires `--features sherpa`; 1.8 MB of weights) — the only VAD engine today |
+| `NEURON_VAD_SHERPA_NUM_THREADS` | (unset, default 2) | Thread count for the sherpa-onnx VAD engine |
 | `NEURON_DEVICE` | `auto` | Device for the LLM and TTS engines: `auto` \| `cpu` \| `nvidia` (alias `cuda`) \| `apple` \| `vulkan`. The candle LLM path picks the GPU under `auto`; the **burn** TTS backend stays on the CPU because VoxCPM2's per-patch decode is latency-bound and measured ~6× slower on an RTX 3090 than on a 12-core CPU. With `--features voxcpm-cuda`, `nvidia` runs VoxCPM2 on the GPU (CubeCL kernels, f16). |
 | `NEURON_ASR_RUNTIME` | (unset) | `candle` (Whisper) \| `tract` (SenseVoiceSmall via neuron's own tract ONNX stack, requires `--features tract`) \| `sherpa` (SenseVoiceSmall via the official sherpa-onnx Rust binding, requires `--features sherpa`) |
 | `NEURON_ASR_ONNX_FILE` | (unset) | Override the SenseVoice graph file (e.g. `model.int8.onnx`); ignored by the Whisper runtime |

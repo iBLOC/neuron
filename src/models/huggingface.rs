@@ -377,7 +377,12 @@ impl HuggingFaceSource {
             });
         }
         Ok(crate::models::plan::DownloadPlan::new(planned)
-            .filter_preferred(preferred_weights))
+            .filter_preferred(preferred_weights)
+            // ⚠️⚠️ **再按「必需文件」清单筛一层**（白名单）⇒ ⇒ VITS 那一族
+            // 才只下 int8 那一份 ＋ 词表 ＋ 规则 FST ⇒ ⇒ 「43 MB」成立
+            // ⇒ ⇒ 扩展名口径**分不出来**的 fp32 `.onnx` 121 MB／
+            // `G_AISHELL.pth` 477 MB／`rule.far` 180 MB 三个都拉不到。
+            .filter_required_files(model_id))
     }
     /// ⚠️⚠️ **CLI 那条腿也走「计划层」**（2026-12-06）——
     ///

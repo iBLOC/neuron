@@ -30,9 +30,14 @@ Anthropic Messages v1 API. Supports vision, tool_use, cache_control, extended th
 POST /v1/audio/speech         (TTS — OpenAI)
 POST /v1/audio/speech/stream  (TTS — model-level streaming)
 POST /v1/audio/transcriptions (ASR — OpenAI)
+POST /v1/audio/vad            (VAD — neuron-shaped: audio in, speech segments out)
 ```
 
-TTS uses VoxCpm (burn 0.21, `--features voxcpm`). Both generations are loadable: `voxcpm-0.5b` (16 kHz, zh/en) via pre-converted `.mpk` weights, and `voxcpm2` (2B, 48 kHz, 30 languages) via the upstream `openbmb/VoxCPM2` checkpoints loaded directly. VoxCPM2 voice cloning takes optional `reference_audio` (base64 / `data:` URI / server-local path) and `prompt_text` fields on `/v1/audio/speech`; Voice Design needs no extra field — prefix `input` with the voice description in parentheses. See AGENTS.md and the README TTS section. ASR ships three engines behind `NEURON_ASR_RUNTIME`: **candle** (Whisper, default), **sherpa** (SenseVoiceSmall via the official sherpa-onnx Rust binding, `--features sherpa`), and **tract** (SenseVoiceSmall via neuron's own tract ONNX stack, `--features tract`). The two SenseVoice engines run the same exported graph; see `docs/superpowers/specs/2026-09-26-sherpa-onnx-asr-backend.md`.
+TTS serves two tiers. **Quality**: VoxCpm (burn 0.21, `--features voxcpm`). Both generations are loadable: `voxcpm-0.5b` (16 kHz, zh/en) via pre-converted `.mpk` weights, and `voxcpm2` (2B, 48 kHz, 30 languages) via the upstream `openbmb/VoxCPM2` checkpoints loaded directly. VoxCPM2 voice cloning takes optional `reference_audio` (base64 / `data:` URI / server-local path) and `prompt_text` fields on `/v1/audio/speech`; Voice Design needs no extra field — prefix `input` with the voice description in parentheses. See AGENTS.md and the README TTS section. **Small-footprint tier**: sherpa-onnx VITS behind `NEURON_TTS_RUNTIME=sherpa` (`--features sherpa`) — `vits-zh-aishell3` (42 MB), `vits-melo-tts-zh_en` (~60 MB) and `vits-zh-hf-fanchen-C` (~124 MB). It sounds rougher than VoxCPM2; it is the tier that fits on a phone.
+
+VAD is neuron-shaped (OpenAI has no equivalent) and takes the same multipart shape as transcriptions: `file` plus an optional `model`, answering `{sample_rate, duration, speech, speech_ratio, segments:[{start,end}]}`. Silero is 16 kHz mono, so the handler resamples and mixes down before detection.
+
+ASR ships three engines behind `NEURON_ASR_RUNTIME`: **candle** (Whisper, default), **sherpa** (SenseVoiceSmall via the official sherpa-onnx Rust binding, `--features sherpa`), and **tract** (SenseVoiceSmall via neuron's own tract ONNX stack, `--features tract`). The two SenseVoice engines run the same exported graph; see `docs/superpowers/specs/2026-09-26-sherpa-onnx-asr-backend.md`.
 
 ### Embeddings
 

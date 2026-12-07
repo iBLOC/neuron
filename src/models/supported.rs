@@ -196,8 +196,45 @@ pub enum SupportedModel {
     /// download-chain layout loads as-is. Pre-converted `.mpk` pairs are also
     /// accepted (checked first).
     VoxCpm0_5B,
+    /// `voxcpm-1.5` — VoxCPM1.5 (OpenBMB, 2025-12). Same upstream
+    /// generation as `voxcpm-0.5b` (`architecture: "voxcpm"`), but a
+    /// deeper stack: 8-layer encoder / DiT / residual LM, `patch_size: 4`,
+    /// and its own AudioVAE (5-stage encoder, 44.1 kHz) — every one of
+    /// those numbers is declared in the upstream `config.json` and read from
+    /// there (nothing is hardcoded per generation). Weights ship as
+    /// `model.safetensors` + `audiovae.pth`.
+    VoxCpm1_5,
     /// `voxcpm2` — 2B / 48 kHz / 30 languages, voice cloning.
     VoxCpm2,
+    /// `vits-zh-aishell3` — sherpa-onnx VITS 中文（aishell3）。
+    ///
+    /// ⚠️ **这一族是「小体积兜底档」**（不是质量档）：权重 ~42 MB
+    ///（int8 onnx 39.9 MB ＋ 词表 ＋ 规则 FST）⇒ ⇒ 手机上装得下、
+    /// 秒级起 ⇒ ⇒ 与 voxcpm-0.5b 的 1.6 GB／~1.5 GB 常驻是两个量级。
+    ///
+    /// ⚠️ **由 `sherpa` feature 提供**（官方 sherpa-onnx 绑定）。
+    VitsZhAishell3,
+    /// `vits-melo-tts-zh_en` —— sherpa-onnx 的 melo-tts（**中英双语**）。
+    ///
+    /// ⚠️ **加载面零改动**（图就叫 `model.int8.onnx`）⇒ ⇒ 白名单只拉 int8
+    /// 那一份（**53,517,430 B**）＋ 词表（6,837,671 B）＋ 四个规则 FST
+    /// ⇒ ⇒ **≈ 60.6 MB**（整仓 244,765,072 B ⇒ fp32 那份 170 MB 不下）。
+    VitsMeloTtsZhEn,
+    /// `vits-zh-hf-fanchen-C` —— sherpa-onnx 的 fanchen-C（**187 说话人**）。
+    ///
+    /// ⚠️ **只有 fp32 那一份**（`vits-zh-hf-fanchen-C.onnx`
+    /// **121,266,652 B**）⇒ ⇒ 加词表与规则 FST ⇒ ⇒ **≈ 124 MB**。
+    VitsZhHfFanchenC,
+
+    // ---- VAD (voice activity detection) ----
+    /// `silero-vad` —— sherpa-onnx 的 Silero VAD（**1,807,522 B**）。
+    ///
+    /// ⚠️ **端脑的能力词表里已经有 `vad` 这一档**（路由 `/v1/audio/vad`）
+    /// ⇒ ⇒ 它是**补齐**不是新造 ⇒ ⇒ 与 TTS/ASR 一样是 sherpa 官方绑定。
+    ///
+    /// ⚠️ **同仓有 1.15 GB 的测试媒体** ⇒ ⇒ 白名单只拉那一张图 ⇒ ⇒
+    /// 这一档在手机上是 **1.8 MB** 那一档。
+    SileroVad,
 
     // ---- Image generation ----
     /// `moss-image` — OpenMOSS text-to-image; the whole pipeline (5B DiT +
@@ -349,6 +386,36 @@ const SRC_EMBEDDINGGEMMA2: &[ModelSource] = &[
 const SRC_VOXCPM0_5B: &[ModelSource] = &[
 ModelSource::huggingface("openbmb/VoxCPM-0.5B")
 ];
+/// VoxCPM1.5 ships on both hubs with **byte-identical files** (probed
+/// 2026-12-06: `audiovae.pth` 346,023,712 B ＋ `model.safetensors`
+/// 1,603,516,600 B on each) => ⇒ ModelScope first (the house priority;
+/// measured 19.5 MB/s from here versus 0.13-0.2 MB/s through the HF
+/// mirror), then the HF mirror, then HF itself.
+const SRC_VOXCPM1_5: &[ModelSource] = &[
+ModelSource::modelscope("OpenBMB/VoxCPM1.5"),
+ModelSource::huggingface("openbmb/VoxCPM1.5")
+];
+/// sherpa-onnx VITS 中文（aishell3）—— **小体积兜底档**。
+///
+/// ⚠️ **只有 HF 侧有这个仓**（ModelScope 没有镜像）⇒ ⇒ 只登记 HF。
+/// ⚠️ **下载面只拉引擎要的那几件**（见
+/// `models::source::required_files_for_model`）⇒ ⇒ int8 onnx 39.9 MB
+/// ＋ 词表 ＋ 规则 FST ≈ **42 MB**（而不是整个仓的 822 MB）。
+const SRC_VITS_ZH_AISHELL3: &[ModelSource] = &[
+    ModelSource::huggingface("csukuangfj/vits-zh-aishell3")
+];
+/// sherpa-onnx 的 melo-tts（中英双语）—— 白名单只拉 int8 那一份。
+const SRC_VITS_MELO_TTS_ZH_EN: &[ModelSource] = &[
+    ModelSource::huggingface("csukuangfj/vits-melo-tts-zh_en")
+];
+/// sherpa-onnx 的 fanchen-C（187 个说话人）。
+const SRC_VITS_ZH_HF_FANCHEN_C: &[ModelSource] = &[
+    ModelSource::huggingface("csukuangfj/vits-zh-hf-fanchen-C")
+];
+/// sherpa-onnx 的 Silero VAD —— **1.8 MB**（同仓 1.15 GB 测试媒体不下）。
+const SRC_SILERO_VAD: &[ModelSource] = &[
+    ModelSource::huggingface("csukuangfj/vad")
+];
 const SRC_VOXCPM2: &[ModelSource] = &[
 
                     // ModelScope spells the owner `OpenBMB`, HF `openbmb` —
@@ -444,7 +511,12 @@ impl SupportedModel {
         Self::GteBase,
         Self::EmbeddingGemma2,
         Self::VoxCpm0_5B,
+        Self::VoxCpm1_5,
         Self::VoxCpm2,
+        Self::VitsZhAishell3,
+        Self::VitsMeloTtsZhEn,
+        Self::VitsZhHfFanchenC,
+        Self::SileroVad,
         Self::MossImage,
         Self::YoloV8n,
         Self::YoloV8s,
@@ -657,12 +729,52 @@ impl SupportedModel {
                 families: &["voxcpm"],
                 runtime_only_reason: None,
             },
+            Self::VoxCpm1_5 => SupportedModelInfo {
+                id: "voxcpm-1.5",
+                engine: EngineType::Tts,
+                engine_impl: "burn",
+                sources: SRC_VOXCPM1_5,
+                families: &["voxcpm"],
+                runtime_only_reason: None,
+            },
             Self::VoxCpm2 => SupportedModelInfo {
                 id: "voxcpm2",
                 engine: EngineType::Tts,
                 engine_impl: "burn",
                 sources: SRC_VOXCPM2,
                 families: &["voxcpm2"],
+                runtime_only_reason: None,
+            },
+            Self::VitsZhAishell3 => SupportedModelInfo {
+                id: "vits-zh-aishell3",
+                engine: EngineType::Tts,
+                engine_impl: "sherpa",
+                sources: SRC_VITS_ZH_AISHELL3,
+                families: &["vits", "aishell3"],
+                runtime_only_reason: None,
+            },
+            Self::VitsMeloTtsZhEn => SupportedModelInfo {
+                id: "vits-melo-tts-zh_en",
+                engine: EngineType::Tts,
+                engine_impl: "sherpa",
+                sources: SRC_VITS_MELO_TTS_ZH_EN,
+                families: &["vits", "melo"],
+                runtime_only_reason: None,
+            },
+            Self::VitsZhHfFanchenC => SupportedModelInfo {
+                id: "vits-zh-hf-fanchen-C",
+                engine: EngineType::Tts,
+                engine_impl: "sherpa",
+                sources: SRC_VITS_ZH_HF_FANCHEN_C,
+                families: &["vits", "fanchen"],
+                runtime_only_reason: None,
+            },
+            Self::SileroVad => SupportedModelInfo {
+                id: "silero-vad",
+                engine: EngineType::Vad,
+                engine_impl: "sherpa",
+                sources: SRC_SILERO_VAD,
+                families: &["vad", "silero"],
                 runtime_only_reason: None,
             },
             Self::MossImage => SupportedModelInfo {

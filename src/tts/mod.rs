@@ -3,6 +3,8 @@
 //! Provides [`TtsRuntime`] trait for text-to-speech synthesis.
 //! Currently supports:
 //! - [`VoxCpmTtsRuntime`] - VoxCPM-based TTS (candle/burn feature)
+//! - [`SherpaTtsRuntime`] - sherpa-onnx VITS TTS (`sherpa` feature) — the
+//!   **small-footprint fallback tier**
 
 #[cfg(any(feature = "candle", feature = "voxcpm"))]
 pub mod voxcpm;
@@ -15,6 +17,14 @@ pub mod voxcpm2;
 
 #[cfg(feature = "voxcpm")]
 pub use voxcpm2::VoxCpm2TtsRuntime;
+
+/// sherpa-onnx VITS TTS (`sherpa` feature) — the small-footprint tier:
+/// ~42 MB of weights on disk, seconds to start.
+#[cfg(feature = "sherpa")]
+pub mod sherpa;
+
+#[cfg(feature = "sherpa")]
+pub use sherpa::SherpaTtsRuntime;
 
 /// The MiniCPM/Qwen2-family transformer backbone (GQA, RoPE, static KV
 /// cache) — shared by the VoxCPM2 runtime and the Ming-3.0-tts model.
@@ -44,11 +54,14 @@ pub mod clone_audio;
 
 pub mod registry;
 pub use registry::TtsRuntimeRegistry;
+
 /// **WAV 取证的唯一读法**（三代 VoxCPM 的端到端判据共用）——
-/// ⚠️ 位深与归一化除数必须**成对**（16-bit ⇒ 32768，32-bit ⇒ 2^31）；
+/// ⚠️ 位深与归一化除数必须**成对**（16-bit ⇒ 32768，32-bit ⇒ 2³¹）；
 /// 旧写法按 i32 满量程除 16-bit ⇒ 幅度缩小 65536 倍 ⇒ 「全静音」是判据造的。
 pub mod wav_probe;
 
+/// **「这一族要哪几件」那把尺**（加载面与登记面同吃）—— 2026-12-07。
+pub mod required;
 
 /// **TTS 那条腿的权重目录解析** —— 显式 env 覆盖优先，miss 后扫**模型库根**。
 ///
@@ -75,7 +88,7 @@ pub mod wav_probe;
 /// * `missing_note`：文件缺时的补充说明（voxcpm 族要预转换的 `.mpk`，
 ///   提示跟别族不一样）。
 /// * `runtime_label`：报错里说清是哪条腿在说话。
-#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3"))]
+#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3", feature = "sherpa"))]
 pub(crate) fn resolve_tts_model_dir_from(
     env_get: impl Fn(&str) -> Option<String>,
     roots: &[std::path::PathBuf],
@@ -103,7 +116,7 @@ pub(crate) fn resolve_tts_model_dir_from(
 ///
 /// ⚠️ 目录存在但**一组都不齐** ⇒ ⇒ 报**每一组各缺哪些**（不许笼统说
 /// 「坏了」，也不许静默跳到下一个根把「缺文件」说成「没下载」）。
-#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3"))]
+#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3", feature = "sherpa"))]
 pub(crate) fn resolve_tts_model_dir_with_alternates(
     env_get: impl Fn(&str) -> Option<String>,
     roots: &[std::path::PathBuf],
@@ -148,7 +161,7 @@ pub(crate) fn resolve_tts_model_dir_with_alternates(
 
 /// 一个候选目录要不要「算数」—— 必需文件**一个不少**，缺哪个报哪个；
 /// 有权重组时**任何一组**齐了即过，一组都不齐 ⇒ 报每一组各缺哪些。
-#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3"))]
+#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3", feature = "sherpa"))]
 fn validate_tts_model_dir_with_alternates(
     path: &std::path::Path,
     required_files: &[&str],
@@ -187,7 +200,7 @@ fn validate_tts_model_dir_with_alternates(
 }
 
 /// 「这套权重长什么样」的一句人话 —— 单组平铺，多组 `(a + b | c + d)`。
-#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3"))]
+#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3", feature = "sherpa"))]
 fn describe_weight_files(required_files: &[&str], weight_sets: &[&[&str]]) -> String {
     let mut parts: Vec<String> = required_files.iter().map(|s| s.to_string()).collect();
     match weight_sets.len() {
@@ -214,6 +227,13 @@ use crate::llm::{ChatResult, NeuronError};
 pub enum TtsImpl {
     #[cfg(any(feature = "voxcpm", feature = "ming3"))]
     Burn,
+    /// ⚠️ **sherpa-onnx 那条腿**（VITS／Matcha／Kokoro…）—— **小体积档**：
+    /// 权重 ~42 MB、秒级起 ⇒ ⇒ 手机上「永远有一档能出声」的那一档。
+    ///
+    /// ⚠️ **不是质量档**：int8 的 VITS 比 VoxCPM2 粗 ⇒ ⇒ 定位是**兜底**
+    /// （它在），不是**替代**（它好）。
+    #[cfg(feature = "sherpa")]
+    Sherpa,
 }
 
 impl TtsImpl {
@@ -221,6 +241,8 @@ impl TtsImpl {
         match self {
             #[cfg(any(feature = "voxcpm", feature = "ming3"))]
             Self::Burn => "burn",
+            #[cfg(feature = "sherpa")]
+            Self::Sherpa => "sherpa",
             #[allow(unreachable_patterns)]
             _ => unreachable!("no TtsImpl variant at runtime"),
         }
@@ -230,9 +252,66 @@ impl TtsImpl {
         match s {
             #[cfg(any(feature = "voxcpm", feature = "ming3"))]
             "burn" => Ok(Self::Burn),
+            #[cfg(feature = "sherpa")]
+            "sherpa" => Ok(Self::Sherpa),
             other => Err(format!("unknown TtsImpl: {other}")),
         }
     }
+}
+
+/// ⚠️⚠️ **从盘上事实推引擎**（与 ASR 侧的 `infer_asr_impl_from_dir` 同形）
+/// —— **不猜**。
+///
+/// ⚠️ **为什么**：TTS 现在有两条腿（burn 的 VoxCPM 家族／sherpa 的 VITS）
+/// ⇒ ⇒ 客户端递的 `engine_impl` **可能没递**（或递错）⇒ ⇒ 「注册面」与
+/// 「加载面」之间必须有一格**能从盘上自己看出来**的判定 ⇒ ⇒ 否则
+/// 「引擎注册上了、权重找不到」又回来了。
+///
+/// ⚠️ **口径**（**只看盘上有什么**，不看目录名）：
+///   · `*.onnx` ＋ `lexicon.txt` ＋ `tokens.txt` ⇒ ⇒ sherpa 那一族
+///     （VITS 的布局）；
+///   · `*.onnx` ＋ `tokens.txt`（**无** `lexicon.txt`）⇒ ⇒ 也可能是
+///     sherpa（Matcha／Kokoro 那族不带 lexicon）⇒ ⇒ 归 sherpa。
+///   · `config.json` ＋ `*.safetensors`／`*.bin` ⇒ ⇒ burn 那一族
+///     （VoxCPM 的上游 checkpoint 布局）。
+/// ⇒ ⇒ 推不出来 ⇒ ⇒ `None` ⇒ ⇒ **不注册**（「判不了 ≠ 有」不许破）。
+pub fn infer_tts_impl_from_dir(dir: &std::path::Path) -> Option<TtsImpl> {
+    let has = |name: &str| dir.join(name).exists();
+    let has_ext = |ext: &str| {
+        std::fs::read_dir(dir)
+            .map(|entries| {
+                entries.filter_map(|e| e.ok()).any(|e| {
+                    e.path()
+                        .extension()
+                        .map(|x| x.eq_ignore_ascii_case(ext))
+                        .unwrap_or(false)
+                })
+            })
+            .unwrap_or(false)
+    };
+    // ⚠️ **sherpa 那一族先判**（onnx ＋ tokens.txt）—— burn 那一族的
+    // 上游仓**不带** `.onnx` ⇒ ⇒ 两族不重叠 ⇒ ⇒ 顺序无关，但先判
+    // sherpa 更贴近「onnx 是它的标志」。
+    #[cfg(feature = "sherpa")]
+    {
+        if has_ext("onnx") && has("tokens.txt") {
+            return Some(TtsImpl::Sherpa);
+        }
+    }
+    #[cfg(any(feature = "voxcpm", feature = "ming3"))]
+    {
+        if has("config.json") && (has_ext("safetensors") || has_ext("bin")) {
+            return Some(TtsImpl::Burn);
+        }
+    }
+    // ⚠️ **一个引擎都没编进来** ⇒ ⇒ 这一格恒「判不出」⇒ ⇒ 顺带把两个闭包
+    // 用掉（不许留下 unused 警告）。
+    #[cfg(not(any(feature = "sherpa", feature = "voxcpm", feature = "ming3")))]
+    {
+        let _ = (has, has_ext);
+        let _ = dir;
+    }
+    None
 }
 
 #[derive(Debug, Clone)]
@@ -782,7 +861,7 @@ mod voxcpm_tests {
 
 /// **权重目录解析助手**的判据 —— **纯函数注入**（env 取值与根列表都由
 /// 判据递进来），**不碰进程环境**（并行测试互抢 env 是已量过的事）。
-#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3"))]
+#[cfg(any(feature = "candle", feature = "voxcpm", feature = "ming3", feature = "sherpa"))]
 #[cfg(test)]
 mod resolve_tts_model_dir_tests {
     use super::resolve_tts_model_dir_from;

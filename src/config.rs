@@ -464,6 +464,36 @@ pub fn env_var(suffix: &str) -> Option<String> {
     resolve_env(suffix, |key| std::env::var(key).ok())
 }
 
+/// **测试用途**的后端固定入口（`NEURON_TEST_BACKEND`）。
+///
+/// 格式：`llm=candle,asr=tract`（能力槽=后端）⇒ ⇒ 把那个能力槽**钉死**在那个后端，
+/// 覆盖生产路径的自动调度（`NEURON_LLM_RUNTIME` 等）。
+///
+/// ⚠️ **这是给 benchmark 的测试入口，不是生产语义** —— 生产路径该走自动调度；
+/// 不钉死的话，「同一枚模型 × 每个能服务它的后端」这组组合根本跑不出来。
+pub fn test_backend_pin(capability: &str) -> Option<String> {
+    parse_pin(env_var("TEST_BACKEND")?, capability)
+}
+
+/// **测试用途**的加速开关固定入口（`NEURON_TEST_ACCEL`）。
+///
+/// 格式：`device=vulkan,dtype=bf16,isq=q4_0`（旋钮=取值）⇒ ⇒ 覆盖
+/// `NEURON_DEVICE` / `NEURON_LLM_DTYPE` / `NEURON_MISTRALRS_ISQ`。
+///
+/// ⚠️ 同上：**测试用途**。
+pub fn test_accel_pin(knob: &str) -> Option<String> {
+    parse_pin(env_var("TEST_ACCEL")?, knob)
+}
+
+/// `a=1,b=2` 里取 `key` 的值（键大小写不敏感，值去空白）。
+fn parse_pin(raw: String, key: &str) -> Option<String> {
+    raw.split(',')
+        .filter_map(|part| part.split_once('='))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+        .map(|(_, v)| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
 /// [`env_var`] against a caller-supplied snapshot, such as the map
 /// handed to [`NeuronConfig::from_env_map`].
 pub fn env_map_get(env: &HashMap<String, String>, suffix: &str) -> Option<String> {
@@ -540,7 +570,10 @@ fn apply_device_env(cfg: &mut NeuronConfig, env: &HashMap<String, String>) {
     // env-var typo shouldn't crash startup; a startup-time warning is
     // logged in ServerState when the resolved value isn't recognised by
     // the candle backend.
-    if let Some(v) = env_map_get(env, "DEVICE")
+    // ⚠️ **测试 pin 优先**（`NEURON_TEST_ACCEL=device=...`）⇒ ⇒ benchmark 要的是
+    // 「钉死一个档」，不是「让自动调度挑」⇒ ⇒ 生产路径没设这个变量时行为不变。
+    let pinned = env_map_get(env, "TEST_ACCEL").and_then(|raw| parse_pin(raw, "device"));
+    if let Some(v) = pinned.or_else(|| env_map_get(env, "DEVICE"))
         && let Ok(d) = serde_json::from_str::<DeviceSelection>(&format!("\"{v}\""))
     {
         cfg.device = d;

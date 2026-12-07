@@ -556,7 +556,16 @@ mod tests {
     ///
     /// ⚠️ 两句话**形状不同** ⇒ ⇒ 可判：根没到 ⇒ 错误是「not found ... tried
     /// ...」；根到了 ⇒ 错误是「config.json not found in <那个目录>」。
+    ///
+    /// ⚠️⚠️ **`#[serial_test::serial]` 不是装饰**（2026-12-07 逮到）：这条判据**不碰
+    /// env**，可**加载面**优先认 `NEURON_ASR_MODEL_PATH` ⇒ ⇒ 而
+    /// `asr::whisper` 那条判据**在并行期把它指向自己那个临时目录** ⇒ ⇒ 这一条
+    /// 于是读到**别人的目录** ⇒ ⇒ 报「config.json not found in <whisper 的临时
+    /// 目录>」⇒ ⇒ **一条与本刀无因果的红**。⇒ ⇒ serial 锁只排斥**同样标了
+    /// serial 的**测试 ⇒ ⇒ 这一条**必须自己标上** ⇒ ⇒ 否则它与 whisper 那条
+    /// 仍然并行 ⇒ ⇒ 竞态照旧。
     #[tokio::test]
+    #[serial_test::serial]
     async fn asr_registry_load_path_reaches_the_config_model_dirs() {
         let root = std::env::temp_dir().join(format!("neuron-asr-wire-{}", uuid::Uuid::new_v4()));
         let model_dir = root.join("asr").join("wire-probe-model");

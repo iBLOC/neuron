@@ -12,6 +12,7 @@ pub mod modelscope;
 pub mod plan;
 pub mod puller;
 pub mod registry;
+pub mod required;
 pub mod resumable;
 pub mod source;
 

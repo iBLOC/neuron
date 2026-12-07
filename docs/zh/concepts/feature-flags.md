@@ -21,7 +21,7 @@ neuron 把完整的特性集暴露为 Cargo 特性，宿主二进制只需为实
 | `asr-audio` | `symphonia`、`rubato` | — | MP3 / FLAC / OGG-Vorbis ASR 解码（否则仅 WAV） |
 | `mistralrs` | `mistralrs` + （复用 candle） | — | 经 mistral.rs 引擎的 LLM（40+ 模型家族） |
 | `tract` | `tract-onnx`、`ndarray`、`tokenizers`、`rustfft` | — | 纯 Rust ONNX 推理（Laya `POST /v1/decisions` + 经 `model.prepped.onnx` 的自有 ONNX SenseVoiceSmall ASR） |
-| `sherpa` | `sherpa-onnx` | — | `sherpa-onnx` 官方 Rust 绑定（1.13.x）。构建时从 GitHub releases 下载预构建静态库——宿主无需 cmake / C++ 工具链。支撑 SenseVoiceSmall 上的 sherpa-onnx ASR 运行时。 |
+| `sherpa` | `sherpa-onnx` | — | `sherpa-onnx` 官方 Rust 绑定（1.13.x）。构建时从 GitHub releases 下载预构建静态库——宿主无需 cmake / C++ 工具链。支撑三条运行时:sherpa-onnx **ASR**(SenseVoiceSmall)、**TTS**(VITS —— `vits-zh-aishell3` 42 MB、`vits-melo-tts-zh_en` 约 60 MB、`vits-zh-hf-fanchen-C` 约 124 MB)与 **VAD**(Silero,1.8 MB)。一个绑定、三条能力腿。 |
 
 ## 构建配方
 

@@ -147,13 +147,30 @@ impl RerankRuntimeRegistry {
         let entry = match entry {
             Some(e) => e,
             None => {
-                let _ = self.try_register_downloaded(model_id);
+                // ⚠️⚠️ **懒注册为什么没成，要能出仓**（2026-12-06 真机撞出来的）——
+                // 旧写法 `let _ = self.try_register_downloaded(model_id);` 把原因
+                // **整个丢掉**，于是「盘上有目录却注册不上」被报成一句
+                // `ModelNotRegistered: xxx`；再往上一层（handlers 的
+                // `unwrap_or_else(|_| state.rerank.clone())`）连这一句也会被换成
+                // 默认 runtime 的 `NoRegisteredModel: register at least one …`
+                // ⇒ ⇒ **三层信息全丢** ⇒ ⇒ 真机只看到「register at least one Rerank
+                // model」，而盘上明明有一枚 2.1 GB 的权重（`bge-reranker-base`）。
+                // ⇒ ⇒ 这里把懒注册的原话接在 `ModelNotRegistered` 后面 ⇒ ⇒
+                // 一次就能看出是「目录找不到」还是「内存账本拒了」。
+                let lazy = self.try_register_downloaded(model_id).err();
                 let registered = self.registered.lock().unwrap();
                 registered
                     .iter()
                     .find(|r| r.model_id == model_id)
                     .cloned()
-                    .ok_or_else(|| NeuronError::new(format!("ModelNotRegistered: {model_id}")))?
+                    .ok_or_else(|| {
+                        NeuronError::new(match lazy {
+                            Some(why) => format!(
+                                "ModelNotRegistered: {model_id}（懒注册失败：{why}）"
+                            ),
+                            None => format!("ModelNotRegistered: {model_id}"),
+                        })
+                    })?
             }
         };
 
@@ -171,26 +188,39 @@ impl RerankRuntimeRegistry {
         let rt: Arc<dyn RerankRuntime> = match entry.impl_id {
             #[cfg(feature = "candle")]
             RerankImpl::Bge | RerankImpl::Candle => {
-                let loaded = super::CandleRerankRuntime::load(&entry.model_id, &entry.device)
-                    .await
-                    .map_err(|e| NeuronError::new(format!("BgeRerankRuntime load failed: {e}")))?;
+                // ⚠️⚠️ **加载面用注册面同一份根**（2026-12-07 真机撞出来的第三层）
+                // ⇒ ⇒ 否则「注册上了、权重找不到」⇒ ⇒ 而盘上明明有那份权重。
+                let loaded = super::CandleRerankRuntime::load_with_roots(
+                    &entry.model_id,
+                    &entry.device,
+                    &self.config.model_dirs,
+                )
+                .await
+                .map_err(|e| NeuronError::new(format!("BgeRerankRuntime load failed: {e}")))?;
                 Arc::from(loaded)
             }
             #[cfg(feature = "candle")]
             RerankImpl::Mxbai => {
-                let loaded: Box<dyn RerankRuntime> =
-                    super::MxbaiRerankRuntime::load(&entry.model_id, &entry.device)
-                        .await
-                        .map_err(|e| {
-                            NeuronError::new(format!("MxbaiRerankRuntime load failed: {e}"))
-                        })?;
+                let loaded: Box<dyn RerankRuntime> = super::MxbaiRerankRuntime::load_with_roots(
+                    &entry.model_id,
+                    &entry.device,
+                    &self.config.model_dirs,
+                )
+                .await
+                .map_err(|e| {
+                    NeuronError::new(format!("MxbaiRerankRuntime load failed: {e}"))
+                })?;
                 Arc::from(loaded)
             }
             #[cfg(feature = "candle")]
             RerankImpl::Jina => {
-                let loaded = super::JinaRerankRuntime::load(&entry.model_id, &entry.device)
-                    .await
-                    .map_err(|e| NeuronError::new(format!("JinaRerankRuntime load failed: {e}")))?;
+                let loaded = super::JinaRerankRuntime::load_with_roots(
+                    &entry.model_id,
+                    &entry.device,
+                    &self.config.model_dirs,
+                )
+                .await
+                .map_err(|e| NeuronError::new(format!("JinaRerankRuntime load failed: {e}")))?;
                 Arc::from(loaded)
             }
             RerankImpl::Cohere => {
@@ -205,6 +235,15 @@ impl RerankRuntimeRegistry {
 
         loaded.insert(key, rt.clone());
         Ok(rt)
+    }
+
+    /// **注册面用的那份根**（加载面必须用**同一份** ⇒ ⇒ 同源）。
+    ///
+    /// ⚠️ 这一格不是装饰：端脑启动时把 `NEURON_MODELS_DIR` 指到宿主给的
+    /// `<data_dir>/models` ⇒ ⇒ **这份清单与进程环境无关**
+    /// ⇒ ⇒ 判据可以在不抢 env 的前提下证「两面同源」。
+    pub fn model_dirs(&self) -> &[PathBuf] {
+        &self.config.model_dirs
     }
 
     pub fn list_registered(&self) -> Vec<String> {
@@ -320,6 +359,83 @@ mod lazy_registration_tests {
         assert!(
             err.contains("no downloaded rerank model"),
             "盘上没有 ⇒ 照旧失败: {err}"
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️⚠️ **懒注册为什么没成，必须跟着 `ModelNotRegistered` 一起出仓**
+    /// （2026-12-06 真机撞出来的那一格）。
+    ///
+    /// 真机现象：盘上有 2.1 GB 的 `bge-reranker-base`，评估器收到的是
+    /// `NoRegisteredModel: register at least one Rerank model` —— 那句话来自
+    /// **默认 runtime**，而它之所以被用到，是因为 handlers 把
+    /// `ModelNotRegistered` **换成了**默认 runtime。旧写法
+    /// `let _ = try_register_downloaded(..)` 又把懒注册的**真因**丢掉
+    /// ⇒ ⇒ 三层信息一层不剩。
+    ///
+    /// 这条判据钉第一层：真因（`no downloaded rerank model` /
+    /// `InsufficientResources` …）必须出现在错误里。
+    #[tokio::test]
+    async fn test_runtime_for_carries_the_lazy_registration_reason() {
+        let tmp = std::env::temp_dir().join(format!("neuron-rerank-why-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let reg = with_dirs(vec![tmp.clone()]);
+
+        let err = reg
+            .runtime_for("bge-reranker-base")
+            .await
+            .err()
+            .expect("目录不在 ⇒ 必须失败");
+        assert!(
+            err.message.contains("no downloaded rerank model"),
+            "真因没出仓（用户只会看到一句 ModelNotRegistered）: {}",
+            err.message
+        );
+        assert!(
+            !err.message.contains("NoRegisteredModel"),
+            "串到默认 runtime 的那句话了 —— 那不是真因: {}",
+            err.message
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️⚠️ **加载面与注册面同源**（2026-12-07 真机撞出来的第三层）——
+    /// 注册面在 `config.model_dirs` 里找到的那份目录，**加载面必须找得到同一份**
+    /// ⇒ ⇒ 否则就是「引擎注册上了、权重找不到」（真机逐字：
+    /// `NoRegisteredModel: register at least one Rerank model`，而盘上明明躺着
+    /// 一份 1.1 GB 的权重）。
+    ///
+    /// **判据的手法**：临时目录里放一份**空壳**（只有目录，没有 config.json）
+    /// ⇒ ⇒ 加载面若**按根找到了它**，错误就会说「config.json not found in <那目录>」
+    /// ⇒ ⇒ 若加载面仍旧只认 env `NEURON_RERANK_MODEL_PATH`，错误会是那句 env 提示
+    /// ⇒ ⇒ 两句话**互斥** ⇒ ⇒ 这一格是承重的。
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn test_the_loading_face_resolves_the_dir_the_registration_face_registered() {
+        unsafe { std::env::remove_var("NEURON_RERANK_MODEL_PATH") };
+        let tmp =
+            std::env::temp_dir().join(format!("neuron-rerank-same-{}", uuid::Uuid::new_v4()));
+        let dir = tmp.join("rerank").join("bge-reranker-base");
+        std::fs::create_dir_all(&dir).unwrap();
+        let reg = with_dirs(vec![tmp.clone()]);
+
+        reg.try_register_downloaded("bge-reranker-base")
+            .expect("盘上有目录 ⇒ 就地注册");
+
+        let err = reg
+            .runtime_for("bge-reranker-base")
+            .await
+            .err()
+            .expect("空壳目录 ⇒ 加载必然失败");
+        assert!(
+            err.message.contains(&dir.display().to_string()),
+            "加载面没找到注册面那份目录（那就还是「注册上了、权重找不到」）: {}",
+            err.message
+        );
+        assert!(
+            !err.message.contains("NEURON_RERANK_MODEL_PATH"),
+            "加载面还在只认 env ⇒ ⇒ 手机上永远找不到宿主给的那份权重: {}",
+            err.message
         );
         std::fs::remove_dir_all(&tmp).ok();
     }

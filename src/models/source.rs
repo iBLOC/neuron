@@ -110,6 +110,9 @@ pub fn preferred_weight_extensions(
         // onnx ⇒ ⇒ 两个都留着（真仓里只有其中一套）。
         EngineType::Asr => &["safetensors", "onnx"],
         EngineType::Ocr => &["onnx"],
+        // ⚠️ **VAD 那一族吃 onnx**（Silero VAD 的图就是 `silero_vad.onnx`）
+        // ⇒ ⇒ 扩展名口径对它成立（白名单另见 `required_files_for_model`）。
+        EngineType::Vad => &["onnx"],
         EngineType::Decision => &[],
     }
 }
@@ -169,6 +172,115 @@ fn is_alternate_weight_file(path: &str) -> bool {
     const ALT_STEMS: &[&str] = &["pytorch_model", "tf_model", "flax_model"];
     let stem = name.split('.').next().unwrap_or(name);
     ALT_STEMS.iter().any(|s| stem.starts_with(s))
+}
+
+/// ⚠️⚠️ **按模型声明的「必需文件」** —— 扩展名口径**分不出来**的那一族。
+///
+/// ## 为什么要有这一层（2026-12-06「sherpa TTS 43 MB 兜底档」那一刀）
+///
+/// ⚠️ **扩展名口径对 VITS 仓不成立**：`csukuangfj/vits-zh-aishell3` 仓里躺着
+/// —— `vits-aishell3.onnx`（fp32，**121,383,104 B**）／
+/// `vits-aishell3.int8.onnx`（**39,870,124 B**）／
+/// `lexicon.txt`（2,042,943 B）／`tokens.txt`／四个 `.fst` 规则文件／
+/// **`G_AISHELL.pth`（477,726,001 B）**／**`rule.far`（180,717,014 B）**。
+///
+/// ⇒ ⇒ **两个大件都不是引擎要的**（`.pth` 是上游训练产物、`.far` 是它那套
+/// 正规化规则档案），而 **`.onnx` 那一族里 fp32 与 int8 差 81 MB**
+/// ⇒ ⇒ **扩展名分不出这两者**（都是 `.onnx`）⇒ ⇒ 「只要 onnx」会把
+/// fp32 那份也拖下来 ⇒ ⇒ 「43 MB」当场不成立（变成 164 MB）。
+///
+/// ⚠️ **而 `preferred_weight_extensions` 对 TTS 族给的是 `["safetensors"]`**
+/// ⇒ ⇒ VITS 仓里**没有** safetensors ⇒ ⇒ 走「仓里没有引擎要的那套 ⇒ ⇒
+/// **全留**」那一格（`filter_weight_files` 的 ❷）⇒ ⇒ **657 MB 大件全下**
+/// ⇒ ⇒ 与 ASR 那条腿「同仓多套格式」一族**同形但更隐蔽**：那边是
+/// 「多下 4.5 倍」，这边是「多下 15 倍」。
+///
+/// ## 口径：**点名**要哪几个文件（不是「要哪类扩展名」）
+///
+/// ⚠️ **清单式 ⇒ 不是「排除式」** —— 排除式（「不要 `.pth`／不要 `.far`」）
+/// 会漏掉新出现的大件 ⇒ ⇒ 清单式是**白名单**：仓里没列的一律不下。
+/// ⇒ ⇒ 代价：**仓里若改名 ⇒ 下载缺件 ⇒ 加载面报「缺哪个」**（响亮失败，
+/// 不是静悄悄少一个文件）。
+///
+/// ⚠️ **返回 `None` ＝ 不管**（这一族没有清单 ⇒ ⇒ 走扩展名口径 ⇒ ⇒
+/// 行为不变 ⇒ ⇒ **别的源一行不用改**）。
+pub fn required_files_for_model(model_id: &str) -> Option<&'static [&'static str]> {
+    // ⚠️ **仓 id 的最后一段也算**（`csukuangfj/vits-zh-aishell3` ⇒ ⇒
+    // `vits-zh-aishell3`）⇒ ⇒ 下载链传下来的正是**仓 id**（带组织前缀）
+    // ⇒ ⇒ 不做这一步 ⇒ ⇒ 清单**一条都匹配不上** ⇒ ⇒ 白名单退化成
+    // 「一个都不下」⇒ ⇒ 下载必然空。
+    let tail = model_id.rsplit('/').next().unwrap_or(model_id);
+    match tail {
+        // ⚠️ **VITS 中文**（aishell3）—— int8 那一份 ＋ 词表 ＋ 规则 FST。
+        // ⚠️ **不列 `rule.far`**（180 MB：上游那套 far 正规化档案）⇒ ⇒
+        // 引擎侧 `rule_fars` 留空即可（中文 VITS 的日期/数字规则由四个
+        // `.fst` 承担）。
+        // ⚠️ **不列 fp32 的 `vits-aishell3.onnx`**（121 MB）⇒ ⇒ 只下 int8
+        // 那一份（39.8 MB）⇒ ⇒ 「43 MB」这一格才成立。
+        "vits-zh-aishell3" => Some(&[
+            "vits-aishell3.int8.onnx",
+            "lexicon.txt",
+            "tokens.txt",
+            "date.fst",
+            "number.fst",
+            "phone.fst",
+            "new_heteronym.fst",
+
+        ]),
+        // ⚠️⚠️ **melo-tts（中英双语）** —— int8 那一份 53,517,430 B ＋
+        // 词表 6,837,671 B ＋ 四个规则 FST ⇒ ⇒ **≈ 60.6 MB**。
+        // ⚠️ **不列 fp32 的 `model.onnx`**（170,429,550 B）⇒ ⇒ 不下。
+        "vits-melo-tts-zh_en" => Some(&[
+            "model.int8.onnx",
+            "lexicon.txt",
+            "tokens.txt",
+            "date.fst",
+            "number.fst",
+            "phone.fst",
+            "new_heteronym.fst",
+        ]),
+        // ⚠️ **fanchen-C（187 说话人）** —— **只有 fp32 那一份**
+        // （`vits-zh-hf-fanchen-C.onnx` 121,266,652 B）⇒ ⇒ ≈ 124 MB。
+        "vits-zh-hf-fanchen-C" => Some(&[
+            "vits-zh-hf-fanchen-C.onnx",
+            "lexicon.txt",
+            "tokens.txt",
+            "date.fst",
+            "number.fst",
+            "phone.fst",
+            "new_heteronym.fst",
+        ]),
+        // ⚠️⚠️ **Silero VAD** —— **仓 id 的尾巴就叫 `vad`**
+        // （`csukuangfj/vad`）⇒ ⇒ 这个键很宽 ⇒ ⇒ 它只列**引擎要的那一件**
+        // （`silero_vad.onnx` 1,807,522 B）⇒ ⇒ 同仓那 **1.15 GB** 的测试
+        // 媒体（`Obama.mov` 564 MB／`lei-jun.mov` 412 MB…）**一个都不下**。
+        "vad" => Some(&["silero_vad.onnx"]),
+        _ => None,
+    }
+}
+
+/// ⚠️ **按「必需文件」清单筛**（白名单）—— [`required_files_for_model`]
+/// 的配套过滤。
+///
+/// ⚠️ **清单里没写但仓里有 ⇒ 不下**（白名单语义）⇒ ⇒ 「43 MB」这一格
+/// 才成立（`.pth` 477 MB ＋ `.far` 180 MB ＋ fp32 `.onnx` 121 MB 三个都
+/// 不在清单里 ⇒ ⇒ 一个都不下）。
+///
+/// ⚠️ **清单里的文件仓里没有 ⇒ 保留它**（⇒ ⇒ 下落时报「404／缺件」⇒ ⇒
+/// 响亮失败）⇒ ⇒ **不许悄悄把清单缩成「仓里有的那些」** ⇒ ⇒ 那正是
+/// 「失败长得像成功」的一族。
+pub fn filter_to_required_files(paths: &[String], required: &[&str]) -> Vec<String> {
+    if required.is_empty() {
+        return paths.to_vec();
+    }
+    paths
+        .iter()
+        .filter(|p| {
+            let name = p.rsplit('/').next().unwrap_or(p);
+            required.iter().any(|r| *r == name || r == p)
+        })
+        .cloned()
+        .collect()
 }
 
 pub struct SourceRegistry {

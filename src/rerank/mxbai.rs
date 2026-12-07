@@ -33,7 +33,7 @@ use candle::{DType, Device, Tensor};
 use candle_transformers::models::qwen2::{Config as Qwen2Config, ModelForCausalLM};
 use tokenizers::Tokenizer;
 
-use crate::config::{DeviceSelection, ensure_dir};
+use crate::config::DeviceSelection;
 use crate::llm::{ChatResult, ModelInfo, NeuronError};
 
 use super::{RerankRequest, RerankResponse, RerankResult, RerankRuntime, RerankUsage};
@@ -113,24 +113,6 @@ impl MxbaiRerankRuntime {
         }
     }
 
-    fn resolve_model_dir(model: &str) -> Result<PathBuf, String> {
-        if let Ok(p) = crate::config::env_var_result("RERANK_MODEL_PATH") {
-            return Ok(PathBuf::from(p));
-        }
-        // Fall back to the standard model library layout
-        // (<root>/rerank/<id>) so a pulled model just works.
-        let root = crate::config::NeuronConfig::resolved_model_dir();
-        let dir = root.join("rerank").join(model);
-        if dir.is_dir() {
-            return Ok(dir);
-        }
-        Err(format!(
-            "MxbaiRerankRuntime: set NEURON_RERANK_MODEL_PATH to a directory containing \
-             config.json + tokenizer.json + model.safetensors for model '{model}' \
-             (mixedbread-ai/mxbai-rerank-base-v2); looked in {}",
-            dir.display()
-        ))
-    }
 
     /// Look up the verdict token ids. Prefers the checkpoint's own
     /// `1_LogitScore/config.json`; falls back to a tokenizer lookup and
@@ -215,18 +197,29 @@ impl Default for MxbaiRerankRuntime {
     }
 }
 
-#[async_trait]
-impl RerankRuntime for MxbaiRerankRuntime {
-    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn RerankRuntime>>
-    where
-        Self: Sized,
-    {
-        let dir = Self::resolve_model_dir(model)
+impl MxbaiRerankRuntime {
+    /// **加载面按注册面那份根找盘上目录**（生产入口；2026-12-07 真机撞出来的第三层）。
+    ///
+    /// ⚠️ **为什么必须递根进来**：注册面（懒注册）用的是 `config.model_dirs`
+    /// （端脑启动时由 `NEURON_MODELS_DIR` 指到宿主给的 `<data_dir>/models`）
+    /// ⇒ ⇒ 加载面若用别的根 ⇒ ⇒ **同一个模型在两个决策里被判成两个相反的结论**
+    /// ⇒ ⇒ 「引擎注册上了、权重找不到」。
+    pub async fn load_with_roots(
+        model: &str,
+        device: &DeviceSelection,
+        roots: &[PathBuf],
+    ) -> ChatResult<Box<dyn RerankRuntime>> {
+        let dir = super::resolve_rerank_model_dir(model, roots)
             .map_err(NeuronError::not_implemented)
             .map_err(|e| NeuronError::new(format!("MxbaiRerankRuntime load failed: {e}")))?;
+        if !dir.is_dir() {
+            return Err(NeuronError::not_implemented(format!(
+                "rerank model dir not found: {}",
+                dir.display()
+            )));
+        }
+        super::validate_rerank_model_dir(&dir).map_err(NeuronError::not_implemented)?;
         let dev = map_device(device).map_err(NeuronError::not_implemented)?;
-
-        ensure_dir(&dir, "NEURON_RERANK_MODEL_PATH").map_err(NeuronError::not_implemented)?;
 
         let config_path = dir.join("config.json");
         let config_data = std::fs::read_to_string(&config_path)
@@ -265,6 +258,17 @@ impl RerankRuntime for MxbaiRerankRuntime {
             device: dev,
         });
         Ok(Box::new(runtime))
+    }
+}
+
+#[async_trait]
+impl RerankRuntime for MxbaiRerankRuntime {
+    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn RerankRuntime>>
+    where
+        Self: Sized,
+    {
+        // 老路（没有递进来的根）⇒ ⇒ 自己读 env 那一层；生产路见 `load_with_roots`。
+        Self::load_with_roots(model, device, &super::rerank_model_roots()).await
     }
 
     async fn rerank(&self, req: RerankRequest) -> ChatResult<RerankResponse> {

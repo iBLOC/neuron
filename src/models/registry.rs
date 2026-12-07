@@ -19,6 +19,10 @@ pub enum EngineType {
     Decision,
     Ocr,
     ImageGen,
+    /// ⚠️ **VAD（语音活动检测）** —— 端脑的能力词表里**已经有**这一档
+    /// （`Capability::Vad` ⇒ 路由 `/v1/audio/vad`）⇒ ⇒ 它不是本刀新造的
+    /// 词 ⇒ ⇒ sherpa 的 Silero VAD（**1.8 MB**）落进来就是**补齐**。
+    Vad,
 }
 
 impl EngineType {
@@ -33,6 +37,7 @@ impl EngineType {
             "decision" => Ok(Self::Decision),
             "ocr" => Ok(Self::Ocr),
             "imagegen" | "image-gen" | "image_gen" | "t2i" => Ok(Self::ImageGen),
+            "vad" => Ok(Self::Vad),
             _ => Err(format!("unknown engine type: {s}")),
         }
     }
@@ -48,6 +53,7 @@ impl EngineType {
             Self::Decision => "decision",
             Self::Ocr => "ocr",
             Self::ImageGen => "imagegen",
+            Self::Vad => "vad",
         }
     }
 }
@@ -112,6 +118,7 @@ impl Registry {
                 EngineType::Decision,
                 EngineType::Ocr,
                 EngineType::ImageGen,
+                EngineType::Vad,
             ] {
                 let engine_dir = root.join(engine.as_str());
                 if !engine_dir.is_dir() {

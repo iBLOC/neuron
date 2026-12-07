@@ -324,6 +324,37 @@ required-features = ["voxcpm"]
 name = "voxcpm_load_report"
 required-features = ["voxcpm"]
 
+# Real-weights smoke for the sherpa-onnx TTS leg (VITS / aishell3 int8) --
+# the ~42 MB fallback tier. Proves the int8 graph actually decodes audio
+# (not silence) from csukuangfj/vits-zh-aishell3.
+[[example]]
+name = "sherpa_tts_smoke"
+required-features = ["sherpa"]
+
+# Real-weights smoke for the sherpa-onnx VAD leg (Silero) -- proves the
+# 1.8 MB graph actually segments speech, not just that it loads.
+[[example]]
+name = "sherpa_vad_smoke"
+required-features = ["sherpa"]
+
+# Real-weights smoke for the BGE reranker leg: loads the real
+# BAAI/bge-reranker-base checkpoint through the SAME path the phone uses
+# (the loading face resolves the dir from the model dirs the registry
+# holds, not from NEURON_RERANK_MODEL_PATH) and scores one relevant + one
+# irrelevant document -- so "the dir was found" and "it actually ranks"
+# can never be the same untested claim.
+[[example]]
+name = "bge_rerank_smoke"
+required-features = ["candle"]
+
+# End-to-end HTTP smoke for the sherpa TTS fallback tier -- boots the real
+# server and POSTs /v1/audio/speech with model=vits-zh-aishell3, so the
+# registry -> lazy-register -> load -> speak chain is exercised as the
+# product runs it (NEURON_TTS_RUNTIME deliberately unset).
+[[example]]
+name = "sherpa_tts_http_smoke"
+required-features = ["sherpa"]
+
 # Probes loading a real Chronos2 checkpoint through the candle runtime.
 [[example]]
 name = "chronos2_load_probe"

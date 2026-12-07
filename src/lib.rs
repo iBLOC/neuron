@@ -27,6 +27,7 @@ pub mod scheduler;
 pub mod server;
 pub mod spk;
 pub mod tts;
+pub mod vad;
 pub mod vision;
 
 pub use asr::{AsrImpl, AsrRuntime, AsrRuntimeRegistry, Transcription};

@@ -14,7 +14,7 @@ neuron 支持 **3 个 ML 框架**以及**每个框架的多个实现**，覆盖�
 | LLM | litert_lm | `litert` | — | 经 Google LiteRT-LM 子进程支持 `gemma3-1b` / `phi-4-mini` / `qwen2.5-1.5b`（shell 出固定版本的 `lit` v0.7.0 二进制,它的注册表只有这三个） |
 | LLM | mistralrs | `mistralrs` | — | 经 mistral.rs 引擎支持 40+ 模型家族（PagedAttention、prefix caching、KV cache、ISQ） |
 | LLM | mage_vl | （默认 `candle`） | — | **neuron 原生的 Microsoft Mage-VL candle 移植**：MageViT 24 层 codec 原生 ViT（3D RoPE、I/P 帧补丁稀疏化）+ Qwen3-4B-Instruct-2507 解码器 + StreamMind 门控；经 `adapter_dispatch` 系统覆盖 OpenAI `/v1/chat/completions` 与 Anthropic `/v1/messages` |
-| TTS | burn (VoxCpm) | `voxcpm` | — | **VoxCPM 0.5B 与 VoxCPM2 均可加载**（burn 0.21 + `hound`）。0.5B：预转换的 `.mpk` 权重。VoxCPM2（2B、48 kHz、30 种语言）：直接加载上游 `openbmb/VoxCPM2` 检查点（无需转换），约需 10 GB 内存 |
+| TTS | burn (VoxCpm) | `voxcpm` | — | **VoxCPM 三代均可加载**（burn 0.21 + `hound`）：0.5B、1.5、2。0.5B / 1.5：直接读上游 checkpoint（`pytorch_model.bin` / `model.safetensors` + `audiovae.pth`，无转换步骤）；1.5 另带自己的 AudioVAE 形状（5 段 encoder、44.1 kHz），来自上游 `config.json`。VoxCPM2（2B、48 kHz、30 种语言）：直接加载上游 `openbmb/VoxCPM2` 检查点（无需转换），约需 10 GB 内存 |
 | ASR | candle (Whisper) | `candle` | ✅ | 经 `candle-transformers` 的 Whisper |
 | ASR | tract ONNX (SenseVoiceSmall) | `tract` | — | 仓库内 fbank / LFR / CMVN / 贪心 CTC；sherpa-onnx 导出经 `scripts/prep-sensevoice-onnx.py` 预处理。目前仍受限于 tract 0.21 对整网（full network）的代码生成；见 `docs/superpowers/specs/2026-09-26-sherpa-onnx-asr-backend.md`。 |
 | ASR | sherpa-onnx (SenseVoiceSmall) | `sherpa` | — | 官方 `sherpa-onnx` Rust 绑定，onnxruntime 支撑的 C++ |
@@ -116,7 +116,7 @@ curl -X POST http://localhost:8083/v1/chat/completions \
 
 ### TTS
 
-- **burn (VoxCpm)** 是唯一的 TTS 引擎，有两代可加载模型。**VoxCPM 0.5B**（`NEURON_TTS_RUNTIME=voxcpm`）：小巧快速的中文/英文，带声音克隆；需要预转换的 `.mpk` 权重。**VoxCPM2**（`NEURON_TTS_RUNTIME=voxcpm2`，2B 参数、48 kHz、30 种语言）：零样本、Voice Design（在 `input` 前加 "(description)" 文本前缀）、以及经可选 `reference_audio` + `prompt_text` 的声音克隆；直接加载上游 `openbmb/VoxCPM2` 检查点（无转换步骤）。预留约 10 GB 内存——权重在 ndarray 后端上以 f32 物化。
+- **burn (VoxCpm)** 是唯一的 TTS 引擎，有三代可加载模型。**VoxCPM 0.5B**（`NEURON_TTS_RUNTIME=voxcpm`）：小巧快速的中文/英文，带声音克隆；直接读上游 checkpoint（`pytorch_model.bin` + `audiovae.pth`），预转换的 `.mpk` 权重也仍然认。**VoxCPM1.5**（`NEURON_TTS_RUNTIME=voxcpm1.5`，目录 id `voxcpm-1.5`）：中间那一代 \u2014 与 0.5B 同属上游同一模型族，但更深一层（encoder / DiT / residual LM 各 8 层、`patch_size: 4`），并带自己的 AudioVAE（5 段、44.1 kHz）；所有形状都来自上游 `config.json`；权重是 `model.safetensors` + `audiovae.pth`；约 4 GB 内存（f32）。**VoxCPM2**（`NEURON_TTS_RUNTIME=voxcpm2`，2B 参数、48 kHz、30 种语言）：零样本、Voice Design（在 `input` 前加 "(description)" 文本前缀）、以及经可选 `reference_audio` + `prompt_text` 的声音克隆；直接加载上游 `openbmb/VoxCPM2` 检查点（无转换步骤）。预留约 10 GB 内存——权重在 ndarray 后端上以 f32 物化。
 - **模型级流式**由 `POST /v1/audio/speech/stream` 提供：VoxCPM2 在模型产出每个 latent patch 的瞬间就把它解码成音频，首个字节早于整句合成完毕到达（真实检查点实测：首包 51.6 s，而 `/v1/audio/speech` 为 651.0 s，两者输出字节完全一致）。`/v1/audio/speech` 上原有的 `stream: true` 行为不变，仍是完整合成后按 16 KiB 分块。
 - **GPU（可选）**：`--features voxcpm-cuda` + `NEURON_DEVICE=nvidia` 让 VoxCPM2 跑在 burn 的 CubeCL CUDA 后端上，权重用 f16（显存约 4.6 GB 而非 9.2 GB）。默认仍在 CPU——VoxCPM2 的逐 patch 解码是延迟受限的，同一句话在 RTX 3090 上首个音频字节要 708 s，而 12 核 CPU 只要 112 s。
 

@@ -4,7 +4,7 @@ title: Capabilities
 
 # Capabilities
 
-neuron exposes **9 capability surfaces** that mirror the OpenAI wire format where it exists (chat completions, audio, embeddings, rerank, forecast) and add 3 surfaces that are neuron-specific (vision + Mage-VL StreamMind gate, decision scoring, multi-source model registry).
+neuron exposes **10 capability surfaces** that mirror the OpenAI wire format where it exists (chat completions, audio, embeddings, rerank, forecast) and add 3 surfaces that are neuron-specific (vision + Mage-VL StreamMind gate, decision scoring, multi-source model registry).
 
 > The authoritative model × backend matrix lives at [/reference/models](/reference/models).
 
@@ -30,12 +30,13 @@ neuron exposes **9 capability surfaces** that mirror the OpenAI wire format wher
 
 **Endpoints**: `POST /v1/audio/speech` (OpenAI), streaming via `stream: true` SSE, and `POST /v1/audio/speech/stream` (model-level streaming)
 
-**Engine**: **burn** (VoxCpm 0.5B and VoxCPM2, opt-in via `--features voxcpm`)
+**Engines**: **burn** (VoxCpm 0.5B and VoxCPM2, opt-in via `--features voxcpm`) — the quality tier — and **sherpa** (sherpa-onnx VITS, opt-in via `--features sherpa`) — the small-footprint tier
 
-**Model**: VoxCpm 0.5B (Apache-2.0 weights pre-converted to burn `.mpk` format) or **VoxCPM2** (`NEURON_TTS_RUNTIME=voxcpm2`, 2B params / 48 kHz, 30 languages — loads the upstream `openbmb/VoxCPM2` checkpoints directly, no conversion, ~10 GB RAM). Voice cloning supported.
+**Model**: VoxCpm 0.5B (Apache-2.0 weights pre-converted to burn `.mpk` format) or **VoxCPM2** (`NEURON_TTS_RUNTIME=voxcpm2`, 2B params / 48 kHz, 30 languages — loads the upstream `openbmb/VoxCPM2` checkpoints directly, no conversion, ~10 GB RAM). Voice cloning supported. On the sherpa tier: **`vits-zh-aishell3`** (42 MB, 174 speakers), **`vits-melo-tts-zh_en`** (~60 MB, zh+en) and **`vits-zh-hf-fanchen-C`** (~124 MB, 187 speakers) — the tier that fits on a phone, not a quality replacement. All three are pulled through a per-family file whitelist, so the fp32 graphs / `rule.far` / `G_*.pth` in the same repos are never downloaded.
 
 **Configuration**:
-- `NEURON_TTS_RUNTIME=voxcpm` (0.5B `.mpk` weights) or `voxcpm2` (2B/48 kHz upstream checkpoints, ~10 GB RAM)
+- `NEURON_TTS_RUNTIME=voxcpm` (0.5B `.mpk` weights) or `voxcpm2` (2B/48 kHz upstream checkpoints, ~10 GB RAM) or `sherpa` (VITS, `--features sherpa`; defaults to `vits-zh-aishell3`)
+- `NEURON_TTS_SHERPA_NUM_THREADS` — thread count for the sherpa-onnx TTS engine (default 2)
 - `NEURON_TTS_MODEL_PATH=/path/to/voxcpm-mpk-dir` (must contain `config.json` + `tokenizer.json` + `model.mpk` + `audiovae.mpk`)
 - `voice` (OpenAI): `alloy` / `echo` / `fable` / `onyx` / `nova` / `shimmer` (mapped to VoxCpm speakers; pick closest)
 
@@ -65,6 +66,43 @@ neuron exposes **9 capability surfaces** that mirror the OpenAI wire format wher
 - `NEURON_ASR_SHERPA_NUM_THREADS` — thread count for the sherpa-onnx recognizer (default 2)
 
 **Response**: OpenAI-shaped `{ "text": "..." }` JSON
+
+## VAD — Voice Activity Detection
+
+**Endpoint**: `POST /v1/audio/vad` — **neuron-shaped** (multipart `file` + optional
+`model`, like transcriptions; OpenAI has no equivalent)
+
+**Engine**: **sherpa** (Silero VAD via the official sherpa-onnx binding, opt-in
+via `--features sherpa`)
+
+**Model**: `silero-vad` — **`silero_vad.onnx`, 1,807,522 B** (v5:
+`silero_vad_v5.onnx`, 2,313,101 B). The upstream repo
+(`csukuangfj/vad`) is 1.15 GB of test media; the download whitelist pulls
+**that one graph** and nothing else.
+
+**Response**: speech segments as JSON —
+`{ "model": "silero-vad", "sample_rate": 16000, "duration": 3.2, "speech": 2.1, "speech_ratio": 0.66, "segments": [{"start": 0.35, "end": 2.45}] }`.
+The capability row advertises `text_output`, **not** `audio_output` — this
+surface answers *where* the speech is, not the audio itself.
+
+**Configuration**: `NEURON_VAD_RUNTIME=sherpa` + `NEURON_VAD_MODEL_PATH=/path/to/dir`
+(holds the graph). Unset path falls back to scanning
+`<model root>/vad/<id>/`. `NEURON_VAD_SHERPA_NUM_THREADS` sets the thread
+count (default 2).
+
+**Input handling**: Silero is 16 kHz mono only, so the handler resamples to
+16 kHz (`LinearResampler`) and mixes multi-channel audio down **before**
+detection. Skipping either step makes every timestamp wrong rather than
+slightly off — so both are unconditional, not client options.
+
+**Why an engine of its own instead of a flag on ASR**: telencephalon already
+has a `vad` capability slot (route `/v1/audio/vad`) and its own registry
+face; a per-request flag would have left that slot unserved. The same reasoning
+decides which other sherpa families are **not** catalogued: punctuation,
+denoise, diarization, speaker embedding and spoken-language identification ride
+along with ASR internals, and keyword spotting gets **no** entry because no
+endpoint could serve it — a catalogued id that nothing can answer is exactly the
+"selectable, uncallable" bug.
 
 ## Rerank — Cross-Encoder Relevance Scoring
 
@@ -238,8 +276,9 @@ Question `type` is `choice` (pick one of N), `score` (rate N levels) or `noul` (
 | Capability | OpenAI route | Anthropic route | Engine | Feature flag | Default |
 |---|---|---|---|---|---|
 | LLM | `/v1/chat/completions` | `/v1/messages` | candle (incl. MiniCPM5-1B/2B) / litert_lm / mistralrs / **mage_vl** | `candle` (default) | ✅ |
-| TTS | `/v1/audio/speech` | — | burn (VoxCPM 0.5B / VoxCPM2 2B·48 kHz, loadable) | `voxcpm` | — |
+| TTS | `/v1/audio/speech` | — | burn (VoxCPM 0.5B / VoxCPM2 2B·48 kHz) / **sherpa**-onnx (VITS: aishell3 42 MB / melo 60 MB / fanchen-C 124 MB) | `voxcpm`, `sherpa` | — |
 | ASR | `/v1/audio/transcriptions` | — | candle (Whisper) / sherpa-onnx (SenseVoiceSmall) / tract ONNX (SenseVoiceSmall, prepped graph) | `candle` (default) | ✅ |
+| VAD | `/v1/audio/vad` (neuron-shaped) | — | sherpa-onnx (Silero VAD, 1.8 MB) | `sherpa` | — |
 | Rerank | `/v1/rerank` | — | candle (BGE/mxbai/jina) / cohere | `candle` (default) | ✅ |
 | Embedding | `/v1/embeddings` | — | candle (MiniLM) | `candle` (default) | ✅ |
 | Vision | `/v1/vision/{detect,classify,segment,pose,lora/*,gate/score}` | — | candle / ort (tract, ort, onnxruntime) | `candle` (default) | ✅ |

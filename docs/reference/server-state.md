@@ -95,6 +95,31 @@ pub struct VisionRuntimeRegistry {
 
 Adds `lora_registry: Arc<LoraRegistry>` for LoRA adapter management.
 
+### `VadRuntimeRegistry`
+
+Same pattern as the TTS/ASR registries, plus the two gates every registry in this
+family now shares:
+
+```rust
+pub struct VadRuntimeRegistry {
+    pub registered: Arc<Mutex<Vec<RegisteredVad>>>,
+    loaded: Arc<tokio::sync::Mutex<HashMap<String, Arc<dyn VadRuntime>>>>,
+    resources: Arc<Mutex<ResourceTracker>>,
+    config: Arc<NeuronConfig>,
+}
+```
+
+- `family_budget(model_id)` — the single budget table (`silero-vad` = 64 MB)
+- `infer_vad_impl_from_dir(dir)` — the engine is **inferred from the files on
+  disk**, never guessed from the directory name
+- `auto_register_downloaded(device)` — boot scan of `<model root>/vad/*` through
+  four gates: family known? on-disk shape matches the family? required files
+  complete? does the memory ledger allow it? Each skip is reported with a reason
+- `try_register_downloaded` / `runtime_for` — the lazy path, checked against
+  **the same** completeness function the loader uses
+  (`crate::models::required::dir_status`) ⇒ "registered but cannot load" cannot
+  happen
+
 ## Plugin architecture
 
 Post-2026-06-25 refactor, the engine + adapter registries are managed via a plugin system:

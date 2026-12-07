@@ -90,6 +90,10 @@ impl CapabilityRegistries {
             Capability::Decision => &self.decision,
             Capability::Ocr => &self.ocr,
             Capability::ImageGen => return None,
+            // ⚠️ **VAD 也不走 adapter_dispatch 那条路**（2026-12-07）——
+            // 它有自己的注册表（`crate::vad::VadRuntimeRegistry`）与专用
+            // 端点（`/v1/audio/vad`），与 imagegen 同形。
+            Capability::Vad => return None,
         };
         reg.lookup(model_id)
     }
@@ -108,6 +112,8 @@ impl CapabilityRegistries {
             Capability::Decision => self.decision.default(),
             Capability::Ocr => self.ocr.default(),
             Capability::ImageGen => None,
+            // ⚠️ **VAD 不在这里**（同上：专用注册表 ＋ 专用端点）。
+            Capability::Vad => None,
         }
     }
 

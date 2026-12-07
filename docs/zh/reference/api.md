@@ -30,9 +30,14 @@ Anthropic Messages v1 API。支持 vision、tool_use、cache_control、extended 
 POST /v1/audio/speech         (TTS — OpenAI)
 POST /v1/audio/speech/stream  (TTS — 模型级流式)
 POST /v1/audio/transcriptions (ASR — OpenAI)
+POST /v1/audio/vad            (VAD — neuron 形状:音频进,语音区间出)
 ```
 
-TTS 使用 VoxCpm(burn 0.21,`--features voxcpm`)。两代模型均可加载:`voxcpm-0.5b`(16 kHz,zh/en)经预转换的 `.mpk` 权重;`voxcpm2`(2B,48 kHz,30 种语言)直接加载上游 `openbmb/VoxCPM2` 检查点。VoxCPM2 声音克隆在 `/v1/audio/speech` 上接受可选的 `reference_audio`(base64 / `data:` URI / 服务器本地路径)与 `prompt_text` 字段;Voice Design 无需额外字段——在 `input` 前加上括号包裹的音色描述即可。详见 AGENTS.md 与 README 的 TTS 章节。ASR 通过 `NEURON_ASR_RUNTIME` 提供三种引擎:**candle**(Whisper,默认)、**sherpa**(SenseVoiceSmall,经官方 sherpa-onnx Rust 绑定,`--features sherpa`)与 **tract**(SenseVoiceSmall,经 neuron 自研 tract ONNX 栈,`--features tract`)。两套 SenseVoice 引擎运行同一份导出图;见 `docs/superpowers/specs/2026-09-26-sherpa-onnx-asr-backend.md`。
+TTS 有**两档**。**质量档**:VoxCpm(burn 0.21,`--features voxcpm`)。两代模型均可加载:`voxcpm-0.5b`(16 kHz,zh/en)经预转换的 `.mpk` 权重;`voxcpm2`(2B,48 kHz,30 种语言)直接加载上游 `openbmb/VoxCPM2` 检查点。VoxCPM2 声音克隆在 `/v1/audio/speech` 上接受可选的 `reference_audio`(base64 / `data:` URI / 服务器本地路径)与 `prompt_text` 字段;Voice Design 无需额外字段——在 `input` 前加上括号包裹的音色描述即可。详见 AGENTS.md 与 README 的 TTS 章节。**小体积档**:sherpa-onnx VITS,`NEURON_TTS_RUNTIME=sherpa`(`--features sherpa`)—— `vits-zh-aishell3`(42 MB)、`vits-melo-tts-zh_en`(约 60 MB)与 `vits-zh-hf-fanchen-C`(约 124 MB)。它比 VoxCPM2 粗;它是手机装得下的那一档。
+
+VAD 是 **neuron 形状**(OpenAI 没有对应接口),与转写同一种 multipart 形状:`file` 加可选 `model`,回 `{sample_rate, duration, speech, speech_ratio, segments:[{start,end}]}`。Silero 只吃 16 kHz 单声道 ⇒ ⇒ 处理器先重采样、再混单声道,然后才检测。
+
+ASR 通过 `NEURON_ASR_RUNTIME` 提供三种引擎:**candle**(Whisper,默认)、**sherpa**(SenseVoiceSmall,经官方 sherpa-onnx Rust 绑定,`--features sherpa`)与 **tract**(SenseVoiceSmall,经 neuron 自研 tract ONNX 栈,`--features tract`)。两套 SenseVoice 引擎运行同一份导出图;见 `docs/superpowers/specs/2026-09-26-sherpa-onnx-asr-backend.md`。
 
 ### Embeddings(嵌入向量)
 

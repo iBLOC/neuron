@@ -95,6 +95,27 @@ pub struct VisionRuntimeRegistry {
 
 额外提供 `lora_registry: Arc<LoraRegistry>`,用于 LoRA 适配器管理。
 
+### `VadRuntimeRegistry`
+
+与 TTS/ASR 注册表同一模式,并带上这一族现在共有的两道闸:
+
+```rust
+pub struct VadRuntimeRegistry {
+    pub registered: Arc<Mutex<Vec<RegisteredVad>>>,
+    loaded: Arc<tokio::sync::Mutex<HashMap<String, Arc<dyn VadRuntime>>>>,
+    resources: Arc<Mutex<ResourceTracker>>,
+    config: Arc<NeuronConfig>,
+}
+```
+
+- `family_budget(model_id)` —— 唯一一份预算表(`silero-vad` = 64 MB)
+- `infer_vad_impl_from_dir(dir)` —— 引擎**从盘上文件推**出来,绝不按目录名猜
+- `auto_register_downloaded(device)` —— boot 扫 `<模型根>/vad/*`,过四道闸:
+  家族认得吗?盘上形状与族一致吗?必需文件齐吗?账本放得过吗?每次都报**为什么跳过**
+- `try_register_downloaded` / `runtime_for` —— 懒注册那条路,核的是**加载面
+  同一个**完整性函数(`crate::models::required::dir_status`)⇒「注册上了、加载
+  不了」不可能发生
+
 ## 插件化架构
 
 2026-06-25 重构之后,引擎 + 适配器注册表改由插件系统管理:

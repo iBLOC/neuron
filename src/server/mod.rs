@@ -31,7 +31,8 @@ pub use handlers::gate_score;
 pub use handlers::{
     ChatCompletionsRequest, DecisionHttpRequest, EmbeddingHttpRequest, ImagesGenerationsRequest,
     ImagesGenerationsResponse, ModelList, RerankHttpRequest, SpeechRequest, SpeechStreamRequest,
-    TranscriptionResponse, audio_speech, audio_speech_stream, audio_transcriptions,
+    TranscriptionResponse, VadResponse, audio_speech, audio_speech_stream, audio_transcriptions,
+    audio_vad,
     chat_completions, decisions, embedding_handler, face_embeddings, forecast, health_handler,
     images_generations, info_handler, list_models, ocr_recognize, rerank, scheduler_evict,
     scheduler_status, speaker_embeddings, vision_classify, vision_detect, vision_lora_list,
@@ -91,6 +92,9 @@ pub fn routes() -> Router<ServerState> {
         .route("/v1/audio/speech", post(audio_speech))
         .route("/v1/audio/speech/stream", post(audio_speech_stream))
         .route("/v1/audio/transcriptions", post(audio_transcriptions))
+        // ⚠️ **VAD 那一档**（2026-12-07）—— 端脑的能力词表里**已经有**
+        // `vad` ⇒ ⇒ 这一条路由是**补齐**（不是新造一档端脑没有的能力）。
+        .route("/v1/audio/vad", post(audio_vad))
         .route("/v1/audio/speaker-embeddings", post(speaker_embeddings))
         .route("/v1/vision/faces/embed", post(face_embeddings))
         .route("/v1/rerank", post(rerank))
@@ -114,6 +118,9 @@ pub fn routes() -> Router<ServerState> {
         )
         .route("/v1/forecast", post(forecast))
         .route("/v1/vision/gate/score", post(gate_score))
+        // ⚠️ **测试用途**的 pin 读回面：benchmark 要证明「这一格真跑在那个后端／
+        // 哪档加速上」⇒ ⇒ 没有这一面就只能看注册标签（那不是生效值）。
+        .route("/v1/test/pin", get(handlers::test_pin))
         .route("/v1/scheduler/status", get(handlers::scheduler_status))
         .route(
             "/v1/scheduler/models/{id}",

@@ -19,7 +19,8 @@ neuron 在启动时从环境变量读取配置。下表完整列出每一个 `NE
 |---|---|---|
 | `NEURON_MODEL_DIRS` | `~/.neuron/models/` | 冒号分隔的根目录列表,用于扫描已下载的模型权重(单一路径的旧写法用 `NEURON_MODEL_DIR`) |
 | `NEURON_LLM_MODEL_PATH` | (未设置) | LLM 模型目录路径(必须包含 `config.json` + `tokenizer.json` + `*.safetensors`) |
-| `NEURON_TTS_MODEL_PATH` | (未设置) | TTS 模型目录路径(VoxCpm:`config.json` + `tokenizer.json` + `model.mpk` + `audiovae.mpk`) |
+| `NEURON_TTS_MODEL_PATH` | (未设置) | TTS 模型目录路径。burn:`config.json` + `tokenizer.json` + `model.mpk` + `audiovae.mpk`(或上游 `*.safetensors`/`*.bin` + `audiovae.pth`);sherpa VITS:`.onnx` 图 + `lexicon.txt` + `tokens.txt`(可选 `date.fst` / `number.fst` / `phone.fst` / `new_heteronym.fst`) |
+| `NEURON_VAD_MODEL_PATH` | (未设置) | VAD 模型目录路径(Silero 的 `.onnx` 图;`silero_vad.onnx` 或 `silero_vad_v5.onnx`)。未设置时扫 `<NEURON_MODEL_DIRS>/vad/<id>/` |
 | `NEURON_ASR_MODEL_PATH` | (未设置) | ASR 模型目录路径(Whisper:`config.json` + `tokenizer.json` + `*.safetensors` + `mel_filters.safetensors`;SenseVoiceSmall:`model.onnx` 或 `model.int8.onnx` + `tokens.txt`;tract 路径还需要 `scripts/prep-sensevoice-onnx.py` 产出的 `model.prepped.onnx`) |
 | `NEURON_RERANK_MODEL_PATH` | (未设置) | Rerank 模型目录路径(BGE/mxbai/jina;cohere 不使用) |
 | `NEURON_EMBEDDING_MODEL_PATH` | (未设置) | Embedding 模型目录路径(MiniLM BERT;EmbeddingGemma 2 需 `config.json` + `tokenizer.json` + `model.safetensors`——未设置时回落到 `<模型根目录>/gemma2/embeddinggemma-2/`) |
@@ -52,7 +53,10 @@ neuron 在启动时从环境变量读取配置。下表完整列出每一个 `NE
 | `NEURON_MAGE_VL_GATE_PATH` | (未设置) | Mage-VL StreamMind gate 模型目录路径(`POST /v1/vision/gate/score` 使用) |
 | `NEURON_MISTRALRS_ISQ` | `q4_0` | `q4_0` \| `q8_0` \| `none` — mistral.rs 在加载时就地应用的量化(in-situ quantization) |
 | `NEURON_EMBEDDING_RUNTIME` | (未设置) | `candle` — 加载哪个 Embedding 引擎 |
-| `NEURON_TTS_RUNTIME` | (未设置) | `voxcpm` / `burn`(0.5B,需要 `--features voxcpm`) \| `voxcpm2`(2B/48 kHz,同一 feature;直接加载上游检查点,约需 10 GB 内存) |
+| `NEURON_TTS_RUNTIME` | (未设置) | `voxcpm` / `burn`(0.5B,需要 `--features voxcpm`) \| `voxcpm2`(2B/48 kHz,同一 feature;直接加载上游检查点,约需 10 GB 内存) \| `ming3`(需要 `--features ming3`) \| `sherpa`(VITS 兜底档 —— `vits-zh-aishell3`,需要 `--features sherpa`;权重约 42 MB) |
+| `NEURON_TTS_SHERPA_NUM_THREADS` | (未设置,默认 2) | sherpa-onnx TTS 引擎的线程数 |
+| `NEURON_VAD_RUNTIME` | (未设置) | `sherpa`(Silero VAD,经官方绑定,需要 `--features sherpa`;权重 1.8 MB)—— 目前唯一的 VAD 引擎 |
+| `NEURON_VAD_SHERPA_NUM_THREADS` | (未设置,默认 2) | sherpa-onnx VAD 引擎的线程数 |
 | `NEURON_DEVICE` | `auto` | LLM 与 TTS 引擎使用的设备:`auto` \| `cpu` \| `nvidia`(别名 `cuda`)\| `apple` \| `vulkan`。candle 的 LLM 路径在 `auto` 下选 GPU;**burn 的 TTS 后端默认留在 CPU**——VoxCPM2 每个 patch 的解码是延迟受限的,实测在 RTX 3090 上比 12 核 CPU 慢约 6 倍(见 AGENTS.md 的 VoxCPM2 章节)。用 `--features voxcpm-cuda` 编译后,`nvidia` 可让 VoxCPM2 跑在 GPU 上(CubeCL 内核,f16)。 |
 | `NEURON_ASR_RUNTIME` | (未设置) | `candle`(Whisper) \| `tract`(SenseVoiceSmall,经 neuron 自研 tract ONNX 栈,需要 `--features tract`) \| `sherpa`(SenseVoiceSmall,经官方 sherpa-onnx Rust 绑定,需要 `--features sherpa`) |
 | `NEURON_ASR_ONNX_FILE` | (未设置) | 覆盖 SenseVoice 图文件(如 `model.int8.onnx`);Whisper 运行时忽略此项 |

@@ -126,6 +126,16 @@ impl Capability {
                     id: "litert",
                     feature: "litert",
                 },
+                // ⚠️ **MNN 预留位**（2026-12-07）—— MNN **还没有接进 neuron**：
+                // 没有 cargo feature `mnn`、生产分派里没有 mnn 分支 ⇒ ⇒ 这里只登记
+                // 「neuron 打算有一个 mnn 后端位」这一事实。
+                // ⚠️ **它不会进生产行**：`default_rows()` 只放行 `available` 集合里
+                // 的 feature，而 "mnn" 永远不在那个集合里 ⇒ ⇒ 生产路径不受影响。
+                // 代价与路线评估：shadow 仓 benchmark/docs/neuron-mnn-backend-feasibility.md
+                Engine {
+                    id: "mnn",
+                    feature: "mnn",
+                },
             ],
             Capability::Tts => &[Engine {
                 id: "voxcpm",
@@ -325,6 +335,11 @@ fn model_ids_for(cap: Capability, engine_id: &str) -> &'static [&'static str] {
         (Capability::Llm, "candle") => &["minicpm5-1b"],
         (Capability::Llm, "mistralrs") => &["minicpm5-1b"],
         (Capability::Llm, "litert") => &["gemma-3n-e2b-it"],
+        // ⚠️ **MNN 预留位** —— 这一行是「**有货、没接线**」：
+        //   · 货：bench payload 里已经有这枚模型的 .mnn 两件套（图 + 分离权重）；
+        //   · 接线：MNN 运行时还没进 neuron（无 cargo feature、无分派分支）⇒ ⇒
+        //     这一格今天**跑不起来**，矩阵里记「不可用 ＋ 原因」，不许假装能跑。
+        (Capability::Llm, "mnn") => &["qwen2.5-1.5b"],
         (Capability::Tts, _) => &["voxcpm-0.5b"],
         (Capability::Asr, "sherpa") | (Capability::Asr, "tract") => &["sensevoice-small"],
         (Capability::Asr, "candle") => &["whisper-base"],

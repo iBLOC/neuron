@@ -4,7 +4,7 @@ title: 能力
 
 # 能力
 
-neuron 暴露 **9 个能力面（capability）**：在存在 OpenAI 对应格式的地方镜像 OpenAI 线上格式（chat completions、audio、embeddings、rerank、forecast），另外新增 3 个 neuron 专属的能力面（vision + Mage-VL StreamMind 门控、决策打分、多源模型注册表）。
+neuron 暴露 **10 个能力面(capability)**：在存在 OpenAI 对应格式的地方镜像 OpenAI 线上格式（chat completions、audio、embeddings、rerank、forecast），另外新增 3 个 neuron 专属的能力面（vision + Mage-VL StreamMind 门控、决策打分、多源模型注册表）。
 
 > 权威的模型 × 后端矩阵见 [/zh/reference/models](/zh/reference/models)。
 
@@ -30,12 +30,13 @@ neuron 暴露 **9 个能力面（capability）**：在存在 OpenAI 对应格式
 
 **端点**：`POST /v1/audio/speech`（OpenAI），`stream: true` 时经 SSE 流式返回，以及 `POST /v1/audio/speech/stream`（模型级流式）
 
-**引擎**：**burn**（VoxCpm 0.5B 与 VoxCPM2，经 `--features voxcpm` 可选启用）
+**引擎**：**burn**（VoxCpm 0.5B 与 VoxCPM2，经 `--features voxcpm` 可选启用）—— 质量档；**sherpa**（sherpa-onnx VITS，经 `--features sherpa` 可选启用）—— 小体积档
 
-**模型**：VoxCpm 0.5B（Apache-2.0 权重，预转换为 burn `.mpk` 格式），或 **VoxCPM2**（`NEURON_TTS_RUNTIME=voxcpm2`，2B 参数 / 48 kHz、30 种语言——直接加载上游 `openbmb/VoxCPM2` 检查点，无需转换，约需 10 GB RAM）。支持声音克隆。
+**模型**：VoxCpm 0.5B（Apache-2.0 权重，预转换为 burn `.mpk` 格式），或 **VoxCPM2**（`NEURON_TTS_RUNTIME=voxcpm2`，2B 参数 / 48 kHz、30 种语言——直接加载上游 `openbmb/VoxCPM2` 检查点，无需转换，约需 10 GB RAM）。支持声音克隆。sherpa 那一档上：**`vits-zh-aishell3`**（42 MB，174 个说话人）、**`vits-melo-tts-zh_en`**（约 60 MB，中英）、**`vits-zh-hf-fanchen-C`**（约 124 MB，187 个说话人）—— 它是**手机装得下**的那一档，不是质量替代。三族都按逐族文件白名单下载 ⇒ 同一个仓里的 fp32 图 / `rule.far` / `G_*.pth` 一件都不下。
 
 **配置**：
-- `NEURON_TTS_RUNTIME=voxcpm`（0.5B `.mpk` 权重）或 `voxcpm2`（2B/48 kHz 上游检查点，约 10 GB 内存）
+- `NEURON_TTS_RUNTIME=voxcpm`（0.5B `.mpk` 权重）或 `voxcpm2`（2B/48 kHz 上游检查点，约 10 GB 内存）或 `sherpa`（VITS，`--features sherpa`；默认 `vits-zh-aishell3`）
+- `NEURON_TTS_SHERPA_NUM_THREADS` —— sherpa-onnx TTS 引擎的线程数（默认 2）
 - `NEURON_TTS_MODEL_PATH=/path/to/voxcpm-mpk-dir`（必须包含 `config.json` + `tokenizer.json` + `model.mpk` + `audiovae.mpk`）
 - `voice`（OpenAI）：`alloy` / `echo` / `fable` / `onyx` / `nova` / `shimmer`（映射到 VoxCpm 说话人；就近选择）
 
@@ -65,6 +66,36 @@ neuron 暴露 **9 个能力面（capability）**：在存在 OpenAI 对应格式
 - `NEURON_ASR_SHERPA_NUM_THREADS` —— sherpa-onnx 识别器的线程数（默认 2）
 
 **响应**：OpenAI 形状的 `{ "text": "..." }` JSON
+
+## VAD — 语音活动检测
+
+**端点**：`POST /v1/audio/vad` —— **neuron 形状**（multipart `file` + 可选
+`model`，与转写同形；OpenAI 没有对应接口）
+
+**引擎**：**sherpa**（Silero VAD，经官方 sherpa-onnx 绑定，`--features sherpa` 可选启用）
+
+**模型**：`silero-vad` —— **`silero_vad.onnx`，1,807,522 B**（v5：
+`silero_vad_v5.onnx`，2,313,101 B）。上游仓（`csukuangfj/vad`）是
+**1.15 GB** 的测试媒体；下载白名单**只拉那一张图**。
+
+**响应**：语音区间 JSON ——
+`{ "model": "silero-vad", "sample_rate": 16000, "duration": 3.2, "speech": 2.1, "speech_ratio": 0.66, "segments": [{"start": 0.35, "end": 2.45}] }`。
+能力目录那一行标的是 `text_output`，**不是** `audio_output` —— 这一面回答的是
+**语音在哪**，不是音频本身。
+
+**配置**：`NEURON_VAD_RUNTIME=sherpa` + `NEURON_VAD_MODEL_PATH=/path/to/dir`
+（放那张图）。不设路径时扫 `<模型根>/vad/<id>/`。`NEURON_VAD_SHERPA_NUM_THREADS`
+设线程数（默认 2）。
+
+**输入处理**：Silero 只吃 **16 kHz 单声道**，所以处理器先重采样到 16 kHz
+（`LinearResampler`）、再把多声道混成单声道，**然后**才检测。漏掉任何一步，
+时间戳不是「略有偏差」而是**整体错**——所以这两步是无条件的，不是客户端选项。
+
+**为什么它是独立一档、而不是 ASR 上的一个开关**：端脑**已经有** `vad` 这个能力槽
+（路由 `/v1/audio/vad`）和自己的注册面；做成请求级开关，那个槽就永远没人服务。
+同一条判据也决定了 sherpa 其余族**不**进目录：标点、降噪、说话人分离、声纹提取、
+语种识别都随 ASR 内部走，关键词唤醒（KWS）**一条都不进**——没有任何端点能服务它，
+进目录就是「选得到、调不了」。
 
 ## Rerank — 交叉编码器重排打分
 
@@ -238,8 +269,9 @@ Decision 是一种*打分*型能力面，而非生成式能力面：给定一个
 | 能力面 | OpenAI 路由 | Anthropic 路由 | 引擎 | 特性开关 | 默认 |
 |---|---|---|---|---|---|
 | LLM | `/v1/chat/completions` | `/v1/messages` | candle（含 MiniCPM5-1B/2B）/ litert_lm / mistralrs / **mage_vl** | `candle`（默认） | ✅ |
-| TTS | `/v1/audio/speech` | — | burn（VoxCPM 0.5B / VoxCPM2 2B·48 kHz，均可加载） | `voxcpm` | — |
+| TTS | `/v1/audio/speech` | — | burn（VoxCPM 0.5B / VoxCPM2 2B·48 kHz）/ **sherpa**-onnx（VITS：aishell3 42 MB / melo 60 MB / fanchen-C 124 MB） | `voxcpm`、`sherpa` | — |
 | ASR | `/v1/audio/transcriptions` | — | candle（Whisper）/ sherpa-onnx（SenseVoiceSmall）/ tract ONNX（SenseVoiceSmall，prepped graph） | `candle`（默认） | ✅ |
+| VAD | `/v1/audio/vad`（neuron 形状） | — | sherpa-onnx（Silero VAD，1.8 MB） | `sherpa` | — |
 | Rerank | `/v1/rerank` | — | candle（BGE/mxbai/jina）/ cohere | `candle`（默认） | ✅ |
 | Embedding | `/v1/embeddings` | — | candle（MiniLM） | `candle`（默认） | ✅ |
 | Vision | `/v1/vision/{detect,classify,segment,pose,lora/*,gate/score}` | — | candle / ort（tract、ort、onnxruntime） | `candle`（默认） | ✅ |

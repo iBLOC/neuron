@@ -141,8 +141,61 @@ GGUF 仓库(`unsloth/Qwen3.8-Flash-Next-GGUF`)因包含多个量化与 split 分
 
 | 模型 | 引擎 | 说明 |
 |---|---|---|
-| voxcpm-0.5b | burn | 预转换 burn 权重,边缘档 |
+| voxcpm-0.5b | burn | VoxCPM-0.5B;直接读上游 checkpoint(`pytorch_model.bin` + `audiovae.pth`,不需要转换步骤);边缘档,约 2 GB 内存 |
+| voxcpm-1.5 | burn | VoxCPM1.5;直接读上游 checkpoint(`model.safetensors` + `audiovae.pth`);所有形状(encoder/DiT/residual LM 各 8 层、`patch_size: 4`、5 段 44.1 kHz AudioVAE)都来自上游 `config.json`,不按代写死;约 4 GB 内存(f32) |
 | voxcpm2 | burn | 2.29B,48 kHz,30 语种,声音克隆;约 10 GB 内存(f32)。模型级流式见 `POST /v1/audio/speech/stream`;GPU 后端可选(`--features voxcpm-cuda`,f16 权重,约 4.6 GB 显存) |
+| vits-zh-aishell3 | sherpa | **小体积兜底档**(`--features sherpa`):int8 VITS 中文(aishell3),174 个说话人。下载量 **42 MB**(int8 onnx 39,870,124 B + 词表 + tokens + 4 个规则 FST),而上游整仓 822 MB —— `pytorch_model.bin`/`rule.far`/fp32 图**一个都不拉**。它比 VoxCPM2 粗;它的意义是**装得下**、秒级起 |
+| vits-melo-tts-zh_en | sherpa | **中英双语** melo-tts(`--features sherpa`)。白名单只拉 `model.int8.onnx`(53,517,430 B)+ 词表(6,837,671 B)+ 4 个规则 FST ⇒ **约 60.6 MB**(fp32 的 `model.onnx` 170 MB,跳过) |
+| vits-zh-hf-fanchen-C | sherpa | **187 个说话人**(`--features sherpa`)。上游**只发了 fp32 图**(`vits-zh-hf-fanchen-C.onnx` 121,266,652 B)⇒ **约 124 MB** |
+
+::: tip sherpa 这一档比的是**体积**,不是质量
+这三族存在,是为了让手机在没有 burn 模型放得下的时候**仍有一把真人声**:42 MB / 60 MB / 124 MB,对比 VoxCPM2 的约 10 GB 预算。三族都按**逐族文件白名单**下载
+(`src/models/source.rs::required_files_for_model`)⇒ 「仓里有这个 `.onnx`"绝不足以让下载变大。
+
+⚠️ **音色**:三族**都还没有**内置音色目录条目(`synapse/src/providers/voices.rs`)⇒ 界面说「这一档没有内置音色清单」,合成退到说话人 0。多说话人那两族(aishell3 的 174、fanchen-C 的 187)接受**数字** `voice`(说话人 id)。
+:::
+
+### VAD(语音活动检测)
+
+| 模型 | 引擎 | 说明 |
+|---|---|---|
+| silero-vad | sherpa | **1.8 MB** 的 Silero VAD(`--features sherpa`):`silero_vad.onnx` 1,807,522 B(v5:`silero_vad_v5.onnx` 2,313,101 B)。白名单**只拉 `silero_vad.onnx`** —— 不拉 v5 那张图,也不拉同一个仓(`csukuangfj/vad`)里的 **1.15 GB** 测试媒体(`Obama.mov`、`lei-jun.mov`…)。手工放的 `silero_vad_v5.onnx` 加载面**仍然认**(它的 1024 采样窗按文件名判定) |
+
+`POST /v1/audio/vad` 与 `/v1/audio/transcriptions` **同一 multipart 形状**
+(`file` + 可选 `model`),回的是**区间**不是音频:
+
+```json
+{ "model": "silero-vad", "sample_rate": 16000, "duration": 3.2,
+  "speech": 2.1, "speech_ratio": 0.66,
+  "segments": [{ "start": 0.35, "end": 2.45 }] }
+```
+
+进来的音频先重采样到 Silero 要的 16 kHz(`LinearResampler`),多声道先混单声道 —— Silero 只吃单声道,不混则**每一个时间戳都是错的**。能力目录那一行的输出模态标的是 `text_output`(区间 JSON),**不是** `audio_output`。
+
+::: warning Silero 必须**逐窗**喂,不能整段灌
+Silero 是**有状态的 512 采样窗模型**,而绑定**不检查**你一次推多少。整段缓冲一次灌进去**不会报错** —— 它会**静默**回一段**尾部假区间**。真权重实测(2026-12-07,1.44 s 合成中文):
+
+| 喂法 | 报出的语音 |
+|---|---|
+| 整段一次灌 | **0.314 s(22%)**,只有尾部(1.126–1.440 s) |
+| 逐 512 采样窗(本运行时) | **1.338 s(92.9%)**,起点 0.102 s |
+| 逐 1024 采样窗 | 1.306 s(90.7%) |
+
+⇒ `detect` 一律逐窗推进;`detect_whole_buffer` 只作那条判据的**负控**。同一段音频换 44.1 kHz / 48 kHz(经重采样)后是 77% / 58% —— 占比跟着「这段里真有多少人声」走。
+:::
+
+⚠️ **sherpa 哪些模型族单开一档**,判据是**端脑有没有这一档的能力槽**,不是绑定能不能做:
+
+| sherpa 的族 | 能力槽 | 判定 |
+|---|---|---|
+| TTS(VITS / Matcha / Kokoro / Kitten / ZipVoice / Pocket / Supertonic) | `tts` | 单开一档(见上面 TTS 表) |
+| ASR(Transducer / Paraformer / SenseVoice / Whisper / … 18 族) | `asr` | 单开一档 |
+| **VAD**(Silero / TenVad) | `vad` | **单开一档**(本行) |
+| 标点(offline / online) | 无 | 附属 ASR(转写后处理) |
+| 降噪(GTCRN / DPDFNet) | 无 | 附属 ASR(转写前处理) |
+| 说话人分离 / 声纹提取 | 无 | 附属 ASR |
+| 语种识别(SLI) | 无 | 附属 ASR |
+| 关键词唤醒(KWS) | 无 | **不单开** —— 进目录却没有任何端点能服务,正是「选得到、调不了」那种病 |
 
 ### ASR(语音转文字)
 
@@ -236,8 +289,8 @@ DiT、Qwen3.5 混合 GDN 文本编码器、FLUX.2 解码 VAE 全部自研移植�
 ### `/v1/models` 返回什么
 
 `/v1/models` 列出的是**当前进程里已注册**的模型,每个 id 带能力前缀:
-`llm/…`、`tts/…`、`rerank/…`、`embedding/…`、`decision/…`、`ocr/…`、
-`vision/…`、`chronos2/…`、`imagegen/…`(斜杠之后就是请求里 `model` 字段
+`llm/…`、`tts/…`、`asr/…`、`vad/…`、`rerank/…`、`embedding/…`、`decision/…`、
+`ocr/…`、`vision/…`、`chronos2/…`、`imagegen/…`(斜杠之后就是请求里 `model` 字段
 要填的 id)。vision 与 Chronos2 直到 2026-10-29 才
 被补进这个列表——此前客户端无法发现服务端能服务哪些检测模型或预测模型。
 
@@ -257,7 +310,7 @@ checkpoint)。请通过环境变量显式注册,见
 | candle | `NEURON_LLM_RUNTIME=candle` / vision `candle-yolo` / rerank 各 runtime |
 | tract | `NEURON_ASR_RUNTIME=tract`、`NEURON_DECISION_RUNTIME=tract`、OCR 执行器 |
 | ort | vision `NEURON_VISION_RUNTIME=ort`、OCR 执行器 `NEURON_OCR_EXECUTOR=ort` |
-| sherpa | `NEURON_ASR_RUNTIME=sherpa` |
+| sherpa | `NEURON_ASR_RUNTIME=sherpa`(ASR)/ `NEURON_TTS_RUNTIME=sherpa`(TTS)/ `NEURON_VAD_RUNTIME=sherpa`(VAD)—— 一个绑定、三条能力腿 |
 | burn | `NEURON_TTS_RUNTIME=voxcpm` / `voxcpm2` |
 | litert | `NEURON_LLM_RUNTIME=litert` |
 | mistralrs | `NEURON_LLM_RUNTIME=mistralrs` |

@@ -29,6 +29,53 @@ use crate::vision::{
 };
 
 // ---------------------------------------------------------------------------
+// 族 runtime 解析（**一条规则，一处实现**）
+// ---------------------------------------------------------------------------
+
+/// **点名了模型 ⇒ 就必须是它答。**
+///
+/// ⚠️⚠️ 这一格是 2026-12-06 在真机上撞出来的（本机模型评估点 rerank）：
+/// 每一族 handler 以前都写
+/// `registry.runtime_for(&model).await.unwrap_or_else(|_| state.<族>.clone())`
+/// ⇒ ⇒ 「解析不到」被**换成一个默认 runtime** ⇒ ⇒ 三件事同时发生：
+/// ❶ 真正的答案（`ModelNotRegistered: xxx`）被丢掉；
+/// ❷ 懒注册为什么失败（目录找不到？内存账本拒了？）也丢掉；
+/// ❸ 用户看到的是默认 runtime 的 `NoRegisteredModel: register at least one …`
+///    ⇒ ⇒ **像「你一个都没下载」，而盘上明明有一枚 2.1 GB 的权重**。
+///
+/// 更糟的那一档在 llm 面已经记过（`resolve_llm_target` 的注释）：
+/// 默认 runtime 若**恰好有别的模型** ⇒ 它会**替被点名的模型答**
+/// ⇒ ⇒ 「换模型生效了」是假象。
+///
+/// ⇒ ⇒ 所以：**点名了（非空）⇒ 解析失败就照实 404**（`NotFound` 与 chat 面
+/// 的 `no_engine_for_model` 是同一个词表）；**没点名 ⇒ 才走默认**。
+async fn resolve_family_runtime<T, E, Fut, F, D>(
+    model: &str,
+    resolve: F,
+    default: D,
+) -> Result<std::sync::Arc<T>, ServerError>
+where
+    // ⚠️ `?Sized` 是必需的：各族传进来的是 `Arc<dyn XxxRuntime>`
+    // ⇒ ⇒ T 就是那个 **trait object**（没有编译期大小）。
+    T: ?Sized,
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<std::sync::Arc<T>, E>>,
+    E: std::fmt::Display,
+    D: FnOnce() -> std::sync::Arc<T>,
+{
+    match resolve().await {
+        Ok(rt) => Ok(rt),
+        Err(e) => {
+            if model.trim().is_empty() {
+                Ok(default())
+            } else {
+                Err(ServerError::NotFound(e.to_string()))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Health
 // ---------------------------------------------------------------------------
 
@@ -54,7 +101,63 @@ pub async fn info_handler(State(state): State<ServerState>) -> Json<serde_json::
             "asr": true,
             "rerank": true,
             "vision": true,
-            "ocr": true
+            "ocr": true,
+            // ⚠️ **VAD 那一档**（2026-12-07）—— 端点 `POST /v1/audio/vad` 真的
+            // 在，所以这里说 true；没有引擎的构建也返回 true（面在、引擎
+            // 缺时由那端点自己说 501，与 ocr 那一档同形）。
+            "vad": true
+        }
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Test pin readback（**benchmark 用的读回面**）
+// ---------------------------------------------------------------------------
+
+/// `GET /v1/test/pin` —— 把「这一格钉在哪个后端／哪档加速」**原样读回**。
+///
+/// ⚠️ **为什么要有这一面**：benchmark 要证明「模型 X × 后端 Y × 加速档 Z」
+/// 那一格**真的**跑在了 Y/Z 上 ⇒ ⇒ 光看 `/v1/models` 的 `engine_impl` 不够
+/// （那是**注册表**里的标签，不是**这一格**的生效值）⇒ ⇒ 这里吐的是**生效值**。
+///
+/// ⚠️ **测试用途**：这一档没有设置任何 pin 时，返回的 `backend_pins`／
+/// `accel_pins` 就是空的 ⇒ ⇒ 「空」＝「没钉」＝「走生产自动调度」。
+pub async fn test_pin(State(state): State<ServerState>) -> Json<serde_json::Value> {
+    const SLOTS: &[&str] = &[
+        "llm", "asr", "tts", "embedding", "rerank", "vision", "ocr", "vad",
+    ];
+
+    let mut backend_pins = serde_json::Map::new();
+    for slot in SLOTS {
+        if let Some(v) = crate::config::test_backend_pin(slot) {
+            backend_pins.insert((*slot).to_string(), serde_json::json!(v));
+        }
+    }
+
+    let mut accel_pins = serde_json::Map::new();
+    // ⚠️ **`mnn-device` 是 MNN 腿的加速档**（2026-12-07）—— MNN 运行时
+    // 还没接进 neuron，但旋钮已经能钉、也能读回 ⇒ ⇒ 矩阵里「MNN × 加速档」
+    // 这一列有**读回面**，不是靠猜（读回面只回**钉过的**旋钮 ⇒ 没钉就是空的）。
+    for knob in ["device", "dtype", "isq", "flash-attn", "mnn-device"] {
+        if let Some(v) = crate::config::test_accel_pin(knob) {
+            accel_pins.insert(knob.to_string(), serde_json::json!(v));
+        }
+    }
+
+    Json(serde_json::json!({
+        "object": "test_pin",
+        "backend_pins": backend_pins,
+        "accel_pins": accel_pins,
+        "effective": {
+            "device": state.config.device,
+            "dtype": crate::accel::requested_dtype().map(|d| d.name()),
+            "isq_bits": crate::accel::requested_mistralrs_isq_bits(),
+            "flash_attn": crate::accel::requested_flash_attn(),
+            "mnn_device": crate::accel::requested_mnn_device().map(|d| d.name()),
+        },
+        "env": {
+            "NEURON_TEST_BACKEND": crate::config::env_var("TEST_BACKEND"),
+            "NEURON_TEST_ACCEL": crate::config::env_var("TEST_ACCEL"),
         }
     }))
 }
@@ -160,11 +263,13 @@ pub async fn chat_completions(
         top_k: payload.top_k,
     };
 
-    let rt = state
-        .llm_registry
-        .runtime_for(&payload.model)
-        .await
-        .unwrap_or_else(|_| state.llm.clone());
+    // ⚠️ 点名了就必须是它答（见 `resolve_family_runtime` 的注释）。
+    let rt = resolve_family_runtime(
+        &payload.model,
+        || state.llm_registry.runtime_for(&payload.model),
+        || state.llm.clone(),
+    )
+    .await?;
 
     if payload.stream {
         let chunk_stream = rt
@@ -596,6 +701,125 @@ pub async fn audio_transcriptions(
 }
 
 // ---------------------------------------------------------------------------
+// Audio VAD (voice activity detection)
+// ---------------------------------------------------------------------------
+
+/// 一段语音区间（**秒**）。
+#[derive(Debug, Serialize)]
+pub struct VadSegmentDto {
+    pub start: f32,
+    pub end: f32,
+}
+
+/// `POST /v1/audio/vad` 的回应。
+///
+/// ⚠️ **这一档回的是「区间」不是「音频」** ⇒ ⇒ 能力目录里那一行的输出模态
+/// 标的是 `text_output`（JSON）而不是 `audio_output`。
+#[derive(Debug, Serialize)]
+pub struct VadResponse {
+    pub model: String,
+    /// 引擎的采样率（Silero 恒 16 kHz）。
+    pub sample_rate: u32,
+    /// 输入音频总长（秒）。
+    pub duration: f32,
+    /// 语音总长（秒）。
+    pub speech: f32,
+    /// 语音占比（0.0–1.0）。
+    pub speech_ratio: f32,
+    /// 语音区间（按时间先后）。
+    pub segments: Vec<VadSegmentDto>,
+}
+
+/// `POST /v1/audio/vad` —— 音频进，语音区间出。
+///
+/// ⚠️ **multipart**（与 `/v1/audio/transcriptions` 同一形状：`file` ＋ 可选
+/// 的 `model`）⇒ ⇒ 客户端的音频上传路径可以直接复用。
+///
+/// ⚠️ **端脑的能力词表里已经有 `vad` 这一档**（路由 `/v1/audio/vad`）
+/// ⇒ ⇒ 这一条端点是**补齐**（不是新造一档端脑没有的能力）。
+pub async fn audio_vad(
+    State(state): State<ServerState>,
+    mut multipart: Multipart,
+) -> Result<Json<VadResponse>, ServerError> {
+    let mut file_bytes: Option<Vec<u8>> = None;
+    let mut model: Option<String> = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ServerError::BadRequest(format!("multipart: {e}")))?
+    {
+        match field.name().unwrap_or("") {
+            "file" => {
+                file_bytes = Some(
+                    field
+                        .bytes()
+                        .await
+                        .map_err(|e| ServerError::BadRequest(format!("file read: {e}")))?
+                        .to_vec(),
+                );
+            }
+            "model" => {
+                model = Some(
+                    field
+                        .text()
+                        .await
+                        .map_err(|e| ServerError::BadRequest(format!("model read: {e}")))?,
+                );
+            }
+            _ => {}
+        }
+    }
+    let bytes =
+        file_bytes.ok_or_else(|| ServerError::BadRequest("file is required".to_string()))?;
+
+    // ⚠️⚠️ **WAV 读法只有一处**（`crate::tts::wav_probe`）—— 位深 ⇒ 样本类型
+    // ⇒ 除数三者成对 ⇒ ⇒ 不许这里另写一遍（㧟 条「全静音是判据造的」那族病）。
+    let probe = crate::tts::wav_probe::probe_wav(&bytes).map_err(ServerError::BadRequest)?;
+    // ⚠️ **多声道 ⇒ 混成单声道**（Silero 只吃单声道 ⇒ ⇒ 不混 ⇒ 帧数算错）。
+    let mono = crate::vad::to_mono(&probe.samples, probe.channels);
+
+    // ⚠️ **不点名就用注册表里那一枚**（与 `/v1/audio/speech` 同一口径）。
+    let model_id = match model.filter(|m| !m.trim().is_empty()) {
+        Some(m) => m,
+        None => state
+            .vad_registry
+            .list_registered()
+            .first()
+            .cloned()
+            .ok_or_else(|| {
+                ServerError::BadRequest(
+                    "no VAD model registered -- pull one (e.g. silero-vad) first".to_string(),
+                )
+            })?,
+    };
+
+    let rt = state
+        .vad_registry
+        .runtime_for(&model_id)
+        .await
+        .map_err(|e| ServerError::Internal(e.to_string()))?;
+    let result = rt
+        .detect(&mono, probe.sample_rate)
+        .map_err(|e| ServerError::Internal(e.to_string()))?;
+
+    Ok(Json(VadResponse {
+        model: model_id,
+        sample_rate: result.sample_rate,
+        duration: result.duration_secs,
+        speech: result.speech_secs,
+        speech_ratio: result.speech_ratio(),
+        segments: result
+            .segments
+            .iter()
+            .map(|s| VadSegmentDto {
+                start: s.start_secs,
+                end: s.end_secs,
+            })
+            .collect(),
+    }))
+}
+
+// ---------------------------------------------------------------------------
 // Speaker embeddings (声纹)
 // ---------------------------------------------------------------------------
 
@@ -757,11 +981,12 @@ pub async fn rerank(
             .with_top_n(payload.top_n)
             .with_return_documents(payload.return_documents);
 
-    let rt = state
-        .rerank_registry
-        .runtime_for(&payload.model)
-        .await
-        .unwrap_or_else(|_| state.rerank.clone());
+    let rt = resolve_family_runtime(
+        &payload.model,
+        || state.rerank_registry.runtime_for(&payload.model),
+        || state.rerank.clone(),
+    )
+    .await?;
 
     let response = rt
         .rerank(req)
@@ -827,11 +1052,12 @@ pub async fn decisions(
     req.max_len = payload.max_len;
     req.head_max_len = payload.head_max_len;
 
-    let rt = state
-        .decision_registry
-        .runtime_for(&payload.model)
-        .await
-        .unwrap_or_else(|_| state.decision.clone());
+    let rt = resolve_family_runtime(
+        &payload.model,
+        || state.decision_registry.runtime_for(&payload.model),
+        || state.decision.clone(),
+    )
+    .await?;
 
     let response = rt
         .decide(req)
@@ -933,11 +1159,12 @@ async fn vision_run_task(
     }
 
     let model = req.model.clone();
-    let rt = state
-        .vision_registry
-        .runtime_for(&model)
-        .await
-        .unwrap_or_else(|_| state.vision.clone());
+    let rt = resolve_family_runtime(
+        &model,
+        || state.vision_registry.runtime_for(&model),
+        || state.vision.clone(),
+    )
+    .await?;
 
     if !rt.supported_tasks().contains(&req.task) {
         let supported: Vec<String> = rt
@@ -1041,11 +1268,12 @@ pub async fn embedding_handler(
         dimensions: payload.dimensions,
     };
 
-    let rt = state
-        .embedding_registry
-        .runtime_for(&payload.model)
-        .await
-        .unwrap_or_else(|_| state.embedding.clone());
+    let rt = resolve_family_runtime(
+        &payload.model,
+        || state.embedding_registry.runtime_for(&payload.model),
+        || state.embedding.clone(),
+    )
+    .await?;
 
     let response = rt
         .embed(req)
@@ -1218,3 +1446,116 @@ pub async fn gate_score(
         "vision gate scoring requires the `candle` feature".to_string(),
     ))
 }
+
+// ---------------------------------------------------------------------------
+// 「点名了模型 ⇒ 就必须是它答」那一条规则的判据
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod resolve_family_tests {
+    use super::*;
+
+    /// 只用来证明规则本身（与具体族无关）—— 两个空 trait object。
+    trait Marker {}
+    struct OkRt;
+    struct DefaultRt;
+    impl Marker for OkRt {}
+    impl Marker for DefaultRt {}
+
+    fn unavailable_rerank() -> std::sync::Arc<dyn Marker> {
+        std::sync::Arc::new(DefaultRt)
+    }
+
+    /// ⚠️ **真机逐字那一格**（2026-12-06）：点名 `bge-reranker-base`、注册表
+    /// 解析不到 ⇒ 旧写法把它换成默认 runtime ⇒ 用户看到
+    /// `NoRegisteredModel: register at least one Rerank model`
+    /// （像「一枚都没下载」，而盘上有 2.1 GB）。
+    ///
+    /// ⇒ ⇒ 修完：**照实 404**，且 error 里带**真因**。
+    #[tokio::test]
+    async fn test_named_model_that_does_not_resolve_is_reported_not_swapped() {
+        let err = resolve_family_runtime::<dyn Marker, _, _, _, _>(
+            "bge-reranker-base",
+            || async {
+                Err::<std::sync::Arc<dyn Marker>, String>(
+                    "ModelNotRegistered: bge-reranker-base（懒注册失败：no downloaded rerank model）"
+                        .to_string(),
+                )
+            },
+            unavailable_rerank,
+        )
+        .await
+        .err()
+        .expect("点名了 ⇒ 不许悄悄换成默认 runtime");
+
+        match err {
+            ServerError::NotFound(m) => {
+                assert!(
+                    m.contains("no downloaded rerank model"),
+                    "真因没带出去（用户还是不知道该修哪儿）: {m}"
+                );
+                assert!(
+                    !m.contains("NoRegisteredModel"),
+                    "换了默认 runtime 的那句话 —— 那不是真因: {m}"
+                );
+            }
+            other => panic!("必须是 404 NotFound（与 chat 面同一词表），实际 {other:?}"),
+        }
+    }
+
+    /// ⚠️⚠️ **端到端那一格**（真机症状的直系）：盘上有 `rerank/<id>` 目录、
+    /// 点名它 ⇒ 旧写法会把它换成默认 runtime ⇒ 用户收到
+    /// `NoRegisteredModel: register at least one Rerank model`
+    /// （看起来像「一枚都没下载」）。
+    ///
+    /// 修完 ⇒ **解析得到 entry**（懒注册就地注册上了），错的是**加载**
+    /// ⇒ ⇒ 错误里必须带加载的真因，且**不许**是默认 runtime 那句话。
+    #[tokio::test]
+    async fn test_rerank_handler_does_not_mask_a_downloaded_model() {
+        let tmp = std::env::temp_dir().join(format!("neuron-rerank-http-{}", std::process::id()));
+        // ⚠️ 只造**目录**、不放权重 —— 正是真机上一类现场：目录在、
+        // 文件不全／路径不对 ⇒ 错要错在「加载」，不是「没注册」。
+        std::fs::create_dir_all(tmp.join("rerank").join("bge-reranker-base")).unwrap();
+        let mut config = crate::config::NeuronConfig::default();
+        config.model_dirs = vec![tmp.clone()];
+        let state = ServerState::new(config);
+
+        let payload = RerankHttpRequest {
+            model: "bge-reranker-base".to_string(),
+            query: "车".to_string(),
+            documents: vec!["一辆小轿车".to_string(), "一个苹果".to_string()],
+            top_n: None,
+            return_documents: None,
+        };
+        let outcome = rerank(State(state), Json(payload)).await;
+        let err = outcome
+            .err()
+            .expect("目录里没有权重 ⇒ 必须失败（但要是**真的那个**原因）");
+        let msg = match err {
+            ServerError::NotFound(m)
+            | ServerError::Internal(m)
+            | ServerError::NotImplemented(m)
+            | ServerError::BadRequest(m)
+            | ServerError::BadRequestWithParam(m, _) => m,
+        };
+        assert!(
+            !msg.contains("NoRegisteredModel"),
+            "又被换成了默认 runtime 的那句话（用户会以为一枚都没下载）: {msg}"
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// **没点名 ⇒ 仍走默认**（旧行为保留：空 model 是「随便挑一个」）。
+    #[tokio::test]
+    async fn test_unnamed_model_still_falls_back_to_the_default_runtime() {
+        let rt = resolve_family_runtime::<dyn Marker, _, _, _, _>(
+            "   ",
+            || async { Err::<std::sync::Arc<dyn Marker>, String>("boom".to_string()) },
+            unavailable_rerank,
+        )
+        .await
+        .expect("没点名 ⇒ 不许因为默认 runtime 起不来就报错");
+        let _ = rt;
+    }
+}
+

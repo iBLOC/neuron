@@ -172,6 +172,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             strategy.dtype,
             matches!(strategy.device, DeviceSelection::Nvidia),
             neuron_lib::accel::CompiledFeatures::current().flash_attn,
+            // ⚠ 第五参＝**这台机器的卡的计算能力**（与策略层同一个来源：
+            // HostCapabilities::detect_cached().compute_cap）⇒ ⇒ 不许用
+            // 兜底常量冒充真值（bf16 与 FlashAttention 两条硬门槛都按它判）。
+            neuron_lib::accel::HostCapabilities::detect_cached().compute_cap,
         ) {
             "跑得起来"
         } else {
@@ -230,6 +234,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     DTypeChoice::F32,
                     matches!(strategy.device, DeviceSelection::Nvidia),
                     neuron_lib::accel::CompiledFeatures::current().flash_attn,
+                    // ⚠ 第五参＝**这台机器的卡的计算能力**（与策略层同一个来源：
+                    // HostCapabilities::detect_cached().compute_cap）。
+                    neuron_lib::accel::HostCapabilities::detect_cached().compute_cap,
                 );
                 if runnable {
                     println!(

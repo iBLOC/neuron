@@ -40,6 +40,9 @@ pub struct ServerState {
     pub chronos2_registry: Arc<crate::chronos2::Chronos2Registry>,
     pub decision_registry: Arc<crate::decision::DecisionRuntimeRegistry>,
     pub imagegen_registry: Arc<crate::imagegen::ImageGenRuntimeRegistry>,
+    // ⚠️ **VAD 是独立一档**（2026-12-07）—— 端脑的能力词表里**已经有**
+    // `vad` 这一档（路由 `/v1/audio/vad`）⇒ ⇒ 它是**补齐**不是新造。
+    pub vad_registry: Arc<crate::vad::VadRuntimeRegistry>,
 
     // -- Runtime registration locks (for dynamic model loading) --
     // These wrap the registries above to allow &mut self registration at runtime.
@@ -54,6 +57,7 @@ pub struct ServerState {
     pub(crate) chronos2_registry_lock: Arc<Mutex<crate::chronos2::Chronos2Registry>>,
     pub(crate) decision_registry_lock: Arc<Mutex<crate::decision::DecisionRuntimeRegistry>>,
     pub(crate) imagegen_registry_lock: Arc<Mutex<crate::imagegen::ImageGenRuntimeRegistry>>,
+    pub(crate) vad_registry_lock: Arc<Mutex<crate::vad::VadRuntimeRegistry>>,
 
     // -- LoRA adapter registry (dynamic detection class extension) --
     pub vision_lora_registry: Arc<crate::vision::LoraRegistry>,
@@ -111,7 +115,20 @@ impl ServerState {
         // self.engines.
         let engines = crate::engine::registry::CapabilityRegistries::new();
 
-        let llm_runtime_env = crate::config::env_var("LLM_RUNTIME");
+        // ⚠️ **测试 pin 优先**（`NEURON_TEST_BACKEND=llm=candle`）⇒ ⇒ benchmark
+        // 能把「某模型 × 某后端」那一格钉死跑出来 ⇒ ⇒ 生产路径没设这个变量时
+        // 行为完全不变（自动调度照旧）。
+        let llm_test_pin = crate::config::test_backend_pin("llm");
+        if let Some(pin) = llm_test_pin.as_deref() {
+            eprintln!(
+                "[neuron] TEST PIN active: NEURON_TEST_BACKEND pins the llm slot => {pin}"
+            );
+        }
+        // ⚠️ **pin 优先于生产开关**（`NEURON_LLM_RUNTIME`）：benchmark 要的是
+        // 「这一格跑在后端 X 上」，若生产开关反过来压住 pin ⇒ ⇒ 钉不住 ⇒ ⇒ 跑出来的
+        // 读数不是那一格的后端读数。
+        let llm_runtime_env = llm_test_pin.or_else(|| crate::config::env_var("LLM_RUNTIME"));
+
         match llm_runtime_env.as_deref() {
             Some("candle") => {
                 #[cfg(feature = "candle")]
@@ -429,7 +446,13 @@ impl ServerState {
         //     the id).
         //   - `NEURON_TTS_RUNTIME=voxcpm2` registers the catalog id
         //     `"voxcpm2"` (48 kHz 2B model; loads the upstream checkpoints
-        //     directly). VoxCPM1.5, if ported, should follow the same rule.
+        //     directly).
+        //   - `NEURON_TTS_RUNTIME=voxcpm1.5` registers the catalog id
+        //     `"voxcpm-1.5"` (the middle generation: 8-layer encoder /
+        //     DiT / residual LM, `patch_size: 4`, 5-stage 44.1 kHz AudioVAE
+        //     \u2014 every shape read from the upstream `config.json`). The
+        //     legacy `voxcpm` arm above keeps the 0.5B budget (2 GB), so
+        //     1.5 gets its own value: a 1.5 checkpoint needs ~3.6 GB as f32.
         //   - `/v1/audio/speech` defaults `model` to `"echo-tts"` (which is
         //     unregistered), so omitting `model` continues to fall through to
         //     `state.tts` shortcut — no behavior regression there.
@@ -465,6 +488,42 @@ impl ServerState {
                 #[cfg(not(feature = "voxcpm"))]
                 {
                     eprintln!("[neuron] NEURON_TTS_RUNTIME=voxcpm2 but voxcpm feature not enabled");
+                }
+            }
+            Some("voxcpm1.5") | Some("voxcpm-1.5") => {
+                #[cfg(feature = "voxcpm")]
+                {
+                    // VoxCPM1.5: 1.60 GB bf16 LM => ~3.2 GB as f32, plus the
+                    // 346 MB AudioVAE => ~3.6 GB (same number as
+                    // `TtsRuntimeRegistry::family_budget`).
+                    let _ = tts_registry.register(
+                        "voxcpm-1.5".into(),
+                        crate::tts::TtsImpl::Burn,
+                        device,
+                        4_000_000_000,
+                    );
+                }
+                #[cfg(not(feature = "voxcpm"))]
+                {
+                    eprintln!("[neuron] NEURON_TTS_RUNTIME=voxcpm1.5 but voxcpm feature not enabled");
+                }
+            }
+            Some("sherpa") => {
+                #[cfg(feature = "sherpa")]
+                {
+                    // ⚠️ **sherpa VITS 中文**（小体积兜底档）—— 权重 ~42 MB
+                    // ⇒ ⇒ 300 MB 预算（与 `family_budget` 同一个数）⇒ ⇒
+                    // 手机上装得下、账本放得过。
+                    let _ = tts_registry.register(
+                        "vits-zh-aishell3".into(),
+                        crate::tts::TtsImpl::Sherpa,
+                        device,
+                        300_000_000,
+                    );
+                }
+                #[cfg(not(feature = "sherpa"))]
+                {
+                    eprintln!("[neuron] NEURON_TTS_RUNTIME=sherpa but sherpa feature not enabled");
                 }
             }
             Some("ming3") => {
@@ -505,6 +564,26 @@ impl ServerState {
                 }
             }
         }
+        // ⚠️⚠️ **盘上 ⇒ ⇒ 自动注册**（2026-12-07；**LLM 那条腿同形**）——
+        // 脑一重启，注册表是空的 ⇒ ⇒ 端脑下发的「这一档此刻注册了哪些 id」
+        // **恒空** ⇒ ⇒ 客户端只能靠「盘上」那一层看得到它 ⇒ ⇒ 端脑自己说
+        // 「这一档没有模型」⇒ ⇒ **界面说一个地方、端脑心里是另一个**。
+        //
+        // ⚠️ **加载仍然懒**（与 env／config 注册的那批同形）—— 这里只
+        // **登记**，权重在第一次请求时才加载 ⇒ ⇒ 不在 boot 期占真内存。
+        for outcome in tts_registry.auto_register_downloaded(device) {
+            if outcome.registered {
+                eprintln!(
+                    "[neuron] auto-registered downloaded tts model={:?} {}",
+                    outcome.model_id, outcome.reason
+                );
+            } else {
+                eprintln!(
+                    "[neuron] auto-register skipped tts model={:?}: {}",
+                    outcome.model_id, outcome.reason
+                );
+            }
+        }
         // The shortcut must not load the weights here: `ServerState::new`
         // runs inside the host's tokio runtime, where the registry's
         // blocking load panics with "Cannot start a runtime from within a
@@ -512,6 +591,65 @@ impl ServerState {
         // request instead.
         let tts_registry = Arc::new(tts_registry);
         let tts_shortcut = tts_registry.lazy_default_runtime();
+
+        // ---- VAD registry --------------------------------------------------
+        // ⚠️ **VAD 是独立一档**（2026-12-07）—— 端脑的能力词表里**已经有**
+        // `vad`（路由 `/v1/audio/vad`）⇒ ⇒ 这一档是**补齐**不是新造词。
+        //
+        // ⚠️ **加载仍然懒**（与 TTS/ASR 那两条腿同形）—— boot 期只**登记**，
+        // 权重在第一次请求时才加载 ⇒ ⇒ 不在 boot 期占真内存。
+        let vad_registry = crate::vad::VadRuntimeRegistry::new(config_arc.clone());
+        match crate::config::env_var("VAD_RUNTIME").as_deref() {
+            Some("sherpa") => {
+                #[cfg(feature = "sherpa")]
+                {
+                    // ⚠️ **Silero VAD** —— 权重 **1,807,522 B** ⇒ ⇒ 64 MB 预算
+                    // ⇒ ⇒ 手机上装得下、账本放得过。
+                    let _ = vad_registry.register(
+                        "silero-vad".into(),
+                        crate::vad::VadImpl::Sherpa,
+                        device,
+                        64_000_000,
+                    );
+                }
+                #[cfg(not(feature = "sherpa"))]
+                {
+                    eprintln!("[neuron] NEURON_VAD_RUNTIME=sherpa but sherpa feature not enabled");
+                }
+            }
+            _ => {}
+        }
+        for reg in &config.registrations {
+            if reg.capability == EngineType::Vad {
+                if let Ok(impl_id) = crate::vad::VadImpl::parse(&reg.engine) {
+                    let _ = vad_registry.register(
+                        reg.model_id.clone(),
+                        impl_id,
+                        reg.device,
+                        reg.required_memory_bytes,
+                    );
+                } else {
+                    eprintln!(
+                        "[neuron] config.registrations: unknown VAD engine impl {:?} for model {:?}",
+                        reg.engine, reg.model_id
+                    );
+                }
+            }
+        }
+        for outcome in vad_registry.auto_register_downloaded(device) {
+            if outcome.registered {
+                eprintln!(
+                    "[neuron] auto-registered downloaded vad model={:?} {}",
+                    outcome.model_id, outcome.reason
+                );
+            } else {
+                eprintln!(
+                    "[neuron] auto-register skipped vad model={:?}: {}",
+                    outcome.model_id, outcome.reason
+                );
+            }
+        }
+        let vad_registry = Arc::new(vad_registry);
 
         // ---- ASR registry -------------------------------------------------
         let asr_registry = crate::asr::AsrRuntimeRegistry::new(config_arc.clone());
@@ -1077,6 +1215,7 @@ impl ServerState {
         let ocr_registry_lock = Arc::new(Mutex::new(ocr_registry.clone()));
         let decision_registry_lock = Arc::new(Mutex::new(decision_registry.clone()));
         let imagegen_registry_lock = Arc::new(Mutex::new((*imagegen_registry).clone()));
+        let vad_registry_lock = Arc::new(Mutex::new((*vad_registry).clone()));
 
         // ---- Model scheduler (LLM capability, v1) ------------------------
         // The registry Arc must exist before the scheduler so the
@@ -1123,6 +1262,7 @@ impl ServerState {
             ocr_registry: Arc::new(ocr_registry),
             decision_registry: Arc::new(decision_registry),
             imagegen_registry,
+            vad_registry,
             vision_lora_registry,
             chronos2_registry,
             llm_registry_lock,
@@ -1135,6 +1275,7 @@ impl ServerState {
             chronos2_registry_lock,
             decision_registry_lock,
             imagegen_registry_lock,
+            vad_registry_lock,
             llm: llm_shortcut,
             tts: tts_shortcut,
             asr: asr_shortcut,
@@ -1328,6 +1469,24 @@ impl ServerState {
             }
         }
 
+        // ⚠️ **VAD 那一档**（2026-12-07）—— 它**没有快捷字段**（不像 tts/asr
+        // 有 `self.tts`／`self.asr`）⇒ ⇒ 只能从注册表列 ⇒ ⇒ 不列就是
+        // 「注册上了、/v1/info 里看不见」（与 vision/chronos2 补这一格的
+        // 同一个理由）。
+        {
+            let reg = self.vad_registry_lock.lock().await;
+            for model in reg.list_registered() {
+                models.push(ModelInfo {
+                    id: format!("{}/{model}", crate::vad::VadRuntimeRegistry::model_id_prefix()),
+                    object: "model".to_string(),
+                    created: now,
+                    owned_by: "neuron".to_string(),
+                    capabilities: Some(vec!["vad".to_string()]),
+                    is_default: None,
+                });
+            }
+        }
+
         // Image generation: registered model ids from the registry
         // (the shortcut is a lazy handle that would need 27 GB of
         // weights to answer a listing).
@@ -1443,9 +1602,17 @@ impl ServerState {
                 })?;
                 reg.register(model_id, impl_id, device, required_memory_bytes)?;
             }
+            // ⚠️ **VAD 那一档**（2026-12-07）—— 与其它腿同形：解析引擎 ⇒ 登记。
+            "vad" => {
+                let reg = self.vad_registry_lock.lock().await;
+                let impl_id = crate::vad::VadImpl::parse(&engine).map_err(|e| {
+                    crate::llm::NeuronError::new(format!("Invalid vad engine: {e}"))
+                })?;
+                reg.register(model_id, impl_id, device, required_memory_bytes)?;
+            }
             _ => {
                 return Err(crate::llm::NeuronError::new(format!(
-                    "Unknown capability: {}. Valid: llm, tts, asr, rerank, embedding, vision, chronos2, decision, ocr, imagegen",
+                    "Unknown capability: {}. Valid: llm, tts, asr, rerank, embedding, vision, chronos2, decision, ocr, imagegen, vad",
                     capability
                 )));
             }

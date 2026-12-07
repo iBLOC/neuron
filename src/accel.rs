@@ -677,6 +677,15 @@ pub struct RuntimePlan {
 /// `None` ＝ **用户没说话**（或说了个认不出来的值 —— 认不出来就**不猜**，
 /// 让运行时自己出声）；`Some(true)` ＝ 要；`Some(false)` ＝ 明确不要。
 pub fn requested_flash_attn() -> Option<bool> {
+    // ⚠️ **测试 pin 优先**（`NEURON_TEST_ACCEL=flash-attn=on|off`）。
+    if let Some(raw) = crate::config::test_accel_pin("flash-attn") {
+        return match raw.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "yes" | "on" => Some(true),
+            "0" | "false" | "no" | "off" => Some(false),
+            _ => None,
+        };
+    }
+
     match crate::config::env_var("USE_FLASH_ATTN") {
         Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
             "1" | "true" | "yes" | "on" => Some(true),
@@ -691,6 +700,15 @@ pub fn requested_flash_attn() -> Option<bool> {
 ///
 /// 与 `mistralrs_runtime` 共用同一个旋钮；默认 q4，`none`/`off` 表示不量化。
 pub fn requested_mistralrs_isq_bits() -> Option<u8> {
+    // ⚠️ **测试 pin 优先**（`NEURON_TEST_ACCEL=isq=...`）。
+    if let Some(raw) = crate::config::test_accel_pin("isq") {
+        return match raw.trim().to_ascii_lowercase().as_str() {
+            "none" | "off" | "0" => None,
+            "8" | "q8" | "q8_0" => Some(8),
+            _ => Some(4),
+        };
+    }
+
     match crate::config::env_var("MISTRALRS_ISQ") {
         Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
             "none" | "off" | "0" => None,
@@ -706,6 +724,11 @@ pub fn requested_mistralrs_isq_bits() -> Option<u8> {
 /// **一处解析，两处消费**：策略层（记账）与 candle 腿（真的物化）读的是
 /// 同一个旋钮 ⇒ ⇒ 不许一个说 f32、另一个说 bf16。
 pub fn requested_dtype() -> Option<DTypeChoice> {
+    // ⚠️ **测试 pin 优先**（`NEURON_TEST_ACCEL=dtype=...`）⇒ benchmark 要把权重档钉死。
+    if let Some(raw) = crate::config::test_accel_pin("dtype") {
+        return DTypeChoice::from_env_value(&raw);
+    }
+
     match crate::config::env_var("LLM_DTYPE") {
         Some(raw) => match DTypeChoice::from_env_value(&raw) {
             Some(d) => Some(d),
@@ -717,6 +740,61 @@ pub fn requested_dtype() -> Option<DTypeChoice> {
                 None
             }
         },
+        None => None,
+    }
+}
+
+/// MNN 腿的执行后端（`NEURON_MNN_DEVICE`）—— **预留旋钮**（2026-12-07）。
+///
+/// ⚠️ **MNN 还没有接进 neuron**（没有 cargo feature `mnn`、生产分派里没有
+/// mnn 分支）⇒ ⇒ 这个旋钮今天只做三件事：① 解析取值；② 让 benchmark 能把它
+/// **钉死**（`NEURON_TEST_ACCEL=mnn-device=opencl`）；③ 让 `/v1/test/pin`
+/// 能**读回**它 ⇒ ⇒ 矩阵里「MNN 的加速档」因此有名字、有读回面，而不是靠猜。
+///
+/// 取值与 MNN 的 `MNNForwardType` 对齐：`cpu` / `opencl` / `vulkan` / `npu`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MnnDevice {
+    Cpu,
+    OpenCl,
+    Vulkan,
+    Npu,
+}
+
+impl MnnDevice {
+    /// 稳定名（报告与矩阵里用这一串）。
+    pub fn name(self) -> &'static str {
+        match self {
+            MnnDevice::Cpu => "cpu",
+            MnnDevice::OpenCl => "opencl",
+            MnnDevice::Vulkan => "vulkan",
+            MnnDevice::Npu => "npu",
+        }
+    }
+
+    /// 从环境值／pin 值解析（大小写不敏感）⇒ ⇒ 认不出来就 `None` —— **不猜**。
+    pub fn from_env_value(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "cpu" => Some(MnnDevice::Cpu),
+            "opencl" | "cl" => Some(MnnDevice::OpenCl),
+            "vulkan" => Some(MnnDevice::Vulkan),
+            "npu" | "qnn" => Some(MnnDevice::Npu),
+            _ => None,
+        }
+    }
+}
+
+/// 用户显式要的 MNN 执行后端（`NEURON_MNN_DEVICE`）。
+///
+/// ⚠️ 同 `requested_dtype`：**一处解析，一处消费** ⇒ ⇒ 矩阵、读回面、
+/// 将来真正的 MNN 腿读的是同一个旋钮。
+pub fn requested_mnn_device() -> Option<MnnDevice> {
+    // ⚠️ **测试 pin 优先**（`NEURON_TEST_ACCEL=mnn-device=opencl`）。
+    if let Some(raw) = crate::config::test_accel_pin("mnn-device") {
+        return MnnDevice::from_env_value(&raw);
+    }
+
+    match crate::config::env_var("MNN_DEVICE") {
+        Some(raw) => MnnDevice::from_env_value(&raw),
         None => None,
     }
 }

@@ -123,7 +123,11 @@ impl ModelScopeSource {
                     .map(|(path, size)| crate::models::plan::PlannedFile { path, size })
                     .collect(),
             )
-            .filter_preferred(preferred_weights),
+            .filter_preferred(preferred_weights)
+            // ⚠️⚠️ **再按「必需文件」清单筛一层**（白名单）⇒ ⇒ 与 HF 腿
+            // **同一把尺** ⇒ ⇒ VITS 那一族只下引擎真要的那几件
+            // ⇒ ⇒ 「43 MB」在两条腿上都成立。
+            .filter_required_files(&reference.model_id),
             client,
         ))
     }

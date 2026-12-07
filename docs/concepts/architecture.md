@@ -25,10 +25,12 @@ title: Architecture
 │         │                        ├─→ MistralRsLlmRuntime   (40+ families, PagedAttention, ISQ)
 │         │                        └─→ MageVlRuntime         (Microsoft Mage-VL — MageViT + Qwen3-4B + StreamMind gate)
 │         ├─→ TtsRuntimeRegistry  ──┬──→ VoxCpmTtsRuntime      (vendored burn, .mpk weights; voxcpm-0.5b loadable)
-│         │                        └──→ VoxCpm2TtsRuntime     (burn port of VoxCPM2; direct checkpoint load, 48 kHz; voxcpm2 loadable)
+│         │                        ├──→ VoxCpm2TtsRuntime     (burn port of VoxCPM2; direct checkpoint load, 48 kHz; voxcpm2 loadable)
+│         │                        └──→ SherpaTtsRuntime       (sherpa-onnx VITS; 42 MB aishell3 / 60 MB melo / 124 MB fanchen-C)
 │         ├─→ AsrRuntimeRegistry  ──┬──→ WhisperAsrRuntime        (candle Whisper)
 │         │                        ├──→ SherpaAsrRuntime         (sherpa-onnx, SenseVoiceSmall onnxruntime-backed)
 │         │                        └──→ TractSenseVoiceRuntime  (tract ONNX + in-repo fbank/LFR/CMVN/CTC, prepped graph)
+│         ├─→ VadRuntimeRegistry   ────→ SherpaVadRuntime     (sherpa-onnx Silero VAD; 1.8 MB graph)
 │         ├─→ RerankRuntimeRegistry ──→ CandleRerankRuntime  (BGE / mxbai / jina / cohere)
 │         ├─→ EmbeddingRuntimeRegistry ─→ CandleEmbeddingRuntime (MiniLM BERT, batched, base64)
 │         ├─→ VisionRuntime        ─┬─→ CandleYoloRuntime  (YOLOv8 / RT-DETR / DETR)
@@ -78,7 +80,10 @@ src/
 │   ├── candle_runtime_tests.rs
 │   └── vendor/                  # Vendored upstream model architectures (Qwen2/Qwen3)
 ├── tts/                         # Text-to-Speech
-│   ├── registry.rs              # TtsRuntimeRegistry
+│   ├── registry.rs              # TtsRuntimeRegistry (+ boot scan, lazy register)
+│   ├── sherpa.rs                # SherpaTtsRuntime — sherpa-onnx VITS (small-footprint tier)
+│   ├── required.rs              # per-family completeness spec (shared with VAD)
+│   ├── wav_probe.rs             # the single WAV read: bit depth ⇒ sample type ⇒ divisor
 │   ├── voxcpm.rs                # VoxCpmTtsRuntime (orchestrator)
 │   ├── mod.rs                   # TtsRuntime trait + DTOs
 │   └── voxcpm_burn/             # Vendored burn implementation of VoxCpm
@@ -87,6 +92,11 @@ src/
 │       ├── minicpm4.rs          # Text encoder backbone
 │       ├── audiovae.rs         # Audio decoder
 │       └── compat.rs            # burn 0.21 API compat shim
+├── vad/                         # Voice Activity Detection (own capability slot)
+│   ├── sherpa.rs                # SherpaVadRuntime — Silero VAD via sherpa-onnx
+│   ├── required.rs              # per-family completeness spec
+│   ├── registry.rs              # VadRuntimeRegistry
+│   └── mod.rs                   # VadRuntime trait, to_mono, dir resolution
 ├── asr/                         # Automatic Speech Recognition
 │   ├── audio.rs                 # WAV / MP3 / FLAC / OGG-Vorbis decode → PCM 16kHz mono
 │   ├── wav.rs                   # shared 16-bit WAV decoder used by whisper + sherpa

@@ -478,6 +478,95 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
             false,
             false,
         ),
+        // ⚠️ **sherpa-onnx VITS 中文（aishell3）** —— **小体积兜底档**。
+        //
+        // ⚠️ **定位是「它在」不是「它好」**：int8 的 VITS 比 VoxCPM2 粗
+        // ⇒ ⇒ 但权重 ~42 MB（vs 1.6 GB）⇒ ⇒ 手机上装得下、秒级起 ⇒ ⇒
+        // 端脑腿挂了还有这一档能出声。
+        //
+        // ⚠️ **由 `sherpa` feature 提供**（官方绑定；onnxruntime 撑的 C++）。
+        cap(
+            "sherpa",
+            "vits-zh-aishell3",
+            &[TextInput],
+            &[AudioOutput],
+            &[ApiStyle::openai_audio()],
+            true,
+            false,
+            false,
+            false,
+        ),
+        // ⚠️ **sherpa-onnx melo-tts（中英双语）** —— **加载面零改动**那一族
+        // （图就叫 `model.int8.onnx` ⇒ ⇒ 不用改加载面的配置分支）。
+        //
+        // ⚠️ **定位是「小体积」不是「它好」**：int8 的 melo 比 VoxCPM2 粗
+        // ⇒ ⇒ 但整仓 244,765,072 B ⇒ ⇒ 白名单只拉 int8 那一份
+        // （53,517,430 B）＋ 词表 ＋ 规则 FST ⇒ ⇒ **≈ 60.6 MB**。
+        cap(
+            "sherpa",
+            "vits-melo-tts-zh_en",
+            &[TextInput],
+            &[AudioOutput],
+            &[ApiStyle::openai_audio()],
+            true,
+            false,
+            false,
+            false,
+        ),
+        // ⚠️ **sherpa-onnx fanchen-C（187 个说话人）** —— **只有 fp32 那一份**
+        // （`vits-zh-hf-fanchen-C.onnx` 121,266,652 B）⇒ ⇒ **≈ 124 MB**。
+        //
+        // ⚠️ **音色面仍欠**：synapse 的音色目录（`voices_for_model`）**没有**
+        // sherpa 族条目 ⇒ ⇒ 界面这一档说「没有内置音色清单」⇒ ⇒ 合成退
+        // sid 0（默认音色）⇒ ⇒ 187 个说话人**要显式递 sid 才到得了**。
+        cap(
+            "sherpa",
+            "vits-zh-hf-fanchen-C",
+            &[TextInput],
+            &[AudioOutput],
+            &[ApiStyle::openai_audio()],
+            true,
+            false,
+            false,
+            false,
+        ),
+        // ⚠️ **sherpa-onnx Silero VAD** —— **1.8 MB** 那一档。
+        //
+        // ⚠️ **输出模态是 `text_output` 而不是 `audio_output`** —— 这一档回
+        // 的是**语音区间**（JSON：起止秒 ＋ 语音占比），**不是**音频 ⇒ ⇒
+        // 标成 audio_output 就是「界面说回音频、实际回 JSON」。
+        //
+        // ⚠️ **api_style 是 neuron 自家的形状**（`/v1/audio/vad`）—— OpenAI
+        // **没有**对应接口 ⇒ ⇒ 标成 openai-* 就是冒充 ⇒ ⇒ 用 custom。
+        cap(
+            "sherpa",
+            "silero-vad",
+            &[AudioInput],
+            &[TextOutput],
+            &[ApiStyle::custom("neuron-vad")],
+            false,
+            false,
+            false,
+            false,
+        ),
+        // VoxCPM1.5 (OpenBMB, Apache 2.0, 2025-12 release). Same upstream
+        // generation as VoxCPM-0.5B (`architecture: "voxcpm"`) and the
+        // same burn engine, but a deeper stack (8-layer encoder / DiT /
+        // residual LM, `patch_size: 4`) and its own AudioVAE (5-stage
+        // encoder, 44.1 kHz) — every shape is read from the upstream
+        // `config.json`. Weights: `model.safetensors` + `audiovae.pth`,
+        // loaded directly (no conversion step).
+        cap(
+            "burn",
+            "voxcpm-1.5",
+            &[TextInput],
+            &[AudioOutput],
+            &[ApiStyle::openai_audio()],
+            true,
+            false,
+            false,
+            false,
+        ),
         // VoxCPM2 (OpenBMB, Apache 2.0, 2026-04 release). Loadable via
         // `NEURON_TTS_RUNTIME=voxcpm2` with `NEURON_TTS_MODEL_PATH` pointing
         // at the upstream checkpoint directory (config.json + tokenizer.json

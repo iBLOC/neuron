@@ -19,6 +19,27 @@ pub struct TtsRuntimeRegistry {
     config: Arc<NeuronConfig>,
 }
 
+/// **boot 扫盘的结果** —— 一行一条，说清「注册上了」还是「为什么没注册」。
+#[derive(Debug, Clone)]
+pub struct TtsAutoRegisterOutcome {
+    /// 目录名（＝模型 id）。
+    pub model_id: String,
+    /// 注册上了吗。
+    pub registered: bool,
+    /// 注册上了：**是什么**（引擎／预算）；没注册：**为什么**。
+    pub reason: String,
+}
+
+impl TtsAutoRegisterOutcome {
+    fn skipped(model_id: &str, reason: impl Into<String>) -> Self {
+        Self {
+            model_id: model_id.to_string(),
+            registered: false,
+            reason: reason.into(),
+        }
+    }
+}
+
 impl Clone for TtsRuntimeRegistry {
     fn clone(&self) -> Self {
         Self {
@@ -57,17 +78,43 @@ impl TtsRuntimeRegistry {
     /// **可下载 TTS 家族的预算** —— **唯一一份规格表**：boot 注册（
     /// `ServerState::new`）、懒注册（[`Self::infer_tts_registration`]）与
     /// 目录判读（`ServerState::memory_fit_for`）三处同吃这批数字
-    /// （voxcpm 2 GB / voxcpm2 10 GB / ming3 7 GB）。
+    /// （voxcpm 2 GB / voxcpm-1.5 4 GB / voxcpm2 10 GB / ming3 7 GB）。
     ///
     /// ⚠️ **家族的 feature 没编进这一版 ⇒ `None`**（宁可「不判」，不摆一个
     /// 引擎都不存在的预算）。
     pub fn family_budget(model_id: &str) -> Option<u64> {
+        // ⚠️ **sherpa VITS 那一族**（`sherpa` feature）—— **小体积档**：
+        // int8 onnx 39.9 MB ＋ 词表 2 MB ＋ 规则 FST ≈ 42 MB 权重 ⇒ ⇒
+        // 运行时再留一点余量 ⇒ ⇒ **300 MB 预算** ⇒ ⇒ 手机上装得下、
+        // 账本放得过（对比 voxcpm-0.5b 的 2 GB 预算）。
+        #[cfg(feature = "sherpa")]
+        if model_id == "vits-zh-aishell3" {
+            return Some(300_000_000);
+        }
+        // ⚠️ **melo-tts**（中英双语）—— int8 onnx 53,517,430 B ＋ 词表
+        // 6,837,671 B ＋ 规则 FST ⇒ ⇒ ≈ 60.6 MB ⇒ ⇒ 与 aishell3 同档。
+        #[cfg(feature = "sherpa")]
+        if model_id == "vits-melo-tts-zh_en" {
+            return Some(300_000_000);
+        }
+        // ⚠️ **fanchen-C**（187 说话人）—— fp32 onnx 121,266,652 B ＋ 词表
+        // 2,457,843 B ＋ 规则 FST ⇒ ⇒ ≈ 124 MB ⇒ ⇒ 比 int8 那两族大一档。
+        #[cfg(feature = "sherpa")]
+        if model_id == "vits-zh-hf-fanchen-C" {
+            return Some(400_000_000);
+        }
         #[cfg(any(feature = "voxcpm", feature = "ming3"))]
         {
             if model_id == "ming3" {
                 cfg!(feature = "ming3").then_some(7_000_000_000)
             } else if model_id == "voxcpm2" {
                 cfg!(feature = "voxcpm").then_some(10_000_000_000)
+            } else if model_id == "voxcpm-1.5" {
+                // 4 GB: the 1.5 LM checkpoint is 1.60 GB bf16 (measured
+                // from the upstream model.safetensors) => ~3.2 GB once
+                // materialized as f32 on the ndarray backend, plus the
+                // 346 MB AudioVAE => ~3.6 GB, plus a little headroom.
+                cfg!(feature = "voxcpm").then_some(4_000_000_000)
             } else if model_id.starts_with("voxcpm") {
                 cfg!(feature = "voxcpm").then_some(2_000_000_000)
             } else {
@@ -133,6 +180,20 @@ impl TtsRuntimeRegistry {
         // ⚠️ `TtsImpl::Burn` 变体本身是 feature 门控的（`tts/mod.rs`）⇒ ⇒
         // 没有 voxcpm/ming3 的构建里**整个推理**都不可用（这一臂整体按 cfg
         // 分档，无 feature 构建里不引用那个变体）。
+        //
+        // ⚠️⚠️ **两条腿 ⇒ 引擎按 id 分派**（2026-12-06 sherpa TTS 那一刀）：
+        // 此前这里**只**产出 `Burn` ⇒ ⇒ 新增的 VITS 家族会被**注册成
+        // burn** ⇒ ⇒ 加载面去找 VoxCPM 的 checkpoint ⇒ ⇒ 「引擎注册上了、
+        // 权重找不到」—— 与 ASR 那条腿**同形**的错 ⇒ ⇒ 这里必须**按家族
+        // 分派**，不许「一律 Burn」。
+        #[cfg(feature = "sherpa")]
+        if matches!(
+            model_id,
+            "vits-zh-aishell3" | "vits-melo-tts-zh_en" | "vits-zh-hf-fanchen-C"
+        ) {
+            let budget = Self::family_budget(model_id)?;
+            return Some((TtsImpl::Sherpa, budget));
+        }
         #[cfg(any(feature = "voxcpm", feature = "ming3"))]
         {
             let budget = Self::family_budget(model_id)?;
@@ -164,11 +225,116 @@ impl TtsRuntimeRegistry {
             if !candidate.is_dir() {
                 continue;
             }
+            // ⚠️⚠️ **「目录在」与「齐了」是两件事**（2026-12-07）—— 目录在
+            // 只说明「下过」⇒ ⇒ 一个**下了一半**的目录（取消下载后残留）
+            // 会被注册 ⇒ ⇒ 请求那一层才在 load 时才炸 ⇒ ⇒ 「**注册上了、
+            // 加载不了**」（㧚 条那族同形）⇒ ⇒ 这里用**加载面同一把尺**
+            // （[`crate::tts::required`]）核一遍，缺件就**不注册**并把
+            // **缺哪几件**说给调用方。
+            if let Some(status) = crate::tts::required::family_dir_status(model_id, &candidate) {
+                if !status.is_complete() {
+                    return Err(format!(
+                        "downloaded TTS model {model_id} is incomplete: {} (in {})",
+                        status.describe_missing(),
+                        candidate.display()
+                    ));
+                }
+            }
             return self
                 .register(model_id.to_string(), impl_id, DeviceSelection::Auto, required)
                 .map_err(|e| e.message.clone());
         }
         Err(format!("no downloaded TTS model for {model_id}"))
+    }
+
+    /// ⚠️⚠️ **盘上 ⇒ ⇒ 自动注册**（boot 扫盘；**LLM 那条腿同形**）——
+    /// 脑一重启，注册表是空的 ⇒ ⇒ 端脑下发的「这一档此刻注册了哪些 id」
+    /// **恒空** ⇒ ⇒ 客户端只能靠「盘上」那一层看得到它 ⇒ ⇒ 端脑自己说
+    /// 「这一档没有模型」⇒ ⇒ **界面说一个地方、端脑心里是另一个**。
+    ///
+    /// ⚠️ **四道闸**（每道都**不猜**）：
+    /// ❶ **家族认得吗**（静态规格表；不认 ⇒ 不注册，引擎不猜）；
+    /// ❷ **盘上形状与族一致吗**（[`infer_tts_impl_from_dir`] 推引擎 ⇒ 推
+    ///    出来与族映射**不一致** ⇒ 不注册）—— 这一道挡住「目录名说它是
+    ///    VITS、盘上却是 burn 那族的形状」；
+    /// ❸ **必需文件齐吗**（加载面**同一把尺**）—— 缺件 ⇒ 不注册并说缺哪几件；
+    /// ❹ **账本放得过吗**（[`Self::register`]）—— 放不过 ⇒ 记理由。
+    ///
+    /// ⚠️ **已经注册过的跳过**（env／config 注册的那批）⇒ ⇒ 不重复登记。
+    pub fn auto_register_downloaded(
+        &self,
+        device: DeviceSelection,
+    ) -> Vec<TtsAutoRegisterOutcome> {
+        let mut out: Vec<TtsAutoRegisterOutcome> = Vec::new();
+        for dir in &self.config.model_dirs {
+            let tts_root = dir.join("tts");
+            let Ok(entries) = std::fs::read_dir(&tts_root) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let model_id = entry.file_name().to_string_lossy().to_string();
+                if self.is_registered(&model_id) {
+                    continue;
+                }
+                // ❶ 家族认得吗（静态规格表；不认 ⇒ 不注册）。
+                let Some((impl_id, budget)) = Self::infer_tts_registration(&model_id) else {
+                    out.push(TtsAutoRegisterOutcome::skipped(
+                        &model_id,
+                        "这一族没编进这一版（引擎不猜）",
+                    ));
+                    continue;
+                };
+                // ❷ 盘上形状与族一致吗。
+                match crate::tts::infer_tts_impl_from_dir(&path) {
+                    None => {
+                        out.push(TtsAutoRegisterOutcome::skipped(
+                            &model_id,
+                            "判不出引擎（盘上形状不认识）",
+                        ));
+                        continue;
+                    }
+                    Some(on_disk) if on_disk != impl_id => {
+                        out.push(TtsAutoRegisterOutcome::skipped(
+                            &model_id,
+                            format!(
+                                "盘上形状是 {}，但这一族的引擎是 {}（不许注册一个注定加载不了的条目）",
+                                on_disk.as_str(),
+                                impl_id.as_str()
+                            ),
+                        ));
+                        continue;
+                    }
+                    Some(_) => {}
+                }
+                // ❸ 必需文件齐吗（加载面同一把尺）。
+                if let Some(status) = crate::tts::required::family_dir_status(&model_id, &path) {
+                    if !status.is_complete() {
+                        out.push(TtsAutoRegisterOutcome::skipped(
+                            &model_id,
+                            format!("缺件：{}", status.describe_missing()),
+                        ));
+                        continue;
+                    }
+                }
+                // ❹ 账本放得过吗。
+                match self.register(model_id.clone(), impl_id, device, budget) {
+                    Ok(()) => out.push(TtsAutoRegisterOutcome {
+                        model_id,
+                        registered: true,
+                        reason: format!("engine={} bytes={}", impl_id.as_str(), budget),
+                    }),
+                    Err(e) => out.push(TtsAutoRegisterOutcome::skipped(
+                        &model_id,
+                        format!("注册被拒：{}", e.message),
+                    )),
+                }
+            }
+        }
+        out
     }
 
     pub async fn runtime_for(&self, model_id: &str) -> Result<Arc<dyn TtsRuntime>, NeuronError> {
@@ -258,6 +424,17 @@ impl TtsRuntimeRegistry {
                 let rt: Arc<dyn TtsRuntime> =
                     Arc::from(result.map_err(|e| {
                         NeuronError::new(format!("burn TTS load failed: {e}"))
+                    })?);
+                loaded.insert(key, rt.clone());
+                return Ok(rt);
+            }
+            #[cfg(feature = "sherpa")]
+            TtsImpl::Sherpa => {
+                // ⚠️ **sherpa-onnx VITS 那一族**（小体积档：~42 MB 权重）。
+                let result = super::SherpaTtsRuntime::load(&entry.model_id, &entry.device).await;
+                let rt: Arc<dyn TtsRuntime> =
+                    Arc::from(result.map_err(|e| {
+                        NeuronError::new(format!("sherpa TTS load failed: {e}"))
                     })?);
                 loaded.insert(key, rt.clone());
                 return Ok(rt);
@@ -529,6 +706,204 @@ mod tests {
         std::fs::remove_dir_all(&tmp).ok();
     }
 
+    /// ⚠️⚠️ **VITS 家族 ⇒ ⇒ 引擎必须是 sherpa**（不许落回 burn）。
+    ///
+    /// ⚠️ **为什么这一格必须钉**：此前 `infer_tts_registration` **只**产出
+    /// `Burn` ⇒ ⇒ 新增的 VITS 家族会被**注册成 burn** ⇒ ⇒ 加载面去找
+    /// VoxCPM 的 checkpoint（`config.json` ＋ safetensors）⇒ ⇒ 「引擎注册
+    /// 上了、权重找不到」⇒ ⇒ 与 ASR 那条腿**同形**的错。
+    ///
+    /// ⚠️ **期望值取自实现的真值**（`family_budget` 与 `infer_tts_registration`
+    /// 说的同一个数）⇒ ⇒ 不写死字面量以外的东西。
+    #[cfg(feature = "sherpa")]
+    #[test]
+    fn the_vits_family_is_registered_with_the_sherpa_engine_and_its_own_budget() {
+        let (impl_id, budget) = TtsRuntimeRegistry::infer_tts_registration("vits-zh-aishell3")
+            .expect("VITS 家族认得");
+        assert_eq!(
+            impl_id,
+            TtsImpl::Sherpa,
+            "VITS 家族 ⇒ ⇒ 引擎必须是 sherpa ⇒ ⇒ 落回 burn 就是「注册上了、权重找不到」"
+        );
+        assert_eq!(
+            budget,
+            TtsRuntimeRegistry::family_budget("vits-zh-aishell3").expect("预算存在"),
+            "预算必须与 `family_budget` 说的是同一个数（两处不许各算各的）"
+        );
+        assert!(
+            budget < 1_000_000_000,
+            "这一档是**小体积兜底档** ⇒ ⇒ 预算必须在 1 GB 以下（真值：{}",
+            budget
+        );
+    }
+    /// ⚠️⚠️ **boot 扫盘 ⇒ ⇒ 自动注册**（2026-12-07；LLM 那条腿同形）——
+    /// 盘上那一族**齐了** ⇒ ⇒ 注册表里真的有这一条 ⇒ ⇒ 端脑的「已注册面」
+    /// 不再恒空 ⇒ ⇒ 客户端的「此刻能不能用」与「盘上有」不再打架。
+    ///
+    /// ⚠️ **期望值取自实现的真值**（引擎与预算都问实现本身）。
+    #[cfg(feature = "sherpa")]
+    #[test]
+    fn boot_scan_registers_a_downloaded_and_complete_vits_model() {
+        let tmp = std::env::temp_dir().join(format!("neuron-tts-boot-ok-{}", std::process::id()));
+        let dir = tmp.join("tts").join("vits-zh-aishell3");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("vits-aishell3.int8.onnx"), b"x").unwrap();
+        std::fs::write(dir.join("lexicon.txt"), b"x").unwrap();
+        std::fs::write(dir.join("tokens.txt"), b"x").unwrap();
+        let mut config = NeuronConfig::default();
+        config.model_dirs = vec![tmp.clone()];
+        let registry = TtsRuntimeRegistry::new(Arc::new(config));
+
+        let outcomes = registry.auto_register_downloaded(DeviceSelection::Auto);
+        assert!(
+            registry.is_registered("vits-zh-aishell3"),
+            "boot 扫盘之后注册表里必须有这一条（端脑的已注册面不许恒空）"
+        );
+        let entry = registry
+            .registered
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.model_id == "vits-zh-aishell3")
+            .cloned()
+            .unwrap();
+        assert_eq!(entry.impl_id, TtsImpl::Sherpa, "引擎必须是 sherpa");
+        assert_eq!(
+            entry.required_memory_bytes,
+            TtsRuntimeRegistry::family_budget("vits-zh-aishell3").expect("预算存在"),
+            "预算必须与 family_budget 说的是同一个数"
+        );
+        assert!(
+            outcomes.iter().any(|o| o.registered),
+            "扫盘结果里必须有「注册上了」这一条"
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️⚠️ **缺件 ⇒ ⇒ 不注册**（这一族同形：注册上了、加载不了）——
+    /// 下了一半的目录（取消下载后残留）**不许**被登记 ⇒ ⇒ 而且要**说清
+    /// 缺哪几件**。
+    #[cfg(feature = "sherpa")]
+    #[test]
+    fn boot_scan_refuses_an_incomplete_vits_model_and_names_what_is_missing() {
+        let tmp = std::env::temp_dir().join(format!("neuron-tts-boot-miss-{}", std::process::id()));
+        let dir = tmp.join("tts").join("vits-zh-aishell3");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("vits-aishell3.int8.onnx"), b"x").unwrap();
+        std::fs::write(dir.join("tokens.txt"), b"x").unwrap();
+        let mut config = NeuronConfig::default();
+        config.model_dirs = vec![tmp.clone()];
+        let registry = TtsRuntimeRegistry::new(Arc::new(config));
+
+        let outcomes = registry.auto_register_downloaded(DeviceSelection::Auto);
+        assert!(
+            !registry.is_registered("vits-zh-aishell3"),
+            "缺件的一枚不许被登记（那正是「注册上了、加载不了」）"
+        );
+        let skipped = outcomes
+            .iter()
+            .find(|o| o.model_id == "vits-zh-aishell3")
+            .expect("扫盘结果里必须有这一条");
+        assert!(!skipped.registered, "这一条必须是「没注册」");
+        assert!(
+            skipped.reason.contains("lexicon.txt"),
+            "必须说清缺哪几件：{}",
+            skipped.reason
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️ **形状与族不符 ⇒ ⇒ 不注册** —— 目录名说它是 VITS、盘上却是 burn
+    /// 那族的形状 ⇒ ⇒ 注册它就是「注册上了、加载不了」。
+    #[cfg(feature = "sherpa")]
+    #[test]
+    fn boot_scan_refuses_a_directory_whose_shape_does_not_match_its_family() {
+        let tmp = std::env::temp_dir().join(format!("neuron-tts-boot-shape-{}", std::process::id()));
+        let dir = tmp.join("tts").join("vits-zh-aishell3");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), b"{}").unwrap();
+        std::fs::write(dir.join("model.safetensors"), b"x").unwrap();
+        std::fs::write(dir.join("tokenizer.json"), b"{}").unwrap();
+        let mut config = NeuronConfig::default();
+        config.model_dirs = vec![tmp.clone()];
+        let registry = TtsRuntimeRegistry::new(Arc::new(config));
+
+        let outcomes = registry.auto_register_downloaded(DeviceSelection::Auto);
+        assert!(
+            !registry.is_registered("vits-zh-aishell3"),
+            "形状与族不符 ⇒ ⇒ 不许注册"
+        );
+        let skipped = outcomes
+            .iter()
+            .find(|o| o.model_id == "vits-zh-aishell3")
+            .expect("扫盘结果里必须有这一条");
+        assert!(!skipped.registered, "这一条必须是「没注册」");
+        // ⚠️ **为什么是「或」**：盘上那些文件（config.json ＋ safetensors）是
+        // **burn 那一族**的形状 ⇒ ⇒ 这一格命中的是「**判不出引擎**」那一支
+        // （只编了 sherpa 时 burn 那一支压根不存在）⇒ ⇒ 或者命中「**缺件**」
+        // 那一支（sherpa 的必需文件不在）⇒ ⇒ 两条都算「说清了为什么」。
+        assert!(
+            skipped.reason.contains("判不出引擎") || skipped.reason.contains("缺件"),
+            "必须说清为什么（判不出引擎／缺件）：{}",
+            skipped.reason
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// 负控：**未知家族 ⇒ ⇒ 不注册**（引擎不猜）。
+    #[test]
+    fn boot_scan_refuses_an_unknown_family() {
+        let tmp = std::env::temp_dir().join(format!("neuron-tts-boot-unk-{}", std::process::id()));
+        let dir = tmp.join("tts").join("totally-unknown-tts");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("something.onnx"), b"x").unwrap();
+        std::fs::write(dir.join("tokens.txt"), b"x").unwrap();
+        let mut config = NeuronConfig::default();
+        config.model_dirs = vec![tmp.clone()];
+        let registry = TtsRuntimeRegistry::new(Arc::new(config));
+
+        let outcomes = registry.auto_register_downloaded(DeviceSelection::Auto);
+        assert!(
+            !registry.is_registered("totally-unknown-tts"),
+            "未知家族不许被登记"
+        );
+        assert!(
+            outcomes
+                .iter()
+                .any(|o| o.model_id == "totally-unknown-tts" && !o.registered),
+            "扫盘结果里必须说清这一条为什么没注册"
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️ **懒注册那一格也要说真话** —— 目录在但**缺件** ⇒ ⇒ 不许注册，
+    /// 而且要把**缺哪几件**说给请求那一层（不许笼统说「没下载」）。
+    #[cfg(feature = "sherpa")]
+    #[test]
+    fn lazy_registration_refuses_an_incomplete_download_and_names_what_is_missing() {
+        let tmp = std::env::temp_dir().join(format!("neuron-tts-lazy-miss-{}", std::process::id()));
+        let dir = tmp.join("tts").join("vits-zh-aishell3");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("vits-aishell3.int8.onnx"), b"x").unwrap();
+        std::fs::write(dir.join("tokens.txt"), b"x").unwrap();
+        let mut config = NeuronConfig::default();
+        config.model_dirs = vec![tmp.clone()];
+        let registry = TtsRuntimeRegistry::new(Arc::new(config));
+
+        let err = registry
+            .try_register_downloaded("vits-zh-aishell3")
+            .expect_err("缺件 ⇒ ⇒ 不许注册成功");
+        assert!(
+            err.contains("lexicon.txt"),
+            "必须说清缺哪几件：{err}"
+        );
+        assert!(
+            !registry.is_registered("vits-zh-aishell3"),
+            "缺件的一枚不许留在注册表里"
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
     /// 负控：家族认得、但盘上没有 ⇒ 照旧失败（不许瞎注册）。
     /// ⚠️ 跟 positive 同一门控（家族推断要 feature 在场）。
     #[cfg(feature = "ming3")]
@@ -564,6 +939,13 @@ mod tests {
             assert_eq!(
                 TtsRuntimeRegistry::family_budget("voxcpm-0.5b"),
                 Some(2_000_000_000)
+            );
+            // VoxCPM1.5: 1.60 GB bf16 LM => ~3.2 GB as f32, plus the 346 MB
+            // AudioVAE => ~3.6 GB => 4 GB budget (a separate number from
+            // 0.5B's 2 GB, and far below voxcpm2's 10 GB).
+            assert_eq!(
+                TtsRuntimeRegistry::family_budget("voxcpm-1.5"),
+                Some(4_000_000_000)
             );
         }
         #[cfg(feature = "ming3")]

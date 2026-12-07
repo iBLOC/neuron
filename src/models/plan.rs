@@ -102,6 +102,41 @@ impl DownloadPlan {
                 .collect(),
         )
     }
+
+    /// ⚠️⚠️ **按「必需文件」清单过滤**（白名单）⇒ ⇒ **「43 MB」这一格
+    /// 才成立**。
+    ///
+    /// ⚠️ **为什么在扩展名口径之后**：扩展名口径是**引擎族**的粗口径 ⇒ ⇒
+    /// 对 VITS 仓**完全失效**（仓里没有 safetensors ⇒ ⇒ 走「全留」分支
+    /// ⇒ ⇒ 657 MB 大件全下）⇒ ⇒ 必须有**点名**的这一层兜住。
+    ///
+    /// ⚠️ **两条腿共用这一处**（HTTP 腿与 CLI 腿都走
+    /// [`DownloadPlan`]）⇒ ⇒ **不可能分叉** ⇒ ⇒ 进度条的分母
+    /// （`total_bytes`）自动是过滤后的总量。
+    ///
+    /// ⚠️ **清单里没写但仓里有 ⇒ 不下**（白名单）⇒ ⇒ `.pth` 477 MB／
+    /// `.far` 180 MB／fp32 `.onnx` 121 MB 三个都拉不到。
+    ///
+    /// ⚠️ **`None` ＝ 这一族没有清单 ⇒ ⇒ 不动**（行为不变 ⇒ ⇒ 别的模型
+    /// 一行不受影响）。
+    pub fn filter_required_files(&self, model_id: &str) -> DownloadPlan {
+        let Some(required) = super::source::required_files_for_model(model_id) else {
+            return self.clone();
+        };
+
+        let kept_paths = super::source::filter_to_required_files(
+            &self.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(),
+            required,
+        );
+        let kept: std::collections::HashSet<String> = kept_paths.into_iter().collect();
+        DownloadPlan::new(
+            self.files
+                .iter()
+                .filter(|f| kept.contains(&f.path))
+                .cloned()
+                .collect(),
+        )
+    }
 }
 
 /// 落盘口径 —— 三个判定共用一份实现。
@@ -403,6 +438,176 @@ mod tests {
         )
     }
 
+    /// ⚠️⚠️⚠️ **「43 MB 兜底档」这一格是可证的**（2026-12-06 sherpa TTS）
+    ///
+    /// ⚠️ **为什么必须钉这一条**：扩展名口径对 VITS 仓**完全失效**
+    /// （仓里没有 safetensors ⇒ ⇒ 走「全留」分支）⇒ ⇒ 不加这一层 ⇒ ⇒
+    /// 657 MB 大件全下 ⇒ ⇒ 「43 MB」只是嘴上说说。
+    ///
+    /// ⚠️ **数字取自上游仓的真实字节数**（HF API 实测，不是估的）。
+    #[test]
+    fn the_vits_fallback_downloads_only_what_the_engine_loads() {
+        // ⚠️ **上游仓里真实躺着的东西**（字节数＝HF API 实测）。
+        let plan = plan_of(&[
+            ("vits-aishell3.int8.onnx", 39_870_124),
+            ("vits-aishell3.onnx", 121_383_104),
+            ("lexicon.txt", 2_042_943),
+            ("tokens.txt", 1_671),
+            ("date.fst", 59_154),
+            ("number.fst", 64_482),
+            ("phone.fst", 88_630),
+            ("new_heteronym.fst", 21_974),
+            ("G_AISHELL.pth", 477_726_001),
+            ("rule.far", 180_717_014),
+            ("README.md", 502),
+        ]);
+        // ⚠️ **扩展名口径先跑**（TTS 族给的是 safetensors）⇒ ⇒ 仓里没有
+        // ⇒ ⇒ 走「全留」分支 ⇒ ⇒ 657 MB —— **这正是要修的那一格**。
+        let after_ext = plan.filter_preferred(&["safetensors"]);
+        assert_eq!(
+            after_ext.total_bytes(),
+            821_975_599,
+            "扩展名口径对 VITS 仓失效（仓里没有 safetensors ⇒ 全留）—— 这一格是本刀要修的病，不是本刀的读数"
+        );
+        // ⚠️ **再按「必需文件」清单筛** ⇒ ⇒ 只剩引擎真要的那几件。
+        let filtered = after_ext.filter_required_files("csukuangfj/vits-zh-aishell3");
+        let total = filtered.total_bytes();
+        // ⚠️⚠️ **这就是「43 MB」那一格**（42,148,978 B ≈ 40.2 MiB ≈ 42.1 MB
+        // 十进制）—— 三个大件（fp32 onnx 121 MB／.pth 477 MB／.far 180 MB）
+        // **一个都没被拖下来**。
+        assert_eq!(
+            total,
+            42_148_978,
+            "只有 int8 onnx ＋ 词表 ＋ 规则 FST 该下"
+        );
+        assert!(
+            total < 45_000_000,
+            "43 MB 这一格破了：{total} B —— 有大件被拖下来了"
+        );
+        for banned in ["G_AISHELL.pth", "rule.far", "vits-aishell3.onnx"] {
+            assert!(
+                !filtered.files.iter().any(|f| f.path == banned),
+                "{banned} 不该被拖下来"
+            );
+        }
+        // ⚠️ **要的那几件一件不少**。
+        for wanted in [
+            "vits-aishell3.int8.onnx",
+            "lexicon.txt",
+            "tokens.txt",
+            "date.fst",
+            "number.fst",
+            "phone.fst",
+            "new_heteronym.fst",
+        ] {
+            assert!(
+                filtered.files.iter().any(|f| f.path == wanted),
+                "{wanted} 该在计划里"
+            );
+        }
+    }
+    /// ⚠️⚠️ **sherpa 那三族扩容之后，每一族的下载量仍然可证**（2026-12-07）
+    ///
+    /// ⚠️ **为什么必须逐族钉**：melo 的图叫 `model.int8.onnx`（通用名）⇒ ⇒
+    /// 与 aishell3 那一族**共用过一张平表** ⇒ ⇒ 「aishell3 齐了吗」会被 melo 的
+    /// 图骗过。白名单按**仓 id 尾段**匹配 ⇒ ⇒ 三族各有各的清单 ⇒ ⇒ 这一条
+    /// 就是那件事的承重判据。
+    ///
+    /// ⚠️ **数字取自上游仓的真实字节数**（HF tree API 实测，不是估的）。
+    #[test]
+    fn each_new_sherpa_family_downloads_only_what_its_engine_loads() {
+        // ---- melo-tts（中英双语）—— 只拉 int8，fp32 的 170 MB 不下 ----
+        let melo = plan_of(&[
+            ("model.int8.onnx", 53_517_430),
+            ("model.onnx", 170_429_550),
+            ("lexicon.txt", 6_837_671),
+            ("tokens.txt", 655),
+            ("date.fst", 59_154),
+            ("number.fst", 64_482),
+            ("phone.fst", 88_630),
+            ("new_heteronym.fst", 21_974),
+            ("dict/jieba.dict.utf8", 5_071_204),
+            ("dict/idf.utf8", 5_998_717),
+            ("README.md", 257),
+        ])
+        .filter_required_files("csukuangfj/vits-melo-tts-zh_en");
+        assert_eq!(
+            melo.total_bytes(),
+            60_589_996,
+            "melo 只该下 int8 图 ＋ 词表 ＋ 四个规则 FST"
+        );
+        for banned in ["model.onnx", "dict/jieba.dict.utf8", "dict/idf.utf8"] {
+            assert!(
+                !melo.files.iter().any(|f| f.path == banned),
+                "{banned} 不该被拖下来（melo 那一族只吃 int8）"
+            );
+        }
+
+        // ---- fanchen-C（187 说话人）—— 只有 fp32 那一份，照下 ----
+        let fanchen = plan_of(&[
+            ("vits-zh-hf-fanchen-C.onnx", 121_266_652),
+            ("lexicon.txt", 2_457_843),
+            ("tokens.txt", 331),
+            ("date.fst", 59_154),
+            ("number.fst", 64_482),
+            ("phone.fst", 88_630),
+            ("new_heteronym.fst", 21_974),
+            ("dict/jieba.dict.utf8", 5_071_204),
+            ("G_C.json", 5_373),
+        ])
+        .filter_required_files("csukuangfj/vits-zh-hf-fanchen-C");
+        assert_eq!(
+            fanchen.total_bytes(),
+            123_959_066,
+            "fanchen-C 的图 ＋ 词表 ＋ 规则 FST"
+        );
+        assert!(
+            !fanchen.files.iter().any(|f| f.path == "dict/jieba.dict.utf8"),
+            "词典树不是引擎要的（那是离线分词的素材，不进这一档）"
+        );
+
+        // ---- Silero VAD —— 只拉那一件，同仓 1.15 GB 测试媒体一个不下 ----
+        let vad = plan_of(&[
+            ("silero_vad.onnx", 1_807_522),
+            ("silero_vad_v5.onnx", 2_313_101),
+            ("Obama.mov", 564_542_082),
+            ("lei-jun.mov", 411_987_432),
+            ("Obama.wav", 10_695_582),
+            ("jobs-at-stanford.mp4", 37_355_614),
+        ])
+        .filter_required_files("csukuangfj/vad");
+        assert_eq!(
+            vad.total_bytes(),
+            1_807_522,
+            "VAD 那一档只有一张图（v5 是手放时的备选，不在下载清单里）"
+        );
+        for banned in ["Obama.mov", "lei-jun.mov", "silero_vad_v5.onnx"] {
+            assert!(
+                !vad.files.iter().any(|f| f.path == banned),
+                "{banned} 不该被拖下来"
+            );
+        }
+    }
+
+    /// ⚠️ **清单里的文件仓里没有 ⇒ 保留它**（响亮失败，不是静悄悄少一个）。
+    #[test]
+    fn a_manifest_file_missing_from_the_repo_is_kept_so_the_pull_fails_loudly() {
+        let plan = plan_of(&[("lexicon.txt", 10)]);
+        let filtered = plan.filter_required_files("csukuangfj/vits-zh-aishell3");
+        assert_eq!(
+            filtered.files.len(),
+            1,
+            "清单里的文件仓里没有 ⇒ 仍留在计划里 ⇒ ⇒ 落盘时报「缺件」而不是静悄悄少一个文件"
+        );
+    }
+    /// ⚠️ **没有清单的模型不受影响**（行为不变 ⇒ ⇒ 别的模型一行不改）。
+    #[test]
+    fn models_without_a_file_manifest_are_untouched() {
+        let plan = plan_of(&[("model.safetensors", 100), ("pytorch_model.bin", 250)]);
+        let filtered = plan.filter_required_files("qwen3-0.6b");
+        assert_eq!(filtered.total_bytes(), 350);
+        assert_eq!(filtered.files.len(), 2);
+    }
     /// ⚠️⚠️ **百分比要能算出来** —— 总量必须是「过滤后的计划之和」，
     /// 进度事件里 `total_bytes` 恒为它 ⇒ ⇒ 界面那格算得出百分比。
     #[tokio::test]
