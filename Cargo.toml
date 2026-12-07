@@ -316,6 +316,14 @@ required-features = ["voxcpm"]
 name = "voxcpm2_stream_http_smoke"
 required-features = ["voxcpm"]
 
+# Diagnostic probe: prints the checkpoint -> module mapping for a VoxCPM
+# family directory (module tensor names / checkpoint keys nobody consumed /
+# module tensors with no source). The "load is green" gate only checks one
+# direction, so this is how the other direction gets read.
+[[example]]
+name = "voxcpm_load_report"
+required-features = ["voxcpm"]
+
 # Probes loading a real Chronos2 checkpoint through the candle runtime.
 [[example]]
 name = "chronos2_load_probe"
