@@ -83,6 +83,10 @@ candle-flash-attn = { git = "https://github.com/huggingface/candle.git", rev = "
 # ⇒ ⇒ 兜底路径一直都在 ⇒ ⇒ ⇒ **功能不变**，只是慢一点。
 tokenizers = { version = "0.22", optional = true, default-features = false, features = ["onig", "progressbar"] }
 litert-lm = { version = "0.1", optional = true }
+# MNN LLM engine, bound through the mnn-rs crate (the crate ships its own
+# C++ shim; the MNN C++ engine is compiled INTO this binary). Build prereq:
+# MNN sources (MNN_SOURCE_PATH) + cmake + a host/NDK toolchain.
+mnn-rs = { version = "0.1.7", default-features = false, optional = true }
 # ⚠️ 2026-11-19（依赖升级那一刀）：mistralrs **v0.8.22 → v0.9.5**。
 # ⇒ ⇒ **为什么这一刀值**：v0.9.0 起 mistral.rs 把 candle 从 **0.10.2** 换成
 # ⇒ ⇒ **0.11.0**（`candle-core = { git=…, version="0.11.0", rev="66a8cf1" }`），
@@ -608,6 +612,12 @@ mistralrs = ["dep:mistralrs", "candle"]
 # + a C++ compiler (see the dep comment above). The `candle` feature is
 # NOT pulled in — llama-cpp-2 compiles its own ggml-backed inference stack.
 llamacpp = ["dep:llama-cpp-2"]
+# MNN LLM leg (src/llm/mnn_runtime.rs). The MNN C++ engine is
+# compiled from source into this binary (static) => no MNN .so lands in the
+# host APK. Needs MNN sources + cmake + NDK/host toolchain.
+mnn = ["dep:mnn-rs", "mnn-rs/llm", "mnn-rs/cpu", "mnn-rs/static", "mnn-rs/build-from-source"]
+# The Vulkan accelerator tier for the MNN leg (MNN_VULKAN=ON).
+mnn-vulkan = ["mnn", "mnn-rs/vulkan"]
 ndarray = ["dep:ndarray"]
 # Own-ONNX ASR (SenseVoice via tract) reuses the tract feature; rustfft
 # backs the kaldi-style fbank extraction in src/asr/fbank.rs.

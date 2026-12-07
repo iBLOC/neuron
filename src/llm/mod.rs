@@ -14,6 +14,12 @@ mod candle_runtime;
 #[cfg(feature = "candle")]
 pub use candle_runtime::CandleLlmRuntime;
 
+#[cfg(feature = "mnn")]
+mod mnn_runtime;
+
+#[cfg(feature = "mnn")]
+pub use mnn_runtime::MnnLlmRuntime;
+
 #[cfg(feature = "litert")]
 pub mod litert_runtime;
 
@@ -227,6 +233,13 @@ pub enum LlmImpl {
     /// behind the `llamacpp` Cargo feature.
     #[cfg(feature = "llamacpp")]
     LlamaCpp,
+    /// Alibaba MNN's LLM engine (`MNN::Transformer::Llm`), bound through the
+    /// `mnn-rs` crate's C++ shim (the crate ships its own wrapper; the MNN
+    /// C++ engine is compiled into this binary). Build prereq: MNN's C++
+    /// sources + cmake + a host/NDK toolchain — gated behind the `mnn`
+    /// Cargo feature (default off, like `llamacpp`).
+    #[cfg(feature = "mnn")]
+    Mnn,
     /// Stub backend used by `LlmRuntimeRegistry` unit tests so they
     /// can drive `runtime_for`'s cache path without real weights on
     /// disk. `parse("stub")` accepts it; `runtime_for` with a stub
@@ -247,6 +260,8 @@ impl LlmImpl {
             Self::MistralRs => "mistralrs",
             #[cfg(feature = "llamacpp")]
             Self::LlamaCpp => "llamacpp",
+            #[cfg(feature = "mnn")]
+            Self::Mnn => "mnn",
             Self::Stub => "stub",
         }
     }
@@ -261,6 +276,8 @@ impl LlmImpl {
             "mistralrs" => Ok(Self::MistralRs),
             #[cfg(feature = "llamacpp")]
             "llamacpp" => Ok(Self::LlamaCpp),
+            #[cfg(feature = "mnn")]
+            "mnn" => Ok(Self::Mnn),
             "stub" => Ok(Self::Stub),
             other => Err(format!("unknown LlmImpl: {other}")),
         }

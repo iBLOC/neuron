@@ -235,6 +235,43 @@ impl ServerState {
                     );
                 }
             }
+            Some("mnn") => {
+                #[cfg(feature = "mnn")]
+                {
+                    // The model_id is the id of the MNN model directory
+                    // (<root>/mnn/<id>/ with config.json + llm.mnn +
+                    // llm.mnn.weight + tokenizer.mtok). MNN resolves the
+                    // weight names relative to config.json, so all four
+                    // files must sit in the same directory.
+                    let model_id = crate::config::env_var_result("LLM_DEFAULT_MODEL")
+                        .unwrap_or_else(|_| "qwen2.5-1.5b".to_string());
+                    if let Err(e) = llm_registry.register(
+                        model_id.clone(),
+                        LlmImpl::Mnn,
+                        device,
+                        crate::accel::requested_dtype().unwrap_or(crate::accel::DTypeChoice::F32),
+                        8_000_000_000,
+                    ) {
+                        eprintln!(
+                            "[neuron] MNN LLM register failed for model={model_id:?} device={device:?}: {e}"
+                        );
+                    } else {
+                        eprintln!(
+                            "[neuron] MNN LLM registered model={model_id:?} device={device:?} \
+                             (accelerator tier: NEURON_MNN_DEVICE=cpu|opencl|vulkan|npu; \
+                             build prereq: MNN C++ sources + cmake + NDK)"
+                        );
+                    }
+                }
+                #[cfg(not(feature = "mnn"))]
+                {
+                    eprintln!(
+                        "[neuron] NEURON_LLM_RUNTIME=mnn but mnn feature not enabled. \
+                         Build with `cargo build --features mnn` (needs MNN C++ sources + cmake + \
+                         an NDK/host toolchain; see AGENTS.md 'MNN backend')."
+                    );
+                }
+            }
             #[cfg(feature = "candle")]
             Some("mage_vl") => {
                 let model_id = crate::config::env_var_result("MAGE_VL_MODEL_ID")

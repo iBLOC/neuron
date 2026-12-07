@@ -263,6 +263,20 @@ impl LlmRuntimeRegistry {
                     })?;
                 Arc::from(loaded)
             }
+            #[cfg(feature = "mnn")]
+            LlmImpl::Mnn => {
+                // ⚠️ **把【注册面用的那份根】原样递给加载面**（同 candle 那条纪律）——
+                // MNN 的权重是「图 + 分离权重 + tokenizer + config」四件套，
+                // 目录不对就是「引擎注册上了、权重找不到」。
+                let loaded = super::MnnLlmRuntime::load_in(
+                    &entry.model_id,
+                    &entry.device,
+                    &self.config.model_dirs,
+                )
+                .await
+                .map_err(|e| NeuronError::new(format!("MnnLlmRuntime load failed: {e}")))?;
+                Arc::from(loaded)
+            }
             // Stub backend for unit tests only — never wired by
             // production code. Rejecting here keeps the cache-eviction
             // test path observable without needing real weights.
