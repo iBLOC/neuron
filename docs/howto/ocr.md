@@ -28,17 +28,16 @@ Both executors share the same wire format and produce byte-identical text.
 ## 2. Prepare the model directory
 
 Download the official ONNX exports (Apache-2.0) from HuggingFace and run
-neuron's prep script (from a neuron checkout) — a metadata-only rewrite
+neuron's Rust prep tool (from a neuron checkout) — a metadata-only rewrite
 (Paddle2ONNX emits dotted symbol names and `floor(...)` shape hints that
 tract's shape parser rejects):
 
 ```bash
-pip install onnx
 curl -LO https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_onnx/resolve/main/inference.onnx
 curl -LO https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/main/inference.onnx
 curl -LO https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/ppocr/utils/dict/ppocrv6_dict.txt
-python scripts/prep-ppocr-onnx.py inference.onnx det.prepped.onnx   # from the det download
-python scripts/prep-ppocr-onnx.py inference.onnx rec.prepped.onnx   # from the rec download
+cargo run --release --example prep_onnx_refactor -- --tool ppocr inference.onnx det.prepped.onnx   # from the det download
+cargo run --release --example prep_onnx_refactor -- --tool ppocr inference.onnx rec.prepped.onnx   # from the rec download
 ```
 
 (The `ort` executor can technically load the un-prepped export, but always

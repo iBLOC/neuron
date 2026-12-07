@@ -6,7 +6,7 @@
 //! CTC decode path with a real image.
 //!
 //! Requires `--features tract` and a model directory holding det/rec ONNX
-//! (prepped with `scripts/prep-ppocr-onnx.py`) plus the dict file:
+//! (prepped with `cargo run --release --example prep_onnx_refactor -- --tool ppocr`) plus the dict file:
 //!
 //! ```bash
 //! NEURON_OCR_MODEL_PATH=/path/to/ppocrv6-dir \
@@ -25,7 +25,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => {
             eprintln!(
                 "[smoke:ocr] skipping: set NEURON_OCR_MODEL_PATH to a directory with \
-                 det.onnx / rec.onnx / dict.txt (prepped with scripts/prep-ppocr-onnx.py)"
+                 det.onnx / rec.onnx / dict.txt (prepped with `cargo run --release --example prep_onnx_refactor -- --tool ppocr`)"
             );
             return Ok(());
         }

@@ -60,7 +60,7 @@ neuron exposes **10 capability surfaces** that mirror the OpenAI wire format whe
 **Configuration**:
 - `NEURON_ASR_RUNTIME=candle` (default) — set `NEURON_ASR_MODEL_PATH=/path/to/whisper-dir`
 - `NEURON_ASR_RUNTIME=sherpa` (`--features sherpa`) — set `NEURON_ASR_MODEL_PATH=/path/to/sensevoice-dir` (containing `model.onnx` or `model.int8.onnx` + `tokens.txt`)
-- `NEURON_ASR_RUNTIME=tract` (`--features tract`) — same model dir + the `model.prepped.onnx` produced by `scripts/prep-sensevoice-onnx.py`; the runtime computes the position encoding in Rust (`src/asr/sensevoice.rs::positional_encoding`) because tract cannot translate the export's dynamic `Range` PE chain
+- `NEURON_ASR_RUNTIME=tract` (`--features tract`) — same model dir + the `model.prepped.onnx` produced by `cargo run --release --example prep_onnx_refactor -- --tool sensevoice`; the runtime computes the position encoding in Rust (`src/asr/sensevoice.rs::positional_encoding`) because tract cannot translate the export's dynamic `Range` PE chain
 - Audio formats: WAV native; MP3 / FLAC / OGG-Vorbis with `--features asr-audio` (via `symphonia` + `rubato` for resampling to 16 kHz mono)
 - `NEURON_ASR_ONNX_FILE` — override which graph the SenseVoice engines load (e.g. `model.int8.onnx`); ignored by Whisper
 - `NEURON_ASR_SHERPA_NUM_THREADS` — thread count for the sherpa-onnx recognizer (default 2)
@@ -250,7 +250,7 @@ Decision is a *scoring* capability, not a generative one: given a state and a se
 - `cargo build --features tract`
 - `NEURON_DECISION_RUNTIME=tract`
 - `NEURON_DECISION_MODEL_PATH=/path/to/prepped-model-dir` (a single `*.onnx` + `.onnx.data` + `tokenizer.json`, optional `rl_agent_config.json` for the temperature tables)
-- The graph **must** be prepped first with `scripts/prep-laya-onnx.py` — Laya's raw export carries symbolic shape subgraphs and a `DynamicQuantizeLinear` that tract cannot load.
+- The graph **must** be prepped first with `cargo run --release --example prep_onnx_refactor -- --tool laya` — Laya's raw export carries symbolic shape subgraphs and a `DynamicQuantizeLinear` that tract cannot load.
 
 **Request shape**:
 ```json

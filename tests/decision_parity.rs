@@ -4,7 +4,7 @@
 //! `scripts/gen-laya-golden.py`, which runs the ORIGINAL, un-prepped Laya ONNX
 //! under `onnxruntime` and records the raw `logits` / `act_logits` for a set of
 //! structurally valid pseudo-random inputs. This test runs the **prepped**
-//! graph (see `scripts/prep-laya-onnx.py`) under **tract** and compares.
+//! graph (see `cargo run --release --example prep_onnx_refactor -- --tool laya`) under **tract** and compares.
 //!
 //! # What this test can and cannot assert
 //!
@@ -58,7 +58,7 @@
 //! without it the test reports that it skipped and passes.
 //!
 //! ```bash
-//! python scripts/prep-laya-onnx.py full_int8.onnx ~/.neuron/models/decision/laya/laya.onnx
+//! cargo run --release --example prep_onnx_refactor -- --tool laya full_int8.onnx ~/.neuron/models/decision/laya/laya.onnx
 //! cp tokenizer.json ~/.neuron/models/decision/laya/
 //! NEURON_DECISION_MODEL_PATH=~/.neuron/models/decision/laya \
 //!     cargo test --test decision_parity -- --nocapture

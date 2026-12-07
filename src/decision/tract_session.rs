@@ -18,7 +18,7 @@
 //! | -> `logits` | f32 | (n, kmax) |
 //! | -> `act_logits` | f32 | (n, 2) |
 //!
-//! The graph must have been prepped with `scripts/prep-laya-onnx.py` first:
+//! The graph must have been prepped with `cargo run --release --example prep_onnx_refactor -- --tool laya` first:
 //! tract cannot execute the symbolic shape/value_info subgraphs that
 //! `onnx.shape_inference` leaves behind.
 
@@ -203,7 +203,7 @@ fn find_onnx(dir: &Path) -> Result<PathBuf, NeuronError> {
     match found.len() {
         1 => Ok(found.remove(0)),
         0 => Err(NeuronError::invalid_input(format!(
-            "no .onnx graph in {} -- run scripts/prep-laya-onnx.py first",
+            "no .onnx graph in {} -- run `cargo run --release --example prep_onnx_refactor -- --tool laya` first",
             dir.display()
         ))),
         n => Err(NeuronError::invalid_input(format!(
@@ -315,7 +315,7 @@ fn load_prompt_config(dir: &Path) -> PromptConfig {
 /// Static extents the graph declares for its inputs. `None` where a dim is
 /// left symbolic and the caller may choose.
 ///
-/// `prep-laya-onnx.py` grounds every dim it is told to (`--seq N --markers K`),
+/// `cargo run --release --example prep_onnx_refactor -- --tool laya` grounds every dim it is told to (`--seq N --markers K`),
 /// and the export itself hardcodes `act_logits` to `f32[1, 2]`. A feed that
 /// disagrees with a grounded dim is *rejected* by tract rather than padded, so
 /// the runtime has to know these extents and shape the batch to them.

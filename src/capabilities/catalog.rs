@@ -725,7 +725,7 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // `paddle-ocr` engine (pluggable ONNX session: tract by default,
         // `ort` as the performance backend). Official ONNX exports from the
         // `PaddlePaddle/PP-OCRv5_*_onnx` / `PP-OCRv6_*_onnx` HF repos must be
-        // prepped with `scripts/prep-ppocr-onnx.py` (metadata-only: tract's
+        // prepped with `cargo run --release --example prep_onnx_refactor -- --tool ppocr` (metadata-only: tract's
         // TDim parser rejects Paddle2ONNX's dotted/floor shape hints).
         // Verified tract-0.21.10 + onnxruntime parity 2026-10-09.
         cap(

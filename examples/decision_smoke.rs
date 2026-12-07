@@ -6,7 +6,7 @@
 //! the tract session and the postprocessing.
 //!
 //! Requires `--features tract`, a **prepped** model directory (run
-//! `scripts/prep-laya-onnx.py` first — the raw export is not loadable), and:
+//! `cargo run --release --example prep_onnx_refactor -- --tool laya` first — the raw export is not loadable), and:
 //!
 //! ```bash
 //! NEURON_DECISION_RUNTIME=tract \
@@ -31,7 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => {
             eprintln!(
                 "[smoke:decision] skipping: set NEURON_DECISION_MODEL_PATH to a prepped \
-                 decision model dir (see scripts/prep-laya-onnx.py). \
+                 decision model dir (see `cargo run --release --example prep_onnx_refactor -- --tool laya`). \
                  Also set NEURON_DECISION_RUNTIME=tract."
             );
             return Ok(());

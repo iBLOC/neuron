@@ -18,7 +18,7 @@
 #
 # The fp32 graph (~940 MB) is the default because the int8 export runs
 # 281 DynamicQuantizeLinear nodes whose rounding diverges between tract
-# and onnxruntime (see scripts/prep-laya-onnx.py step 4 for the same
+# and onnxruntime (see the DQL decomposition of `cargo run --release --example prep_onnx_refactor -- --tool laya` for the same
 # finding). Pass WANT_INT8=1 to fetch and benchmark model.int8.onnx too.
 
 set -euo pipefail

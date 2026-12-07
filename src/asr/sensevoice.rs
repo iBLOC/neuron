@@ -18,7 +18,7 @@
 //! | fbank | `super::fbank` (hamming, snip_edges, 80 bins, 20 Hz..=Nyquist) |
 //! | LFR | stack `lfr_window_size` frames, stride `lfr_window_shift` -> 560-dim |
 //! | CMVN | `(x + neg_mean) * inv_stddev`, stats from metadata, 560-dim |
-//! | position encoding | computed in Rust (`positional_encoding`): the graph's dynamic-`Range` PE is replaced by a `pe` graph input by `scripts/prep-sensevoice-onnx.py` |
+//! | position encoding | computed in Rust (`positional_encoding`): the graph's dynamic-`Range` PE is replaced by a `pe` graph input by `cargo run --release --example prep_onnx_refactor -- --tool sensevoice` |
 //! | graph | `x` f32[1,T,560] + `x_length`/`language`/`text_norm` i32[1] + `pe` f32[T+4,560] -> `logits` f32[1,T+4,25055] |
 //! | decode | greedy CTC (argmax, skip blank, collapse repeats); rows 0..4 carry lang/emo/event/itn meta tokens |
 //!
@@ -26,7 +26,7 @@
 //! loads too but runs 281 `DynamicQuantizeLinear` nodes, where tract's
 //! quantization rounding (half-away-from-zero vs onnxruntime's
 //! half-to-even) amplifies into percent-level logit divergence -- see
-//! `scripts/prep-laya-onnx.py` step 4 for the same finding on the Laya
+//! the DQL decomposition of `cargo run --release --example prep_onnx_refactor -- --tool laya` for the same finding on the Laya
 //! graphs. Point `NEURON_ASR_ONNX_FILE` at `model.int8.onnx` only if the
 //! extra memory is worth the numeric drift.
 
@@ -52,7 +52,7 @@ use super::{AsrRuntime, Transcription};
 const SP_SPACE: char = '\u{2581}';
 
 /// Sinusoidal position encoding, replicating what the export's deleted
-/// `/encoder/embed` chain computed (see `scripts/prep-sensevoice-onnx.py`,
+/// `/encoder/embed` chain computed (see `cargo run --release --example prep_onnx_refactor -- --tool sensevoice`,
 /// which asserts the chain's constants before touching the graph):
 ///
 /// ```text
@@ -80,7 +80,7 @@ pub fn positional_encoding(t_enc: usize, dim: usize) -> Array2<f32> {
 }
 
 /// The graph's declared input names. `pe` is the position encoding, moved
-/// out of the graph by `scripts/prep-sensevoice-onnx.py` because tract
+/// out of the graph by `cargo run --release --example prep_onnx_refactor -- --tool sensevoice` because tract
 /// cannot translate the export's dynamic `Range`-based PE computation.
 const INPUT_NAMES: [&str; 5] = ["x", "x_length", "language", "text_norm", "pe"];
 
@@ -294,7 +294,7 @@ impl TractSenseVoiceRuntime {
 
     /// fbank -> LFR stack -> CMVN -> position encoding. Returns the graph
     /// input tensor `[1, T, 560]`, the `pe` table `[1, T+4, 560]` and the
-    /// number of LFR frames. The prepped graph (see `scripts/prep-sensevoice-onnx.py`)
+    /// number of LFR frames. The prepped graph (see `cargo run --release --example prep_onnx_refactor -- --tool sensevoice`)
     /// consumes `pe` with a leading batch dim of 1 so its shape is
     /// tract-codegen-friendly.
     pub fn features(

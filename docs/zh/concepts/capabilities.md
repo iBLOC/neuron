@@ -60,7 +60,7 @@ neuron 暴露 **10 个能力面(capability)**：在存在 OpenAI 对应格式的
 **配置**：
 - `NEURON_ASR_RUNTIME=candle`（默认）——设置 `NEURON_ASR_MODEL_PATH=/path/to/whisper-dir`
 - `NEURON_ASR_RUNTIME=sherpa`（`--features sherpa`）——设置 `NEURON_ASR_MODEL_PATH=/path/to/sensevoice-dir`（包含 `model.onnx` 或 `model.int8.onnx` + `tokens.txt`）
-- `NEURON_ASR_RUNTIME=tract`（`--features tract`）——同样的模型目录 + `scripts/prep-sensevoice-onnx.py` 产出的 `model.prepped.onnx`；位置编码由运行时在 Rust 侧计算（`src/asr/sensevoice.rs::positional_encoding`），因为 tract 无法翻译导出图中的动态 `Range` PE 链
+- `NEURON_ASR_RUNTIME=tract`（`--features tract`）——同样的模型目录 + `cargo run --release --example prep_onnx_refactor -- --tool sensevoice` 产出的 `model.prepped.onnx`；位置编码由运行时在 Rust 侧计算（`src/asr/sensevoice.rs::positional_encoding`），因为 tract 无法翻译导出图中的动态 `Range` PE 链
 - 音频格式：WAV 原生支持；MP3 / FLAC / OGG-Vorbis 需 `--features asr-audio`（经 `symphonia` + `rubato` 重采样为 16 kHz 单声道）
 - `NEURON_ASR_ONNX_FILE` —— 覆盖 SenseVoice 引擎加载哪张图（如 `model.int8.onnx`）；Whisper 忽略此项
 - `NEURON_ASR_SHERPA_NUM_THREADS` —— sherpa-onnx 识别器的线程数（默认 2）
@@ -243,7 +243,7 @@ Decision 是一种*打分*型能力面，而非生成式能力面：给定一个
 - `cargo build --features tract`
 - `NEURON_DECISION_RUNTIME=tract`
 - `NEURON_DECISION_MODEL_PATH=/path/to/prepped-model-dir`（单个 `*.onnx` + `.onnx.data` + `tokenizer.json`，可选 `rl_agent_config.json` 提供温度表）
-- 图**必须**先用 `scripts/prep-laya-onnx.py` 预处理——Laya 的原始导出带有符号形状子图和一个 tract 无法加载的 `DynamicQuantizeLinear`。
+- 图**必须**先用 `cargo run --release --example prep_onnx_refactor -- --tool laya` 预处理——Laya 的原始导出带有符号形状子图和一个 tract 无法加载的 `DynamicQuantizeLinear`。
 
 **请求结构**：
 ```json

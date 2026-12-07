@@ -397,7 +397,7 @@ fn main() {
     let _ = writeln!(report);
     let _ = writeln!(
         report,
-        "Engine-by-engine: `tract` runs `model.prepped.onnx` (dynamic PE moved out by `scripts/prep-sensevoice-onnx.py` into a `pe` graph input), `sherpa` runs the original `model.onnx`."
+        "Engine-by-engine: `tract` runs `model.prepped.onnx` (dynamic PE moved out by `cargo run --release --example prep_onnx_refactor -- --tool sensevoice` into a `pe` graph input), `sherpa` runs the original `model.onnx`."
     );
     let _ = writeln!(report);
     let _ = writeln!(report, "## Load time");

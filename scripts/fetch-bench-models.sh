@@ -193,7 +193,7 @@ fi
 # The OCR runtime wants ONE directory holding det.prepped.onnx +
 # rec.prepped.onnx + dict.txt. The upstream exports live in two repos
 # (`inference.onnx` each) and still need the metadata rewrite from
-# scripts/prep-ppocr-onnx.py. The CTC vocabulary (18 383 entries) is the
+# `cargo run --release --example prep_onnx_refactor -- --tool ppocr`. The CTC vocabulary (18 383 entries) is the
 # `PostProcess.character_dict` list inside the recognition repo's
 # inference.yml — one token per line, exactly the dict.txt shape.
 if want ocr; then
@@ -221,10 +221,10 @@ PY
     fi
 
     if [ -f "$DEST/det/inference.onnx" ] && [ -f "$DEST/rec/inference.onnx" ]; then
-      echo "[prep] scripts/prep-ppocr-onnx.py"
-      python scripts/prep-ppocr-onnx.py "$DEST/det/inference.onnx" "$DEST/det.prepped.onnx" || {
+      echo "[prep] cargo run --release --quiet --example prep_onnx_refactor -- --tool ppocr"
+      cargo run --release --quiet --example prep_onnx_refactor -- --tool ppocr "$DEST/det/inference.onnx" "$DEST/det.prepped.onnx" || {
         echo "[fetch] det prep failed — the OCR row will be reported as skipped"; }
-      python scripts/prep-ppocr-onnx.py "$DEST/rec/inference.onnx" "$DEST/rec.prepped.onnx" || {
+      cargo run --release --quiet --example prep_onnx_refactor -- --tool ppocr "$DEST/rec/inference.onnx" "$DEST/rec.prepped.onnx" || {
         echo "[fetch] rec prep failed — the OCR row will be reported as skipped"; }
     fi
   fi
@@ -238,7 +238,7 @@ fi
 
 # ---- Decision (Laya) -------------------------------------------------------
 # The upstream repo ships safetensors only — the ONNX graph comes from
-# scripts/prep-laya-onnx.py (needs the upstream export script too).
+# `cargo run --release --example prep_onnx_refactor -- --tool laya` (needs the upstream export script too).
 if want decision; then
   DEST="$ROOT/decision/laya"
   if [ ! -f "$DEST/model.onnx" ]; then

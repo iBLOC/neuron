@@ -24,15 +24,14 @@ neuron = { git = "https://github.com/iBLOC/neuron", default-features = false, fe
 
 ## 2. 准备模型目录
 
-从 HuggingFace 下载官方 ONNX 导出（Apache-2.0），并运行 neuron 的 prep 脚本（在 neuron 检出目录中执行）— 这是一次仅改元数据的重写（Paddle2ONNX 生成的点分符号名与 `floor(...)` 形状提示会被 tract 的形状解析器拒绝）：
+从 HuggingFace 下载官方 ONNX 导出（Apache-2.0），并运行 neuron 的 Rust prep 工具（在 neuron 检出目录中执行）— 这是一次仅改元数据的重写（Paddle2ONNX 生成的点分符号名与 `floor(...)` 形状提示会被 tract 的形状解析器拒绝）：
 
 ```bash
-pip install onnx
 curl -LO https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_onnx/resolve/main/inference.onnx
 curl -LO https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/main/inference.onnx
 curl -LO https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/ppocr/utils/dict/ppocrv6_dict.txt
-python scripts/prep-ppocr-onnx.py inference.onnx det.prepped.onnx   # from the det download
-python scripts/prep-ppocr-onnx.py inference.onnx rec.prepped.onnx   # from the rec download
+cargo run --release --example prep_onnx_refactor -- --tool ppocr inference.onnx det.prepped.onnx   # from the det download
+cargo run --release --example prep_onnx_refactor -- --tool ppocr inference.onnx rec.prepped.onnx   # from the rec download
 ```
 
 （`ort` 执行器在技术上可以加载未经 prep 的导出，但请始终执行 prep — 让两种执行器共用同一份产物。）

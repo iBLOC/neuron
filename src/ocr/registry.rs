@@ -83,7 +83,7 @@ impl OcrRuntimeRegistry {
             Err(NeuronError::not_implemented(
                 "PaddleOcr pipeline requires the `tract` or `ort` feature (rebuild with \
                  --features tract); the graphs must also be prepped with \
-                 scripts/prep-ppocr-onnx.py",
+                 `cargo run --release --example prep_onnx_refactor -- --tool ppocr`",
             ))
         }
 

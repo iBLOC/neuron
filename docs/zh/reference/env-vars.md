@@ -21,7 +21,7 @@ neuron 在启动时从环境变量读取配置。下表完整列出每一个 `NE
 | `NEURON_LLM_MODEL_PATH` | (未设置) | LLM 模型目录路径(必须包含 `config.json` + `tokenizer.json` + `*.safetensors`) |
 | `NEURON_TTS_MODEL_PATH` | (未设置) | TTS 模型目录路径。burn:`config.json` + `tokenizer.json` + `model.mpk` + `audiovae.mpk`(或上游 `*.safetensors`/`*.bin` + `audiovae.pth`);sherpa VITS:`.onnx` 图 + `lexicon.txt` + `tokens.txt`(可选 `date.fst` / `number.fst` / `phone.fst` / `new_heteronym.fst`) |
 | `NEURON_VAD_MODEL_PATH` | (未设置) | VAD 模型目录路径(Silero 的 `.onnx` 图;`silero_vad.onnx` 或 `silero_vad_v5.onnx`)。未设置时扫 `<NEURON_MODEL_DIRS>/vad/<id>/` |
-| `NEURON_ASR_MODEL_PATH` | (未设置) | ASR 模型目录路径(Whisper:`config.json` + `tokenizer.json` + `*.safetensors` + `mel_filters.safetensors`;SenseVoiceSmall:`model.onnx` 或 `model.int8.onnx` + `tokens.txt`;tract 路径还需要 `scripts/prep-sensevoice-onnx.py` 产出的 `model.prepped.onnx`) |
+| `NEURON_ASR_MODEL_PATH` | (未设置) | ASR 模型目录路径(Whisper:`config.json` + `tokenizer.json` + `*.safetensors` + `mel_filters.safetensors`;SenseVoiceSmall:`model.onnx` 或 `model.int8.onnx` + `tokens.txt`;tract 路径还需要 `cargo run --release --example prep_onnx_refactor -- --tool sensevoice` 产出的 `model.prepped.onnx`) |
 | `NEURON_RERANK_MODEL_PATH` | (未设置) | Rerank 模型目录路径(BGE/mxbai/jina;cohere 不使用) |
 | `NEURON_EMBEDDING_MODEL_PATH` | (未设置) | Embedding 模型目录路径(MiniLM BERT;EmbeddingGemma 2 需 `config.json` + `tokenizer.json` + `model.safetensors`——未设置时回落到 `<模型根目录>/gemma2/embeddinggemma-2/`) |
 | `NEURON_MISTRALRS_MTP` | (未设置，关闭) | `on` 启用多 token 预测 / 推测解码，通过 checkpoint 内置的草稿头（仅 HF/safetensors；需要 PagedAttention）。 |

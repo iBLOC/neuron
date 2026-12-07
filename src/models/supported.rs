@@ -164,7 +164,7 @@ pub enum SupportedModel {
     WhisperLargeV3,
     /// `sensevoice-small` — zh/en/ja/ko/yue ASR with emotion and event tags.
     /// The address is the sherpa-onnx packaging (int8 ONNX + tokens); the
-    /// `tract` engine needs the graph from `scripts/prep-sensevoice-onnx.py`.
+    /// `tract` engine needs the graph from `cargo run --release --example prep_onnx_refactor -- --tool sensevoice`.
     SenseVoiceSmall,
     /// `qwen3-asr-0.6b` — Qwen3-ASR 0.6B (Alibaba, Apache-2.0) through the
     /// **llama.cpp** leg: llama.cpp exposes it as an mtmd **audio** projector
@@ -1068,7 +1068,7 @@ impl SupportedModel {
 }
 
 /// Why the PP-OCR models have no download address: a usable model directory
-/// is assembled from three upstream repos and a prep script.
+/// is assembled from three upstream repos and a prep tool.
 /// `unsloth/Qwen3.8-Flash-Next-GGUF` 为什么不能一键拉：上游仓里有多套量化与分片，
 /// neuron 不替用户挑（挑错就是「下完了跑不起来」）。
 const GGUF_FLASH_NEXT_RUNTIME_ONLY_REASON: &str =
@@ -1076,7 +1076,7 @@ const GGUF_FLASH_NEXT_RUNTIME_ONLY_REASON: &str =
      and point MODEL_DIRS at its directory";
 
 const PPOCR_RUNTIME_ONLY_REASON: &str =
-    "det + rec + dict live in 3 upstream repos; scripts/prep-ppocr-onnx.py rewrites the graphs";
+    "det + rec + dict live in 3 upstream repos; `cargo run --release --example prep_onnx_refactor -- --tool ppocr` rewrites the graphs";
 
 impl FromStr for SupportedModel {
     type Err = String;

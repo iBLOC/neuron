@@ -62,7 +62,7 @@ cargo bench --bench asr_speed --features "tract,sherpa"
 ./scripts/run-asr-speed-compare.sh
 ```
 
-Environment: `NEURON_ASR_MODEL_PATH`, `NEURON_ASR_BENCH_WAVS`, `NEURON_ASR_BENCH_PROFILE` (`quick`/`standard`/`full`), `NEURON_ASR_SHERPA_NUM_THREADS`. The report lands in `target/asr-speed-compare.md`. The graph the two engines run is *not* the same file: sherpa runs the original `model.onnx`, tract runs `model.prepped.onnx` produced by `scripts/prep-sensevoice-onnx.py`. Parity is verified inside the prep script (max |diff| < `1e-3`, argmax equal across T = 37..250).
+Environment: `NEURON_ASR_MODEL_PATH`, `NEURON_ASR_BENCH_WAVS`, `NEURON_ASR_BENCH_PROFILE` (`quick`/`standard`/`full`), `NEURON_ASR_SHERPA_NUM_THREADS`. The report lands in `target/asr-speed-compare.md`. The graph the two engines run is *not* the same file: sherpa runs the original `model.onnx`, tract runs `model.prepped.onnx` produced by `cargo run --release --example prep_onnx_refactor -- --tool sensevoice`. The Rust prep tool asserts the export's constants and its output is byte-identical to the retired script's; the retired script's logit-level criterion (max |diff| < `1e-3`, argmax equal across T = 37..250) is the one an onnxruntime cross-check has to reproduce, and this bench re-checks engine-level parity through its transcript table.
 
 ### `model_matrix` — every (cap × engine × device) row in one report
 

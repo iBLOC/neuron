@@ -228,7 +228,7 @@ Silero 是**有状态的 512 采样窗模型**,而绑定**不检查**你一次�
 | 模型 | 引擎 | 说明 |
 |---|---|---|
 | sensevoice-small | sherpa | 官方 sherpa-onnx 绑定 |
-| sensevoice-small | tract | 纯 Rust ONNX 路径;需 prep 脚本 |
+| sensevoice-small | tract | 纯 Rust ONNX 路径;需 prep 工具(`cargo run --release --example prep_onnx_refactor -- --tool sensevoice`) |
 | whisper-base / tiny / small / medium / large-v3 | candle | 任意 Whisper checkpoint;模型目录里还需 `mel_filters.safetensors` |
 
 ### Rerank(重排)
@@ -291,7 +291,7 @@ checkpoint,导出 ONNX 需要手工完成。见
 
 | 模型 | 引擎 | 说明 |
 |---|---|---|
-| laya(含 multilingual、typed-decisions) | tract | int8 纯编码器 ONNX,约 500 MB;经 `NEURON_DECISION_MODEL_PATH` 注册;需 prep 脚本 |
+| laya(含 multilingual、typed-decisions) | tract | int8 纯编码器 ONNX,约 500 MB;经 `NEURON_DECISION_MODEL_PATH` 注册;需 prep 工具(`cargo run --release --example prep_onnx_refactor -- --tool laya`) |
 
 ### 时序预测——运行时就绪,未入默认目录
 

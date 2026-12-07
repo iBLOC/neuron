@@ -17,7 +17,7 @@ neuron 支持 **3 个 ML 框架**以及**每个框架的多个实现**，覆盖�
 | LLM | mage_vl | （默认 `candle`） | — | **neuron 原生的 Microsoft Mage-VL candle 移植**：MageViT 24 层 codec 原生 ViT（3D RoPE、I/P 帧补丁稀疏化）+ Qwen3-4B-Instruct-2507 解码器 + StreamMind 门控；经 `adapter_dispatch` 系统覆盖 OpenAI `/v1/chat/completions` 与 Anthropic `/v1/messages` |
 | TTS | burn (VoxCpm) | `voxcpm` | — | **VoxCPM 三代均可加载**（burn 0.21 + `hound`）：0.5B、1.5、2。0.5B / 1.5：直接读上游 checkpoint（`pytorch_model.bin` / `model.safetensors` + `audiovae.pth`，无转换步骤）；1.5 另带自己的 AudioVAE 形状（5 段 encoder、44.1 kHz），来自上游 `config.json`。VoxCPM2（2B、48 kHz、30 种语言）：直接加载上游 `openbmb/VoxCPM2` 检查点（无需转换），约需 10 GB 内存 |
 | ASR | candle (Whisper) | `candle` | ✅ | 经 `candle-transformers` 的 Whisper |
-| ASR | tract ONNX (SenseVoiceSmall) | `tract` | — | 仓库内 fbank / LFR / CMVN / 贪心 CTC；sherpa-onnx 导出经 `scripts/prep-sensevoice-onnx.py` 预处理。目前仍受限于 tract 0.21 对整网（full network）的代码生成；见 `docs/superpowers/specs/2026-09-26-sherpa-onnx-asr-backend.md`。 |
+| ASR | tract ONNX (SenseVoiceSmall) | `tract` | — | 仓库内 fbank / LFR / CMVN / 贪心 CTC；sherpa-onnx 导出经 `cargo run --release --example prep_onnx_refactor -- --tool sensevoice` 预处理。目前仍受限于 tract 0.21 对整网（full network）的代码生成；见 `docs/superpowers/specs/2026-09-26-sherpa-onnx-asr-backend.md`。 |
 | ASR | sherpa-onnx (SenseVoiceSmall) | `sherpa` | — | 官方 `sherpa-onnx` Rust 绑定，onnxruntime 支撑的 C++ |
 | Rerank | candle (BGE/mxbai/jina) | `candle` | ✅ | XLM-RoBERTa 交叉编码器 |
 | Rerank | cohere | `candle`（默认） | — | Cohere `/v1/rerank` HTTP 代理 |
@@ -26,7 +26,7 @@ neuron 支持 **3 个 ML 框架**以及**每个框架的多个实现**，覆盖�
 | Vision | ort (YOLOv8 / YOLO11 / RT-DETR / DETR / RF-DETR) | `ort` | — | ONNX 会话路径；执行器是 **tract**（纯 Rust，`--features tract`），`ort` 这个 Cargo feature 不影响这条路径 |
 | Vision | candle (YOLOv8 近似实现) | `candle` | — | 缺少 PAN-FPN neck 的 CSPDarknet 近似实现；无法消费 Ultralytics 导出文件，且拒绝用未训练权重运行——检测请走上面的 ONNX 路径 |
 | Chronos2 | candle | `chronos2` | — | ✅ 2026-07-19 落地：vendored T5 编码器 + 解码器 + 线性输出头，`CandleChronos2Runtime`（844 行，19 个测试） |
-| Decision | tract (Laya int8 ONNX) | `tract` | — | ✅ 2026-09-24 落地：纯 Rust ONNX 执行器（无 C++ 工具链 / 系统 ONNX Runtime）。纯编码器 int8，每问题一次前向，无解码。图必须先用 `scripts/prep-laya-onnx.py` 预处理。该引擎**无法**与 onnxruntime 做到逐位一致——见[规格说明](../../superpowers/specs/2026-09-24-laya-decision.md)；当需要逐位一致时，`src/vision/ort_runtime.rs` 中的 `ort` 执行器槽位是现成的替代方案。 |
+| Decision | tract (Laya int8 ONNX) | `tract` | — | ✅ 2026-09-24 落地：纯 Rust ONNX 执行器（无 C++ 工具链 / 系统 ONNX Runtime）。纯编码器 int8，每问题一次前向，无解码。图必须先用 `cargo run --release --example prep_onnx_refactor -- --tool laya` 预处理。该引擎**无法**与 onnxruntime 做到逐位一致——见[规格说明](../../superpowers/specs/2026-09-24-laya-decision.md)；当需要逐位一致时，`src/vision/ort_runtime.rs` 中的 `ort` 执行器槽位是现成的替代方案。 |
 | OCR | paddle-ocr | `tract`（默认）/ `ort`（快速执行器） | — | tract-onnx / ort（ONNX）—— PP-OCRv5/v6 文本检测 + 识别，可选版面分析（PP-DocLayoutV3）与表格结构（SLANeXt） |
 | ImageGen | candle (MOSS-Image) | `candle`（默认） | — | ✅ 2026-10-30 落地：OpenMOSS MOSS-Image（Apache-2.0）原生服务——5B 单流 DiT + Qwen3.5 混合 GDN 文本编码器 + FLUX.2 解码 VAE，全部自研移植在 `src/imagegen/moss_image/`。直接加载上游 HF 仓库布局（BF16 约 27 GB）。`POST /v1/images/generations`（b64_json）。**实践中只能用 CUDA**——CPU 上每张图是数 PFLOP 量级的工作量。见[规格说明](../../superpowers/specs/2026-10-30-moss-image-text-to-image.md) |
 
@@ -129,7 +129,7 @@ curl -X POST http://localhost:8083/v1/chat/completions \
 
 - **candle (Whisper)** 是默认 ASR 引擎。多语言。`--features asr-audio` 经 `symphonia` 启用 MP3 / FLAC / OGG-Vorbis 解码（否则仅 WAV）。
 - **sherpa-onnx (SenseVoiceSmall)** 是第二个 ASR 引擎（`--features sherpa`）。包装官方 `sherpa-onnx` 1.13.x Rust 绑定；onnxruntime 支撑，fbank + LFR + CMVN + 贪心 CTC 全在捆绑的 C++ 库内。加载 `model.onnx`（或 `model.int8.onnx`）；带情绪/事件标签 + 可选 ITN。
-- **tract ONNX (SenseVoiceSmall)** 是第三个 ASR 引擎（`--features tract`）。经 tract 运行同一份 sherpa-onnx 导出；fbank、LFR 堆叠、CMVN 与贪心 CTC 全在仓库内（`src/asr/{fbank,onnx_meta,sensevoice}.rs`）。动态 PE 链必须由 `scripts/prep-sensevoice-onnx.py` 挪到 `pe` 图输入里；该脚本会断言导出的常量，并验证在 T = 37..250 上 `max |diff| < 1e-3`、argmax 一致。目前仍受限于 tract 0.21 对整网的代码生成——运行时、注册表、目录和环境变量分发都已接线，tract 一修复就会自动点亮。见 `docs/superpowers/specs/2026-09-26-sherpa-onnx-asr-backend.md` 与 `benches/asr_speed.rs`。
+- **tract ONNX (SenseVoiceSmall)** 是第三个 ASR 引擎（`--features tract`）。经 tract 运行同一份 sherpa-onnx 导出；fbank、LFR 堆叠、CMVN 与贪心 CTC 全在仓库内（`src/asr/{fbank,onnx_meta,sensevoice}.rs`）。动态 PE 链必须由 `cargo run --release --example prep_onnx_refactor -- --tool sensevoice` 挪到 `pe` 图输入里；该工具在动图之前会断言导出的常量（已退休的 Python 脚本那份额外的 logit 级判据——T = 37..250 上 `max |diff| < 1e-3`、argmax 一致——正是 onnxruntime 交叉校验需要复现的；`--verify` 则是图层面的语义比较）。目前仍受限于 tract 0.21 对整网的代码生成——运行时、注册表、目录和环境变量分发都已接线，tract 一修复就会自动点亮。见 `docs/superpowers/specs/2026-09-26-sherpa-onnx-asr-backend.md` 与 `benches/asr_speed.rs`。
 
 ### Rerank
 

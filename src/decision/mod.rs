@@ -37,7 +37,7 @@ pub use postprocess::QuestionType;
 #[serde(rename_all = "lowercase")]
 pub enum DecisionImpl {
     /// Pure-Rust ONNX via tract. Requires a graph prepped with
-    /// `scripts/prep-laya-onnx.py`.
+    /// `cargo run --release --example prep_onnx_refactor -- --tool laya`.
     #[cfg(feature = "tract")]
     Tract,
 }

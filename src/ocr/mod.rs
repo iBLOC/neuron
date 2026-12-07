@@ -7,7 +7,7 @@
 //! v1 targets the PP-OCR family (Baidu PaddlePaddle, Apache-2.0): two-stage
 //! CNN (DB++ text detection + SVTR-LCNet recognition), official ONNX
 //! exports, official vocab dicts (`ppocrv5_dict.txt` / `ppocrv6_dict.txt`).
-//! The ONNX graphs must be prepped with `scripts/prep-ppocr-onnx.py` first —
+//! The ONNX graphs must be prepped with `cargo run --release --example prep_onnx_refactor -- --tool ppocr` first —
 //! a metadata-only rewrite (Paddle2ONNX emits `DynamicDimension.0` dotted
 //! symbol names and `floor(...)` shape hints that tract's TDim parser
 //! rejects). Verified 2026-10-09: PP-OCRv5 mobile/server + PP-OCRv6 medium

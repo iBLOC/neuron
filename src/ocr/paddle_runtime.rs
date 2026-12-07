@@ -10,7 +10,7 @@
 //!   dict.txt   (or ppocrv5_dict.txt / ppocrv6_dict.txt)
 //! ```
 //!
-//! "Prepped" = the export ran through `scripts/prep-ppocr-onnx.py`: tract's
+//! "Prepped" = the export ran through `cargo run --release --example prep_onnx_refactor -- --tool ppocr`: tract's
 //! TDim parser rejects Paddle2ONNX's dotted symbol names and `floor(...)`
 //! shape hints. The rewrite is metadata-only; compute is untouched.
 //!
@@ -261,7 +261,7 @@ impl TractPlanCache {
             .model_for_path(&self.model_path)
             .map_err(|e| {
                 NeuronError::invalid_input(format!(
-                    "tract load {} (is it prepped with scripts/prep-ppocr-onnx.py?): {e}",
+                    "tract load {} (is it prepped with `cargo run --release --example prep_onnx_refactor -- --tool ppocr`?): {e}",
                     self.model_path.display()
                 ))
             })?
@@ -318,7 +318,7 @@ impl PaddleOcrRuntime {
             NeuronError::not_initialized(format!(
                 "OCR model '{model_id}' not found: set NEURON_OCR_MODEL_PATH to a directory \
                  containing det.onnx / rec.onnx / dict.txt (all prepped with \
-                 scripts/prep-ppocr-onnx.py)"
+                 `cargo run --release --example prep_onnx_refactor -- --tool ppocr`)"
             ))
         })?;
         let det_path = find_file(

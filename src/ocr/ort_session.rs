@@ -42,7 +42,7 @@ impl OrtGraphSession {
                 .commit_from_file(model_path)
                 .map_err(|e| {
                     NeuronError::invalid_input(format!(
-                        "ort load {} (is it prepped with scripts/prep-ppocr-onnx.py?): {e}",
+                        "ort load {} (is it prepped with `cargo run --release --example prep_onnx_refactor -- --tool ppocr`?): {e}",
                         model_path.display()
                     ))
                 })?;

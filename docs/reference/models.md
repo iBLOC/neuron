@@ -262,7 +262,7 @@ whether telencephalon has a slot for them, not by what the binding can do:
 | model | engine | notes |
 |---|---|---|
 | sensevoice-small | sherpa | official sherpa-onnx binding |
-| sensevoice-small | tract | pure-Rust ONNX path; needs the prep script |
+| sensevoice-small | tract | pure-Rust ONNX path; needs the prep tool (`cargo run --release --example prep_onnx_refactor -- --tool sensevoice`) |
 | whisper-base / tiny / small / medium / large-v3 | candle | any Whisper checkpoint; also needs `mel_filters.safetensors` in the model dir |
 
 ### Rerank
@@ -328,7 +328,7 @@ is empty for them and `runtime_only_reason()` says why; they appear on
 
 | model | engine | notes |
 |---|---|---|
-| laya (+ multilingual, typed-decisions) | tract | int8 encoder-only ONNX, ~500 MB; register via `NEURON_DECISION_MODEL_PATH`; needs the prep script |
+| laya (+ multilingual, typed-decisions) | tract | int8 encoder-only ONNX, ~500 MB; register via `NEURON_DECISION_MODEL_PATH`; needs the prep tool (`cargo run --release --example prep_onnx_refactor -- --tool laya`) |
 
 ### Time-series forecasting — runtime-capable, not in the default catalog
 

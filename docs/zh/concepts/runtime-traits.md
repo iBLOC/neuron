@@ -81,9 +81,9 @@ pub trait AsrRuntime: Send + Sync {
 }
 ```
 
-**实现**：`WhisperAsrRuntime`（candle-transformers）、`SherpaAsrRuntime`（官方 sherpa-onnx Rust 绑定，`--features sherpa`）、`TractSenseVoiceRuntime`（经 tract 运行自有 ONNX 的 SenseVoiceSmall，`--features tract`）。启用 `--features asr-audio` 后，MP3 / FLAC / OGG-Vorbis 经 `symphonia` 解码。两个 SenseVoice 引擎运行同一份导出图（`scripts/prep-sensevoice-onnx.py` 会把导出中的动态 PE 链剥离，使 tract 能加载），并在 `benches/asr_speed.rs` 中相互对比。
+**实现**：`WhisperAsrRuntime`（candle-transformers）、`SherpaAsrRuntime`（官方 sherpa-onnx Rust 绑定，`--features sherpa`）、`TractSenseVoiceRuntime`（经 tract 运行自有 ONNX 的 SenseVoiceSmall，`--features tract`）。启用 `--features asr-audio` 后，MP3 / FLAC / OGG-Vorbis 经 `symphonia` 解码。两个 SenseVoice 引擎运行同一份导出图（`cargo run --release --example prep_onnx_refactor -- --tool sensevoice` 会把导出中的动态 PE 链剥离，使 tract 能加载），并在 `benches/asr_speed.rs` 中相互对比。
 
-**具体类型构造器（基准 + 诊断）**：两个 SenseVoice 引擎各自还暴露一个同步的 `from_dir(model_id, &Path)`，返回具体运行时类型，使 `asr_speed` 基准与 prep 脚本的校验不必经过 `Box<dyn AsrRuntime>`。OpenAI HTTP 路径则统一走 `AsrRuntime::load`。
+**具体类型构造器（基准 + 诊断）**：两个 SenseVoice 引擎各自还暴露一个同步的 `from_dir(model_id, &Path)`，返回具体运行时类型，使 `asr_speed` 基准与 prep 工具的校验不必经过 `Box<dyn AsrRuntime>`。OpenAI HTTP 路径则统一走 `AsrRuntime::load`。
 
 **注册表**：`AsrRuntimeRegistry`
 
