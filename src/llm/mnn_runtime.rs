@@ -277,22 +277,15 @@ impl MnnLlmRuntime {
     }
 
     /// 采样参数（上游认 `temperature`/`top_p`/`top_k`）—— 只在**给了**的时候写。
+    ///
+    /// ⚠️ **temperature=0 必须翻译成 `sampler_type=greedy`**（2026-12-08 真机撞出）：
+    /// 上游的采样器有两条路 —— `sampler_type=greedy` 走 argmax（不碰概率），
+    /// 而默认的 `mixed` 会算 softmax ⇒ `ensureProbs` 里 `1.0f / temperature`
+    /// 在 temperature=0 时**除零** ⇒ 概率分布整片变 NaN ⇒ 采样出乱码。
+    /// ⚠️ 上游认的键是 **`sampler_type`**（不是 `sampler`）—— 写错键名会静默退回
+    /// `mixed` ⇒ ⇒ 零温度就又掉回那条除零的路。
     fn sampling_config(req: &ChatRequest) -> Option<String> {
-        let mut map = serde_json::Map::new();
-        if let Some(t) = req.temperature {
-            map.insert("temperature".to_string(), serde_json::json!(t));
-        }
-        if let Some(p) = req.top_p {
-            map.insert("top_p".to_string(), serde_json::json!(p));
-        }
-        if let Some(k) = req.top_k {
-            map.insert("top_k".to_string(), serde_json::json!(k));
-        }
-        if map.is_empty() {
-            None
-        } else {
-            serde_json::to_string(&serde_json::Value::Object(map)).ok()
-        }
+        crate::llm::mnn_sampling::mnn_sampling_config(req.temperature, req.top_p, req.top_k)
     }
 }
 

@@ -26,6 +26,9 @@ pub mod litert_runtime;
 #[cfg(feature = "litert")]
 pub use litert_runtime::LitertLlmRuntime;
 
+/// MNN 采样参数翻译（**纯逻辑** ⇒ 默认档就能测，见该文件头的说明）。
+pub mod mnn_sampling;
+
 pub mod config_shape;
 pub mod translators;
 
