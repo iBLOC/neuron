@@ -191,7 +191,15 @@ impl<B: Backend> MingVaeEncoder<B> {
     pub fn sample_latent(&self, mean: Tensor<B, 3>, logvar: Tensor<B, 3>) -> Tensor<B, 3> {
         let device = mean.device();
         let [b, t, d] = mean.dims();
-        let noise = Tensor::random([b, t, d], Default::default(), &device);
+        // ⚠️ **必须是 N(0,1)**：本函数的文档口径就是
+        // 「`mean + exp(logvar / 2) * randn`」⇒ ⇒ 而 burn 的
+        // `Distribution::Default` 是 **U(0,1)** ⇒ ⇒ 采样分布与文档口径不符
+        // （同一个错在 VoxCPM 三代的 CFM 初始噪声与 VAE NoiseBlock 上也犯过）。
+        let noise = Tensor::random(
+            [b, t, d],
+            burn::tensor::Distribution::Normal(0.0, 1.0),
+            &device,
+        );
         mean.add(logvar.mul_scalar(0.5).exp().mul(noise))
     }
 }

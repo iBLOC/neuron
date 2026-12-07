@@ -95,8 +95,16 @@ pub fn sample<B: Backend>(
     let steps = opts.steps;
     let [b, patch, latent] = noise.dims();
 
-    let sde = sde_noise
-        .unwrap_or_else(|| Tensor::random([steps, b, patch, latent], Default::default(), &device));
+    // ⚠️ **必须是标准正态**：本函数的文档口径写着「pass `None` to draw
+    // standard normals」⇒ ⇒ 而 burn 的 `Distribution::Default` 是 **U(0,1)**
+    // ⇒ ⇒ 分布与文档口径不符（SDE 项的量纲整个错一档）。
+    let sde = sde_noise.unwrap_or_else(|| {
+        Tensor::random(
+            [steps, b, patch, latent],
+            burn::tensor::Distribution::Normal(0.0, 1.0),
+            &device,
+        )
+    });
 
     let timesteps: Vec<f32> = epss_timesteps(steps)
         .into_iter()

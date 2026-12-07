@@ -90,7 +90,21 @@ pub fn load_ming3_checkpoint_into<B: Backend, M: ModuleSnapshot<B>>(
     path: &Path,
 ) -> Result<LoadReport, String> {
     let snapshots = crate::tts::weights::read_snapshots(path)?;
-    let transformed = transform_snapshots(snapshots, burn::tensor::DType::F32, &remap_ming_path)?;
+    // ⚠️ **第四个参数是 `apply_vae_path_remap`**（`d6ca01e` 那一刀给
+    // `transform_snapshots` 补的）—— 它控制的是 **VoxCPM2 的 VAE 路径
+    // 拍平**（`decoder.model.` → `decoder.`／`decoder.sr_cond_model.` →
+    // `sr_cond_model.`）。
+    //
+    // ⚠️ Ming-3.0 **不做**这一步：Ming 的 checkpoint 键是
+    // `audio.decoder.decoder.*`／`audio.encoder.*` 这些形状 ⇒ ⇒ 拍平那一步
+    // 的两个前缀**一个都匹配不上** ⇒ ⇒ 传 `true` 也不会改任何键名，但语义上
+    // 是错的（把 VoxCPM2 专属的拍平挂到 Ming 的加载面上）⇒ ⇒ 显式传 `false`。
+    let transformed = transform_snapshots(
+        snapshots,
+        burn::tensor::DType::F32,
+        &remap_ming_path,
+        false,
+    )?;
 
     let result = module.apply(transformed, None, None, true);
 

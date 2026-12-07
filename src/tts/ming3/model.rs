@@ -251,9 +251,11 @@ impl<B: Backend> Ming3Model<B> {
         let mut latents: Vec<Tensor<B, 3>> = Vec::new();
         let mut stopped = false;
         for step in 0..budget {
+            // ⚠️ **必须是标准正态**（CFM 的初始噪声）—— burn 的
+            // `Distribution::Default` 是 U(0,1) ⇒ ⇒ 起点分布就错。
             let noise = Tensor::random(
                 [1, self.patch_size, self.latent_dim],
-                Default::default(),
+                burn::tensor::Distribution::Normal(0.0, 1.0),
                 &device,
             );
             let sampled = super::cfm::sample(
