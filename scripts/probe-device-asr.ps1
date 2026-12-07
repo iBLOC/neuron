@@ -101,6 +101,14 @@ if (-not $SkipBuild) {
 }
 if (-not (Test-Path $bin)) { Fail "探针二进制不在：$bin" }
 
+# ---- **前提**：App 必须 DEBUGGABLE（否则 run-as 不可用 ⇒ ⇒ 探针跑不成 ⇒
+#        ⇒ 且录音权限继承不到）⇒ ⇒ **先判红，别跑到一半才发现** ----
+$dbg = (& adb -s $Device shell "dumpsys package $Pkg | grep -i debuggable") -join " "
+if ($dbg -notmatch 'flags=\[.*DEBUGGABLE') {
+  Fail "$Pkg 在这台机器上**不是 DEBUGGABLE** ⇒ ⇒ run-as 不可用 ⇒ ⇒ 探针跑不成（这一格在这台机器上**判不了**）"
+}
+Write-Host "前提   : $Pkg 是 DEBUGGABLE ✔"
+
 # ---- 冷启 App（端脑默认启动 ⇒ 端口每次都变 ⇒ 必须重读）----
 Write-Host "=== 冷启端脑 ==="
 & adb -s $Device logcat -c | Out-Null
