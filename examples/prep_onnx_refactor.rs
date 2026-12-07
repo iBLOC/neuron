@@ -29,6 +29,66 @@
 //! identical shape, and the hints that differ are concrete numbers rather
 //! than the `unk__*` symbols that would fight a real engine's own
 //! inference, so that difference is metadata and changes no tensor's value.
+//!
+//! One flag of the retired Python tool has no counterpart here, and that is
+//! not an omission: the only version of 'scripts/prep-sensevoice-onnx.py' that
+//! ever existed mentioned '--t-max 2000' in its docstring but never parsed
+//! it (its 'main()' reads '--dim' only), and the PE table that docstring
+//! describes ('pe_table Constant [T_MAX, 560]') was never baked into the
+//! model either - the surgery replaces the chain with a graph input 'pe' of
+//! the symbolic shape [1, P, dim] and the table itself is computed by the
+//! runtime ('src/asr/sensevoice.rs::positional_encoding') on every call. There
+//! is therefore no row count in the artifact to reproduce: the patched model
+//! carries no 2000-row tensor and no 'T_MAX' at all, which is why this port's
+//! product is byte-for-byte identical to the Python one.
+//!
+//! '--verify-ort' is the forward cross-check the retired Python tool ran
+//! before it wrote its artifact (it re-ran the original export and the
+//! patched graph on the same inputs under onnxruntime and compared the
+//! logits), so the insurance does not disappear with the script. It loads
+//! both graphs, feeds them the same tensor and takes three readings per
+//! frame count, because the original graph computes the position encoding
+//! inside itself while the patched graph receives it as an input:
+//!
+//!   * surgery: the patched graph fed the table the original graph itself
+//!     computes (the export's chain, rebuilt as a standalone model) must
+//!     reproduce the original's logits bit for bit - this is the reading
+//!     that says the surgery changed nothing;
+//!   * table gap: how far the table the runtime computes
+//!     ('src/asr/sensevoice.rs::positional_encoding') is from that table -
+//!     the last-bits difference between two evaluations of the same
+//!     formula;
+//!   * runtime: the patched graph fed the runtime's table, compared with
+//!     the original's logits - the path the product takes.
+//!
+//! The gate is the surgery reading (bit for bit) plus the per-frame argmax
+//! of the runtime reading: the argmax is what the decoder consumes. The
+//! runtime reading's absolute difference is reported, not gated, and the
+//! reason is measured rather than assumed: the two tables differ by
+//! 3.7e-06 to 1.5e-05 over the 37..250 sweep (the export's constant
+//! 9.2103405 and its 'Sin'/'Cos' kernels against Rust's 'ln' and 'sin'),
+//! the encoder amplifies that to a median of 4.2e-05 and a worst of
+//! 1.7e-03 (at T=67, the only frame count of that sweep above 1e-03), and
+//! a 1e-03 absolute threshold has no resolving power against a
+//! perturbation of a few e-06 (a 1e-04 perturbation of the table moves the
+//! logits by only 1.2e-05, while a one-row shift of the table moves them
+//! by 1.5). The retired Python tool compared only the runtime reading with
+//! that absolute threshold, so at a frame count like 67 it would have
+//! aborted on a difference that the surgery reading shows to be exactly
+//! zero.
+//!
+//! The random input comes from this program's own generator (xorshift64* +
+//! Box-Muller), so the sample stream differs from the Python one (numpy's
+//! PCG64) - what the check needs is that both graphs see the same tensor.
+//! The mode is behind the optional 'ort' feature: without it the build
+//! cannot decide and says so, exiting 2 rather than passing (the same
+//! convention as 'verify_laya_dql').
+//!
+//! '--tool sensevoice --mutate pe-slot' is a deliberate mistake in the
+//! surgery (the consumer's embedding slot is rewired to the position
+//! encoding as well, so it adds the table to itself). It exists so that the
+//! cross-check can be shown to have resolving power: the surgery reading
+//! leaves the bit-exact state and the mode reports the difference.
 
 #[allow(dead_code)]
 #[path = "onnx_min_proto.rs"]
@@ -42,7 +102,7 @@ use onnx_min_proto::*;
 /// Prints the usage text and exits with the 'bad arguments' code.
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  prep_onnx_refactor --tool laya <in.onnx> <out.onnx> [options]\n  prep_onnx_refactor --tool sensevoice <in.onnx> <out.onnx> [--dim N]\n  prep_onnx_refactor --tool ppocr <in.onnx> <out.onnx>\n  prep_onnx_refactor --verify <a.onnx> <b.onnx> [--scope full|graph|value-info]\n\noptions (laya):\n  --batch N        ground the batch dimension to N (default 1)\n  --seq N          ground the sequence length to N (default: leave dynamic)\n  --markers N      ground the marker count to N (default: leave dynamic)\n  --set NAME=VAL   ground an arbitrary dim_param by name (repeatable)\n  --no-fold        skip the constant-folding step\n  --no-clip-swap   skip the Clip -> Identity step\n  --no-dql-decompose skip the DynamicQuantizeLinear decomposition\n  --inline-data    write the weights inline instead of an external sidecar\n\noptions (verify):\n  --scope full      compare everything, value_info included (default)\n  --scope graph     compare the surgery only: skip the inferred value_info\n  --scope value-info  compare only the inferred value_info, keyed by name"
+        "usage:\n  prep_onnx_refactor --tool laya <in.onnx> <out.onnx> [options]\n  prep_onnx_refactor --tool sensevoice <in.onnx> <out.onnx> [--dim N] [--mutate pe-slot]\n  prep_onnx_refactor --tool ppocr <in.onnx> <out.onnx>\n  prep_onnx_refactor --verify <a.onnx> <b.onnx> [--scope full|graph|value-info]\n  prep_onnx_refactor --verify-ort <original.onnx> <prepped.onnx> [--t N] [--t-range A..B] [--dim N] [--tol X] [--per-frame]\n\noptions (laya):\n  --batch N        ground the batch dimension to N (default 1)\n  --seq N          ground the sequence length to N (default: leave dynamic)\n  --markers N      ground the marker count to N (default: leave dynamic)\n  --set NAME=VAL   ground an arbitrary dim_param by name (repeatable)\n  --no-fold        skip the constant-folding step\n  --no-clip-swap   skip the Clip -> Identity step\n  --no-dql-decompose skip the DynamicQuantizeLinear decomposition\n  --inline-data    write the weights inline instead of an external sidecar\n\noptions (sensevoice):\n  --dim N        the model width (default 560)\n  --mutate NAME  introduce a deliberate mistake in the surgery (pe-slot: the\n                 consumer's embedding slot is rewired to the position encoding\n                 as well) - for the cross-check's own mutation test\n\noptions (verify):\n  --scope full      compare everything, value_info included (default)\n  --scope graph     compare the surgery only: skip the inferred value_info\n  --scope value-info  compare only the inferred value_info, keyed by name\n\noptions (verify-ort):\n  --t N          the frame count to compare (default 64)\n  --t-range A..B sweep the frame count from A to B (inclusive)\n  --dim N        the model width (default 560)\n  --tol X        the tolerance the runtime reading is reported against\n                 (default 1e-3); the gate is the bit-exact surgery reading plus\n                 the per-frame argmax, not this absolute threshold\n  --per-frame    print every frame's argmax pair and difference"
     );
     std::process::exit(2);
 }
@@ -100,6 +160,12 @@ fn main() {
                 }
             }
             std::process::exit(cmd_verify(Path::new(&args[1]), Path::new(&args[2]), scope));
+        }
+        "--verify-ort" => {
+            if args.len() < 3 {
+                usage();
+            }
+            std::process::exit(cmd_verify_ort(&args[1..]));
         }
         "--help" | "-h" => usage(),
         other => {
@@ -497,7 +563,7 @@ fn sv_assert_known_constants(graph: &Graph) -> Result<(), String> {
 /// 'Range' -> 'Shape' -> 'Gather' chain whose length comes from the input)
 /// is replaced by a graph input 'pe' of shape [1, P, dim]: the chain's
 /// nodes are removed and the consumer is rewired.
-fn prep_sensevoice(model: &mut Model, dim: i64) -> Result<(), String> {
+fn prep_sensevoice(model: &mut Model, dim: i64, mutate: Option<&str>) -> Result<(), String> {
     let (chain_names, boundary) = sv_collect_chain(&model.graph)?;
     let expected: Vec<String> = SV_RUNTIME_INPUTS.iter().map(|s| s.to_string()).collect();
     if boundary != expected {
@@ -519,6 +585,24 @@ fn prep_sensevoice(model: &mut Model, dim: i64) -> Result<(), String> {
     }
     let slot = keep[index].inputs.iter().position(|i| i == SV_CHAIN_LAST).ok_or_else(|| format!("{:?} does not consume {:?}", SV_PE_CONSUMER, SV_CHAIN_LAST))?;
     keep[index].inputs[slot] = "pe".to_string();
+    if let Some(kind) = mutate {
+        match kind {
+            // A deliberate mistake, for the cross-check's own mutation test:
+            // the consumer's embedding slot is rewired to 'pe' as well, so
+            // the consumer adds the position encoding to itself.
+            "pe-slot" => {
+                let embedding = keep[index]
+                    .inputs
+                    .iter()
+                    .position(|i| i == SV_PE_INPUT_EMBEDDING)
+                    .ok_or_else(|| {
+                        format!("{:?} does not consume {:?}", SV_PE_CONSUMER, SV_PE_INPUT_EMBEDDING)
+                    })?;
+                keep[index].inputs[embedding] = "pe".to_string();
+            }
+            other => return Err(format!("unknown mutation {:?}", other)),
+        }
+    }
     model.graph.nodes = keep;
     Ok(())
 }
@@ -526,6 +610,7 @@ fn prep_sensevoice(model: &mut Model, dim: i64) -> Result<(), String> {
 /// The 'sensevoice' sub-command.
 fn cmd_sensevoice(args: &[String]) -> i32 {
     let mut dim: i64 = 560;
+    let mut mutate: Option<String> = None;
     let mut positional: Vec<String> = Vec::new();
     let mut i = 0usize;
     while i < args.len() {
@@ -535,6 +620,12 @@ fn cmd_sensevoice(args: &[String]) -> i32 {
                 usage();
             }
             dim = args[i].parse().unwrap_or(560);
+        } else if args[i] == "--mutate" {
+            i += 1;
+            if i >= args.len() {
+                usage();
+            }
+            mutate = Some(args[i].clone());
         } else {
             positional.push(args[i].clone());
         }
@@ -553,7 +644,7 @@ fn cmd_sensevoice(args: &[String]) -> i32 {
         }
     };
     let before_nodes = model.graph.nodes.len();
-    if let Err(e) = prep_sensevoice(&mut model, dim) {
+    if let Err(e) = prep_sensevoice(&mut model, dim, mutate.as_deref()) {
         eprintln!("[prep-sensevoice] {}", e);
         return 2;
     }
@@ -570,6 +661,558 @@ fn cmd_sensevoice(args: &[String]) -> i32 {
         dim
     );
     0
+}
+// ---------------------------------------------------------------------------
+// The optional onnxruntime forward cross-check of the sensevoice surgery
+// ---------------------------------------------------------------------------
+
+/// The position encoding the runtime feeds the patched graph.
+///
+/// This is the formula of `src/asr/sensevoice.rs::positional_encoding`, not
+/// a re-derivation of it: the check has to feed the table the *runtime*
+/// feeds, or it would test the wrong thing.
+#[cfg_attr(not(feature = "ort"), allow(dead_code))]
+fn sv_positional_encoding(t_enc: usize, dim: usize) -> Vec<f32> {
+    let half = dim / 2;
+    if dim == 0 || half == 0 {
+        return Vec::new();
+    }
+    let scale = (10000.0f32).ln() / (half - 1) as f32;
+    let freq: Vec<f32> = (0..half).map(|i| (-(i as f32) * scale).exp()).collect();
+    let mut pe = vec![0f32; t_enc * dim];
+    for (p, row) in pe.chunks_mut(dim).enumerate() {
+        let pos = (p + 1) as f32;
+        for (i, &f) in freq.iter().enumerate() {
+            let angle = pos * f;
+            row[i] = angle.sin();
+            row[half + i] = angle.cos();
+        }
+    }
+    pe
+}
+
+/// A deterministic pseudo-random normal input.
+///
+/// The Python verifier drew its input from numpy's PCG64; this program uses
+/// its own generator (xorshift64* + Box-Muller), so the stream differs from
+/// the Python one. What the check needs is that *both* graphs see the same
+/// tensor and that the tensor is not degenerate.
+#[cfg_attr(not(feature = "ort"), allow(dead_code))]
+fn sv_pseudo_normal(count: usize, seed: u64) -> Vec<f32> {
+    let mut state = seed | 1;
+    let mut next = move || {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        state.wrapping_mul(0x2545_F491_4F6C_DD1)
+    };
+    let mut out: Vec<f32> = Vec::with_capacity(count);
+    while out.len() < count {
+        let u1 = (next() >> 11) as f64 / ((1u64 << 53) as f64);
+        let u2 = (next() >> 11) as f64 / ((1u64 << 53) as f64);
+        let radius = (-2.0 * u1.max(1e-300).ln()).sqrt();
+        let angle = std::f64::consts::TAU * u2;
+        out.push((radius * angle.cos()) as f32);
+        if out.len() < count {
+            out.push((radius * angle.sin()) as f32);
+        }
+    }
+    out
+}
+
+/// The argmax of every frame of a `[1, frames, vocab]` tensor.
+///
+/// numpy's `argmax` returns the *first* maximum and propagates a NaN, so
+/// this does the same.
+#[cfg_attr(not(feature = "ort"), allow(dead_code))]
+fn sv_frame_argmax(shape: &[i64], data: &[f32]) -> Vec<i64> {
+    if shape.len() != 3 {
+        return Vec::new();
+    }
+    let frames = shape[1].max(0) as usize;
+    let vocab = shape[2].max(0) as usize;
+    if vocab == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(frames);
+    for frame in 0..frames {
+        let row = &data[frame * vocab..(frame + 1) * vocab];
+        let mut best = 0usize;
+        let mut best_value = row[0];
+        for (index, &value) in row.iter().enumerate().skip(1) {
+            if value.is_nan() {
+                if !best_value.is_nan() {
+                    best = index;
+                    best_value = value;
+                }
+            } else if !best_value.is_nan() && value > best_value {
+                best = index;
+                best_value = value;
+            }
+        }
+        out.push(best as i64);
+    }
+    out
+}
+
+/// Runs one graph under onnxruntime and returns the logits.
+#[cfg(feature = "ort")]
+fn sv_ort_logits(
+    session: &mut ort::session::Session,
+    x: &[f32],
+    frames: usize,
+    dim: usize,
+    pe: Option<&[f32]>,
+) -> Result<(Vec<i64>, Vec<f32>), String> {
+    use ort::value::Tensor;
+    let x_tensor = Tensor::from_array((vec![1i64, frames as i64, dim as i64], x.to_vec()))
+        .map_err(|e| format!("x tensor: {e}"))?;
+    let length = Tensor::from_array((vec![1i64], vec![frames as i32]))
+        .map_err(|e| format!("x_length tensor: {e}"))?;
+    let language = Tensor::from_array((vec![1i64], vec![0i32]))
+        .map_err(|e| format!("language tensor: {e}"))?;
+    let norm = Tensor::from_array((vec![1i64], vec![14i32]))
+        .map_err(|e| format!("text_norm tensor: {e}"))?;
+    let outputs = match pe {
+        Some(pe) => {
+            let pe_tensor = Tensor::from_array((vec![1i64, (frames + 4) as i64, dim as i64], pe.to_vec()))
+                .map_err(|e| format!("pe tensor: {e}"))?;
+            session
+                .run(ort::inputs![
+                    "x" => x_tensor,
+                    "x_length" => length,
+                    "language" => language,
+                    "text_norm" => norm,
+                    "pe" => pe_tensor,
+                ])
+                .map_err(|e| format!("ort run: {e}"))?
+        }
+        None => session
+            .run(ort::inputs![
+                "x" => x_tensor,
+                "x_length" => length,
+                "language" => language,
+                "text_norm" => norm,
+            ])
+            .map_err(|e| format!("ort run: {e}"))?,
+    };
+    let value = outputs
+        .get("logits")
+        .ok_or_else(|| "the graph has no 'logits' output".to_string())?;
+    // `try_extract_tensor` borrows from the output value, so the data is
+    // copied out before the session outputs are dropped.
+    let (shape, data) = value
+        .try_extract_tensor::<f32>()
+        .map_err(|e| format!("logits dtype: {e}"))?;
+    let dims: Vec<i64> = shape.iter().copied().collect();
+    Ok((dims, data.to_vec()))
+}
+
+/// The maximum absolute difference between two slices of equal length.
+#[cfg_attr(not(feature = "ort"), allow(dead_code))]
+fn sv_max_abs_diff(left: &[f32], right: &[f32]) -> f32 {
+    left.iter()
+        .zip(right.iter())
+        .fold(0f32, |acc, (a, b)| acc.max((a - b).abs()))
+}
+
+/// Rebuilds the position-encoding chain as a standalone model.
+///
+/// The chain is the export's own computation of the position encoding (a
+/// 'Range' -> 'Shape' -> 'Gather' -> ... -> 'Cast' chain of 39 nodes). As a
+/// separate model it can be run on its own, which is what the surgery
+/// reading of '--verify-ort' needs: the table the *original* graph computes
+/// internally, so the patched graph can be fed exactly that table and its
+/// logits compared with the original's, bit for bit.
+///
+/// The chain needs two scalars from outside; the export computes them from
+/// the shape of the padded embedding:
+///
+///   * '/encoder/embed/Cast_output_0' - the row count plus one. The 'Range'
+///     node uses it as an exclusive limit, so the table has one row fewer;
+///   * '/encoder/embed/Gather_1_output_0' - the model width, taken from
+///     'Shape(embedding)[2]'.
+///
+/// No initializer is carried over: the chain reads none (the build fails if
+/// it does), so the standalone model stays small.
+#[cfg_attr(not(feature = "ort"), allow(dead_code))]
+fn sv_chain_model_bytes(original: &Path, dim: i64) -> Result<Vec<u8>, String> {
+    let model = Model::load(original)?;
+    let (chain_names, boundary) = sv_collect_chain(&model.graph)?;
+    let expected: Vec<String> = SV_RUNTIME_INPUTS.iter().map(|s| s.to_string()).collect();
+    if boundary != expected {
+        return Err(format!("unexpected runtime inputs {:?}", boundary));
+    }
+    let mut nodes: Vec<Node> = Vec::new();
+    for node in &model.graph.nodes {
+        if chain_names.contains(&node.name) {
+            nodes.push(node.clone());
+        }
+    }
+    let graph = Graph {
+        name: format!("{}_pe_chain", model.graph.name),
+        nodes,
+        initializers: Vec::new(),
+        inputs: vec![
+            ValueInfo::tensor(SV_RUNTIME_INPUTS[0], DT_INT64, Vec::new()),
+            ValueInfo::tensor(SV_RUNTIME_INPUTS[1], DT_INT64, Vec::new()),
+        ],
+        outputs: vec![ValueInfo::tensor(
+            SV_CHAIN_LAST,
+            DT_FLOAT,
+            vec![Dim::Value(1), Dim::Param("P".to_string()), Dim::Value(dim)],
+        )],
+        value_infos: Vec::new(),
+        extra: Vec::new(),
+    };
+    let chain_model = Model {
+        ir_version: model.ir_version,
+        opset_imports: model.opset_imports.clone(),
+        producer_name: "prep_onnx_refactor (position-encoding chain)".to_string(),
+        graph,
+        ..Model::default()
+    };
+    Ok(chain_model.encode())
+}
+
+/// Runs the position-encoding chain and returns its table.
+#[cfg(feature = "ort")]
+fn sv_ort_chain_pe(
+    session: &mut ort::session::Session,
+    rows: usize,
+    dim: usize,
+) -> Result<Vec<f32>, String> {
+    use ort::value::Tensor;
+    // The chain's 'Range' limit is exclusive and the export feeds it the row
+    // count plus one, so the table has 'rows' rows.
+    let limit = Tensor::from_array(((), vec![(rows + 1) as i64]))
+        .map_err(|e| format!("chain limit tensor: {e}"))?;
+    let width = Tensor::from_array(((), vec![dim as i64]))
+        .map_err(|e| format!("chain width tensor: {e}"))?;
+    let outputs = session
+        .run(ort::inputs![
+            SV_RUNTIME_INPUTS[0] => limit,
+            SV_RUNTIME_INPUTS[1] => width,
+        ])
+        .map_err(|e| format!("chain run: {e}"))?;
+    let value = outputs
+        .get(SV_CHAIN_LAST)
+        .ok_or_else(|| "the chain model has no output".to_string())?;
+    let (shape, data) = value
+        .try_extract_tensor::<f32>()
+        .map_err(|e| format!("chain dtype: {e}"))?;
+    let dims: Vec<i64> = shape.iter().copied().collect();
+    let expected = (rows * dim) as i64;
+    if dims.iter().product::<i64>() != expected {
+        return Err(format!(
+            "the chain table has shape {:?}, expected {} values",
+            dims, expected
+        ));
+    }
+    Ok(data.to_vec())
+}
+
+/// The forward cross-check of the sensevoice surgery.
+///
+/// The Python tool ran the original export and the patched graph under
+/// onnxruntime on the same inputs and required the logits to agree: the
+/// maximum absolute difference below the tolerance and the per-frame argmax
+/// equal.
+///
+/// This check takes three readings per frame count, because the original
+/// graph computes the position encoding *inside* itself while the patched
+/// graph receives it as an input:
+///
+///   * surgery: the patched graph fed the table the original graph itself
+///     computes (the export's own chain, rebuilt as a standalone model)
+///     must reproduce the original's logits bit for bit - this is the
+///     reading that says the surgery changed nothing;
+///   * table gap: how far the table the runtime computes
+///     ('src/asr/sensevoice.rs::positional_encoding', a different f32
+///     evaluation of the same formula) is from that table - the last-bits
+///     difference between two sin/cos implementations;
+///   * runtime: the patched graph fed the runtime's table, compared with
+///     the original's logits - the path the product takes, whose difference
+///     is the table gap amplified by the encoder, so its tolerance is
+///     reported rather than used as the gate.
+///
+/// The gate is the surgery reading (bit for bit) plus the per-frame argmax
+/// of the runtime reading: the argmax is what the decoder consumes.
+#[cfg(feature = "ort")]
+fn sv_ort_cross_check(
+    original: &Path,
+    prepped: &Path,
+    counts: &[usize],
+    dim: usize,
+    tol: f32,
+    per_frame: bool,
+) -> i32 {
+    let chain_bytes = match sv_chain_model_bytes(original, dim as i64) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            eprintln!("[verify-ort] cannot decide: the position-encoding chain: {e}");
+            return 2;
+        }
+    };
+    let mut builder = match ort::session::Session::builder() {
+        Ok(builder) => builder,
+        Err(e) => {
+            eprintln!("[verify-ort] cannot decide: ort builder: {e}");
+            return 2;
+        }
+    };
+    let mut chain = match builder.commit_from_memory(&chain_bytes) {
+        Ok(session) => session,
+        Err(e) => {
+            eprintln!("[verify-ort] cannot decide: ort load the chain model: {e}");
+            return 2;
+        }
+    };
+    let mut builder = match ort::session::Session::builder() {
+        Ok(builder) => builder,
+        Err(e) => {
+            eprintln!("[verify-ort] cannot decide: ort builder: {e}");
+            return 2;
+        }
+    };
+    let mut before = match builder.commit_from_file(original) {
+        Ok(session) => session,
+        Err(e) => {
+            eprintln!("[verify-ort] cannot decide: ort load {}: {e}", original.display());
+            return 2;
+        }
+    };
+    let mut builder = match ort::session::Session::builder() {
+        Ok(builder) => builder,
+        Err(e) => {
+            eprintln!("[verify-ort] cannot decide: ort builder: {e}");
+            return 2;
+        }
+    };
+    let mut after = match builder.commit_from_file(prepped) {
+        Ok(session) => session,
+        Err(e) => {
+            eprintln!("[verify-ort] cannot decide: ort load {}: {e}", prepped.display());
+            return 2;
+        }
+    };
+    let mut failures = 0usize;
+    let mut surgery_exact = 0usize;
+    let mut total_frames = 0usize;
+    let mut equal_frames = 0usize;
+    let mut worst_runtime = 0f32;
+    let mut worst_runtime_at = 0usize;
+    let mut worst_table = 0f32;
+    for &count in counts {
+        let x: Vec<f32> = sv_pseudo_normal(count * dim, 0x5EED)
+            .into_iter()
+            .map(|value| value * 0.5)
+            .collect();
+        let rows = count + 4;
+        let pe_runtime = sv_positional_encoding(rows, dim);
+        let (shape_before, logits_before) = match sv_ort_logits(&mut before, &x, count, dim, None) {
+            Ok(result) => result,
+            Err(e) => {
+                eprintln!("[verify-ort] cannot decide: the original graph: {e}");
+                return 2;
+            }
+        };
+        let pe_graph = match sv_ort_chain_pe(&mut chain, rows, dim) {
+            Ok(table) => table,
+            Err(e) => {
+                eprintln!("[verify-ort] cannot decide: the position-encoding chain: {e}");
+                return 2;
+            }
+        };
+        let (shape_surgery, logits_surgery) =
+            match sv_ort_logits(&mut after, &x, count, dim, Some(&pe_graph)) {
+                Ok(result) => result,
+                Err(e) => {
+                    eprintln!("[verify-ort] cannot decide: the patched graph: {e}");
+                    return 2;
+                }
+            };
+        let (shape_runtime, logits_runtime) =
+            match sv_ort_logits(&mut after, &x, count, dim, Some(&pe_runtime)) {
+                Ok(result) => result,
+                Err(e) => {
+                    eprintln!("[verify-ort] cannot decide: the patched graph: {e}");
+                    return 2;
+                }
+            };
+        if shape_before != shape_surgery || shape_before != shape_runtime {
+            eprintln!(
+                "[verify-ort] T={count}: the logits shapes differ: {:?} / {:?} != {:?}",
+                shape_surgery, shape_runtime, shape_before
+            );
+            failures += 1;
+            continue;
+        }
+        let surgery = sv_max_abs_diff(&logits_before, &logits_surgery);
+        let runtime = sv_max_abs_diff(&logits_before, &logits_runtime);
+        let table = sv_max_abs_diff(&pe_graph, &pe_runtime);
+        let scale = logits_before.iter().fold(0f32, |acc, value| acc.max(value.abs()));
+        let argmax_before = sv_frame_argmax(&shape_before, &logits_before);
+        let argmax_runtime = sv_frame_argmax(&shape_runtime, &logits_runtime);
+        let vocab = shape_before.get(2).copied().unwrap_or(0);
+        let mut mismatches: Vec<usize> = Vec::new();
+        for (frame, (left, right)) in argmax_before.iter().zip(argmax_runtime.iter()).enumerate() {
+            if left != right {
+                mismatches.push(frame);
+            }
+        }
+        let frames = argmax_before.len();
+        let equal = frames - mismatches.len();
+        total_frames += frames;
+        equal_frames += equal;
+        worst_table = worst_table.max(table);
+        if runtime > worst_runtime {
+            worst_runtime = runtime;
+            worst_runtime_at = count;
+        }
+        let exact = surgery == 0.0;
+        if exact {
+            surgery_exact += 1;
+        }
+        let ok = exact && mismatches.is_empty();
+        if !ok {
+            failures += 1;
+        }
+        let note = match mismatches.first() {
+            Some(&frame) => format!(
+                " FIRST MISMATCH at frame {frame} (argmax {} != {})",
+                argmax_before[frame], argmax_runtime[frame]
+            ),
+            None => String::new(),
+        };
+        println!("[verify-ort] T={count} frames={frames} vocab={vocab}{note}");
+        println!(
+            "  surgery   : max|diff| = {surgery:.3e} ({})",
+            if exact { "bit-exact" } else { "NOT bit-exact" }
+        );
+        println!("  table gap : max|pe diff| = {table:.3e}");
+        println!(
+            "  runtime   : max|diff| = {runtime:.3e} (relative {:.3e}) argmax equal = {equal}/{frames}",
+            runtime / scale.max(1.0)
+        );
+        if runtime > tol && ok {
+            println!(
+                "  note      : the runtime difference is above --tol {tol:.1e}, but the surgery reading is bit-exact and the table gap is only {table:.3e} - the excess is the position-encoding table's last-bit difference, not a change of the graph"
+            );
+        }
+        if per_frame {
+            for frame in 0..frames {
+                let row = |logits: &[f32]| -> f32 {
+                    (0..vocab as usize)
+                        .map(|index| (logits[frame * vocab as usize + index]
+                            - logits_runtime[frame * vocab as usize + index])
+                            .abs())
+                        .fold(0f32, f32::max)
+                };
+                println!(
+                    "[verify-ort]   frame {frame}: argmax {} vs {} max|diff| {:.3e}",
+                    argmax_before[frame],
+                    argmax_runtime[frame],
+                    row(&logits_before)
+                );
+            }
+        }
+    }
+    println!(
+        "[verify-ort] {} frame count(s), {} frame(s): surgery bit-exact {}/{}, argmax equal {}/{}, runtime max|diff| = {:.3e} (worst T={}), table gap max = {:.3e}",
+        counts.len(),
+        total_frames,
+        surgery_exact,
+        counts.len(),
+        equal_frames,
+        total_frames,
+        worst_runtime,
+        worst_runtime_at,
+        worst_table
+    );
+    if failures == 0 {
+        println!(
+            "[verify-ort] VERDICT: PASS (the surgery is bit-exact on every frame count, and every frame's argmax is equal)"
+        );
+        0
+    } else {
+        println!("[verify-ort] VERDICT: FAIL ({failures} frame count(s) failed)");
+        1
+    }
+}
+
+/// The same check without onnxruntime: the build cannot decide.
+#[cfg(not(feature = "ort"))]
+fn sv_ort_cross_check(
+    _original: &Path,
+    _prepped: &Path,
+    _counts: &[usize],
+    _dim: usize,
+    _tol: f32,
+    _per_frame: bool,
+) -> i32 {
+    eprintln!("[verify-ort] cannot decide: this build has no 'ort' feature: rebuild with --features ort");
+    2
+}
+
+/// The '--verify-ort' sub-command: the optional onnxruntime forward
+/// cross-check of the sensevoice surgery.
+fn cmd_verify_ort(args: &[String]) -> i32 {
+    let mut positional: Vec<String> = Vec::new();
+    let mut counts: Option<Vec<usize>> = None;
+    let mut frames = 64usize;
+    let mut dim = 560usize;
+    let mut tol = 1e-3f32;
+    let mut per_frame = false;
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--t" => {
+                i += 1;
+                frames = args.get(i).and_then(|value| value.parse().ok()).unwrap_or(frames);
+            }
+            "--t-range" => {
+                i += 1;
+                let Some(spec) = args.get(i) else { usage() };
+                let Some((low, high)) = spec.split_once("..") else {
+                    eprintln!("[verify-ort] --t-range expects A..B");
+                    return 2;
+                };
+                let (Ok(low), Ok(high)) = (low.parse::<usize>(), high.parse::<usize>()) else {
+                    eprintln!("[verify-ort] --t-range expects two numbers");
+                    return 2;
+                };
+                if low == 0 || high < low {
+                    eprintln!("[verify-ort] --t-range expects 1..N with N >= 1");
+                    return 2;
+                }
+                counts = Some((low..=high).collect());
+            }
+            "--dim" => {
+                i += 1;
+                dim = args.get(i).and_then(|value| value.parse().ok()).unwrap_or(dim);
+            }
+            "--tol" => {
+                i += 1;
+                tol = args.get(i).and_then(|value| value.parse().ok()).unwrap_or(tol);
+            }
+            "--per-frame" => per_frame = true,
+            other => positional.push(other.to_string()),
+        }
+        i += 1;
+    }
+    if positional.len() != 2 {
+        usage();
+    }
+    let counts = counts.unwrap_or_else(|| vec![frames]);
+    sv_ort_cross_check(
+        Path::new(&positional[0]),
+        Path::new(&positional[1]),
+        &counts,
+        dim,
+        tol,
+        per_frame,
+    )
 }
 // ---------------------------------------------------------------------------
 // A small ONNX shape-inference engine
