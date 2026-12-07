@@ -5,6 +5,10 @@ edition = "2024"
 # 平台地板 ＝ **1.97**（2026-12-05 全局归一）⇒ ⇒ 与海马体/端脑那条链同一条地板 ⇒ ⇒
 # 依赖侧整图最高 MSRV ＝ 1.97.0（wasmtime 50 系）⇒ ⇒ 声明更低 ＝ 假承诺。
 rust-version = "1.97"
+# Android + MNN Vulkan: force-link MNN's self-registering Vulkan translation units
+# (see build.rs and mnn-vulkan-anchors.txt). Without it the linker drops the Vulkan
+# backend registration TU and every operator silently falls back to CPU.
+build = "build.rs"
 description = "Neuron - Neural Inference Runtime (LLM/TTS/ASR/Rerank/Embedding/Vision) — OpenAI- and Anthropic-compatible inference engine for embedding into Rust hosts"
 authors = ["Neuron Team"]
 license = "Apache-2.0"
