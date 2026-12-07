@@ -90,7 +90,20 @@ impl DecisionRuntimeRegistry {
             device: entry.device,
         };
 
-        let loaded = self.loaded.lock().await;
+        // ⚠️ **这里必须是 `mut`**（2026-12-07 修）—— 下面要 `loaded.insert(..)`。
+        //
+        // ⚠️⚠️ **既存断口**：提交 `19142f9`（「全树 rustfmt 归一，零语义变化」）
+        // 把 `let mut loaded` 的 `mut` 去掉 ⇒ ⇒ 那句「零语义变化」**不成立** ⇒ ⇒
+        // `--features tract` 档**编不过**（E0596 `cannot borrow loaded as mutable`）
+        // ⇒ ⇒ 而 `tract` 正是 **ASR 的第二条后端腿**（SenseVoice 自研 ONNX 栈）
+        // ⇒ ⇒ 也正是 **decision 族唯一的执行者** ⇒ ⇒ 这一档一断，那一族整族不可用。
+        //
+        // ⚠️ **为什么默认档盖不住它**：`DecisionImpl::Tract` 那条臂带
+        // `#[cfg(feature = "tract")]` ⇒ ⇒ **默认档（candle）根本不编这段**
+        // ⇒ ⇒ `cargo test --lib`（默认档）永远绿 ⇒ ⇒ 「全量判据绿着」覆盖不到它。
+        // ⇒ ⇒ 纪律（同台账㧨条那条）：**改一个共享入口的签名／形状，要 grep 全部
+        // 调用点 ＋ 逐个 feature 档编一遍**，而不是只跑当前在跑的那一档。
+        let mut loaded = self.loaded.lock().await;
         if let Some(rt) = loaded.get(&key) {
             return Ok(rt.clone());
         }

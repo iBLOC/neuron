@@ -282,24 +282,22 @@ impl AsrRuntimeRegistry {
         }
     }
 
+    /// **默认 runtime** —— ⚠️⚠️ **不在这里加载**（2026-12-07 真机读数驱动）。
+    ///
+    /// 旧写法在**异步上下文**里 `Handle::block_on` ⇒ ⇒ **启动即 panic**
+    /// （真机逐字：`panicked at src\asr\registry.rs:264:48: Cannot start a
+    /// runtime from within a runtime`）⇒ ⇒ 只要注册表里有一枚模型（哪怕只是
+    /// 设了 `NEURON_ASR_RUNTIME`）⇒ ⇒ **整个端脑在 boot 时崩掉**。
+    ///
+    /// ⇒ ⇒ 改成**只返回 stub**：真正的加载走 `runtime_for()`（那是在 HTTP
+    /// 处理器里、异步上下文里做的）⇒ ⇒ 与 embedding／rerank 两族同款
+    /// （见 `embedding/registry.rs` 的 `default_runtime`）⇒ ⇒ 与 LLM／decision／ocr
+    /// 三族同款。
+    ///
+    /// ⚠️ **判据不许依赖这个函数「会 panic」**：那一族判据（`default_runtime`
+    /// 必须在 runtime 内 panic）**已经被本刀改成「不许 panic」** ⇒ ⇒ 断言方向要反过来。
     pub fn default_runtime(&self) -> Arc<dyn AsrRuntime> {
-        let first = self.registered.lock().unwrap().first().cloned();
-        match first {
-            Some(entry) => {
-                let id = entry.model_id.clone();
-                match tokio::runtime::Handle::try_current() {
-                    Ok(handle) => match handle.block_on(async { self.runtime_for(&id).await }) {
-                        Ok(rt) => rt,
-                        Err(e) => {
-                            eprintln!("[neuron] asr: failed to load default runtime for {id}: {e}");
-                            Arc::new(UnavailableAsrRuntime)
-                        }
-                    },
-                    Err(_) => Arc::new(UnavailableAsrRuntime),
-                }
-            }
-            None => Arc::new(UnavailableAsrRuntime),
-        }
+        Arc::new(UnavailableAsrRuntime)
     }
 }
 
@@ -523,20 +521,32 @@ mod tests {
         assert_eq!(shortcut.name(), "lazy-asr-default");
     }
 
-    /// **反向验证**：the eager path must still blow up inside a runtime --
-    /// otherwise "the lazy path works" would prove nothing (the two
-    /// symptoms have to be **different**, otherwise a red reading is
-    /// uninterpretable).
+    /// ⚠️⚠️ **默认 runtime 不许 panic**（2026-12-07 真机读数驱动）——
+    ///
+    /// ⚠️ **为什么这一格现在断言的是「不 panic」**：旧实现在这里
+    /// `Handle::block_on(..)` ⇒ ⇒ 在异步上下文里调用它 ⇒ ⇒ **panic**
+    /// （真机逐字：`src\asr\registry.rs:264:48 Cannot start a runtime from
+    /// within a runtime`）⇒ ⇒ 端脑 boot（**就在异步上下文里**）只要注册表里
+    /// 有一枚 ASR 引擎 ⇒ ⇒ **整个端脑在 boot 时崩掉**。
+    ///
+    /// ⚠️ **与台账里「反向验证」纪律的关系**：旧判据断言「eager path 必须 panic」
+    /// ⇒ ⇒ 那是**把 bug 当成契约钉住** ⇒ ⇒ 现在契约反过来：**eager path 必须不
+    /// panic，且在 runtime 内调用它不许崩端脑** ⇒ ⇒ 真加载留在请求路径上
+    /// （`runtime_for`）。
+    ///
+    /// ⚠️ **判据不许只断言「返回了一个 stub」** ⇒ ⇒ 那太弱（返回一个能用的
+    /// runtime 也满足）⇒ ⇒ 承重的那一格是「**在 runtime 内调用它不炸**」
+    /// ⇒ ⇒ 这正是端脑 boot 那一跳。
     #[tokio::test]
-    async fn test_eager_default_runtime_inside_runtime_panics() {
+    async fn test_default_runtime_inside_a_runtime_does_not_panic() {
         let registry = registry_with_one_engine();
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = registry.default_runtime();
         }))
         .is_err();
         assert!(
-            panicked,
-            "eager default_runtime 必须在 runtime 内 panic（两个症状必须不同）"
+            !panicked,
+            "default_runtime 在 runtime 内调用**必须不 panic**（端脑 boot 就在异步上下文里）"
         );
     }
 

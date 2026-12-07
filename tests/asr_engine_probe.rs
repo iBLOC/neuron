@@ -139,10 +139,40 @@ fn asr_face_returns_text_when_the_engine_is_registered() {
     rt.block_on(async move {
         // ── ❶ **反向验证**（先做）：**没设** env ⇒ ⇒ 门开着但**没有引擎** ──
         //    ⇒ ⇒ 症状必须是「NoRegisteredModel」⇒ ⇒ 而**不是** 401 / 连不上。
+        //
+        // ⚠️⚠️ **这条判据的前提在 2026-12-07 变了**（真机读数）：注册面新增了
+        // 「**盘上有 ⇒ 自动注册**」（`registry.rs::try_register_downloaded`，
+        // 2026-11-26）⇒ ⇒ 本机 `~/.neuron/models/asr/` 里躺着 whisper 权重 ⇒ ⇒
+        // **不设 env 也照样注册得上** ⇒ ⇒ 旧判据「不设 env ⇒ 必须
+        // NoRegisteredModel」**在本机已经不成立**（实测：200 ＋ 真文本）。
+        //
+        // ⚠️ **判据不许拿本机模型库当尺子**（同台账㧰条那条纪律）：「不设 env
+        // ⇒ 必须失败」这一族靠**env 缺席**来保证失败 ⇒ ⇒ 一旦本机模型库里下了
+        // 权重 ⇒ ⇒ **假红** ⇒ ⇒ 修法＝**显式空根**（与本机模型库无关）⇒ ⇒
+        // 那一次反向验证要用**一个空的模型根**起服务 ⇒ ⇒ 才真的「一个引擎都没有」。
         {
+            // ⚠️⚠️ **显式空根**（2026-12-07 修）—— 这一格要证明的是
+            // 「**一个引擎都没注册**时，报错形状是 `NoRegisteredModel`」
+            // ⇒ ⇒ 那就**必须**让盘上什么都找不到 ⇒ ⇒ 用**一个空的模型根**
+            // 起服务 ⇒ ⇒ **与本机模型库无关**（本机有 whisper 权重 ⇒ ⇒
+            // 旧写法靠「本机没下模型」来保证失败 ⇒ ⇒ 那是**拿机器状态当尺子**
+            // ⇒ ⇒ 一旦本机下了权重，这条判据就**假红**）。
+            //
+            // ⚠️ **空根要真的是空的** ⇒ ⇒ 自建一个临时目录（而不是指一个
+            // 可能存在的路径）⇒ ⇒ 断言「里面没有 asr 子目录」⇒ ⇒ 免得
+            // 「根」指错地方时这条判据**静悄悄**地失去承重能力。
+            let empty_root = std::env::temp_dir().join(format!(
+                "neuron-asr-empty-root-{}",
+                uuid::Uuid::new_v4()
+            ));
+            std::fs::create_dir_all(&empty_root).expect("empty model root");
+            assert!(
+                !empty_root.join("asr").is_dir(),
+                "这个空根必须真的没有 asr 目录（否则反向验证是空检）"
+            );
             let cfg = neuron::NeuronEmbedConfig {
                 port: 0,
-                config: neuron::NeuronConfig::new(),
+                config: neuron::NeuronConfig::new().with_model_dirs(vec![empty_root.clone()]),
             };
             let handle = neuron::run_embedded(cfg)
                 .await
@@ -152,9 +182,10 @@ fn asr_face_returns_text_when_the_engine_is_registered() {
             eprintln!("[反向验证] status={status} body={body}");
             assert!(
                 body.contains("NoRegisteredModel") || body.contains("neuron_error"),
-                "反向验证的形状不对：没设 env 时应当是「没有注册 ASR 引擎」，实际 {status} / {body}"
+                "反向验证的形状不对：空根下应当是「没有注册 ASR 引擎」，实际 {status} / {body}"
             );
             handle.request_shutdown();
+            let _ = std::fs::remove_dir_all(&empty_root);
         }
 
         // ── ❷ **正向验证**：设上那两个环境变量 ⇒ ⇒ 真语音真出文本 ──
