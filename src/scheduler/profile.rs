@@ -156,7 +156,19 @@ impl MemoryProfileStore {
     /// Estimated resident bytes for `model_id` on `platform`
     /// (e.g. `"cpu"`). Never fails — worst case is the flat default.
     pub fn estimate(&self, model_id: &str, platform: &str) -> u64 {
+        self.estimate_with_artifact(model_id, platform, None)
+    }
+
+    pub fn estimate_with_artifact(
+        &self,
+        model_id: &str,
+        platform: &str,
+        artifact_bytes: Option<u64>,
+    ) -> u64 {
         let inner = self.inner.lock().unwrap();
+        if let Some(bytes) = artifact_bytes.filter(|b| *b > 0) {
+            return (bytes as f64 * inner.overhead_factor) as u64;
+        }
         if let Some(entry) = inner.models.get(model_id)
             && let Some(b) = entry
                 .bytes
@@ -166,12 +178,18 @@ impl MemoryProfileStore {
                 return *b;
             }
         if let Some(params) = parse_params_billion(model_id) {
-            let bpp = inner
-                .platform_bytes_per_param
-                .get(platform)
-                .or_else(|| inner.platform_bytes_per_param.get("default"))
-                .copied()
-                .unwrap_or(4.0);
+            // The weight form decides bytes-per-param: a quantized GGUF id
+            // (`...-q8_0` / `...-bf16`) must NOT be priced as f32.
+            let bpp = parse_weight_form(model_id)
+                .map(|form| form.bytes_per_param())
+                .unwrap_or_else(|| {
+                    inner
+                        .platform_bytes_per_param
+                        .get(platform)
+                        .or_else(|| inner.platform_bytes_per_param.get("default"))
+                        .copied()
+                        .unwrap_or(4.0)
+                });
             return (params * 1e9 * bpp * inner.overhead_factor) as u64;
         }
         inner.fallback_model_bytes
@@ -269,6 +287,78 @@ fn parse_source(s: &str) -> ProfileSource {
 /// separated token shaped like `<number>b` (e.g. `qwen3-0.6b` → 0.6,
 /// `minicpm5-2b` → 2.0, `Qwen/Qwen3-0.6B` → 0.6). Returns None when
 /// no token matches.
+/// **Weight form** - the storage precision a model id names.
+///
+/// Why this exists: the estimator used to price *every* model by parameter
+/// count at the platform default (f32 => 4 bytes/param), so a 2.68 GB
+/// Q8_0 GGUF was judged "needs ~10.4 GB" (3.9x too high) and the Z Fold 5
+/// budget (9.35 GB) rejected it outright - the machine could hold it, the
+/// estimate said no.
+///
+/// The per-form numbers are deliberately a little **above** the theoretical
+/// bit-packing: measured on the Z Fold 5 (file bytes / params):
+/// Q8_0 1.07-1.37, Q4_K_M 0.73-1.00, BF16 2.00, F16 ~2.3. Over-estimating
+/// is the safe side of a memory gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeightForm {
+    F32,
+    F16,
+    Bf16,
+    Q8,
+    Q5,
+    Q4,
+    Q3,
+    Q2,
+}
+
+impl WeightForm {
+    /// Bytes per parameter, including the block overhead of the format.
+    pub fn bytes_per_param(self) -> f64 {
+        match self {
+            WeightForm::F32 => 4.0,
+            WeightForm::F16 => 2.3,
+            WeightForm::Bf16 => 2.0,
+            WeightForm::Q8 => 1.4,
+            WeightForm::Q5 => 1.1,
+            WeightForm::Q4 => 1.0,
+            WeightForm::Q3 => 0.7,
+            WeightForm::Q2 => 0.5,
+        }
+    }
+}
+
+/// Parse the weight form out of a model id.
+///
+/// Recognised tokens (case-insensitive, split on non-alphanumerics):
+/// `f32`/`fp32`, `f16`/`fp16`, `bf16`, `q8_0`/`q8_1`/`q8`,
+/// `q5_*`, `q4_*`/`iq4_*`, `q3_*`, `q2_*`. The **last** matching
+/// token wins (the quant suffix is the trailing one).
+///
+/// Returns `None` when the id names no precision - then the caller keeps
+/// the platform default (f32 on CPU), which is the historical behaviour.
+pub fn parse_weight_form(model_id: &str) -> Option<WeightForm> {
+    let lower = model_id.to_lowercase();
+    let mut found: Option<WeightForm> = None;
+    for token in lower.split(|c: char| !c.is_ascii_alphanumeric()) {
+        let form = match token {
+            "f32" | "fp32" => WeightForm::F32,
+            "f16" | "fp16" => WeightForm::F16,
+            "bf16" => WeightForm::Bf16,
+            "q8" | "q8_0" | "q8_1" => WeightForm::Q8,
+            "q5" | "q5_0" | "q5_1" | "q5_k" | "q5_k_m" => WeightForm::Q5,
+            "q4" | "q4_0" | "q4_1" | "q4_k" | "q4_k_m" | "iq4" | "iq4_xs" | "iq4_nl"
+            | "q4_k_s" => WeightForm::Q4,
+            "q3" | "q3_0" | "q3_k" | "q3_k_m" | "q3_k_s" | "iq3" | "iq3_xxs" => {
+                WeightForm::Q3
+            }
+            "q2" | "q2_0" | "q2_k" | "iq2" | "iq2_xxs" => WeightForm::Q2,
+            _ => continue,
+        };
+        found = Some(form);
+    }
+    found
+}
+
 pub fn parse_params_billion(model_id: &str) -> Option<f64> {
     let lower = model_id.to_lowercase();
     lower
@@ -325,6 +415,46 @@ mod tests {
         assert_eq!(parse_params_billion("llama-3.2-3b"), Some(3.0));
         assert_eq!(parse_params_billion("voxcpm2"), None);
         assert_eq!(parse_params_billion("chatglm-3-6b"), Some(6.0));
+    }
+
+
+    #[test]
+    fn test_weight_form_parsing() {
+        assert_eq!(parse_weight_form("minicpm5-2b-q8_0"), Some(WeightForm::Q8));
+        assert_eq!(parse_weight_form("qwen3-0.6b-bf16"), Some(WeightForm::Bf16));
+        assert_eq!(parse_weight_form("qwen2.5-0.5b-q4_k_m"), Some(WeightForm::Q4));
+        assert_eq!(parse_weight_form("qwen2.5-0.5b-q4_0"), Some(WeightForm::Q4));
+        assert_eq!(parse_weight_form("minicpm5-2b-f16"), Some(WeightForm::F16));
+        // No precision named => the caller keeps the platform default.
+        assert_eq!(parse_weight_form("qwen2.5-0.5b"), None);
+        assert_eq!(parse_weight_form("microsoft/Mage-VL"), None);
+    }
+
+    #[test]
+    fn test_quantized_gguf_is_not_priced_as_f32() {
+        let store = MemoryProfileStore::embedded();
+        // minicpm5-2b-q8_0: 2 B params, Q8 (1.4 B/param incl. block
+        // overhead), times the 1.3 overhead factor.
+        let est = store.estimate("minicpm5-2b-q8_0", "cpu");
+        assert_eq!(est, (2.0 * 1e9 * 1.4 * 1.3) as u64);
+        // The old f32-priced number was 10.4 GB; that is what got the
+        // model rejected on a 9.35 GB budget (Z Fold 5).
+        assert!(est < 4_000_000_000, "quantized weights must not be priced as f32");
+    }
+
+    #[test]
+    fn test_artifact_bytes_win_over_the_profile_table() {
+        let store = MemoryProfileStore::embedded();
+        // The F16 GGUF of minicpm5-2b is 5,039,008,704 B on disk; the
+        // profile table prices that id at 13.1 GB (the f32 assumption) =>
+        // the artifact must win, and the result has to fit the Z Fold 5
+        // budget of 9,350,338,960 B.
+        let artifact = 5_039_008_704u64;
+        let est = store.estimate_with_artifact("minicpm5-2b", "cpu", Some(artifact));
+        assert_eq!(est, (artifact as f64 * 1.3) as u64);
+        assert!(est < 9_350_338_960);
+        // Without the artifact the table value is returned unchanged.
+        assert_eq!(store.estimate("minicpm5-2b", "cpu"), 13_100_000_000);
     }
 
     #[test]

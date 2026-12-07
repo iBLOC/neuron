@@ -327,6 +327,42 @@ impl LlmRuntimeRegistry {
             .any(|r| r.model_id == model_id)
     }
 
+    /// **The real on-disk weight bytes for a registered model**, when the
+    /// engine that will serve it knows them (GGUF => the file size on
+    /// disk). `None` keeps the profile-table estimate.
+    ///
+    /// Why this lives here: the registry is the one place that knows
+    /// *which* engine owns a model, and the engine is the only place that
+    /// knows the shape of its weights (a GGUF file vs a safetensors shard
+    /// set vs an MNN four-piece directory). The scheduler asks for the
+    /// number through this one door, so the admission gate and the
+    /// client-facing fit check cannot drift apart.
+    pub fn weight_bytes_on_disk(&self, model_id: &str) -> Option<u64> {
+        let impl_id = {
+            let registered = self.registered.lock().unwrap();
+            registered
+                .iter()
+                .find(|r| r.model_id == model_id)
+                .map(|r| r.impl_id)
+        }?;
+        match impl_id {
+            #[cfg(feature = "llamacpp")]
+            LlmImpl::LlamaCpp => super::llamacpp_runtime::gguf_bytes_on_disk(model_id),
+            // safetensors / graph models keep the historical口径: the
+            // profile table plus the parameter-count heuristic.
+            #[cfg(feature = "candle")]
+            LlmImpl::Candle => None,
+            #[cfg(feature = "litert")]
+            LlmImpl::Litert => None,
+            #[cfg(feature = "mistralrs")]
+            LlmImpl::MistralRs => None,
+            #[cfg(feature = "mnn")]
+            LlmImpl::Mnn => None,
+            #[allow(unreachable_patterns)]
+            _ => None,
+        }
+    }
+
     pub fn is_loaded(&self, model_id: &str) -> bool {
         self.loaded
             .lock()

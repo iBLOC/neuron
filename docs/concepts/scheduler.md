@@ -27,6 +27,32 @@ recycle themselves.
   `<model_dir>/scheduler/observed_profiles.json`) — the scheduler gets
   better at guessing your models as it runs.
 
+### How a model size is estimated
+
+The scheduler needs a resident-size number *before* it loads anything, and
+it gets one in this order:
+
+1. **The number the engine can give.** A GGUF leg knows the file it is
+   about to open, so it reports the real on-disk weight bytes
+   (`src/llm/llamacpp_runtime.rs`: `gguf_bytes_on_disk`, summed over a
+   split set). The estimate is then *file bytes x the profile table
+   overhead factor* (1.3 - room for the KV cache and the runtime).
+2. **The shipped reference table** (`assets/model_memory_profiles.json`),
+   keyed by model id and platform.
+3. **The parameter-count heuristic** - and here the **weight form
+   matters**: an id that names a precision (`...-q8_0`, `...-bf16`,
+   `...-q4_k_m`) is priced at the bytes-per-parameter of that format, not
+   at the platform default (f32). Without this a **2.68 GB Q8_0 GGUF** was
+   estimated at **~10.4 GB** - a 3.9x over-estimate that made a phone
+   with a 9.35 GB budget refuse a model it could actually hold.
+4. **A flat fallback** (2 GB) when the id names neither a table entry nor
+   a parameter count.
+
+The client-facing fit view (`/v1/models` -> `memory`) and the admission
+gate read **the same number** - one ruler, two callers
+(`src/server/state.rs` -> `memory_fit_for`, and the dispatch path that
+acquires the lease).
+
 ## What it covers
 
 The scheduler is capability-generic by design, but v1 wires **LLM only**

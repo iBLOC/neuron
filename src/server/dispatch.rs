@@ -90,9 +90,13 @@ pub async fn adapter_dispatch_at(
             // 直接派发 —— 不申请 lease、不成为 resident ⇒ 不会被逐出。
             (resolve_llm_engine_strict(&state, &target).await?, None)
         } else {
+            // The engine that will serve this model knows the real size of
+            // its weights (GGUF => the file on disk) => give the scheduler
+            // that number, so a quantized model is not priced like f32.
+            let artifact_bytes = state.llm_registry.weight_bytes_on_disk(&target);
             let lease = state
                 .llm_scheduler
-                .acquire(target.clone())
+                .acquire_with_artifact(target.clone(), artifact_bytes)
                 .await
                 .map_err(ApiError::from)?;
             match resolve_llm_engine_strict(&state, &target).await {

@@ -277,6 +277,10 @@ struct Waiter {
     id: u64,
     model_id: String,
     tx: oneshot::Sender<Result<ModelLease, ScheduleError>>,
+    /// The real on-disk weight bytes for this model, when the engine that
+    /// will serve it can tell us (GGUF: the file size on disk). `None`
+    /// keeps the historical profile-table estimate.
+    artifact_bytes: Option<u64>,
 }
 
 #[derive(Default)]
@@ -360,6 +364,17 @@ impl ModelScheduler {
         self.estimate(model_id)
     }
 
+    /// Same estimate, but with the engine's **real on-disk weight bytes**
+    /// when it can supply them (GGUF). This is the one ruler used by both
+    /// the admission gate and the client-facing fit check.
+    pub fn estimate_for_with_artifact(
+        &self,
+        model_id: &str,
+        artifact_bytes: Option<u64>,
+    ) -> u64 {
+        self.estimate_with_artifact(model_id, artifact_bytes)
+    }
+
     // -- admission ---------------------------------------------------------
 
     /// Enqueue a request for `model_id` and resolve to a lease when
@@ -367,9 +382,23 @@ impl ModelScheduler {
     /// cancellation-safe: dropping it before the grant removes the
     /// queue entry.
     pub fn acquire(self: &Arc<Self>, model_id: impl Into<String>) -> AcquireFuture {
+        self.acquire_with_artifact(model_id, None)
+    }
+
+    /// Acquire a lease, telling the scheduler the **real on-disk weight
+    /// bytes** when the engine that will serve this model knows them
+    /// (GGUF => the file size). Without that number the estimator prices
+    /// the model by parameter count, which over-prices quantized weights
+    /// by 3-5x and rejects models the device can actually hold.
+    pub fn acquire_with_artifact(
+        self: &Arc<Self>,
+        model_id: impl Into<String>,
+        artifact_bytes: Option<u64>,
+    ) -> AcquireFuture {
         AcquireFuture {
             scheduler: Some(self.clone()),
             model_id: model_id.into(),
+            artifact_bytes,
             rx: None,
             deadline: None,
             registered: false,
@@ -387,12 +416,17 @@ impl ModelScheduler {
         });
     }
 
-    fn register_waiter(&self, model_id: String, tx: oneshot::Sender<LeaseResult>) -> u64 {
+    fn register_waiter(
+        &self,
+        model_id: String,
+        tx: oneshot::Sender<LeaseResult>,
+        artifact_bytes: Option<u64>,
+    ) -> u64 {
         let mut id = 0;
         self.drive(|st| {
             id = st.next_waiter_id;
             st.next_waiter_id += 1;
-            st.waiting.push(Waiter { id, model_id, tx });
+            st.waiting.push(Waiter { id, model_id, tx, artifact_bytes });
         });
         id
     }
@@ -477,7 +511,7 @@ impl ModelScheduler {
                 i += 1;
                 continue;
             }
-            let est = self.estimate(&model);
+            let est = self.estimate_with_artifact(&model, st.waiting[i].artifact_bytes);
             if est > self.config.budget_bytes {
                 let w = st.waiting.remove(i);
                 out.push(Outbound::Fail(
@@ -608,8 +642,15 @@ impl ModelScheduler {
     }
 
     fn estimate(&self, model_id: &str) -> u64 {
-        self.profiles
-            .estimate(model_id, self.config.effective_platform())
+        self.estimate_with_artifact(model_id, None)
+    }
+
+    fn estimate_with_artifact(&self, model_id: &str, artifact_bytes: Option<u64>) -> u64 {
+        self.profiles.estimate_with_artifact(
+            model_id,
+            self.config.effective_platform(),
+            artifact_bytes,
+        )
     }
 
     fn make_lease(&self, model_id: String) -> ModelLease {
@@ -784,6 +825,7 @@ impl ModelScheduler {
 pub struct AcquireFuture {
     scheduler: Option<Arc<ModelScheduler>>,
     model_id: String,
+    artifact_bytes: Option<u64>,
     rx: Option<oneshot::Receiver<LeaseResult>>,
     deadline: Option<Pin<Box<tokio::time::Sleep>>>,
     registered: bool,
@@ -803,7 +845,11 @@ impl Future for AcquireFuture {
                 .expect("scheduler present until resolved");
             scheduler.ensure_reaper();
             let (tx, rx) = oneshot::channel();
-            this.waiter_id = Some(scheduler.register_waiter(this.model_id.clone(), tx));
+            this.waiter_id = Some(scheduler.register_waiter(
+                this.model_id.clone(),
+                tx,
+                this.artifact_bytes,
+            ));
             this.rx = Some(rx);
             if scheduler.config.max_queue_wait_secs > 0 {
                 this.deadline = Some(Box::pin(tokio::time::sleep_until(
@@ -1092,6 +1138,31 @@ mod tests {
         let st = sched.status();
         assert!(st.residents.is_empty(), "no phantom reservation");
         assert!(st.queue.is_empty());
+    }
+
+
+    #[test]
+    fn test_artifact_bytes_override_the_profile_table_estimate() {
+        // The profile table prices "huge" at 3 GB against a 1 GB budget =>
+        // the gate rejects the model.
+        let unload = TestUnload::new();
+        let profiles = test_profiles(&[("huge", 3_000_000_000)]);
+        let sched = scheduler(1_000_000_000, profiles, unload.clone());
+
+        let mut f = Box::pin(sched.acquire("huge"));
+        assert!(matches!(
+            await_ready(&mut f),
+            Err(ScheduleError::TooLarge { .. })
+        ));
+
+        // With the engine's real on-disk bytes (a 400 MB GGUF) the very
+        // same model fits: 400 MB x 1.3 = 520 MB < the 1 GB budget.
+        let mut f2 = Box::pin(sched.acquire_with_artifact("huge", Some(400_000_000)));
+        let lease = await_ready(&mut f2).expect("artifact bytes must win over the table");
+        let st = sched.status();
+        assert_eq!(st.residents.len(), 1);
+        assert_eq!(st.residents[0].est_bytes, 520_000_000);
+        drop(lease);
     }
 
     #[test]

@@ -1368,7 +1368,12 @@ impl ServerState {
             .unwrap_or(catalog_id);
         let has = |want: &str| capabilities.iter().any(|c| c.eq_ignore_ascii_case(want));
         if has("llm") {
-            let required = self.llm_scheduler.estimate_for(bare);
+            // Same ruler as the admission gate: the engine's real on-disk
+            // weight bytes when it knows them, the profile table otherwise.
+            let artifact_bytes = self.llm_registry.weight_bytes_on_disk(bare);
+            let required = self
+                .llm_scheduler
+                .estimate_for_with_artifact(bare, artifact_bytes);
             let budget = self.llm_scheduler.budget_bytes();
             return Some(MemoryFit {
                 required_bytes: required,

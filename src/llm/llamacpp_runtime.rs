@@ -1411,6 +1411,41 @@ fn seed_for_request(req: &ChatRequest) -> u32 {
     h.finish() as u32
 }
 
+/// **The real on-disk weight bytes for a GGUF model** - the number the
+/// scheduler needs so it can stop pricing quantized weights like f32.
+///
+/// Returns `None` when the file cannot be resolved (then the caller
+/// keeps the profile-table estimate). For a split GGUF set the shards are
+/// summed; a stray `mmproj-*.gguf` next to them is *not* counted (it is
+/// the projector, not the weights).
+pub fn gguf_bytes_on_disk(model_id: &str) -> Option<u64> {
+    let path = resolve_gguf_path(model_id).ok()?;
+    let name = path.file_name()?.to_string_lossy().to_string();
+    let is_split_shard = name.ends_with(".gguf") && name.contains("-0000");
+    if is_split_shard {
+        // A split set: sum the shards of that set (the resolver returns
+        // the first one). A stray mmproj-*.gguf next to them is not part
+        // of the weights, so only the shards of this set are counted.
+        let dir = path.parent()?.to_path_buf();
+        let prefix = name.split("-0000").next()?.to_string();
+        let mut total = 0u64;
+        let mut found = false;
+        for entry in std::fs::read_dir(&dir).ok()? {
+            let entry = entry.ok()?;
+            let fname = entry.file_name().to_string_lossy().to_string();
+            if fname.starts_with(&prefix) && fname.ends_with(".gguf") && fname.contains("-0000") {
+                total += entry.metadata().ok()?.len();
+                found = true;
+            }
+        }
+        return if found { Some(total) } else { None };
+    }
+    if path.is_file() {
+        return std::fs::metadata(&path).ok().map(|m| m.len());
+    }
+    None
+}
+
 /// Resolve `model_id` to a local GGUF file path. Accepts:
 ///   1. an absolute path
 ///   2. a relative path (resolved against CWD)
@@ -1968,6 +2003,27 @@ mod tests {
         touch(&first);
 
         assert_eq!(resolve_gguf_in_dir(dir.path()), Some(first));
+    }
+
+
+    #[test]
+    fn gguf_bytes_on_disk_reports_the_real_file_size() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("model.gguf");
+        std::fs::write(&file, vec![0u8; 4096]).expect("write");
+        let got = gguf_bytes_on_disk(dir.path().to_str().expect("utf-8 tempdir"));
+        assert_eq!(got, Some(4096));
+    }
+
+    #[test]
+    fn gguf_bytes_on_disk_sums_the_shards_of_a_split_set() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let first = dir.path().join("model-00001-of-00002.gguf");
+        let second = dir.path().join("model-00002-of-00002.gguf");
+        std::fs::write(&first, vec![0u8; 1000]).expect("write");
+        std::fs::write(&second, vec![0u8; 2000]).expect("write");
+        let got = gguf_bytes_on_disk(dir.path().to_str().expect("utf-8 tempdir"));
+        assert_eq!(got, Some(3000), "the whole set counts, not just the first shard");
     }
 
     #[test]
