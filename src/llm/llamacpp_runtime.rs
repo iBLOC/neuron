@@ -814,10 +814,19 @@ impl LlmRuntime for LlamaCppLlmRuntime {
         let mut finish_reason = "stop";
 
         while completion_tokens < max_tokens {
-            // mtmd path: n_past already accounts for the full
-            // multimodal prompt (text tokens + image tokens), so the
-            // last token's logits are at index n_past - 1.
-            let token = sampler.sample(&ctx, n_past - 1);
+            // ⚠⚠ **logits 的索引是「最后一次 eval 的输出槽位」，不是 KV 位置**（2026-12-07）
+            //
+            // ⚠ 原写法是 `n_past - 1`（绝对位置）⇒ ⇒ 在多模态路径上**游标越界**⇒ ⇒
+            // llama.cpp 报 `invalid logits id 122, reason: batch.logits[122] != true`
+            // ⇒ ⇒ 然后 `GGML_ASSERT(logits != nullptr)` ⇒ ⇒ **进程 abort**（非返错）。
+            // ⚠ 真因：mtmd 的 `eval_chunks` 只给**最后一个输出槽位**打了 logits，
+            // ⇒ ⇒ 而那次 eval 的输出槽位数是**音频分片的槽位数**（Qwen3-ASR 这里是 104）
+            // ⇒ ⇒ 而 `n_past` 是**全局**位置（含文本）⇒ ⇒ 两者不是一个数。
+            //
+            // ⚠ 上游口径：`llama_sampler_sample(smpl, ctx, -1)`（llama.cpp `examples/simple` 与
+            // `tools/mtmd/mtmd-cli` 两处都是 `-1`）⇒ ⇒ `-1` 意味着「取最后一次
+            // eval 的最后一个输出槽位」⇒ ⇒ 与文本路径的 `batch.n_tokens() - 1` 等价。
+            let token = sampler.sample(&ctx, -1);
             if self.model.vocab().is_eog(token) {
                 finish_reason = "stop";
                 break;
@@ -934,7 +943,8 @@ impl LlmRuntime for LlamaCppLlmRuntime {
             let mut finish_reason = "stop";
 
             while emitted < max_tokens {
-                let token = sampler.sample(&ctx, n_past - 1);
+                // ⚠ 同 `chat_with_media`：`-1` （最后一次 eval 的最后输出槽位）⇒ ⇒ 不是 `n_past - 1`。
+                let token = sampler.sample(&ctx, -1);
                 if model.vocab().is_eog(token) {
                     finish_reason = "stop";
                     break;
