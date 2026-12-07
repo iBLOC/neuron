@@ -374,6 +374,18 @@ required-features = ["ort"]
 [[example]]
 name = "whisper_ref_forward"
 
+# Independent Rust baseline producer for the Qwen3-ASR family.
+# Standalone re-implementation of the upstream transformers qwen3_asr stack --
+# AuT audio tower (18 layers, conv chunking) + multi-modal projector + Qwen3 0.6B
+# greedy decoding + Qwen2 BPE. It references NEITHER neuron_lib NOR the
+# candle_transformers model towers NOR llama.cpp, so the transcript fixture it
+# produces stays an independent reference. Cross-checked word-for-word against
+# the committed upstream anchor (fixtures/neuron-qwen3asr-upstream-golden.json in
+# the parent repo) via shadow/scripts/check-qwen3asr-baseline-parity.mjs.
+[[example]]
+name = "qwen3asr_ref_forward"
+required-features = ["candle"]
+
 [[example]]
 name = "mtp_ab_probe"
 required-features = ["mistralrs"]
