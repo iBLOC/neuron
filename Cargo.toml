@@ -301,6 +301,15 @@ required-features = ["mistralrs"]
 # engaged — a successful answer without that line means MTP did nothing.
 # Exit codes distinguish "measured" (0) from "failed" (1), "cannot decide"
 # (2) and "blocked by a backend prerequisite" (3).
+# Independent upstream-baseline generator for the BERT embedding family
+# (all-MiniLM / bge / e5 / gte). It is a **standalone** implementation: it
+# does NOT reuse the product's candle BertModel, so the fixture it produces
+# stays an independent reference. Cross-checked value-for-value against the
+# upstream (Python-produced) anchor in the parent repo.
+[[example]]
+name = "bert_ref_forward"
+required-features = ["candle"]
+
 [[example]]
 name = "mtp_ab_probe"
 required-features = ["mistralrs"]
@@ -387,6 +396,21 @@ required-features = ["candle"]
 [[test]]
 name = "llm_intent_contract_probe"
 required-features = ["candle"]
+
+# ⚠️⚠️ **Qwen3-ASR 的两条判据** —— 它们直接驱动
+# `neuron_lib::llm::LlamaCppLlmRuntime` ⇒ ⇒ **没有 llamacpp feature 就编不过**
+# ⇒ ⇒ 必须补 required-features ⇒ ⇒ 否则「全树编得过」那一闸（默认档
+# `cargo check --all-targets`）**当场红**（2026-12-07 实测：E0432
+# `no LlamaCppLlmRuntime in llm` —— 上一刀加了判据却没补这道门）。
+[[test]]
+name = "qwen3_asr_upstream_parity"
+required-features = ["llamacpp"]
+
+# 这一条是**端点级**的那条：/v1/audio/transcriptions 按 model 路由 ＋
+# 成对 GGUF ＋ 与上游 transformers 基准的词级逐字对照。
+[[test]]
+name = "qwen3_asr_endpoint_parity"
+required-features = ["llamacpp"]
 
 [[example]]
 name = "vision_api_comprehensive"
