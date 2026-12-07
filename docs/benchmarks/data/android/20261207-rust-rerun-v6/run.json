@@ -1,0 +1,88 @@
+{
+  "schema_version": "shadow.neuron-android-data/1",
+  "run_id": "20261207-rust-rerun-v6",
+  "generated_at": "2026-12-07T17:41:15Z",
+  "started_at": "2026-12-07T17:17:40Z",
+  "finished_at": "2026-12-07T17:41:15Z",
+  "mode": "device",
+  "suite_id": "neuron-android-e2e",
+  "suite_path": "benchmark/suites/neuron-android-e2e.json",
+  "prompt_set_id": "neuron-android-e2e@1",
+  "prompts": {
+    "correctness": {
+      "id": "correctness",
+      "text": "只回答一个数字，不要解释：17 + 25 等于几？",
+      "expect_contains": "42"
+    },
+    "throughput": {
+      "id": "throughput",
+      "text": "请用中文写一段大约 150 字的话，介绍大语言模型是什么。",
+      "expect_contains": null
+    }
+  },
+  "generation": {
+    "max_tokens": 64,
+    "temperature": 0.0,
+    "seed": null,
+    "reps": 3,
+    "warmup": 1
+  },
+  "budget": null,
+  "telemetry_config": {
+    "cpu_source": "/proc/stat（两次快照之差）",
+    "gpu_source": "/sys/class/kgsl/kgsl-3d0/gpubusy",
+    "memory_source": "/proc/<pid>/status 的 VmRSS / VmHWM",
+    "vram_source": "dumpsys gpu 的 per-proc 行（进程不在列表里 ⇒ 实测的 0）",
+    "power_source": "/sys/class/power_supply/*/current_now（读不到 ⇒ 未测到 ＋ 原因）"
+  },
+  "device": {
+    "serial": "adb-RFCW70FK31W-0kuJYy (2)._adb-tls-connect._tcp",
+    "model": "SM-F946U",
+    "codename": "q5q",
+    "soc": "Qualcomm SM8550 (kalama)",
+    "android": "15",
+    "abi": "arm64-v8a",
+    "power_state": "USB"
+  },
+  "shadow": {
+    "repo": "C:\\Projects\\iBLOC\\shadow\\.worktrees\\bench-rust-data",
+    "commit": "c8cbb5ec79a7493ae0d297e1138b970bccb8b82a",
+    "dirty": true
+  },
+  "neuron": {
+    "repo": "C:\\Projects\\iBLOC\\neuron",
+    "commit": "257c313a782ac3cbe79556050ac1c5b9c8bd3f60",
+    "dirty": true
+  },
+  "matrix": {
+    "path": "benchmark/suites/neuron-android-bench-local.json",
+    "schema": "shadow.neuron-android-matrix/1",
+    "generated_at": "2026-12-07T10:18:44.024Z",
+    "total_cells": 13,
+    "android_cells": 13
+  },
+  "cell_ids": [
+    "android:mobile-android:qwen2.5-0.5b-q4_k_m@llamacpp/device=cpu#q4_k_m-4ebf6ebd5837-491400032",
+    "android:mobile-android:qwen2.5-0.5b-q4_0@llamacpp/device=cpu#q4_0-b734ef13186d-428730208",
+    "android:mobile-android:qwen2.5-0.5b-q8_0@llamacpp/device=cpu#q8_0-be620e551b16-675710816",
+    "android:mobile-android:qwen2.5-1.5b-q4_k_m@llamacpp/device=cpu#q4_k_m-5258e406d711-1117320736",
+    "android:mobile-android:qwen3-0.6b-q8_0@llamacpp/device=cpu#q8_0-83b9128978cc-639446688",
+    "android:mobile-android:qwen3-0.6b-bf16@llamacpp/device=cpu#bf16-111487ba54a1-1198182848",
+    "android:mobile-android:qwen3.5-4b-q8_0@llamacpp/device=cpu#q8_0-a182a41c57a2-4482403488",
+    "android:mobile-android:minicpm5-2b@llamacpp/device=cpu#f16-64fcc3cc87b6-5039008704",
+    "android:mobile-android:minicpm5-2b-q8_0@llamacpp/device=cpu#q8_0-8158619571e8-2679712704",
+    "android:mobile-android:minicpm5-2b-q8_0@llamacpp/device=cpu/budget=13000MB#q8_0-8158619571e8-2679712704",
+    "android:mobile-android:qwen2.5-0.5b-q8_0@llamacpp/device=vulkan#q8_0-be620e551b16-675710816",
+    "android:mobile-android:qwen3-0.6b@candle/device=cpu#bfloat16-23f408a85554-1519182365",
+    "android:mobile-android:qwen2.5-0.5b@candle/device=cpu#bfloat16-05b61d72bec3-999586347"
+  ],
+  "counts": {
+    "total": 13,
+    "available": 12,
+    "partial": 1,
+    "unavailable": 0,
+    "not_measured": 0
+  },
+  "limitations": [],
+  "notes": []
+}
