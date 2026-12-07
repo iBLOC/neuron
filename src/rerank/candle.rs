@@ -259,7 +259,9 @@ mod tests {
     #[serial_test::serial]
     fn test_resolve_model_path_without_env_returns_useful_error() {
         unsafe { std::env::remove_var("NEURON_RERANK_MODEL_PATH") };
-        let result = CandleRerankRuntime::resolve_model_path("bge-reranker-base");
+        // ⚠️ **显式空根** ⇒ ⇒ 与本机模型库里有没有那枚权重无关（旧写法靠
+        // env 缺席来「保证失败」⇒ ⇒ 一旦本机下了权重就假红）。
+        let result = crate::rerank::resolve_rerank_model_dir_in(&[], "bge-reranker-base");
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert!(

@@ -343,9 +343,13 @@ mod tests {
     #[serial_test::serial]
     async fn test_candle_rerank_load_without_env_returns_useful_error() {
         unsafe { std::env::remove_var("NEURON_RERANK_MODEL_PATH") };
-        let result =
-            super::candle::CandleRerankRuntime::load("bge-reranker-base", &DeviceSelection::Cpu)
-                .await;
+        // ⚠️ **显式空根** ⇒ ⇒ 与本机模型库里有没有那枚权重无关。
+        let result = super::candle::CandleRerankRuntime::load_with_roots(
+            "bge-reranker-base",
+            &DeviceSelection::Cpu,
+            &[],
+        )
+        .await;
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert_eq!(err.error_type, "not_implemented");

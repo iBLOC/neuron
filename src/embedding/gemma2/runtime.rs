@@ -31,7 +31,7 @@ use tokenizers::{
     TruncationParams, TruncationStrategy,
 };
 
-use crate::config::{DeviceSelection, ensure_dir};
+use crate::config::DeviceSelection;
 use crate::embedding::{
     EmbeddingData, EmbeddingRequest, EmbeddingResponse, EmbeddingRuntime, EmbeddingUsage,
     EmbeddingVector, EncodingFormat,
@@ -69,17 +69,14 @@ impl EmbeddingGemma2Runtime {
         }
     }
 
-    /// Resolve the model directory: `NEURON_EMBEDDING_MODEL_PATH`
-    /// wins, else the default `gemma2/embeddinggemma-2` subtree under
-    /// the first model-dir root.
-    fn resolve_model_path(model: &str) -> Result<PathBuf, String> {
-        let path = match crate::config::env_var_result("EMBEDDING_MODEL_PATH") {
-            Ok(p) => PathBuf::from(p),
-            Err(_) => crate::config::NeuronConfig::resolved_model_dir()
-                .join("gemma2")
-                .join(model),
-        };
-        ensure_dir(&path, "NEURON_EMBEDDING_MODEL_PATH")?;
+    /// **按注册面那份根找盘上目录**（2026-12-07 真机读数驱动，与 BERT 族同形）
+    /// —— canonical 布局 `<root>/embedding/<id>`（与 puller 落盘口径逐字
+    /// 一致）；legacy 布局 `<root>/gemma2/<id>`（这一族历史上落在那儿）。
+    ///
+    /// ⚠️ **旧写法只认 env** ⇒ ⇒ 手机上「权重在盘上却报找不到」。
+    fn resolve_model_path(model: &str, roots: &[PathBuf]) -> Result<PathBuf, String> {
+        let path =
+            crate::embedding::resolve_embedding_model_dir_with_legacy(model, roots, Some("gemma2"))?;
         let config_path = path.join("config.json");
         let tokenizer_path = path.join("tokenizer.json");
         let weights_path = path.join("model.safetensors");
@@ -205,13 +202,14 @@ impl Default for EmbeddingGemma2Runtime {
     }
 }
 
-#[async_trait]
-impl EmbeddingRuntime for EmbeddingGemma2Runtime {
-    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn EmbeddingRuntime>>
-    where
-        Self: Sized,
-    {
-        let path = Self::resolve_model_path(model).map_err(NeuronError::not_implemented)?;
+impl EmbeddingGemma2Runtime {
+    /// **加载面按注册面那份根找盘上目录**（生产入口；与 BERT 族同形）。
+    pub async fn load_with_roots(
+        model: &str,
+        device: &DeviceSelection,
+        roots: &[PathBuf],
+    ) -> ChatResult<Box<dyn EmbeddingRuntime>> {
+        let path = Self::resolve_model_path(model, roots).map_err(NeuronError::not_implemented)?;
         let device = Self::map_device_selection(device).map_err(NeuronError::new)?;
         // The checkpoint's config.json is the composite shape
         // (text_config + vision_config + audio_config); the text
@@ -270,6 +268,17 @@ impl EmbeddingRuntime for EmbeddingGemma2Runtime {
             });
         }
         Ok(Box::new(runtime))
+    }
+}
+
+#[async_trait]
+impl EmbeddingRuntime for EmbeddingGemma2Runtime {
+    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn EmbeddingRuntime>>
+    where
+        Self: Sized,
+    {
+        // 老路（没有递进来的根）⇒ ⇒ 自己读 env 那一层；生产路见 `load_with_roots`。
+        Self::load_with_roots(model, device, &crate::embedding::embedding_model_roots()).await
     }
 
     async fn embed(&self, req: EmbeddingRequest) -> ChatResult<EmbeddingResponse> {
@@ -376,7 +385,14 @@ mod tests {
                 "/this/path/does/not/exist/eg2",
             )
         };
-        let result = EmbeddingGemma2Runtime::load("embeddinggemma-2", &DeviceSelection::Cpu).await;
+        // ⚠️ **显式空根** ⇒ ⇒ 与本机模型库里有没有那枚权重无关（env 指向的
+        // 那个坏路径**不再**能冒充别的模型 ⇒ ⇒ 落回按 id 解析 ⇒ ⇒ 找不到）。
+        let result = EmbeddingGemma2Runtime::load_with_roots(
+            "embeddinggemma-2",
+            &DeviceSelection::Cpu,
+            &[],
+        )
+        .await;
         unsafe { std::env::remove_var("NEURON_EMBEDDING_MODEL_PATH") };
         assert!(
             result.is_err(),

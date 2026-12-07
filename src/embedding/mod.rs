@@ -22,6 +22,8 @@ pub mod gemma2;
 pub mod registry;
 pub use registry::EmbeddingRuntimeRegistry;
 
+use std::path::{Path, PathBuf};
+
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
@@ -61,6 +63,172 @@ impl EmbeddingImpl {
             "gemma2" => Ok(Self::Gemma2),
             other => Err(format!("unknown EmbeddingImpl: {other}")),
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 权重目录解析（2026-12-07 真机读数驱动 —— 与 rerank 同形）
+// ---------------------------------------------------------------------------
+
+/// **向量化权重目录的布局**：`<root>/embedding/<model_id>`。
+///
+/// ⚠️ **与 puller 落盘口径逐字一致**（`Registry::model_path` ＝
+/// `<root>/<engine>/<id>`，而 `EngineType::Embedding.as_str()` ＝
+/// `"embedding"`）⇒ ⇒ **下载落在哪，加载就去哪找**。
+///
+/// ⚠️ **这一族此前只认 env**（`NEURON_EMBEDDING_MODEL_PATH`）⇒ ⇒ 真机逐字：
+/// 盘上明明躺着 bge 的权重，`/v1/embeddings` 却回
+/// `not_implemented: set NEURON_EMBEDDING_MODEL_PATH` ⇒ ⇒ **注册面与加载面
+/// 判成两个相反的结论**（与 rerank 那族 2026-12-07 撞出来的那一层同形）。
+pub fn find_embedding_model_dir(roots: &[PathBuf], model_id: &str) -> Option<PathBuf> {
+    for root in roots {
+        let candidate = root.join("embedding").join(model_id);
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// **纯函数**：按给定的根解析向量化权重目录；找不到 ⇒ ⇒ 错误里**说清试过哪些**。
+pub fn resolve_embedding_model_dir_in(
+    roots: &[PathBuf],
+    model_id: &str,
+) -> Result<PathBuf, String> {
+    if let Some(found) = find_embedding_model_dir(roots, model_id) {
+        return Ok(found);
+    }
+    let tried: Vec<String> = roots
+        .iter()
+        .map(|r| r.join("embedding").join(model_id).display().to_string())
+        .collect();
+    Err(format!(
+        "embedding model dir not found for '{model_id}'; tried {} (or set NEURON_EMBEDDING_MODEL_PATH to a directory named '{model_id}')",
+        if tried.is_empty() {
+            "(no model root configured)".to_string()
+        } else {
+            tried.join(", ")
+        }
+    ))
+}
+
+/// **显式 env 覆盖那一格**（`NEURON_EMBEDDING_MODEL_PATH`）—— 设了就用它。
+///
+/// ⚠️⚠️ **但只在它指向的目录名与请求的模型 id 同名时才用**
+/// （2026-12-07 真机逐字：请求 `all-minilm-l6-v2` 拿回来的是 bge 的
+/// 768 维向量，且与请求 bge 的结果**逐值完全相同** ⇒ ⇒ **静默错值**，
+/// 而回包里的 `model` 字段仍写着被点名的那个 ⇒ ⇒ 调用方无从察觉）。
+/// ⇒ ⇒ env 指向**别的**模型 ⇒ ⇒ 不许拿它冒充 ⇒ ⇒ 落回按 id 解析。
+pub fn resolve_embedding_model_dir(
+    model_id: &str,
+    roots: &[PathBuf],
+) -> Result<PathBuf, String> {
+    resolve_embedding_model_dir_with_legacy(model_id, roots, None)
+}
+
+/// **同款解析 + 一层 legacy 布局**（gemma2 那一族历史上落在 `gemma2/<id>`）。
+pub fn resolve_embedding_model_dir_with_legacy(
+    model_id: &str,
+    roots: &[PathBuf],
+    legacy_subdir: Option<&str>,
+) -> Result<PathBuf, String> {
+    if let Ok(p) = crate::config::env_var_result("EMBEDDING_MODEL_PATH") {
+        let path = PathBuf::from(p);
+        let names_the_model = path
+            .file_name()
+            .map(|n| n.to_string_lossy() == model_id)
+            .unwrap_or(false);
+        if names_the_model {
+            return Ok(path);
+        }
+        eprintln!(
+            "[neuron] embedding: NEURON_EMBEDDING_MODEL_PATH={} does not name model '{model_id}' ⇒ ignoring it (the requested model's own weights are loaded instead)",
+            path.display()
+        );
+    }
+    if let Some(found) = find_embedding_model_dir(roots, model_id) {
+        return Ok(found);
+    }
+    if let Some(sub) = legacy_subdir {
+        for root in roots {
+            let candidate = root.join(sub).join(model_id);
+            if candidate.is_dir() {
+                return Ok(candidate);
+            }
+        }
+    }
+    resolve_embedding_model_dir_in(roots, model_id)
+}
+
+/// **模型库根**（env 那一层 —— 薄壳，判据在纯函数里）。
+///
+/// ⚠️ 只在**没有递进来的根**时用（`load()` 那条老路）⇒ ⇒ 注册面递下来的那份
+/// （`config.model_dirs`）**优先** ⇒ ⇒ 两份清单不打架。
+pub fn embedding_model_roots() -> Vec<PathBuf> {
+    crate::config::NeuronConfig::model_roots()
+}
+
+/// **一份权重目录的完整性校验** —— 缺件 ⇒ ⇒ **说清缺哪个**。
+pub fn validate_embedding_model_dir(dir: &Path) -> Result<PathBuf, String> {
+    let config_path = dir.join("config.json");
+    let tokenizer_path = dir.join("tokenizer.json");
+    let has_weights = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries.filter_map(|e| e.ok()).any(|e| {
+                e.path()
+                    .extension()
+                    .map(|ext| ext == "safetensors")
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false);
+
+    if !config_path.exists() {
+        return Err(format!("config.json not found in {}", dir.display()));
+    }
+    if !tokenizer_path.exists() {
+        return Err(format!("tokenizer.json not found in {}", dir.display()));
+    }
+    if !has_weights {
+        return Err(format!("No .safetensors files found in {}", dir.display()));
+    }
+    Ok(dir.to_path_buf())
+}
+
+// ---------------------------------------------------------------------------
+// 池化口径
+// ---------------------------------------------------------------------------
+
+/// **池化口径**（sentence-transformers 的 `1_Pooling/config.json`）。
+///
+/// ⚠️⚠️ **不许硬编码 mean** —— **BGE 家族官方是 CLS**（真机逐字：bge 的
+/// `1_Pooling/config.json` 写着 `pooling_mode_cls_token: true`）
+/// ⇒ ⇒ 硬编码 mean ⇒ ⇒ **bge 的向量与上游不一致**（而 MiniLM／E5／GTE 才是
+/// mean）⇒ ⇒ 这一族此前对全部 BERT 族一律 mean ⇒ ⇒ 换个模型就悄悄变了口径。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PoolingMode {
+    Mean,
+    Cls,
+}
+
+/// **从模型目录自带的 `1_Pooling/config.json` 读池化口径**；读不到 ⇒ ⇒ 默认
+/// mean（MiniLM／E5／GTE 的口径）。
+pub fn pooling_mode_for_dir(dir: &Path) -> PoolingMode {
+    #[derive(serde::Deserialize)]
+    struct PoolingCfg {
+        #[serde(default)]
+        pooling_mode_cls_token: bool,
+    }
+    let Ok(raw) = std::fs::read_to_string(dir.join("1_Pooling").join("config.json")) else {
+        return PoolingMode::Mean;
+    };
+    let Ok(cfg) = serde_json::from_str::<PoolingCfg>(&raw) else {
+        return PoolingMode::Mean;
+    };
+    if cfg.pooling_mode_cls_token {
+        PoolingMode::Cls
+    } else {
+        PoolingMode::Mean
     }
 }
 

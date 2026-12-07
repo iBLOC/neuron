@@ -255,26 +255,17 @@ impl RerankRuntimeRegistry {
             .collect()
     }
 
+    /// **默认 runtime** —— ⚠️⚠️ **不在这里加载**（2026-12-07 真机读数驱动）。
+    ///
+    /// 旧写法在**异步上下文**里 `Handle::block_on` ⇒ ⇒ **启动即 panic**
+    /// （真机逐字：`panicked at src\rerank\registry.rs:264:48: Cannot start a
+    /// runtime from within a runtime`）⇒ ⇒ 只要注册表里有一枚模型（哪怕只是
+    /// 设了 `NEURON_RERANK_RUNTIME`）⇒ ⇒ **整个端脑在 boot 时崩掉**。
+    ///
+    /// ⇒ ⇒ 改成**只返回 stub**：真正的加载走 `runtime_for()`（HTTP 处理器里、
+    /// 异步上下文里）⇒ ⇒ 与 LLM／decision／ocr／embedding 四族同款。
     pub fn default_runtime(&self) -> Arc<dyn RerankRuntime> {
-        let first = self.registered.lock().unwrap().first().cloned();
-        match first {
-            Some(entry) => {
-                let id = entry.model_id.clone();
-                match tokio::runtime::Handle::try_current() {
-                    Ok(handle) => match handle.block_on(async { self.runtime_for(&id).await }) {
-                        Ok(rt) => rt,
-                        Err(e) => {
-                            eprintln!(
-                                "[neuron] rerank: failed to load default runtime for {id}: {e}"
-                            );
-                            Arc::new(UnavailableRerankRuntime)
-                        }
-                    },
-                    Err(_) => Arc::new(UnavailableRerankRuntime),
-                }
-            }
-            None => Arc::new(UnavailableRerankRuntime),
-        }
+        Arc::new(UnavailableRerankRuntime)
     }
 }
 
@@ -396,6 +387,29 @@ mod lazy_registration_tests {
             "串到默认 runtime 的那句话了 —— 那不是真因: {}",
             err.message
         );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️⚠️ **启动即 panic 那一格**（2026-12-07 真机读数驱动）—— 旧写法在
+    /// **异步上下文**里 `Handle::block_on` ⇒ ⇒ **panic** ⇒ ⇒ 端脑在 boot 时
+    /// 崩掉（真机逐字：`panicked at src\rerank\registry.rs:264`）。
+    #[tokio::test]
+    async fn test_default_runtime_does_not_panic_inside_a_runtime() {
+        let tmp = std::env::temp_dir().join(format!("neuron-rerank-def-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(tmp.join("rerank").join("bge-reranker-base")).unwrap();
+        let reg = with_dirs(vec![tmp.clone()]);
+        reg.register(
+            "bge-reranker-base".into(),
+            RerankImpl::Bge,
+            DeviceSelection::Auto,
+            // ⚠️ 同款：只验「注册表里有一项」⇒ ⇒ 预算取极小值。
+            1_000,
+        )
+        .unwrap();
+
+        // ⚠️ 这里正身处 tokio 运行时 ⇒ ⇒ 旧写法在这一行 panic。
+        let rt = reg.default_runtime();
+        assert_eq!(rt.name(), "unavailable");
         std::fs::remove_dir_all(&tmp).ok();
     }
 

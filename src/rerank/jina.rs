@@ -442,7 +442,10 @@ mod tests {
     #[serial_test::serial]
     async fn test_jina_load_without_env_returns_not_implemented() {
         unsafe { std::env::remove_var("NEURON_RERANK_MODEL_PATH") };
-        let result = JinaRerankRuntime::load("jina-reranker-base-v2", &DeviceSelection::Cpu).await;
+        // ⚠️ **显式空根** ⇒ ⇒ 与本机模型库里有没有那枚权重无关。
+        let result =
+            JinaRerankRuntime::load_with_roots("jina-reranker-base-v2", &DeviceSelection::Cpu, &[])
+                .await;
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert_eq!(err.error_type, "not_implemented");

@@ -1,11 +1,15 @@
-//! Candle-based [`MiniLmL6V2EmbeddingRuntime`] — the real
-//! implementation behind `sentence-transformers/all-MiniLM-L6-v2`.
+//! Candle-based BERT-family embedding runtime — the real
+//! implementation behind `sentence-transformers/all-MiniLM-L6-v2`,
+//! `BAAI/bge-base-en-v1.5`, `intfloat/e5-base-v2` and
+//! `thenlper/gte-base`.
 //!
-//! Loading requires `NEURON_EMBEDDING_MODEL_PATH` to point at a
-//! directory containing `config.json` + `tokenizer.json` +
-//! `*.safetensors`. Without that env var, [`load`] returns a
-//! `not_implemented` error so the embedded server still starts and
-//! the echo runtime stays usable.
+//! ⚠️ **加载面按注册面那份根找盘上目录**（2026-12-07 真机读数驱动，与 rerank
+//! 同形）：`load_with_roots()` 用**注册面递下来的 `config.model_dirs`**
+//! ⇒ ⇒ **注册面与加载面判成同一个结论**。
+//!
+//! ⚠️ **池化口径跟着模型自带的 `1_Pooling/config.json` 走**（BGE 官方是
+//! **CLS**，MiniLM／E5／GTE 是 mean）⇒ ⇒ 硬编码 mean 会让 bge 的向量与上游
+//! 不一致。
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -15,10 +19,10 @@ use candle::{DType, Device, Tensor};
 use candle_transformers::models::bert::{BertModel, Config as BertConfig};
 use tokenizers::{PaddingDirection, PaddingParams, PaddingStrategy, Tokenizer};
 
-use crate::config::{DeviceSelection, ensure_dir};
+use crate::config::DeviceSelection;
 use crate::embedding::{
     EmbeddingData, EmbeddingRequest, EmbeddingResponse, EmbeddingRuntime, EmbeddingUsage,
-    EmbeddingVector, EncodingFormat,
+    EmbeddingVector, EncodingFormat, PoolingMode,
 };
 use crate::llm::{ChatResult, ModelInfo, NeuronError};
 
@@ -31,54 +35,26 @@ struct LoadedModel {
     model: BertModel,
     tokenizer: Tokenizer,
     device: Device,
+    /// **加载的是哪枚权重**（`list_models` 与回包都要说真话）。
+    model_id: String,
+    /// **池化口径**（跟着模型自带的 `1_Pooling/config.json` 走）。
+    pooling: PoolingMode,
 }
 
 impl MiniLmL6V2EmbeddingRuntime {
     pub fn new() -> Self {
-        let mut info = ModelInfo::new("all-minilm-l6-v2", "neuron");
+        Self::new_with_id("all-minilm-l6-v2")
+    }
+
+    /// **按被点名的 id 造运行时** ⇒ ⇒ `list_models()` 报的是**真加载的那枚**，
+    /// 不是硬编码的 "all-minilm-l6-v2"（旧写法让任何模型都自称 MiniLM）。
+    pub fn new_with_id(model_id: &str) -> Self {
+        let mut info = ModelInfo::new(model_id, "neuron");
         info.capabilities = Some(vec!["embedding".to_string()]);
         Self {
             inner: Arc::new(Mutex::new(None)),
             models: vec![info],
         }
-    }
-
-    fn resolve_model_path(model: &str) -> Result<PathBuf, String> {
-        let _ = model;
-        let path = match crate::config::env_var_result("EMBEDDING_MODEL_PATH") {
-            Ok(p) => PathBuf::from(p),
-            Err(_) => {
-                return Err(format!(
-                    "MiniLmL6V2EmbeddingRuntime: set NEURON_EMBEDDING_MODEL_PATH to a \
-                     directory containing config.json + tokenizer.json + \
-                     *.safetensors. Download `sentence-transformers/all-MiniLM-L6-v2` \
-                     from HuggingFace and set the path. Requested model: '{model}'"
-                ));
-            }
-        };
-        ensure_dir(&path, "NEURON_EMBEDDING_MODEL_PATH")?;
-        let config_path = path.join("config.json");
-        let tokenizer_path = path.join("tokenizer.json");
-        let has_weights = std::fs::read_dir(&path)
-            .map(|entries| {
-                entries.filter_map(|e| e.ok()).any(|e| {
-                    e.path()
-                        .extension()
-                        .map(|ext| ext == "safetensors")
-                        .unwrap_or(false)
-                })
-            })
-            .unwrap_or(false);
-        if !config_path.exists() {
-            return Err(format!("config.json not found in {}", path.display()));
-        }
-        if !tokenizer_path.exists() {
-            return Err(format!("tokenizer.json not found in {}", path.display()));
-        }
-        if !has_weights {
-            return Err(format!("No .safetensors files found in {}", path.display()));
-        }
-        Ok(path)
     }
 
     fn map_device_selection(device: &DeviceSelection) -> Result<Device, String> {
@@ -111,9 +87,8 @@ impl MiniLmL6V2EmbeddingRuntime {
         }
     }
 
-    /// Mean-pool the last hidden state with the attention mask, then
-    /// L2-normalize — the standard sentence-transformers pipeline
-    /// for all-MiniLM-L6-v2. Returns a `[batch, hidden]` tensor.
+    /// Mean-pool the last hidden state with the attention mask (the
+    /// sentence-transformers "mean" pooling), **without** the L2 step.
     fn mean_pool(last_hidden: &Tensor, attention_mask: &Tensor) -> Result<Tensor, String> {
         // Expand [batch, seq] mask to [batch, seq, 1] for broadcast
         // mul against [batch, seq, hidden] hidden states.
@@ -135,11 +110,23 @@ impl MiniLmL6V2EmbeddingRuntime {
             .map_err(|e| format!("clamp counts: {e}"))?
             .unsqueeze(1)
             .map_err(|e| format!("unsqueeze counts: {e}"))?;
-        let mean = summed
+        summed
             .broadcast_div(&counts)
-            .map_err(|e| format!("div by counts: {e}"))?;
-        // L2 normalize per row.
-        let norm_sq = mean
+            .map_err(|e| format!("div by counts: {e}"))
+    }
+
+    /// **CLS pooling**（`[CLS]` 那一行的隐状态）—— **BGE 家族官方口径**。
+    fn cls_pool(last_hidden: &Tensor) -> Result<Tensor, String> {
+        last_hidden
+            .narrow(1, 0, 1)
+            .map_err(|e| format!("narrow cls: {e}"))?
+            .squeeze(1)
+            .map_err(|e| format!("squeeze cls: {e}"))
+    }
+
+    /// **L2 归一化**（这一族四枚模型的 `modules.json` 都是 `normalize: true`）。
+    fn l2_normalize(xs: &Tensor) -> Result<Tensor, String> {
+        let norm_sq = xs
             .sqr()
             .map_err(|e| format!("sqr: {e}"))?
             .sum(1)
@@ -151,8 +138,20 @@ impl MiniLmL6V2EmbeddingRuntime {
             .map_err(|e| format!("clamp norm: {e}"))?
             .unsqueeze(1)
             .map_err(|e| format!("unsqueeze norm: {e}"))?;
-        mean.broadcast_div(&norm)
-            .map_err(|e| format!("l2 div: {e}"))
+        xs.broadcast_div(&norm).map_err(|e| format!("l2 div: {e}"))
+    }
+
+    /// **池化 + 归一化**（口径跟着模型走 ⇒ ⇒ 不再对全族一律 mean）。
+    fn pool_and_normalize(
+        last_hidden: &Tensor,
+        attention_mask: &Tensor,
+        mode: PoolingMode,
+    ) -> Result<Tensor, String> {
+        let pooled = match mode {
+            PoolingMode::Mean => Self::mean_pool(last_hidden, attention_mask)?,
+            PoolingMode::Cls => Self::cls_pool(last_hidden)?,
+        };
+        Self::l2_normalize(&pooled)
     }
 }
 
@@ -162,13 +161,29 @@ impl Default for MiniLmL6V2EmbeddingRuntime {
     }
 }
 
-#[async_trait]
-impl EmbeddingRuntime for MiniLmL6V2EmbeddingRuntime {
-    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn EmbeddingRuntime>>
-    where
-        Self: Sized,
-    {
-        let path = Self::resolve_model_path(model).map_err(NeuronError::not_implemented)?;
+impl MiniLmL6V2EmbeddingRuntime {
+    /// **加载面按注册面那份根找盘上目录**（生产入口）。
+    ///
+    /// ⚠️ **为什么必须递根进来**（而不是各腿自己读环境）：注册面（懒注册）用的是
+    /// `config.model_dirs`（端脑启动时由 `NEURON_MODELS_DIR` 指到宿主给的
+    /// `<data_dir>/models`）⇒ ⇒ 加载面若用别的根 ⇒ ⇒ **同一个模型在两个决策里
+    /// 被判成两个相反的结论** ⇒ ⇒ 「引擎注册上了、权重找不到」（真机逐字：
+    /// `not_implemented: set NEURON_EMBEDDING_MODEL_PATH`，而盘上明明躺着那份
+    /// 438 MB 的 bge 权重）。
+    pub async fn load_with_roots(
+        model: &str,
+        device: &DeviceSelection,
+        roots: &[PathBuf],
+    ) -> ChatResult<Box<dyn EmbeddingRuntime>> {
+        let path = crate::embedding::resolve_embedding_model_dir(model, roots)
+            .map_err(NeuronError::not_implemented)?;
+        if !path.is_dir() {
+            return Err(NeuronError::not_implemented(format!(
+                "embedding model dir not found: {}",
+                path.display()
+            )));
+        }
+        crate::embedding::validate_embedding_model_dir(&path).map_err(NeuronError::not_implemented)?;
         let device = Self::map_device_selection(device).map_err(NeuronError::new)?;
         let config: BertConfig = serde_json::from_slice(
             &std::fs::read(path.join("config.json"))
@@ -198,16 +213,30 @@ impl EmbeddingRuntime for MiniLmL6V2EmbeddingRuntime {
         .map_err(|e| NeuronError::new(format!("load weights: {e}")))?;
         let bert = BertModel::load(vb, &config)
             .map_err(|e| NeuronError::new(format!("build BertModel: {e}")))?;
-        let runtime = Self::new();
+        let pooling = crate::embedding::pooling_mode_for_dir(&path);
+        let runtime = Self::new_with_id(model);
         {
             let mut guard = runtime.inner.lock().unwrap();
             *guard = Some(LoadedModel {
                 model: bert,
                 tokenizer,
                 device,
+                model_id: model.to_string(),
+                pooling,
             });
         }
         Ok(Box::new(runtime))
+    }
+}
+
+#[async_trait]
+impl EmbeddingRuntime for MiniLmL6V2EmbeddingRuntime {
+    async fn load(model: &str, device: &DeviceSelection) -> ChatResult<Box<dyn EmbeddingRuntime>>
+    where
+        Self: Sized,
+    {
+        // 老路（没有递进来的根）⇒ ⇒ 自己读 env 那一层；生产路见 `load_with_roots`。
+        Self::load_with_roots(model, device, &crate::embedding::embedding_model_roots()).await
     }
 
     async fn embed(&self, req: EmbeddingRequest) -> ChatResult<EmbeddingResponse> {
@@ -230,7 +259,7 @@ impl EmbeddingRuntime for MiniLmL6V2EmbeddingRuntime {
             }
         };
 
-        // Batched encode → single forward → per-row mean-pool.
+        // Batched encode → single forward → per-row pool + L2 normalize.
         let encodings = loaded
             .tokenizer
             .encode_batch(texts.clone(), true)
@@ -264,7 +293,8 @@ impl EmbeddingRuntime for MiniLmL6V2EmbeddingRuntime {
             .model
             .forward(&ids_t, &type_t, Some(&mask_t))
             .map_err(|e| NeuronError::new(format!("bert forward: {e}")))?;
-        let pooled = Self::mean_pool(&out, &mask_t).map_err(NeuronError::new)?;
+        let pooled =
+            Self::pool_and_normalize(&out, &mask_t, loaded.pooling).map_err(NeuronError::new)?;
         let rows: Vec<Vec<f32>> = pooled
             .to_vec2()
             .map_err(|e| NeuronError::new(format!("to_vec2: {e}")))?;
@@ -279,7 +309,7 @@ impl EmbeddingRuntime for MiniLmL6V2EmbeddingRuntime {
             })
             .collect();
         let usage = EmbeddingUsage::estimate(&texts);
-        Ok(EmbeddingResponse::new(req.model, data, usage))
+        Ok(EmbeddingResponse::new(loaded.model_id.clone(), data, usage))
     }
 
     fn list_models(&self) -> Vec<ModelInfo> {
@@ -299,12 +329,83 @@ mod tests {
     #[serial_test::serial]
     async fn test_candle_embedding_load_without_env_returns_not_implemented() {
         unsafe { std::env::remove_var("NEURON_EMBEDDING_MODEL_PATH") };
+        // ⚠️ **显式空根** ⇒ ⇒ 这一格**与本机模型库里有没有权重无关**
+        // （旧写法靠 env 缺席来「保证失败」⇒ ⇒ 一旦本机下了权重就假红）。
         let result =
-            MiniLmL6V2EmbeddingRuntime::load("all-minilm-l6-v2", &DeviceSelection::Cpu).await;
+            MiniLmL6V2EmbeddingRuntime::load_with_roots("all-minilm-l6-v2", &DeviceSelection::Cpu, &[])
+                .await;
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert_eq!(err.error_type, "not_implemented");
-        assert!(err.message.contains("NEURON_EMBEDDING_MODEL_PATH"));
+    }
+
+    /// ⚠️ **加载面与注册面同源**（2026-12-07 真机读数驱动）—— 注册面在
+    /// `config.model_dirs` 里找到的那份目录，**加载面必须找得到同一份**。
+    ///
+    /// **判据的手法**：临时目录里放一份**空壳**（只有目录，没有 config.json）
+    /// ⇒ ⇒ 加载面若**按根找到了它**，错误就会说「config.json not found in
+    /// <那目录>」⇒ ⇒ 若加载面仍旧只认 env，错误会是那句 env 提示 ⇒ ⇒
+    /// 两句话**互斥** ⇒ ⇒ 这一格是承重的。
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn test_the_loading_face_resolves_the_dir_the_registration_face_registered() {
+        unsafe { std::env::remove_var("NEURON_EMBEDDING_MODEL_PATH") };
+        let tmp = std::env::temp_dir().join(format!("neuron-emb-same-{}", uuid::Uuid::new_v4()));
+        let dir = tmp.join("embedding").join("bge-base-en-v1.5");
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let err = MiniLmL6V2EmbeddingRuntime::load_with_roots(
+            "bge-base-en-v1.5",
+            &DeviceSelection::Cpu,
+            &[tmp.clone()],
+        )
+        .await
+        .err()
+        .expect("空壳目录 ⇒ 加载必然失败");
+        assert!(
+            err.message.contains(&dir.display().to_string()),
+            "加载面没找到注册面那份目录（那就还是「注册上了、权重找不到」）: {}",
+            err.message
+        );
+        assert!(
+            !err.message.contains("NEURON_EMBEDDING_MODEL_PATH"),
+            "加载面还在只认 env ⇒ ⇒ 手机上永远找不到宿主给的那份权重: {}",
+            err.message
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️ **两个 id 不会互相冒充**（静默错值那一族）—— env 指向**别的**模型 ⇒ ⇒
+    /// 不许拿它冒充 ⇒ ⇒ 落回按 id 解析（找不到就说找不到）。
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn test_env_pointing_at_another_model_is_not_used_as_a_substitute() {
+        let tmp = std::env::temp_dir().join(format!("neuron-emb-sub-{}", uuid::Uuid::new_v4()));
+        let other = tmp.join("embedding").join("bge-base-en-v1.5");
+        std::fs::create_dir_all(&other).unwrap();
+        unsafe { std::env::set_var("NEURON_EMBEDDING_MODEL_PATH", &other) };
+
+        let err = MiniLmL6V2EmbeddingRuntime::load_with_roots(
+            "all-minilm-l6-v2",
+            &DeviceSelection::Cpu,
+            &[],
+        )
+        .await
+        .err()
+        .expect("env 指向别的模型 ⇒ 请求的那枚仍须失败");
+        assert!(
+            !err.message.contains(&other.display().to_string())
+                || err.message.contains("does not name model"),
+            "env 指向别的模型却被当成了替身: {}",
+            err.message
+        );
+        assert!(
+            err.message.contains("all-minilm-l6-v2"),
+            "错误里要点名被请求的那枚: {}",
+            err.message
+        );
+        unsafe { std::env::remove_var("NEURON_EMBEDDING_MODEL_PATH") };
+        std::fs::remove_dir_all(&tmp).ok();
     }
 
     #[tokio::test]
@@ -335,23 +436,47 @@ mod tests {
         );
     }
 
+    /// ⚠️ **被点名的 id 就是它自称的那个**（旧写法一律自称 "all-minilm-l6-v2"）。
     #[test]
-    fn test_resolve_model_path_missing_env() {
-        unsafe { std::env::remove_var("NEURON_EMBEDDING_MODEL_PATH") };
-        let err = MiniLmL6V2EmbeddingRuntime::resolve_model_path("all-minilm-l6-v2").unwrap_err();
-        assert!(err.contains("NEURON_EMBEDDING_MODEL_PATH"));
+    fn test_candle_embedding_reports_the_requested_model_id() {
+        let runtime = MiniLmL6V2EmbeddingRuntime::new_with_id("bge-base-en-v1.5");
+        assert_eq!(runtime.list_models()[0].id, "bge-base-en-v1.5");
     }
 
+    /// ⚠️ **池化口径跟着模型自带的 `1_Pooling/config.json` 走** —— BGE 官方是
+    /// CLS，MiniLM／E5／GTE 是 mean ⇒ ⇒ 硬编码 mean ⇒ ⇒ bge 的向量与上游不一致。
     #[test]
-    fn test_resolve_model_path_nonexistent_dir() {
-        unsafe {
-            std::env::set_var(
-                "NEURON_EMBEDDING_MODEL_PATH",
-                "/this/path/does/not/exist/12345",
-            );
-        }
-        let err = MiniLmL6V2EmbeddingRuntime::resolve_model_path("all-minilm-l6-v2").unwrap_err();
-        assert!(err.contains("does not exist"));
-        unsafe { std::env::remove_var("NEURON_EMBEDDING_MODEL_PATH") };
+    fn test_pooling_mode_comes_from_the_models_own_pooling_config() {
+        let tmp = std::env::temp_dir().join(format!("neuron-emb-pool-{}", uuid::Uuid::new_v4()));
+        let bge = tmp.join("bge");
+        std::fs::create_dir_all(bge.join("1_Pooling")).unwrap();
+        std::fs::write(
+            bge.join("1_Pooling").join("config.json"),
+            r#"{"pooling_mode_cls_token": true, "pooling_mode_mean_tokens": false}"#,
+        )
+        .unwrap();
+        let minilm = tmp.join("minilm");
+        std::fs::create_dir_all(minilm.join("1_Pooling")).unwrap();
+        std::fs::write(
+            minilm.join("1_Pooling").join("config.json"),
+            r#"{"pooling_mode_cls_token": false, "pooling_mode_mean_tokens": true}"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            crate::embedding::pooling_mode_for_dir(&bge),
+            PoolingMode::Cls,
+            "bge 官方是 CLS 池化"
+        );
+        assert_eq!(
+            crate::embedding::pooling_mode_for_dir(&minilm),
+            PoolingMode::Mean
+        );
+        // 没有 1_Pooling 目录 ⇒ ⇒ 默认 mean（这一族四枚里三枚是 mean）。
+        assert_eq!(
+            crate::embedding::pooling_mode_for_dir(&tmp),
+            PoolingMode::Mean
+        );
+        std::fs::remove_dir_all(&tmp).ok();
     }
 }

@@ -148,16 +148,28 @@ impl EmbeddingRuntimeRegistry {
         };
         // ⚠️⚠️ **没注册 ⇒ ⇒ 先试「盘上有 ⇒ 自动注册」**（LLM/ASR 两条腿
         // 同形）⇒ ⇒ 脑重启后下载好的权重仍然能用。
+        //
+        // ⚠️⚠️ **懒注册为什么没成，要能出仓**（2026-12-07 真机读数驱动，与 rerank
+        // 同款）：旧写法 `let _ = self.try_register_downloaded(model_id);` 把原因
+        // **整个丢掉** ⇒ ⇒「盘上有目录却注册不上」被报成一句
+        // `ModelNotRegistered: xxx` ⇒ ⇒ 真因出不了仓。
         let entry = match entry {
             Some(e) => e,
             None => {
-                let _ = self.try_register_downloaded(model_id);
+                let lazy = self.try_register_downloaded(model_id).err();
                 let registered = self.registered.lock().unwrap();
                 registered
                     .iter()
                     .find(|r| r.model_id == model_id)
                     .cloned()
-                    .ok_or_else(|| NeuronError::new(format!("ModelNotRegistered: {model_id}")))?
+                    .ok_or_else(|| {
+                        NeuronError::new(match lazy {
+                            Some(why) => {
+                                format!("ModelNotRegistered: {model_id}（懒注册失败：{why}）")
+                            }
+                            None => format!("ModelNotRegistered: {model_id}"),
+                        })
+                    })?
             }
         };
 
@@ -172,25 +184,35 @@ impl EmbeddingRuntimeRegistry {
             return Ok(rt.clone());
         }
 
+        // ⚠️⚠️ **加载面用注册面同一份根**（2026-12-07 真机读数驱动）⇒ ⇒
+        // 否则「注册上了、权重找不到」⇒ ⇒ 而盘上明明有那份权重（真机逐字：
+        // `not_implemented: set NEURON_EMBEDDING_MODEL_PATH`）。
         let rt: Arc<dyn EmbeddingRuntime> = match entry.impl_id {
             #[cfg(feature = "candle")]
             EmbeddingImpl::Candle => {
                 let loaded: Box<dyn EmbeddingRuntime> =
-                    MiniLmL6V2EmbeddingRuntime::load(&entry.model_id, &entry.device)
-                        .await
-                        .map_err(|e| {
-                            NeuronError::new(format!("MiniLmL6V2EmbeddingRuntime load failed: {e}"))
-                        })?;
+                    MiniLmL6V2EmbeddingRuntime::load_with_roots(
+                        &entry.model_id,
+                        &entry.device,
+                        &self.config.model_dirs,
+                    )
+                    .await
+                    .map_err(|e| {
+                        NeuronError::new(format!("MiniLmL6V2EmbeddingRuntime load failed: {e}"))
+                    })?;
                 Arc::from(loaded)
             }
             #[cfg(feature = "candle")]
             EmbeddingImpl::Gemma2 => {
-                let loaded: Box<dyn EmbeddingRuntime> =
-                    EmbeddingGemma2Runtime::load(&entry.model_id, &entry.device)
-                        .await
-                        .map_err(|e| {
-                            NeuronError::new(format!("EmbeddingGemma2Runtime load failed: {e}"))
-                        })?;
+                let loaded: Box<dyn EmbeddingRuntime> = EmbeddingGemma2Runtime::load_with_roots(
+                    &entry.model_id,
+                    &entry.device,
+                    &self.config.model_dirs,
+                )
+                .await
+                .map_err(|e| {
+                    NeuronError::new(format!("EmbeddingGemma2Runtime load failed: {e}"))
+                })?;
                 Arc::from(loaded)
             }
         };
@@ -215,26 +237,18 @@ impl EmbeddingRuntimeRegistry {
         Self::new(Arc::new(config))
     }
 
+    /// **默认 runtime** —— ⚠️⚠️ **不在这里加载**（2026-12-07 真机读数驱动）。
+    ///
+    /// 旧写法在**异步上下文**里 `Handle::block_on` ⇒ ⇒ **启动即 panic**
+    /// （真机逐字：`panicked at src\embedding\registry.rs:224:48: Cannot start
+    /// a runtime from within a runtime`）⇒ ⇒ 只要注册表里有一枚模型（哪怕只是
+    /// 设了 `NEURON_EMBEDDING_RUNTIME`）⇒ ⇒ **整个端脑在 boot 时崩掉**。
+    ///
+    /// ⇒ ⇒ 改成**只返回 stub**：真正的加载走 `runtime_for()`（那是在 HTTP
+    /// 处理器里、异步上下文里做的）⇒ ⇒ 与 LLM／decision／ocr 三族同款
+    /// （见 `llm/registry.rs` 的 `default_runtime`）。
     pub fn default_runtime(&self) -> Arc<dyn EmbeddingRuntime> {
-        let first = self.registered.lock().unwrap().first().cloned();
-        match first {
-            Some(entry) => {
-                let id = entry.model_id.clone();
-                match tokio::runtime::Handle::try_current() {
-                    Ok(handle) => match handle.block_on(async { self.runtime_for(&id).await }) {
-                        Ok(rt) => rt,
-                        Err(e) => {
-                            eprintln!(
-                                "[neuron] embedding: failed to load default runtime for {id}: {e}"
-                            );
-                            Arc::new(UnavailableEmbeddingRuntime)
-                        }
-                    },
-                    Err(_) => Arc::new(UnavailableEmbeddingRuntime),
-                }
-            }
-            None => Arc::new(UnavailableEmbeddingRuntime),
-        }
+        Arc::new(UnavailableEmbeddingRuntime)
     }
 }
 
@@ -324,6 +338,38 @@ mod tests {
             .unwrap();
         assert_eq!(entry.impl_id, EmbeddingImpl::Gemma2);
         assert_eq!(entry.required_memory_bytes, 1_700_000_000);
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️⚠️ **启动即 panic 那一格**（2026-12-07 真机读数驱动）—— 旧写法在
+    /// **异步上下文**里 `Handle::block_on` ⇒ ⇒ **panic** ⇒ ⇒ 一注册模型，整个
+    /// 端脑在 boot 时崩掉（真机逐字：`panicked at src\embedding\registry.rs:224`）。
+    ///
+    /// **判据的手法**：这个测试**本身**就身处一个 tokio 运行时 ⇒ ⇒ 旧写法在
+    /// 下一行就会 panic ⇒ ⇒ 这一格是承重的。
+    #[tokio::test]
+    async fn test_default_runtime_does_not_panic_inside_a_runtime() {
+        let tmp = std::env::temp_dir().join(format!("neuron-emb-def-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(tmp.join("embedding").join("all-minilm-l6-v2")).unwrap();
+        let reg = EmbeddingRuntimeRegistry::with_dirs(vec![tmp.clone()]);
+        reg.register(
+            "all-minilm-l6-v2".into(),
+            EmbeddingImpl::Candle,
+            DeviceSelection::Auto,
+            // ⚠️ 只验「注册表里有一项」⇒ ⇒ 预算取极小值（不与真机的内存账本
+            // 抢口径，也不受本机余量影响）。
+            1_000,
+        )
+        .unwrap();
+
+        // ⚠️ 这里正身处 tokio 运行时 ⇒ ⇒ 旧写法（`handle.block_on`）在这一行
+        // panic ⇒ ⇒ 新写法必须只返回 stub。
+        let rt = reg.default_runtime();
+        assert_eq!(
+            rt.name(),
+            "unavailable",
+            "默认 runtime 应当是 stub（真正的加载在请求路径上）"
+        );
         std::fs::remove_dir_all(&tmp).ok();
     }
 
