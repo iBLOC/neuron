@@ -231,7 +231,7 @@ spike 配了一个 1-KV 的 `patch_pre.py` 在模型加载前注入
 
 ## VLM 精度与吞吐(Mage-VL 首轮,2026-10-13)
 
-`microsoft/Mage-VL`(MageViT + Qwen3-4B),`mage_vl` 引擎,CUDA bf16,
+`microsoft/Mage-VL`(MageViT + Qwen3-4B),candle 引擎(Mage-VL 模型族实现,经 `NEURON_LLM_RUNTIME=mage_vl` 选择),CUDA bf16,
 贪婪解码,官方测试集抽样子集:
 
 | 数据集 | 子集 | 指标 | 得分 | 未解析 / 0-token |

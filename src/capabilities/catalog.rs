@@ -37,6 +37,43 @@ use super::{ApiStyle, Modality, ModelCapabilities};
 /// | `torch_dtype` | bfloat16 | bfloat16 |
 pub const DEFAULT_MODEL_ID: &str = "minicpm5-1b";
 
+/// How a capability's `engine_impl` is realized.
+///
+/// The `engine_impl` strings are **not** all execution backends. Some of
+/// them name a **model family** that ships its own runtime implementation on
+/// top of an existing backend — `mage_vl` (Microsoft Mage-VL) is a
+/// model-family implementation on the **candle** engine, not a backend of
+/// its own. `NEURON_LLM_RUNTIME=mage_vl` selects that implementation inside
+/// candle; it does not switch the execution backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineImplKind {
+    /// A standalone execution backend (candle, mistralrs, mnn, litert, …).
+    ExecutionBackend,
+    /// A model-family implementation hosted on the candle engine
+    /// (`mage_vl`, `gemma2`, `mxbai`, `jina`).
+    CandleModelFamily,
+}
+
+/// Model-family implementations hosted on the **candle** engine.
+///
+/// Each one has its own runtime implementation (its own vision tower, its
+/// own token sequencer, …), so the generic runtime of the host engine cannot
+/// serve it — but the **host is still candle**: these are gated by the
+/// `candle` Cargo feature and there is no feature flag of their own.
+pub const CANDLE_HOSTED_MODEL_FAMILIES: &[&str] = &["mage_vl", "gemma2", "mxbai", "jina"];
+
+/// Classify an `engine_impl` string into *what it actually is*.
+///
+/// Execution backends and candle-hosted model families are different things
+/// and must not be lumped together — `mage_vl` belongs to the second kind.
+pub fn engine_impl_kind(engine_impl: &str) -> EngineImplKind {
+    if CANDLE_HOSTED_MODEL_FAMILIES.contains(&engine_impl) {
+        EngineImplKind::CandleModelFamily
+    } else {
+        EngineImplKind::ExecutionBackend
+    }
+}
+
 /// 一枚**目录里必须显式标成「不支持」**的模型。
 ///
 /// ⚠️ **「不列出」不等于「说清楚了」** —— 用户拿 `Qwen/Qwen3.8-2.4T-A95B`
@@ -765,6 +802,11 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // Apache-2.0 license. Uses the neuron-native mage_vl vendor tree
         // (candle port of MageViT + Qwen3-4B) for inference; register
         // via NEURON_LLM_RUNTIME=mage_vl.
+        //
+        // ⚠️ `mage_vl` **不是执行后端**——它是 **candle 引擎上的 Mage-VL
+        // 模型族实现**（neuron 侧没有 `mage_vl` 这个 Cargo 特性，它随
+        // `candle` 一起编译）。`NEURON_LLM_RUNTIME=mage_vl` 选的是 candle
+        // 内部的**这套实现**，不是换一个后端。
         cap(
             "mage_vl",
             "microsoft/Mage-VL",
@@ -1415,6 +1457,13 @@ mod tests {
                         .unwrap_or_else(|e| panic!("ocr engine {model_id}: {e}"));
                 }
                 "gemma2" => {
+                    // ⚠️ Gemma2 是**candle 上的模型族实现**，不是执行后端 ⇒ ⇒
+                    // 它的分类必须与 `mage_vl` 同形。
+                    assert_eq!(
+                        engine_impl_kind("gemma2"),
+                        EngineImplKind::CandleModelFamily,
+                        "gemma2 is a candle-hosted model family"
+                    );
                     // ⚠️ Gemma2 变体**跟着 candle 一起门控** ⇒ ⇒ 判据要
                     // **双向**：有 candle ⇒ 必须解析得出；没有 candle ⇒
                     // 必须解析不出 ⇒ ⇒ 否则目录就在公布这个构建跑不了的
@@ -1431,13 +1480,54 @@ mod tests {
                         );
                     }
                 }
-                "candle" | "burn" | "sherpa" | "tract" | "mistralrs" | "llamacpp" | "mage_vl"
-                | "litert" | "mxbai" | "jina" => {}
+                // Execution backends — each one owns its own runtime.
+                impl_id @ ("candle" | "burn" | "sherpa" | "tract" | "mistralrs" | "llamacpp"
+                | "litert") => {
+                    assert_eq!(
+                        engine_impl_kind(impl_id),
+                        EngineImplKind::ExecutionBackend,
+                        "engine_impl {impl_id:?} is an execution backend, not a model family"
+                    );
+                }
+                // Model-family implementations hosted on the **candle** engine.
+                // `mage_vl` (Microsoft Mage-VL) is one of them — a model family
+                // on candle, NOT a separate execution backend (same shape as
+                // `gemma2` / `mxbai` / `jina`).
+                impl_id @ ("mage_vl" | "mxbai" | "jina") => {
+                    assert_eq!(
+                        engine_impl_kind(impl_id),
+                        EngineImplKind::CandleModelFamily,
+                        "engine_impl {impl_id:?} must stay a candle-hosted model family"
+                    );
+                }
                 other => panic!(
                     "capability {model_id:?} declares engine_impl {other:?}, which no runtime parses"
                 ),
             }
         }
+    }
+
+    /// `mage_vl` is a **model family on the candle engine**, not an
+    /// execution backend of its own. This is the taxonomy the docs, the
+    /// capability catalog and the runtime selection share:
+    /// `NEURON_LLM_RUNTIME=mage_vl` picks the Mage-VL implementation
+    /// *inside* candle — it does not swap the backend.
+    #[test]
+    fn test_mage_vl_is_a_candle_hosted_model_family_not_a_backend() {
+        assert_eq!(engine_impl_kind("mage_vl"), EngineImplKind::CandleModelFamily);
+        assert_eq!(engine_impl_kind("candle"), EngineImplKind::ExecutionBackend);
+        // Every model family is hosted on candle — none of them may be
+        // classified as an execution backend.
+        for family in CANDLE_HOSTED_MODEL_FAMILIES {
+            assert_eq!(
+                engine_impl_kind(family),
+                EngineImplKind::CandleModelFamily,
+                "{family:?} is hosted on candle and must not be an execution backend"
+            );
+        }
+        // The runtime selection string is unchanged —
+        // `NEURON_LLM_RUNTIME=mage_vl` still names this implementation.
+        assert!(CANDLE_HOSTED_MODEL_FAMILIES.contains(&"mage_vl"));
     }
 
     #[test]

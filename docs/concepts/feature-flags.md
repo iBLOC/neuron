@@ -10,7 +10,7 @@ neuron exposes its full feature set as Cargo features, so the host binary pays c
 
 | Feature | Pulls | Default? | What it enables |
 |---|---|---|---|
-| `candle` | `candle-core`, `candle-nn`, `candle-transformers`, `tokenizers`, `image`, `base64`, `safetensors` | ✅ (default) | LLM (Qwen/Llama/Phi/Mistral/ChatGLM), ASR (Whisper), Rerank (BGE/mxbai/jina), Embedding (MiniLM), Vision (YOLOv8/RT-DETR/DETR) |
+| `candle` | `candle-core`, `candle-nn`, `candle-transformers`, `tokenizers`, `image`, `base64`, `safetensors` | ✅ (default) | LLM (Qwen/Llama/Phi/Mistral/ChatGLM, plus the Mage-VL model family), ASR (Whisper), Rerank (BGE/mxbai/jina), Embedding (MiniLM), Vision (YOLOv8/RT-DETR/DETR) |
 | `flash-attn` | `candle-flash-attn` + `candle-transformers/flash-attn` | — | FlashAttention for Llama 2/3 + Mistral + Qwen 2/2.5/3/3.5 (CUDA only) |
 | `metal` | `candle-core/metal` + `candle-nn/metal` + `candle-transformers/metal` | — | Apple Metal GPU acceleration (M1/M2/M3) |
 | `cuda` | `candle-core/cuda` + `candle-nn/cuda` + `candle-transformers/cuda` | — | NVIDIA CUDA GPU acceleration |
@@ -107,13 +107,14 @@ This is intentional: you can swap engines at runtime (e.g. switch LLM from candl
 
 ## Runtime selection vs build-time selection
 
-Once you've built with certain features, runtime selection picks the specific engine for a given request:
+Once you've built with certain features, runtime selection picks the specific runtime implementation for a given request (`mage_vl` picks the Mage-VL model family inside the candle engine — it is not a different backend):
 
 ```bash
 # Built with: candle,voxcpm,mistralrs
 # Runtime:
 NEURON_LLM_RUNTIME=candle    # uses candle (available)
 NEURON_LLM_RUNTIME=mistralrs # uses mistralrs (available)
+NEURON_LLM_RUNTIME=mage_vl   # Mage-VL model family inside the candle engine (available)
 NEURON_LLM_RUNTIME=litert     # ERROR — litert not built
 ```
 

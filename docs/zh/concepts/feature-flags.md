@@ -10,7 +10,7 @@ neuron 把完整的特性集暴露为 Cargo 特性，宿主二进制只需为实
 
 | 特性 | 拉取依赖 | 是否默认 | 启用内容 |
 |---|---|---|---|
-| `candle` | `candle-core`、`candle-nn`、`candle-transformers`、`tokenizers`、`image`、`base64`、`safetensors` | ✅（默认） | LLM（Qwen/Llama/Phi/Mistral/ChatGLM）、ASR（Whisper）、Rerank（BGE/mxbai/jina）、Embedding（MiniLM）、Vision（YOLOv8/RT-DETR/DETR） |
+| `candle` | `candle-core`、`candle-nn`、`candle-transformers`、`tokenizers`、`image`、`base64`、`safetensors` | ✅（默认） | LLM（Qwen/Llama/Phi/Mistral/ChatGLM，外加 Mage-VL 模型族）、ASR（Whisper）、Rerank（BGE/mxbai/jina）、Embedding（MiniLM）、Vision（YOLOv8/RT-DETR/DETR） |
 | `flash-attn` | `candle-flash-attn` + `candle-transformers/flash-attn` | — | 面向 Llama 2/3 + Mistral + Qwen 2/2.5/3/3.5 的 FlashAttention（仅 CUDA） |
 | `metal` | `candle-core/metal` + `candle-nn/metal` + `candle-transformers/metal` | — | Apple Metal GPU 加速（M1/M2/M3） |
 | `cuda` | `candle-core/cuda` + `candle-nn/cuda` + `candle-transformers/cuda` | — | NVIDIA CUDA GPU 加速 |
@@ -102,13 +102,14 @@ HTTP 面（axum）、OpenAI / Anthropic 线上格式、多源模型注册表、`
 
 ## 运行时选择 vs 构建期选择
 
-用某些特性构建完成后，运行时选择会为给定请求挑出具体引擎：
+用某些特性构建完成后，运行时选择会为给定请求挑出具体的运行时实现（`mage_vl` 选的是 candle 引擎内的 Mage-VL 模型族，不是另一个后端）：
 
 ```bash
 # Built with: candle,voxcpm,mistralrs
 # Runtime:
 NEURON_LLM_RUNTIME=candle    # uses candle (available)
 NEURON_LLM_RUNTIME=mistralrs # uses mistralrs (available)
+NEURON_LLM_RUNTIME=mage_vl   # Mage-VL model family inside the candle engine (available)
 NEURON_LLM_RUNTIME=litert     # ERROR — litert not built
 ```
 

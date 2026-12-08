@@ -36,7 +36,7 @@ neuron 在启动时从环境变量读取配置。下表完整列出每一个 `NE
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `NEURON_LLM_RUNTIME` | (未设置) | `candle` \| `litert` \| `mistralrs` \| `llamacpp` \| `mnn` \| `mage_vl` — 加载哪个 LLM 引擎。`llamacpp` 需要 `llamacpp` Cargo 特性(构建需 cmake + C++ 工具链 + libclang)以及本地 GGUF 文件——见 [/zh/concepts/engines](/zh/concepts/engines)。`mnn` 需要 `mnn` Cargo 特性(构建期需要 MNN 的 C++ 源码 + cmake)与一份 `.mnn` 模型目录(四件套同目录)——见 [/zh/concepts/engines](/zh/concepts/engines) |
+| `NEURON_LLM_RUNTIME` | (未设置) | `candle` \| `litert` \| `mistralrs` \| `llamacpp` \| `mnn` — 加载哪个 LLM **执行后端**。\| `mage_vl` — 选的是 **candle 引擎内的 Mage-VL 模型族实现**（同一个 candle 后端，自带一套运行时实现，不是另一个后端）。`llamacpp` 需要 `llamacpp` Cargo 特性(构建需 cmake + C++ 工具链 + libclang)以及本地 GGUF 文件——见 [/zh/concepts/engines](/zh/concepts/engines)。`mnn` 需要 `mnn` Cargo 特性(构建期需要 MNN 的 C++ 源码 + cmake)与一份 `.mnn` 模型目录(四件套同目录)——见 [/zh/concepts/engines](/zh/concepts/engines) |
 | `NEURON_MNN_DEVICE` | (未设置) | `cpu` \| `opencl` \| `vulkan` \| `npu` —— **MNN** 这条 LLM 腿的加速档。该取值以**字符串** `backend_type`(`{"backend_type":"cpu"}`)写进 MNN 的 config,**绝不以数字**。**不暴露 `AUTO`**:`mnn-rs` crate 的 `AUTO` 与 `CPU` 常量都是 0,"自动"这一档与 CPU 无法区分;认不出来的取值一律忽略(neuron 从不猜)。测试 pin `NEURON_TEST_ACCEL=mnn-device=…` 压过本变量——见 [/zh/concepts/engines](/zh/concepts/engines) |
 | `NEURON_LLM_DEFAULT_MODEL` | (未设置) | llama.cpp 后端注册的模型 id(GGUF 路径,或按 `$NEURON_MODEL_DIRS/llamacpp/<id>/model.gguf` 解析的裸 id) |
 | `NEURON_LLM_DTYPE` | `f32` | `f32` \| `f16` \| `bf16` — candle 运行时物化权重(及 Llama KV cache)的存储 dtype。`f16`/`bf16` 让常驻权重内存减半;candle 的 CPU 后端没有 BF16 matmul,CPU 上省内存选 `f16`。**V100 / Volta(sm70)上 `bf16` 根本跑不起来**——sm80 以下没有 bf16 matmul——那种卡上用 `f16`;盘上是每参数 2 字节时策略会自己落 `f16` |

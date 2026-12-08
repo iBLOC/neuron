@@ -56,7 +56,8 @@ SupportedModel::DEFAULT;                   // 平台默认
 
 引擎(engine)是配置注册与 `/v1/models` 使用的 `engine_impl` 字符串;请求级
 推理*执行器*(如 OCR 内部的 tract 与 ort)单独标注。所有条目需要对应的
-feature flag(见 [/zh/concepts/feature-flags](/zh/concepts/feature-flags))。
+feature flag(见 [/zh/concepts/feature-flags](/zh/concepts/feature-flags))。`engine_impl`
+不一定是执行后端:`mage_vl` 指的是**candle 引擎上实现的 Mage-VL 模型族**。
 
 ### LLM(对话、流式、工具调用)
 
@@ -78,7 +79,7 @@ feature flag(见 [/zh/concepts/feature-flags](/zh/concepts/feature-flags))。
 | Qwen/Qwen3.8-27B | mistralrs | 27B | Qwen 3.8 **仅文本对话**;架构即 Qwen3.5(`model_type: "qwen3_5"`)。thinking 输出经 `reasoning_content` 透传;视觉、tools、`reasoning_effort` / `preserve_thinking` 未接;见 `examples/qwen3_8_27b_smoke.rs` |
 | Qwen/Qwen3.8-Flash-Next | mistralrs | 125B + 51B N-gram(6B 激活) | Qwen4 架构预览(`model_type: "qwen4_exp"`)。bf16 约 360 GB;默认 ISQ q4 记账约 99 GB。CUDA 的 QSA 路径需要 `cuda,flash-attn,cutile` features。**仅文本对话**;thinking 输出透传;视觉、tools、YaRN/1M、thinking 控制项未接。见 `examples/qwen3_8_flash_next_smoke.rs` |
 | unsloth/Qwen3.8-Flash-Next-GGUF | llamacpp | 125B + 51B N-gram(6B 激活) | GGUF 架构 `qwen4exp`。支持 split:指向存放 `*-00001-of-*.gguf` 的目录即可自动解析第一片。验收同样仅文本,缺口与 mistralrs 条目一致 |
-| microsoft/Mage-VL | mage_vl | 4B | 图像+视频,自研 candle 移植 |
+| microsoft/Mage-VL | candle (Mage-VL) | 4B | 图像+视频,自研 candle 移植——**candle 引擎下的模型族**,不是另一个执行后端 |
 | qwen2.5-1.5b | mnn | 1.5B | **MNN 的 C++ LLM 引擎,经 Rust FFI 直连**(`MNN::Transformer::Llm`)。注册的 id 取自 `NEURON_LLM_DEFAULT_MODEL`(默认 `qwen2.5-1.5b`);权重是 `.mnn` 四件套——见 [MNN 权重](#mnn-权重四件套) |
 
 ::: warning `litert` 的模型集合由内置 `lit` 二进制决定
@@ -341,6 +342,10 @@ checkpoint)。请通过环境变量显式注册,见
 | litert | `NEURON_LLM_RUNTIME=litert` |
 | mnn | `NEURON_LLM_RUNTIME=mnn` |
 | mistralrs | `NEURON_LLM_RUNTIME=mistralrs` |
-| mage_vl | `NEURON_LLM_RUNTIME=mage_vl` |
+| mage_vl（candle 上的 Mage-VL 模型族） | `NEURON_LLM_RUNTIME=mage_vl` |
 | cohere | `NEURON_RERANK_RUNTIME=cohere`(托管) |
 | paddle-ocr | 配置注册 `capability = "ocr", engine = "paddle-ocr"` |
+
+`mage_vl` 这一行**不是**另一个执行后端:Mage-VL 是一个模型族,自带一套运行时
+实现,跑在 **candle** 引擎之上。`NEURON_LLM_RUNTIME=mage_vl` 选的是 candle
+内部的这套实现,不是换后端。

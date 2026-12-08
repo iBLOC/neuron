@@ -258,7 +258,7 @@ spike report's §4.
 
 ## VLM accuracy & throughput (Mage-VL, first pass 2026-10-13)
 
-`microsoft/Mage-VL` (MageViT + Qwen3-4B) on the `mage_vl` engine,
+`microsoft/Mage-VL` (MageViT + Qwen3-4B) on the candle engine (the Mage-VL model-family implementation, selected with `NEURON_LLM_RUNTIME=mage_vl`),
 CUDA bf16, greedy, sampled subsets of the official test sets:
 
 | benchmark | subset | metric | score | unparsed / 0-token |

@@ -14,7 +14,7 @@ neuron 支持 **3 个 ML 框架**以及**每个框架的多个实现**，覆盖�
 | LLM | litert_lm | `litert` | — | 经 Google LiteRT-LM 子进程支持 `gemma3-1b` / `phi-4-mini` / `qwen2.5-1.5b`（shell 出固定版本的 `lit` v0.7.0 二进制,它的注册表只有这三个） |
 | LLM | mistralrs | `mistralrs` | — | 经 mistral.rs 引擎支持 40+ 模型家族（PagedAttention、prefix caching、KV cache、ISQ） |
 | LLM | mnn | `mnn` | — | **阿里 MNN 的 C++ LLM 引擎，经 Rust FFI 直连**（`MNN::Transformer::Llm`，走 `mnn-rs` 0.1.7 crate）。MNN 的 C++ **静态编进产物**——构建期需要 MNN 的 C++ 源码 + cmake。见 [MNN 引擎](#mnn-引擎) |
-| LLM | mage_vl | （默认 `candle`） | — | **neuron 原生的 Microsoft Mage-VL candle 移植**：MageViT 24 层 codec 原生 ViT（3D RoPE、I/P 帧补丁稀疏化）+ Qwen3-4B-Instruct-2507 解码器 + StreamMind 门控；经 `adapter_dispatch` 系统覆盖 OpenAI `/v1/chat/completions` 与 Anthropic `/v1/messages` |
+| LLM | candle (Mage-VL) | `candle`（默认） | — | **neuron 原生的 Microsoft Mage-VL candle 移植**：MageViT 24 层 codec 原生 ViT（3D RoPE、I/P 帧补丁稀疏化）+ Qwen3-4B-Instruct-2507 解码器 + StreamMind 门控；经 `adapter_dispatch` 系统覆盖 OpenAI `/v1/chat/completions` 与 Anthropic `/v1/messages`。Mage-VL 是 **candle 引擎下的模型族实现**，不是另一个执行后端——用 `NEURON_LLM_RUNTIME=mage_vl` 选它 |
 | TTS | burn (VoxCpm) | `voxcpm` | — | **VoxCPM 三代均可加载**（burn 0.21 + `hound`）：0.5B、1.5、2。0.5B / 1.5：直接读上游 checkpoint（`pytorch_model.bin` / `model.safetensors` + `audiovae.pth`，无转换步骤）；1.5 另带自己的 AudioVAE 形状（5 段 encoder、44.1 kHz），来自上游 `config.json`。VoxCPM2（2B、48 kHz、30 种语言）：直接加载上游 `openbmb/VoxCPM2` 检查点（无需转换），约需 10 GB 内存 |
 | ASR | candle (Whisper) | `candle` | ✅ | 经 `candle-transformers` 的 Whisper |
 | ASR | tract ONNX (SenseVoiceSmall) | `tract` | — | 仓库内 fbank / LFR / CMVN / 贪心 CTC；sherpa-onnx 导出经 `cargo run --release --example prep_onnx_refactor -- --tool sensevoice` 预处理。目前仍受限于 tract 0.21 对整网（full network）的代码生成；见 `docs/superpowers/specs/2026-09-26-sherpa-onnx-asr-backend.md`。 |
@@ -117,7 +117,7 @@ curl -X POST http://localhost:8083/v1/chat/completions \
 - **litert_lm**：需要端上 LLM（Android、iOS、嵌入式 Linux）时。要求 `PATH` 上有 `lit` 二进制（LiteRT-LM v0.7.0，按需下载）与注册表里的三个模型之一：`gemma3-1b`、`phi-4-mini`、`qwen2.5-1.5b`。适合无 GPU 的边缘部署。
 - **mistralrs**：需要生产级多家族支持（PagedAttention / prefix caching / KV cache）时。覆盖 40+ 家族。适合高吞吐并发服务多个模型。
 - **mnn**：需要在端上跑阿里 MNN 的 C++ 引擎时（Android、嵌入式 Linux），经 Rust FFI 直连而非子进程。要求 `mnn` Cargo 特性（构建期需要 MNN 的 C++ 源码 + cmake）与一份 `.mnn` 模型目录（四件套同目录）。见 [MNN 引擎](#mnn-引擎)。
-- **mage_vl**：需要 VLM（图像 + 多帧视频理解）、且由带 codec 原生 75% token 缩减的 Microsoft Mage-VL 支撑时使用。要求 `NEURON_MAGE_VL_SHARD_DIR` 指向来自 `microsoft/Mage-VL` 的两个 `model-0000X-of-00002.safetensors` 分片。经同一个 `MageVlRuntime` 同时覆盖 OpenAI 与 Anthropic 线上格式。2026-10-13 首次在 POPE / MME / MMStar 上跑了精度评估 — 分数与 0-token 诊断见 [VLM 评测 spec](/superpowers/specs/2026-10-13-mage-vl-vlm-bench)，复现脚本在 `scripts/vlm-bench/`。
+- **candle (Mage-VL)**：需要 VLM（图像 + 多帧视频理解）、且由带 codec 原生 75% token 缩减的 Microsoft Mage-VL 支撑时使用。Mage-VL 是 **candle 引擎下的模型族实现**，不是另一个执行后端——它带自己的 MageViT 视觉塔与多模态 token 序列器（通用 candle LLM 运行时服务不了），用 `NEURON_LLM_RUNTIME=mage_vl` 选它（这是 candle 内部的运行时**实现**选择，不是换后端）。要求 `NEURON_MAGE_VL_SHARD_DIR` 指向来自 `microsoft/Mage-VL` 的两个 `model-0000X-of-00002.safetensors` 分片。经同一个 `MageVlRuntime` 同时覆盖 OpenAI 与 Anthropic 线上格式。2026-10-13 首次在 POPE / MME / MMStar 上跑了精度评估 — 分数与 0-token 诊断见 [VLM 评测 spec](/superpowers/specs/2026-10-13-mage-vl-vlm-bench)，复现脚本在 `scripts/vlm-bench/`。
 
 ### TTS
 

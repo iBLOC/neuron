@@ -13,12 +13,14 @@ neuron exposes **10 capability surfaces** that mirror the OpenAI wire format whe
 **Endpoints**: `POST /v1/chat/completions` (OpenAI chat), `POST /v1/messages` (Anthropic Messages v1)
 
 **Engines**:
-- **candle** (default) — Qwen 2/2.5/3/3.5, Llama 2/3, Phi-3, Mistral, ChatGLM, **MiniCPM5-1B (platform default) / MiniCPM5-2B** via `candle-transformers`. Auto-detected from `config.json`'s `model_type` field (MiniCPM5 ships `model_type = "llama"` and dispatches through the same Llama arch path)
+- **candle** (default) — Qwen 2/2.5/3/3.5, Llama 2/3, Phi-3, Mistral, ChatGLM, **MiniCPM5-1B (platform default) / MiniCPM5-2B** via `candle-transformers`. Auto-detected from `config.json`'s `model_type` field (MiniCPM5 ships `model_type = "llama"` and dispatches through the same Llama arch path). It also hosts the **Mage-VL** model family (see below)
 - **litert_lm** (opt-in, `--features litert`) — Gemma 3 / 3n / 4 via Google LiteRT-LM subprocess (shells out to the `lit` binary)
 - **mistralrs** (opt-in, `--features mistralrs`) — 40+ model families via mistral.rs engine, with PagedAttention, prefix caching, KV cache, per-token streaming, ISQ (in-situ quantization)
-- **mage_vl** (no extra feature; ships with default `candle`) — Microsoft Mage-VL: from-scratch candle port of MageViT (24-layer codec-native ViT with 3D RoPE over t/h/w on a 16×16 grid + I/P-frame patch sparsity) + Qwen3-4B-Instruct-2507 decoder + StreamMind gate (~0.5B event classifier). Reaches both `/v1/chat/completions` (OpenAI vision) and `/v1/messages` (Anthropic vision) via the `adapter_dispatch` system
 
-**Selection**: `NEURON_LLM_RUNTIME=candle|litert|mistralrs|mage_vl` + per-model registration in `NeuronConfig::registrations`. For Mage-VL also set `NEURON_MAGE_VL_SHARD_DIR=/path/to/shards` (must contain `model-00001-of-00002.safetensors` + `model-00002-of-00002.safetensors`).
+**Model families on an engine** (a model family is *not* an execution backend — it runs on the engine named below):
+- **Mage-VL on candle** (no extra feature; ships with default `candle`) — Microsoft Mage-VL: from-scratch candle port of MageViT (24-layer codec-native ViT with 3D RoPE over t/h/w on a 16×16 grid + I/P-frame patch sparsity) + Qwen3-4B-Instruct-2507 decoder + StreamMind gate (~0.5B event classifier). Reaches both `/v1/chat/completions` (OpenAI vision) and `/v1/messages` (Anthropic vision) via the `adapter_dispatch` system. The engine underneath is **candle** (there is no `mage_vl` Cargo feature) — Mage-VL simply ships its own runtime implementation on top of it
+
+**Selection**: `NEURON_LLM_RUNTIME=candle|litert|mistralrs` picks the **execution backend**; `NEURON_LLM_RUNTIME=mage_vl` picks the **Mage-VL model-family implementation inside the candle engine** (same candle backend, different runtime implementation) + per-model registration in `NeuronConfig::registrations`. For Mage-VL also set `NEURON_MAGE_VL_SHARD_DIR=/path/to/shards` (must contain `model-00001-of-00002.safetensors` + `model-00002-of-00002.safetensors`).
 
 **Streaming**: OpenAI SSE format `data: {chunk}\n\n`; Anthropic Messages SSE events; native `data: [DONE]` terminator. Mage-VL streams per-token on both routes via real KV-cache generation gated through the StreamMind event classifier.
 
@@ -275,7 +277,7 @@ Question `type` is `choice` (pick one of N), `score` (rate N levels) or `noul` (
 
 | Capability | OpenAI route | Anthropic route | Engine | Feature flag | Default |
 |---|---|---|---|---|---|
-| LLM | `/v1/chat/completions` | `/v1/messages` | candle (incl. MiniCPM5-1B/2B) / litert_lm / mistralrs / **mage_vl** | `candle` (default) | ✅ |
+| LLM | `/v1/chat/completions` | `/v1/messages` | candle (incl. MiniCPM5-1B/2B and the Mage-VL model family) / litert_lm / mistralrs | `candle` (default) | ✅ |
 | TTS | `/v1/audio/speech` | — | burn (VoxCPM 0.5B / VoxCPM2 2B·48 kHz) / **sherpa**-onnx (VITS: aishell3 42 MB / melo 60 MB / fanchen-C 124 MB) | `voxcpm`, `sherpa` | — |
 | ASR | `/v1/audio/transcriptions` | — | candle (Whisper) / sherpa-onnx (SenseVoiceSmall) / tract ONNX (SenseVoiceSmall, prepped graph) | `candle` (default) | ✅ |
 | VAD | `/v1/audio/vad` (neuron-shaped) | — | sherpa-onnx (Silero VAD, 1.8 MB) | `sherpa` | — |
