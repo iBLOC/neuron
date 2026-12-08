@@ -1,114 +1,52 @@
 <script setup>
 /**
- * Android 真机基准 —— 由结构化数据渲染的可筛选表格。
+ * 基准真机表 —— 由结构化数据渲染的可筛选表格（**所有平台在一张表里**）。
  *
  * ## 唯一事实源
- * 数据源是 **提交进 git 的快照副本**（docs/benchmarks/data/android/<run_id>/）里的
+ * 数据源是**提交进 git 的快照副本**（docs/benchmarks/data/<平台目录>/<run_id>/）里的
  * run.json ＋ cells.jsonl。这张表是**渲染**，不许手写任何数字。
- * 组件在**构建期**用 import.meta.glob 读快照（?raw）⇒ ⇒ 文档构建**不依赖 shadow 仓在场**。
+ * 组件在**构建期**读快照（?raw ⇒ 纯文本）⇒ ⇒ 文档构建**不依赖 shadow 仓在场**。
+ *
+ * ## 平台不再分页
+ * 基准页**不再按平台分页**：移动端与桌面端的格在**同一张表**里，`platform`（以及
+ * `channel`）是**表里的一个筛选维度 + 一列**，不是页面的分页依据。
+ * 快照按目录发现（见 ../data/snapshot.ts）⇒ ⇒ 新平台的数据落进来就能显示，
+ * 不需要改这份组件。
  *
  * ## 过滤维度
- * 与 schema 的扁平可枚举字段**一一对应**（platform / channel / model / backend /
- * accel / quantization / dtype / availability / correctness.verdict）——
- * 不自造维度。维度取值全部由数据现算，不写死。
+ * 与 schema 的扁平可枚举字段**一一对应**（platform / channel / run_id / model /
+ * backend / accel / quantization / dtype / availability / correctness.verdict）
+ * —— 不自造维度。维度取值全部由数据现算，不写死。
+ *
+ * ## 不许假绿
+ * 取不到读数的格写「未测到 ＋ 原因」—— 不空白、不估算；内存**不**冒充显存；
+ * 「加速档回落」单独落在 availability = partial 这一档，附回落原因。
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive } from 'vue'
 import AndroidBenchCharts from './AndroidBenchCharts.vue'
+import { loadSnapshot, snapshotPath, snapshotBlobBase } from '../data/snapshot'
 
 const props = defineProps({
   locale: { type: String, default: 'en' },
 })
 
-// ---- 构建期读快照（?raw ⇒ 纯文本，解析在下面做） --------------------------
-const cellFiles = import.meta.glob('../../../benchmarks/data/android/*/cells.jsonl', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-})
-const runFiles = import.meta.glob('../../../benchmarks/data/android/*/run.json', {
-  eager: true,
-  import: 'default',
-})
-import indexData from '../../../benchmarks/data/android/index.json'
+const ZH = props.locale === 'zh'
 
-const RUN_INDEX = Array.isArray(indexData && indexData.runs) ? indexData.runs : []
-
-// ---- 解析 ----------------------------------------------------------------
-function dirOf(path) {
-  const m = path.match(/android\/([^/]+)\/[^/]+$/)
-  return m ? m[1] : null
-}
-
-const cellsByDir = {}
-for (const [path, raw] of Object.entries(cellFiles)) {
-  const dir = dirOf(path)
-  if (!dir) continue
-  const rows = String(raw)
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .map((l) => JSON.parse(l))
-  cellsByDir[dir] = rows
-}
-
-const runByDir = {}
-for (const [path, obj] of Object.entries(runFiles)) {
-  const dir = dirOf(path)
-  if (!dir) continue
-  runByDir[dir] = obj
-}
+// ---- 构建期读快照（唯一装载点） -------------------------------------------
+const RUNS = loadSnapshot()
 
 const ALL = '__all__'
 
-const runs = computed(() =>
-  RUN_INDEX.map((entry) => {
-    const dir = entry.dir
-    return {
-      ...entry,
-      manifest: runByDir[dir] || null,
-      cells: cellsByDir[dir] || null,
-      missing:
-        !runByDir[dir] ? 'run.json 不在快照里' : !cellsByDir[dir] ? 'cells.jsonl 不在快照里' : null,
-    }
-  }),
-)
-
-// ⚠️ **默认落在「格数最多」的那次 run**（**由数据现算**，不写死任何一个 run 名）。
-//    理由：默认视图要能一眼看出「同硬件下不同模型 × 不同后端（× 加速档）」的差异 ——
-//    覆盖面太窄的快照（例如只有两格、只覆盖一个模型的两档）当默认，读者进来看到的是
-//    两根柱子，横向比较无从谈起 ⇒ ⇒ 落不回「最新一次」。
-//    排序规则：**格数降序**；格数相同 ⇒ ⇒ 取 `started_at` 较晚的那次（同为最新）。
-//    ⚠️ 这是**默认视图的选择**，不是新增筛选维度 —— 九维筛选体系一字未动。
-const defaultDir = computed(() => {
-  if (!RUN_INDEX.length) return null
-  const scored = RUN_INDEX.map((entry, i) => {
-    const manifest = runByDir[entry.dir]
-    const total =
-      (entry.counts && entry.counts.total) ||
-      (manifest && manifest.counts && manifest.counts.total) ||
-      (cellsByDir[entry.dir] ? cellsByDir[entry.dir].length : 0)
-    return { entry: entry, total: total, i: i, started: String(entry.started_at || '') }
-  })
-  scored.sort((a, b) => {
-    if (b.total !== a.total) return b.total - a.total
-    if (a.started !== b.started) return a.started < b.started ? 1 : -1
-    return a.i - b.i
-  })
-  return scored[0].entry.dir
-})
-
-const selectedDir = ref(defaultDir.value)
-const selected = computed(() => runs.value.find((r) => r.dir === selectedDir.value) || null)
-const manifest = computed(() => (selected.value ? selected.value.manifest : null))
-const rows = computed(() => (selected.value && selected.value.cells ? selected.value.cells : []))
-
 // ---- 过滤维度（与 schema 扁平字段一一对应） ------------------------------
-// `enum` = the field's full value space **per the schema** (so a value the
-// current run never produced is still selectable, and its absence is visible);
-// `observed` = the values this run actually contains.
+// `enum` = 该字段按 schema 的**全枚举**（这一批数据里没出现的值也留在选项里，
+// 缺席是看得见的）；`observed` = 当前数据实际出现的值。
+// ⚠️ schema 里**声明了 enum 的只有 availability 与 correctness.verdict 两个字段**；
+//    其余维度（backend / model / accel / quantization / dtype 等）在 schema 里只是
+//    字符串 ⇒ ⇒ 它们的选项取当前数据实际出现过的取值，不假装有全枚举。
 const DIMS = [
   { key: 'platform', field: 'platform', get: (c) => c.platform },
   { key: 'channel', field: 'channel', get: (c) => c.channel },
+  { key: 'run_id', field: 'run_id', get: (c) => c.run_id },
   { key: 'model', field: 'model', get: (c) => c.model },
   { key: 'backend', field: 'backend', get: (c) => c.backend },
   { key: 'accel', field: 'accel', get: (c) => c.accel },
@@ -135,6 +73,18 @@ const filters = reactive(
   }, {}),
 )
 
+/** 全表的所有格 —— **所有 run、所有平台**都在这一张表里。 */
+const rows = computed(() => {
+  const out = []
+  for (const r of RUNS) {
+    for (const c of r.cells) {
+      c.__run = r
+      out.push(c)
+    }
+  }
+  return out
+})
+
 function valuesOf(dim) {
   const set = new Set()
   for (const c of rows.value) {
@@ -144,15 +94,10 @@ function valuesOf(dim) {
   const observed = Array.from(set)
   const named = observed.filter((v) => v !== null).sort()
   const nulls = observed.filter((v) => v === null)
-  // The schema's full value space first — a value this run never produced stays
-  // selectable (and reads as "absent here"), so the dimension is exactly the
-  // schema's field rather than "whatever happened to show up".
   const schemaValues = (dim.enum || []).filter((v) => !named.includes(v))
   return schemaValues.concat(named).concat(nulls)
 }
 
-
-/** This run's observed values for a dimension (null = the field was absent). */
 function observedValues(key) {
   const dim = DIMS.find((d) => d.key === key)
   if (!dim) return []
@@ -187,7 +132,6 @@ function reset() {
 }
 
 // ---- 取值格式化（取不到就写「未测到 ＋ 原因」，不空白、不估算） -----------
-const ZH = props.locale === 'zh'
 const T = {
   notMeasured: ZH ? '未测到' : 'not measured',
   noReading: ZH ? '该格没有读数' : 'this cell carries no reading',
@@ -222,16 +166,24 @@ function fmtBytes(v) {
   return v.toLocaleString('en-US') + ' B（' + mb.toFixed(1) + ' MB）'
 }
 
+/** 这一格为什么没有读数：格级 reason 优先，其次 measurement 里的原因。 */
+function missingReason(c) {
+  if (c.reason) return c.reason
+  const m = cellMeasurement(c)
+  if (m && typeof m.power_reason === 'string' && m.power_measured === false) return m.power_reason
+  return null
+}
+
 function ttft(c) {
   const m = cellMeasurement(c)
-  if (!m) return noReading(c.reason ? T.unavailable + '：' + c.reason : T.unavailable)
+  if (!m) return noReading(missingReason(c) || T.noReading)
   const v = fmtNum(m.ttft_ms_median, 0)
   return v === null ? noReading(T.noReading) : v + ' ms'
 }
 
 function tps(c) {
   const m = cellMeasurement(c)
-  if (!m) return noReading(c.reason ? T.unavailable + '：' + c.reason : T.unavailable)
+  if (!m) return noReading(missingReason(c) || T.noReading)
   const v = fmtNum(m.tokens_per_s_median, 3)
   if (v === null) return noReading(T.noReading)
   // ⚠️ **窗口口径必须显式** —— 不流式的后端（整块到达：首个 token 与末个 token
@@ -242,30 +194,30 @@ function tps(c) {
 
 function rss(c) {
   const m = cellMeasurement(c)
-  if (!m) return noReading(c.reason ? T.unavailable + '：' + c.reason : T.unavailable)
+  if (!m) return noReading(missingReason(c) || T.noReading)
   const v = fmtBytes(m.rss_bytes)
   return v === null ? noReading(T.noReading) : v
 }
 
 function peak(c) {
   const m = cellMeasurement(c)
-  if (!m) return noReading(c.reason ? T.unavailable + '：' + c.reason : T.unavailable)
+  if (!m) return noReading(missingReason(c) || T.noReading)
   const v = fmtBytes(m.peak_rss_bytes)
   return v === null ? noReading(T.noReading) : v
 }
 
 function vram(c) {
   const m = cellMeasurement(c)
-  if (!m) return noReading(c.reason ? T.unavailable + '：' + c.reason : T.unavailable)
+  if (!m) return noReading(missingReason(c) || T.noReading)
+  // ⚠️ 显存必须**实测**才有值：未实测就写「未测到 ＋ 原因」，**不用内存顶替**。
   if (!m.vram_measured) return noReading(m.vram_reason)
   const v = fmtBytes(m.vram_bytes)
-  if (v === null) return noReading(T.noReading)
-  return v + (m.vram_reason ? '（实测；' + m.vram_reason + '）' : '（实测）')
+  return v === null ? noReading(T.noReading) : v
 }
 
 function power(c) {
   const m = cellMeasurement(c)
-  if (!m) return noReading(c.reason ? T.unavailable + '：' + c.reason : T.unavailable)
+  if (!m) return noReading(missingReason(c) || T.noReading)
   if (!m.power_measured || m.power_watts === null || m.power_watts === undefined) {
     return noReading(m.power_reason)
   }
@@ -274,20 +226,20 @@ function power(c) {
 
 function cpuBusy(c) {
   const m = cellMeasurement(c)
-  if (!m) return noReading(c.reason ? T.unavailable + '：' + c.reason : T.unavailable)
+  if (!m) return noReading(missingReason(c) || T.noReading)
   const v = fmtNum(m.cpu_busy_percent, 1)
   return v === null ? noReading(T.noReading) : v + ' %'
 }
 
 function gpuBusy(c) {
   const m = cellMeasurement(c)
-  if (!m) return noReading(c.reason ? T.unavailable + '：' + c.reason : T.unavailable)
+  if (!m) return noReading(missingReason(c) || T.noReading)
   const v = fmtNum(m.gpu_busy_percent, 1)
   return v === null ? noReading(T.noReading) : v + ' %'
 }
 
 function verdict(c) {
-  if (!c.correctness) return noReading(c.reason ? T.unavailable + '：' + c.reason : T.unavailable)
+  if (!c.correctness) return noReading(missingReason(c) || T.noReading)
   const v = c.correctness.verdict
   const detail = c.correctness.detail ? c.correctness.detail : ''
   return detail ? v + '（' + detail + '）' : v
@@ -310,6 +262,7 @@ function dtype(c) {
   return c.dtype ? c.dtype : T.none
 }
 
+/** 「旋钮生效」与「后端生效」是两件事；回落单独一档（availability = partial）。 */
 function fallbackCell(c) {
   const parts = []
   const a = c.accel_effective
@@ -332,180 +285,206 @@ function weightId(c) {
   return T.none
 }
 
-/** 本次跑测里「未测到 ＋ 原因」的汇总（逐格原因见单元格）。 */
+/** 全表里「未测到 ＋ 原因」的汇总（逐格原因见单元格）。 */
 const unmeasuredList = computed(() => {
   const out = []
   const seen = new Set()
   for (const c of rows.value) {
     const m = cellMeasurement(c)
-    if (!m || !Array.isArray(m.unmeasured)) continue
-    for (const u of m.unmeasured) {
-      if (seen.has(u)) continue
-      seen.add(u)
-      out.push(u)
+    if (m && Array.isArray(m.unmeasured)) {
+      for (const u of m.unmeasured) {
+        if (seen.has(u)) continue
+        seen.add(u)
+        out.push(u)
+      }
+    }
+    const r = missingReason(c)
+    if (r && !seen.has(r)) {
+      seen.add(r)
+      out.push(r)
     }
   }
   return out
 })
 
 // ---- 出处（全部取自 run.json，不许手写） ----------------------------------
-const provenance = computed(() => {
-  const m = manifest.value
-  if (!m) return null
-  const d = m.device || {}
-  const g = m.generation || {}
-  return {
-    run_id: m.run_id,
-    schema_version: m.schema_version,
-    mode: m.mode,
-    suite_id: m.suite_id,
-    prompt_set_id: m.prompt_set_id,
-    started_at: m.started_at,
-    finished_at: m.finished_at,
-    generated_at: m.generated_at,
-    device: d,
-    shadow: m.shadow || {},
-    neuron: m.neuron || {},
-    generation: g,
-    counts: m.counts || {},
-    matrix: m.matrix || {},
-    limitations: m.limitations || [],
-    notes: m.notes || [],
-  }
-})
+function deviceLine(run) {
+  const d = (run.manifest && run.manifest.device) || {}
+  const parts = []
+  if (d.model) parts.push(String(d.model))
+  if (d.soc) parts.push(String(d.soc))
+  if (d.codename) parts.push(String(d.codename))
+  if (d.android) parts.push('Android ' + String(d.android))
+  if (d.abi) parts.push(String(d.abi))
+  return parts.join(' · ')
+}
 
-const dirBase = computed(() => 'docs/benchmarks/data/android/' + (selectedDir.value || ''))
-// The snapshot is a committed file in this repository; link to its blob so the
-// raw bytes are one click away (the built site does not serve the source tree).
-const blobBase = computed(
-  () => 'https://github.com/iBLOC/neuron/blob/main/docs/benchmarks/data/android/' + (selectedDir.value || ''),
+function runCounts(run) {
+  const m = run.manifest
+  if (m && m.counts) return m.counts
+  if (run.index_entry && run.index_entry.counts) return run.index_entry.counts
+  return {}
+}
+
+/** 图表要用的每 run 元信息（设备随 run 走 —— 设备不在每格数据里）。 */
+const runMeta = computed(() =>
+  RUNS.map((r) => ({
+    run_id: r.run_id,
+    platform_dir: r.platform_dir,
+    device: (r.manifest && r.manifest.device) || null,
+    started_at: r.started_at,
+  })),
 )
-const counts = computed(() => provenance.value && provenance.value.counts ? provenance.value.counts : {})
+
+const totals = computed(() => {
+  const out = { cells: rows.value.length, runs: RUNS.length, platforms: [] }
+  const set = new Set()
+  for (const c of rows.value) {
+    if (c.platform) set.add(String(c.platform))
+  }
+  out.platforms = Array.from(set).sort()
+  return out
+})
 </script>
 
 <template>
-  <div class="android-bench">
-    <!-- ===== 出处 ===== -->
-    <section v-if="provenance" class="prov">
-      <h2 :id="ZH ? '出处' : 'provenance'">{{ ZH ? '出处' : 'Provenance' }}</h2>
+  <div class="bench-table-block">
+    <!-- ===== 跑测清单（出处） ===== -->
+    <section class="runs">
+      <h2 :id="ZH ? '跑测清单' : 'runs'">{{ ZH ? '跑测清单（每个快照一行）' : 'Runs in the snapshot' }}</h2>
       <p class="src-note">
         <strong>{{ ZH ? '唯一事实源＝结构化数据，这张表是渲染，不许手写。' : 'Single source of truth = the structured data. This table is a rendering — never hand-written.' }}</strong>
-        {{ ZH
-          ? '本页每一个数字都来自下面这份快照的 run.json ＋ cells.jsonl；改了数据就要重跑渲染，页面上不许再抄一遍。'
-          : 'Every number on this page comes from the snapshot below (run.json + cells.jsonl). Change the data and re-render — never copy a number into the page by hand.' }}
+        {{
+          ZH
+            ? '页面上每一个数字都来自下面这些快照的 run.json ＋ cells.jsonl；改了数据就要重跑渲染，页面上不许再抄一遍。'
+            : 'Every number on this page comes from the snapshots below (run.json + cells.jsonl). Change the data and re-render — never copy a number into the page by hand.'
+        }}
       </p>
-      <table class="prov-table">
-        <tbody>
-          <tr>
-            <th>{{ ZH ? 'run_id' : 'run_id' }}</th>
-            <td><code>{{ provenance.run_id }}</code></td>
-          </tr>
-          <tr>
-            <th>{{ ZH ? 'schema_version' : 'schema_version' }}</th>
-            <td><code>{{ provenance.schema_version }}</code></td>
-          </tr>
-          <tr>
-            <th>{{ ZH ? '模式 / 套件 / 提示词集' : 'mode / suite / prompt set' }}</th>
-            <td>
-              <code>{{ provenance.mode }}</code> · <code>{{ provenance.suite_id }}</code> ·
-              <code>{{ provenance.prompt_set_id }}</code>
-            </td>
-          </tr>
-          <tr>
-            <th>{{ ZH ? '起止时间（UTC）' : 'start → finish (UTC)' }}</th>
-            <td>
-              <code>{{ provenance.started_at }}</code> → <code>{{ provenance.finished_at }}</code>
-              <span class="muted">({{ ZH ? '生成于' : 'generated' }} <code>{{ provenance.generated_at }}</code>)</span>
-            </td>
-          </tr>
-          <tr>
-            <th>{{ ZH ? '设备' : 'device' }}</th>
-            <td>
-              {{ provenance.device.model }}
-              <span class="muted"
-                >({{ provenance.device.codename }} · {{ provenance.device.soc }} ·
-                Android {{ provenance.device.android }} · {{ provenance.device.abi }})</span
-              >
-              <br />
-              <span class="muted"
-                >{{ ZH ? '供电状态' : 'power state' }}: <code>{{ provenance.device.power_state }}</code> ·
-                {{ ZH ? '序列号' : 'serial' }}: <code>{{ provenance.device.serial }}</code></span
-              >
-            </td>
-          </tr>
-          <tr>
-            <th>{{ ZH ? 'shadow 仓' : 'shadow repo' }}</th>
-            <td>
-              <code>{{ provenance.shadow.repo }}</code> @ <code>{{ provenance.shadow.commit }}</code>
-              <span v-if="provenance.shadow.dirty" class="muted"
-                >({{ ZH ? '该次跑测时工作树有未提交改动' : 'worktree was dirty at capture time' }})</span
-              >
-            </td>
-          </tr>
-          <tr>
-            <th>{{ ZH ? 'neuron 仓' : 'neuron repo' }}</th>
-            <td>
-              <code>{{ provenance.neuron.repo }}</code> @ <code>{{ provenance.neuron.commit }}</code>
-              <span v-if="provenance.neuron.dirty" class="muted"
-                >({{ ZH ? '该次跑测时工作树有未提交改动' : 'worktree was dirty at capture time' }})</span
-              >
-            </td>
-          </tr>
-          <tr>
-            <th>{{ ZH ? '生成参数' : 'generation parameters' }}</th>
-            <td>
-              max_tokens=<code>{{ provenance.generation.max_tokens }}</code> ·
-              temperature=<code>{{ provenance.generation.temperature }}</code> ·
-              reps=<code>{{ provenance.generation.reps }}</code> ·
-              warmup=<code>{{ provenance.generation.warmup }}</code>
-              <span class="muted"
-                >· seed=<code>{{ provenance.generation.seed === null ? 'null' : provenance.generation.seed }}</code></span
-              >
-            </td>
-          </tr>
-          <tr>
-            <th>{{ ZH ? '格数' : 'cells' }}</th>
-            <td>
-              total=<code>{{ counts.total }}</code> · available=<code>{{ counts.available }}</code> ·
-              partial=<code>{{ counts.partial }}</code> · unavailable=<code>{{ counts.unavailable }}</code> ·
-              not_measured=<code>{{ counts.not_measured }}</code>
-            </td>
-          </tr>
-          <tr>
-            <th>{{ ZH ? '矩阵' : 'matrix' }}</th>
-            <td>
-              <code>{{ provenance.matrix.path }}</code>
-              <span class="muted"
-                >({{ ZH ? '共' : 'total' }} <code>{{ provenance.matrix.total_cells }}</code> ·
-                android <code>{{ provenance.matrix.android_cells }}</code> ·
-                schema <code>{{ provenance.matrix.schema }}</code>)</span
-              >
-            </td>
-          </tr>
-          <tr>
-            <th>{{ ZH ? '快照原文' : 'snapshot files' }}</th>
-            <td>
-              <a :href="blobBase + '/run.json'"><code>run.json</code></a> ·
-              <a :href="blobBase + '/cells.jsonl'"><code>cells.jsonl</code></a>
-              <span class="muted">({{ ZH ? '仓内路径' : 'in-repo path' }}: <code>{{ dirBase }}</code>)</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <ul v-if="provenance.limitations.length || provenance.notes.length" class="prov-notes">
-        <li v-for="(l, i) in provenance.limitations" :key="'l' + i">{{ l }}</li>
-        <li v-for="(n, i) in provenance.notes" :key="'n' + i">{{ n }}</li>
-      </ul>
+      <div class="table-scroll">
+        <table class="bench-table prov-table">
+          <thead>
+            <tr>
+              <th>{{ ZH ? '快照' : 'run' }}</th>
+              <th>platform</th>
+              <th>channel</th>
+              <th>{{ ZH ? '设备' : 'device' }}</th>
+              <th>{{ ZH ? '开始（UTC）' : 'started (UTC)' }}</th>
+              <th>schema</th>
+              <th>{{ ZH ? '格数' : 'cells' }}</th>
+              <th>{{ ZH ? '快照原文' : 'snapshot files' }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="r in RUNS" :key="r.key">
+              <td><code>{{ r.run_id }}</code></td>
+              <td>{{ r.platforms.length ? r.platforms.join(' · ') : '—' }}</td>
+              <td>{{ r.channels.length ? r.channels.join(' · ') : '—' }}</td>
+              <td>{{ deviceLine(r) }}</td>
+              <td class="num">{{ r.started_at }}</td>
+              <td><code>{{ r.schema_version }}</code></td>
+              <td class="num">
+                total={{ runCounts(r).total !== undefined ? runCounts(r).total : r.cells.length }} ·
+                available={{ runCounts(r).available !== undefined ? runCounts(r).available : '—' }} ·
+                partial={{ runCounts(r).partial !== undefined ? runCounts(r).partial : '—' }} ·
+                unavailable={{ runCounts(r).unavailable !== undefined ? runCounts(r).unavailable : '—' }}
+              </td>
+              <td>
+                <a :href="snapshotBlobBase(r) + '/run.json'"><code>run.json</code></a> ·
+                <a :href="snapshotBlobBase(r) + '/cells.jsonl'"><code>cells.jsonl</code></a>
+                <div class="muted"><code>{{ snapshotPath(r) }}</code></div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <details v-for="r in RUNS" :key="'d' + r.key" class="run-detail">
+        <summary>{{ r.run_id }} — {{ ZH ? '出处详情' : 'provenance' }}</summary>
+        <table v-if="r.manifest" class="prov-table">
+          <tbody>
+            <tr>
+              <th>{{ ZH ? '起止时间（UTC）' : 'start → finish (UTC)' }}</th>
+              <td>
+                <code>{{ r.manifest.started_at }}</code> → <code>{{ r.manifest.finished_at }}</code>
+                <span class="muted">({{ ZH ? '生成于' : 'generated' }} <code>{{ r.manifest.generated_at }}</code>)</span>
+              </td>
+            </tr>
+            <tr>
+              <th>{{ ZH ? '模式 / 套件 / 提示词集' : 'mode / suite / prompt set' }}</th>
+              <td>
+                <code>{{ r.manifest.mode }}</code> · <code>{{ r.manifest.suite_id }}</code> ·
+                <code>{{ r.manifest.prompt_set_id }}</code>
+              </td>
+            </tr>
+            <tr>
+              <th>{{ ZH ? '供电状态 / 序列号' : 'power state / serial' }}</th>
+              <td>
+                <code>{{ r.manifest.device && r.manifest.device.power_state }}</code> ·
+                <code>{{ r.manifest.device && r.manifest.device.serial }}</code>
+              </td>
+            </tr>
+            <tr>
+              <th>{{ ZH ? 'shadow 仓' : 'shadow repo' }}</th>
+              <td>
+                <code>{{ r.manifest.shadow && r.manifest.shadow.repo }}</code>
+                @ <code>{{ r.manifest.shadow && r.manifest.shadow.commit }}</code>
+                <span v-if="r.manifest.shadow && r.manifest.shadow.dirty" class="muted"
+                  >({{ ZH ? '该次跑测时工作树有未提交改动' : 'worktree was dirty at capture time' }})</span
+                >
+              </td>
+            </tr>
+            <tr>
+              <th>{{ ZH ? 'neuron 仓' : 'neuron repo' }}</th>
+              <td>
+                <code>{{ r.manifest.neuron && r.manifest.neuron.repo }}</code>
+                @ <code>{{ r.manifest.neuron && r.manifest.neuron.commit }}</code>
+                <span v-if="r.manifest.neuron && r.manifest.neuron.dirty" class="muted"
+                  >({{ ZH ? '该次跑测时工作树有未提交改动' : 'worktree was dirty at capture time' }})</span
+                >
+              </td>
+            </tr>
+            <tr v-if="r.manifest.generation">
+              <th>{{ ZH ? '生成参数' : 'generation parameters' }}</th>
+              <td>
+                max_tokens=<code>{{ r.manifest.generation.max_tokens }}</code> ·
+                temperature=<code>{{ r.manifest.generation.temperature }}</code> ·
+                reps=<code>{{ r.manifest.generation.reps }}</code> ·
+                warmup=<code>{{ r.manifest.generation.warmup }}</code>
+                <span class="muted"
+                  >· seed=<code>{{ r.manifest.generation.seed === null ? 'null' : r.manifest.generation.seed }}</code></span
+                >
+              </td>
+            </tr>
+            <tr v-if="r.manifest.matrix">
+              <th>{{ ZH ? '矩阵' : 'matrix' }}</th>
+              <td>
+                <code>{{ r.manifest.matrix.path }}</code>
+                <span class="muted"
+                  >({{ ZH ? '共' : 'total' }} <code>{{ r.manifest.matrix.total_cells }}</code> ·
+                  android <code>{{ r.manifest.matrix.android_cells }}</code> ·
+                  schema <code>{{ r.manifest.matrix.schema }}</code>)</span
+                >
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <ul v-if="r.manifest && (r.manifest.limitations || []).length" class="prov-notes">
+          <li v-for="(l, i) in r.manifest.limitations" :key="'l' + i">{{ l }}</li>
+        </ul>
+        <ul v-if="r.manifest && (r.manifest.notes || []).length" class="prov-notes">
+          <li v-for="(n, i) in r.manifest.notes" :key="'n' + i">{{ n }}</li>
+        </ul>
+      </details>
     </section>
 
-    <!-- ===== 运行选择 ===== -->
+    <!-- ===== 筛选 ===== -->
     <section class="controls">
       <h2 :id="ZH ? '筛选' : 'filters'">{{ ZH ? '筛选' : 'Filters' }}</h2>
       <p class="src-note">
         {{
           ZH
-            ? '过滤维度与 schema 的扁平可枚举字段一一对应，不自造维度；取值由数据现算。'
-            : 'Every filter maps one-to-one onto a flat, enumerable field of the schema — no invented dimensions; values are computed from the data.'
+            ? '过滤维度映射到 schema 的扁平字段，不自造维度。但各维度的值空间并不一样：schema 里**只有 availability 与 correctness.verdict 声明了 enum**，这两个维度给出 schema 的全枚举（当前数据里没出现过的值仍然可选，并标出「当前数据里没出现」）；其余维度的选项取当前数据里实际出现过的取值。platform 与 channel 是普通的筛选维度 —— 页面**不再按平台分页**，移动端与桌面端的格在同一张表里。'
+            : 'Every filter maps onto a flat field of the schema — no invented dimensions. The value space is not uniform: the schema declares an enum for availability and correctness.verdict only, so those two list their full schema value space (a value the current data has not produced stays selectable and is marked as absent); the remaining dimensions are plain strings in the schema, so their options are the values actually observed in the current data. platform and channel are ordinary filter dimensions: the page is **no longer paginated by platform** — mobile and desktop cells live in one table.'
         }}
       </p>
       <div class="filter-grid">
@@ -516,16 +495,8 @@ const counts = computed(() => provenance.value && provenance.value.counts ? prov
             <option v-for="v in dimValues[d.key]" :key="d.key + ':' + v" :value="v">
               {{ v === null ? T.none : v }}
               <template v-if="d.enum && !observedValues(d.key).includes(v)">
-                （{{ ZH ? '本次未出现' : 'not in this run' }}）
+                （{{ ZH ? '当前数据里没出现' : 'absent from the current data' }}）
               </template>
-            </option>
-          </select>
-        </label>
-        <label class="filter">
-          <span class="filter-label">{{ ZH ? 'run（快照）' : 'run (snapshot)' }}</span>
-          <select v-model="selectedDir">
-            <option v-for="r in RUN_INDEX" :key="r.dir" :value="r.dir">
-              {{ r.run_id }} — {{ r.started_at }} — {{ r.counts ? r.counts.total : '?' }} {{ ZH ? '格' : 'cells' }}
             </option>
           </select>
         </label>
@@ -536,20 +507,17 @@ const counts = computed(() => provenance.value && provenance.value.counts ? prov
       <p class="rowcount">
         {{ ZH ? '显示' : 'showing' }} <strong>{{ filtered.length }}</strong> /
         <strong>{{ rows.length }}</strong>
-        {{ ZH ? '格（按 cell_id 去重的一格一格记录）' : 'cells (one row per cell record)' }}
+        {{ ZH ? '格（按 cell_id 去重的一格一格记录）' : 'cells (one row per cell record)' }} ·
+        {{ ZH ? '快照' : 'runs' }} <strong>{{ totals.runs }}</strong> ·
+        platform
+        <strong>{{ totals.platforms.length ? totals.platforms.join(' · ') : '—' }}</strong>
       </p>
-      <p v-if="selected && selected.missing" class="warn">{{ selected.missing }}</p>
     </section>
 
     <!-- ===== 柱状图 ===== -->
-    <!-- ⚠️ 传的是**同一个** filtered（表与图共用一套筛选状态）＋ run.json 的 device
-         （只用来如实标注「同一台设备」，**不是**新增筛选维度）。 -->
-    <AndroidBenchCharts
-      :rows="filtered"
-      :device="provenance ? provenance.device : null"
-      :run-id="selectedDir || ''"
-      :locale="locale"
-    />
+    <!-- ⚠️ 传的是**同一个** filtered（表与图共用一套筛选状态）＋ 每个 run 的 device
+         （只用来如实标注「哪台设备量的」，**不是**新增筛选维度）。 -->
+    <AndroidBenchCharts :rows="filtered" :runs="runMeta" :locale="locale" />
 
     <!-- ===== 表 ===== -->
     <section>
@@ -558,6 +526,9 @@ const counts = computed(() => provenance.value && provenance.value.counts ? prov
         <table class="bench-table">
           <thead>
             <tr>
+              <th>platform</th>
+              <th>channel</th>
+              <th>{{ ZH ? '快照' : 'run' }}</th>
               <th>{{ ZH ? '模型' : 'model' }}</th>
               <th>{{ ZH ? '后端' : 'backend' }}</th>
               <th>{{ ZH ? '加速档' : 'accel' }}</th>
@@ -579,6 +550,9 @@ const counts = computed(() => provenance.value && provenance.value.counts ? prov
           </thead>
           <tbody>
             <tr v-for="c in filtered" :key="c.cell_id">
+              <td>{{ c.platform }}</td>
+              <td>{{ c.channel }}</td>
+              <td class="small"><code>{{ c.run_id }}</code></td>
               <td class="model">
                 {{ c.model }}
                 <div class="muted"><code>{{ c.cell_id }}</code></div>
@@ -614,13 +588,13 @@ const counts = computed(() => provenance.value && provenance.value.counts ? prov
               <td class="small"><code>{{ weightId(c) }}</code></td>
             </tr>
             <tr v-if="!filtered.length">
-              <td :colspan="17" class="empty">{{ ZH ? '没有满足条件的格' : 'no cell matches the current filters' }}</td>
+              <td :colspan="20" class="empty">{{ ZH ? '没有满足条件的格' : 'no cell matches the current filters' }}</td>
             </tr>
           </tbody>
         </table>
       </div>
       <details v-if="unmeasuredList.length" class="unmeasured">
-        <summary>{{ ZH ? '本次未测到的项（逐格原因见单元格）' : 'Not measured in this run' }}</summary>
+        <summary>{{ ZH ? '未测到的项（逐格原因见单元格）' : 'Not measured (per-cell reasons in the table)' }}</summary>
         <ul>
           <li v-for="(u, i) in unmeasuredList" :key="'u' + i">{{ u }}</li>
         </ul>
@@ -630,7 +604,7 @@ const counts = computed(() => provenance.value && provenance.value.counts ? prov
 </template>
 
 <style scoped>
-.android-bench {
+.bench-table-block {
   font-size: 14px;
 }
 h2 {
@@ -643,10 +617,6 @@ h2 {
   color: var(--vp-c-text-2);
   font-size: 13px;
   max-width: 80ch;
-}
-.warn {
-  color: var(--vp-c-danger-1);
-  font-weight: 600;
 }
 .muted {
   color: var(--vp-c-text-3);
@@ -673,6 +643,14 @@ h2 {
 }
 .prov-notes {
   font-size: 13px;
+  color: var(--vp-c-text-2);
+}
+.run-detail {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.run-detail summary {
+  cursor: pointer;
   color: var(--vp-c-text-2);
 }
 .filter-grid {
@@ -712,7 +690,7 @@ h2 {
 .bench-table {
   border-collapse: collapse;
   font-size: 12.5px;
-  min-width: 1500px;
+  min-width: 1700px;
 }
 .bench-table th,
 .bench-table td {
@@ -730,7 +708,7 @@ h2 {
   font-variant-numeric: tabular-nums;
 }
 .bench-table td.small {
-  min-width: 220px;
+  min-width: 200px;
   max-width: 420px;
 }
 .bench-table td.model {

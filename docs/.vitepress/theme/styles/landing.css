@@ -1,0 +1,250 @@
+/* ---------------------------------------------------------------------------
+ * Landing page (home) — dense reading blocks.
+ *
+ * The theme ships the layout; this file only adds the density the home page
+ * needs: a stat strip, wide data tables with horizontal scroll, a route grid
+ * and the "not measured" list. Colours come from VitePress theme variables so
+ * both the light and the dark appearance keep their contrast, and every
+ * state is carried by text as well as by colour.
+ * ------------------------------------------------------------------------- */
+
+.landing {
+  font-size: 14px;
+}
+
+.landing-section {
+  margin-top: 40px;
+}
+
+.landing-section > h2 {
+  margin-top: 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--vp-c-divider);
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+
+.landing-section > h3 {
+  margin: 24px 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+
+.landing-note {
+  margin: 10px 0 14px;
+  max-width: 86ch;
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.landing-more {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+/* ---- stat strip ---- */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  background-color: var(--vp-c-bg-soft);
+}
+
+.stat-value {
+  color: var(--vp-c-text-1);
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stat-value-text {
+  font-size: 15px;
+  line-height: 1.4;
+  word-break: break-all;
+}
+
+.stat-label {
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.stat-source {
+  color: var(--vp-c-text-3);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- tables ---- */
+.landing-scroll {
+  overflow-x: auto;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+}
+
+.landing-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.landing-table th,
+.landing-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--vp-c-divider);
+  text-align: left;
+  vertical-align: top;
+}
+
+.landing-table thead th {
+  position: sticky;
+  top: 0;
+  background-color: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  font-weight: 600;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+.landing-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.landing-table-dense {
+  font-size: 12px;
+  min-width: 1080px;
+}
+
+.landing-table td.num {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.landing-table td.ids {
+  max-width: 620px;
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+}
+
+.landing-table code.wrap {
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+.cell-ok {
+  color: var(--vp-c-green-1);
+}
+
+.cell-warn {
+  color: var(--vp-c-yellow-1);
+}
+
+/* ---- route grid ---- */
+.route-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 4px 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12.5px;
+  padding: 2px 0;
+  border-bottom: 1px dashed var(--vp-c-divider);
+}
+
+.method {
+  flex: none;
+  min-width: 44px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-align: center;
+}
+
+.method-get {
+  color: var(--vp-c-green-1);
+}
+
+.method-post {
+  color: var(--vp-c-brand-1);
+}
+
+.method-put,
+.method-patch {
+  color: var(--vp-c-yellow-1);
+}
+
+.method-delete {
+  color: var(--vp-c-danger-1);
+}
+
+/* ---- not measured ---- */
+.unmeasured-list {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--vp-c-text-2);
+}
+
+.unmeasured-list li {
+  margin-bottom: 6px;
+}
+
+.unmeasured-count {
+  color: var(--vp-c-text-3);
+  white-space: nowrap;
+}
+
+.landing-notes {
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+.landing-notes summary {
+  cursor: pointer;
+  color: var(--vp-c-text-2);
+}
+
+.landing-notes ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  color: var(--vp-c-text-2);
+  line-height: 1.6;
+}
+
+.landing-notes li {
+  margin-bottom: 6px;
+}
+
+@media (max-width: 640px) {
+  .stat-value {
+    font-size: 22px;
+  }
+}

@@ -4,8 +4,132 @@ title: 基准测试
 
 # 基准测试
 
-neuron 各推理路径的实测速度、延迟、内存与精度数据 —— 每行一个
-**模型 × 后端** 组合,同一主机采集,表内数字可直接横向对比。
+这一页上有**两族**数字，它们**不能互相替代**：
+
+- **设备快照表**（第一节）—— 由提交进本仓的结构化数据渲染。一格一行
+  （*模型 × 后端 × 加速档 × 权重件*），**移动端与桌面端在同一张表里**。
+  `platform` 与 `channel` 是列、也是筛选维度，不是两个页面。
+- **主机侧扫描**（本页下半部分）—— 本仓自己的 benches，在主机进程内跑出来的。
+
+::: warning 唯一事实源
+下面的设备快照表是**由结构化数据渲染出来的** —— 不是手写的。每一个数字都来自提交进本仓的
+快照 `run.json` ＋ `cells.jsonl`；页面只负责渲染并链回原始文件。
+若页面上的数字与快照不一致，**以快照为准**。
+:::
+
+## 设备快照表 —— 全平台一张表
+
+基准页**不再按平台分页**：移动端与桌面端的格在**同一张表**里。`platform` 与 `channel`
+是普通的列与筛选维度 ⇒ ⇒ 桌面端的 CUDA 档与移动端的 QNN / Adreno / Vulkan 档是
+**不同的档**，各自保持自己的标注 —— 不会被并成一个「GPU 档」。
+
+<AndroidBenchTable locale="zh" />
+
+### 这一张表是什么
+
+一次跑测的**可筛选表**：**一格一行** —— 一格＝一个
+*模型 × 后端 × 加速档 × 权重件* 的组合，与结构化数据里的「格」一一对应。
+
+过滤维度映射到 schema 的扁平字段，逐字对应 —— `platform`、`channel`、
+`run_id`、`model`、`backend`、`accel`、`quantization`、`dtype`、
+`availability`、`correctness.verdict`。**不自造维度**。但**各维度的值空间并不
+一样**：schema 里**只有 `availability` 与 `correctness.verdict` 声明了 `enum`**，
+这两个维度的选项给出 schema 的全枚举 —— 当前数据里没出现过的值仍然可选，并标出
+「当前数据里没出现」；**其余维度在 schema 里只是字符串**，选项取当前数据里实际
+出现过的取值。
+
+三件事刻意分开：
+
+- **可用性是三值** —— `available` / `partial`（加速档回落了）/ `unavailable`。
+  不可用的格带原因，**不带**速度与内存读数。
+- **答错了不等于跑不起来。** `correctness.verdict` 是
+  `pass` / `mismatch` / `fail` / `error`；跑起来了但答错，仍是 available
+  ＋ mismatch。
+- **「旋钮生效」≠「后端生效」。** 回落判定列给出 `accel_effective` 与
+  `accel_fallback_reason` —— 点了加速档却悄悄跑在 CPU 上的格，会落成
+  `partial`，并把原因带在旁边。
+
+本次测不到的项一律写「**未测到 ＋ 原因**」—— 不空白、不估算，
+也**不用内存冒充显存**。
+
+### 柱状图怎么看
+
+表组件同时渲染**三张柱状图**（tok/s、TTFT、常驻内存 RSS），数据来自**同一份筛选结果**
+—— 同一个筛选状态同时驱动表与图。
+
+- **横轴＝权重件分组。** 一簇＝*一次 run × 一个平台 × 一个渠道 × 一枚权重件* ⇒ ⇒ 同一簇内的柱
+  真的是同一枚权重件、同样口径量的。**跨簇的柱高不可直接比** —— 簇间有分隔线，每簇标出自己的
+  平台与权重件 id，悬浮说明里写着它来自哪一次 run。
+- **柱色＝可用性。** 绿＝`available`；黄＝`partial`（加速档回落，柱上打 **⚠**，回落
+  原因写在悬浮说明与图下的清单里）；灰＝`unavailable`。
+- **带斜纹的柱**走的是**整段窗口**（end-to-end）的 tok/s 口径，与解码窗口**不可直接并排比**。
+- **✗** 表示这一格的 `correctness.verdict` 不是 `pass` —— 答错了不等于跑不起来，
+  图上把这两件事分开。
+- 取不到的组合留一个写「未测到」的**空槽位** —— 绝不拿零高度的柱冒充读数。
+
+设备信息取自 run manifest ⇒ ⇒ 每簇永远带着「这批读数是在哪台硬件上量的」这个标注。
+设备**刻意不做成筛选维度**：它在 `run.json` 里、不在每格数据里，没有可筛的东西。
+
+### 数据在哪
+
+数据所依据的 schema 在 **shadow** 仓的
+`benchmark/suites/neuron-android-schema.json` —— 目前在 shadow 的
+`feat/auto-20261208-d4f4ab58` 分支上（**尚未合进 master**）；权威数据闸就在它旁边。
+
+**两个 schema 版本都合法，且互不判死。** `v1`
+（`shadow.neuron-android-data/1`）没有原始证据面 —— 本仓已提交的快照都是它；`v2`
+（`shadow.neuron-android-data/2`）多一份证据面：manifest 带 `evidence`
+清单（相对路径 ＋ 采集时刻 ＋ 字节数 ＋ sha256），每格带 `evidence_refs`。
+**升版不许把已提交的旧快照判死** ⇒ ⇒ 同步脚本按**白名单**收版本，而不是钉死一个。
+
+快照是**提交进本仓的一份副本**：
+
+| 是什么 | 在哪 |
+|---|---|
+| 快照索引（有哪些 run、各自的出处与时间） | `docs/benchmarks/data/<平台目录>/index.json` |
+| 每个 run 一个目录 | `docs/benchmarks/data/<平台目录>/<run_id>/` |
+| 跑测 manifest（**数据头部**） | `docs/benchmarks/data/<平台目录>/<run_id>/run.json` |
+| 逐格记录 | `docs/benchmarks/data/<平台目录>/<run_id>/cells.jsonl` |
+| 原始设备侧证据（v2 快照） | `docs/benchmarks/data/<平台目录>/<run_id>/evidence/` |
+
+文档构建**只读**上面这些已提交的文件 ⇒ ⇒ **构建这个站不需要 shadow 仓在场**。
+页面会认领 `docs/benchmarks/data/` 下**每一个平台目录** ⇒ ⇒ 新平台的快照落进来
+就进同一张表，不需要改这个页面。
+
+### 新 run 怎么进来
+
+基准本身在 **shadow** 仓（评估层是 Rust，嵌在 `shadow/benchmark` 里）；推理后端全在 neuron。
+跑测在 shadow 侧产出，然后**同步成本仓的一份已提交快照**：
+
+~~~powershell
+# 1. 在 shadow 仓里 —— 对新 run 跑权威数据闸
+#    （退出码 0 = 通过，1 = 判红，2 = 判不了 —— 「判不了」不是绿）
+#    注：闸与 schema 在 shadow 的 'feat/bench-rust-data' 分支上，尚未合进 shadow 的 master
+node scripts/check-neuron-android-data.mjs --run <run.json> --cells <cells.jsonl>
+
+# 2. 在本仓里 —— 把 run 拷进快照树并重建索引
+node scripts/sync-android-benchmark-snapshot.mjs --source <shadow>/benchmark/reports-neuron-android/<run_id>
+#    加 --dry-run 可以只校验不落盘
+
+# 3. 提交快照（run.json ＋ cells.jsonl ＋ README.md ＋ index.json ＋ evidence/），再重建文档
+~~~
+
+快照自带出处 —— 来源仓与它们的 commit、设备、时间戳、schema version 都在 run
+manifest 的头部 ⇒ ⇒ 两个仓往前走之后，这份快照依然读得懂。
+
+### 这些数字**不是**什么
+
+这是**基准侧读数**（harness 产出的）。它**不等于出货能力**。某一档后端 × 加速档
+在产品渠道上能不能走到，是另一个问题 —— 由能力档/渠道表与 known_gaps 回答，
+不由这张表回答。
+
+### 相关
+
+- [/zh/reference/models](/zh/reference/models) —— 支持的模型 × 后端矩阵
+- [/zh/concepts/engines](/zh/concepts/engines) —— 什么时候选哪个引擎
+- [/zh/concepts/scheduler](/zh/concepts/scheduler) —— 内存预算与这些数字的取舍
+
+## 主机侧扫描 —— 本仓自己的 benches
 
 ::: tip 测量方法
 每张表都标明机器、修订版本和工作负载。客户端计时、丢弃预热、贪婪解码、
@@ -16,7 +140,7 @@ neuron 各推理路径的实测速度、延迟、内存与精度数据 —— �
 所有表格的主机:Windows 11,12 核,16 GB 内存,RTX 3090 24 GB
 (CUDA 行需要 `--features cuda`,默认构建不含)。
 
-## 按模型全量扫描 —— 目录里每个模型一行(2026-10-29)
+### 按模型全量扫描 —— 目录里每个模型一行(2026-10-29)
 
 `benches/model_bench.rs` 按能力目录**为每个模型生成一个用例**,并通过
 公开的注册表 API(`register` → `runtime_for`)**进程内**跑在本地设备上。
@@ -31,7 +155,7 @@ neuron 各推理路径的实测速度、延迟、内存与精度数据 —— �
 每个用例跑在独立的 tokio task 里,引擎 panic 会变成一行 `failed` 并附上
 panic 内容,不会杀掉整个扫描。
 
-### LLM(candle,CUDA,贪婪解码,生成 64 个新 token,f32 权重)
+#### LLM(candle,CUDA,贪婪解码,生成 64 个新 token,f32 权重)
 
 | 模型 | 参数量 | decode tok/s | p50 (ms) | 备注 |
 |---|---:|---:|---:|---|
@@ -40,7 +164,7 @@ panic 内容,不会杀掉整个扫描。
 | qwen2.5-0.5b | 0.5B | 54.8 | 544 | |
 | minicpm5-2b | 2.5B | 40.4 | 1 651 | |
 
-### Embedding(candle,CUDA,8 条短文本)
+#### Embedding(candle,CUDA,8 条短文本)
 
 | 模型 | texts/s | p50 (ms) |
 |---|---:|---:|
@@ -49,7 +173,7 @@ panic 内容,不会杀掉整个扫描。
 | e5-base-v2 | 377.2 | 20.9 |
 | gte-base | 638.0 | 12.6 |
 
-### ASR(RTF = 音频秒数 / 墙钟秒数,越大越好)
+#### ASR(RTF = 音频秒数 / 墙钟秒数,越大越好)
 
 | 模型 | 引擎 | RTF | p50 (ms) | 备注 |
 |---|---|---:|---:|---|
@@ -58,7 +182,7 @@ panic 内容,不会杀掉整个扫描。
 | whisper-small | candle | 11.2 | 175 | CUDA |
 | whisper-base | candle | 12.0 | 169 | CUDA |
 
-### Vision / OCR(ONNX 会话路径,tract 执行器,640×640)
+#### Vision / OCR(ONNX 会话路径,tract 执行器,640×640)
 
 | 模型 | 引擎 | images/s | p50 (ms) | 备注 |
 |---|---|---:|---:|---|
@@ -67,7 +191,7 @@ panic 内容,不会杀掉整个扫描。
 | yolov8s | ort | 1.39 | 727 | |
 | ppocrv5-mobile | paddle-ocr | 2.17 | 468 | det+rec |
 
-### Rerank(1 query × 8 documents)
+#### Rerank(1 query × 8 documents)
 
 | 模型 | 引擎 | docs/s | p50 (ms) | 备注 |
 |---|---|---:|---:|---|
@@ -75,13 +199,13 @@ panic 内容,不会杀掉整个扫描。
 | bge-reranker-base | candle | 16.5 | 473 | XLM-RoBERTa 交叉编码器 |
 | jina-reranker-base-v2 | jina | 16.3 | 472 | flash checkpoint 经键重映射加载;方向已验证(相关 0.83,不相关 ≈ 0.03) |
 
-### TTS(burn,CPU)
+#### TTS(burn,CPU)
 
 | 模型 | 引擎 | p50 (ms) | 备注 |
 |---|---|---:|---|
 | voxcpm2 | burn | 91 995 | **CPU** —— burn 的 CUDA 后端要链 `nccl.lib`,而 CUDA toolkit 不带;而且实测在这张卡上比 CPU 还慢约 6 倍(逐 patch 解码是延迟瓶颈) |
 
-### Chronos2(预测,64 点序列 → 12 步)
+#### Chronos2(预测,64 点序列 → 12 步)
 
 | 模型 | 引擎 | 状态 | 备注 |
 |---|---|---|---|
@@ -112,7 +236,7 @@ panic 内容,不会杀掉整个扫描。
 最快。
 :::
 
-## LLM 解码吞吐(candle 引擎)
+### LLM 解码吞吐(candle 引擎)
 
 | 模型 | 参数量 | 设备 | 精度 | TTFT p50 (ms) | 解码 tok/s (p50) | 峰值内存 (MB) |
 |---|---|---|---|---:|---:|---:|
@@ -128,7 +252,7 @@ panic 内容,不会杀掉整个扫描。
 所以 CPU 行是 f32(内存最高)。更大的目录模型(llama-3-8b、mistral-7b、
 chatglm-3-6b)可用同一 harness 测量,数字尚未发布。
 
-## 同一模型 × 多后端(同一份权重,neuron 自家后端)
+### 同一模型 × 多后端(同一份权重,neuron 自家后端)
 
 上面那张表答的是「**每个模型有多快**」——每个模型一行,跑在它登记
 的那个后端上。这张表答的是另一个问题:**同一份权重,在每个能服务它的
@@ -141,7 +265,7 @@ chatglm-3-6b)可用同一 harness 测量,数字尚未发布。
 工作负载:固定提示词、贪婪、64 个新 token、流式;丢掉预热;
 解码 tok/s =(块数 − 1)/(总时长 − 首块);p50。
 
-### 速度 —— CPU 档,2026-11-19(Windows 11,12 线程;RTX 3090 在场但未用)
+#### 速度 —— CPU 档,2026-11-19(Windows 11,12 线程;RTX 3090 在场但未用)
 
 | 模型 | 后端 | 解码 tok/s | TTFT (ms) | 总时长 (ms) | 加载 (s) | 备注 |
 |---|---|---:|---:|---:|---:|---|
@@ -158,7 +282,7 @@ chatglm-3-6b)可用同一 harness 测量,数字尚未发布。
 把量化成本付在**加载时**(15–269 s)而不是首次使用时。⇒ **两个后端各赢一个
 维度**:短会话看 TTFT,长会话看吞吐。
 
-### 覆盖 —— 哪个后端能服务哪个模型
+#### 覆盖 —— 哪个后端能服务哪个模型
 
 | 模型 | candle | mistralrs | 原因 |
 |---|---|---|---|
@@ -190,7 +314,7 @@ pin `aebc405d` 能编)。⇒ ⇒ 所以上面那些行**只有 CPU 档**;CUDA �
 降到 CUDA 12.x(或那份 revision 学会出 13.x 的代码)之前是**单后端**的。
 :::
 
-## LLM 跨引擎对比(同机、跨框架)
+### LLM 跨引擎对比(同机、跨框架)
 
 | 技术栈 | 模型 / 量化 | 设备 | 解码 tok/s |
 |---|---|---|---:|
@@ -204,7 +328,7 @@ pin `aebc405d` 能编)。⇒ ⇒ 所以上面那些行**只有 CPU 档**;CUDA �
 单流解码性能中性(26.5/26.0 vs 升级前 30.6/38.0 —— 在噪声范围内),
 升级买到的是特性而非速度。
 
-## BitNet spike(microsoft/bitnet.cpp —— 未合入,NO-GO 2026-10-13)
+### BitNet spike(microsoft/bitnet.cpp —— 未合入,NO-GO 2026-10-13)
 
 针对 BitNet T-MAC 推理栈跑了一轮 6-gate spike,跑在 spike 主机
 (Zen 3 / RTX 3090),**未合入** —— 完整报告见
@@ -229,7 +353,7 @@ spike 配了一个 1-KV 的 `patch_pre.py` 在模型加载前注入
 `-cnv` 在自定义 `bitnet-b1.58` arch 下崩溃)。重新评估的门见 spike
 报告 §4。
 
-## VLM 精度与吞吐(Mage-VL 首轮,2026-10-13)
+### VLM 精度与吞吐(Mage-VL 首轮,2026-10-13)
 
 `microsoft/Mage-VL`(MageViT + Qwen3-4B),candle 引擎(Mage-VL 模型族实现,经 `NEURON_LLM_RUNTIME=mage_vl` 选择),CUDA bf16,
 贪婪解码,官方测试集抽样子集:
@@ -253,7 +377,7 @@ prefill + 解码;预热后每题 0.2–0.7 秒)。
 复现脚本:`scripts/vlm-bench/`。
 :::
 
-## OCR 端到端延迟(PP-OCR 档位 × 执行器)
+### OCR 端到端延迟(PP-OCR 档位 × 执行器)
 
 | 模型 | det+rec 权重 | tract(冷启动 e2e, ms) | ort(冷启动 e2e, ms) | ort 提速 | 区域数 |
 |---|---|---:|---:|---:|---:|
@@ -266,7 +390,7 @@ prefill + 解码;预热后每题 0.2–0.7 秒)。
 `ort` 执行器收复了大部分 mobile→server 档位差距(588 → 1 362 ms,
 而 tract 是 2 922 → 13 160)。
 
-## ASR 延迟(SenseVoiceSmall,sherpa 引擎)
+### ASR 延迟(SenseVoiceSmall,sherpa 引擎)
 
 | wav | 时长 | p50 (ms) | RTF |
 |---|---:|---:|---:|
@@ -276,7 +400,7 @@ prefill + 解码;预热后每题 0.2–0.7 秒)。
 RTF < 0.1 = 10 倍实时。tract 路径输出与 sherpa 逐字一致
 (2026-09-26 验证);本次未采集其逐条延迟。
 
-## 视觉内存池(TensorPool)
+### 视觉内存池(TensorPool)
 
 | 路径 | 开销 |
 |---|---|
@@ -285,7 +409,7 @@ RTF < 0.1 = 10 倍实时。tract 路径输出与 sherpa 逐字一致
 
 YOLOv8n 可池化中间量 ≈ 32 MB,不池化峰值 ~200 MB(约 6× 削减)。
 
-## 静态权重 / 内存占用
+### 静态权重 / 内存占用
 
 | 模型 | 权重 | 常驻内存 |
 |---|---|---|
@@ -301,7 +425,7 @@ YOLOv8n 可池化中间量 ≈ 32 MB,不池化峰值 ~200 MB(约 6× 削减)。
 | bge-reranker-base (rerank) | ~1.08 GB | |
 | yolov8n (vision) | ~6 MB | 可池化中间量 ~32 MB |
 
-## Android 真机基准 —— 由结构化数据渲染
+### Android 真机基准 —— 由结构化数据渲染
 
 下面的 Android 读数还有一份**由已提交的结构化快照渲染出来的可筛选表**
 （run.json ＋ cells.jsonl），过滤维度与 schema 的扁平字段逐字对应，
@@ -314,13 +438,13 @@ YOLOv8n 可池化中间量 ≈ 32 MB,不池化峰值 ~200 MB(约 6× 削减)。
 两者不一致时，**以快照为准**。
 :::
 
-## MNN 在 Android 上的读数(Z Fold 5,2026-12-07)
+### MNN 在 Android 上的读数(Z Fold 5,2026-12-07)
 
 MNN 的 LLM 腿([MNN 引擎](/zh/concepts/engines#mnn-引擎))在 **三星 Z Fold 5**
 (SM-F946U、骁龙 8 Gen 2、Android 15、arm64-v8a)上实测。模型是 `qwen2.5-1.5b`
 的 `.mnn` 四件套;1 次预热 + 3 次测量取中位;每一格用同一条提示词与同一套生成参数。
 
-### 怎么跑
+#### 怎么跑
 
 ⚠️ **基准入口在 shadow 仓**——neuron 自己没有独立的 Android 跑批器:
 
@@ -347,7 +471,7 @@ node scripts/check-neuron-android-report.mjs --report <report.json> --allow-subs
 `/data/local/tmp/neuron-bench`),带 `NEURON_TEST_BACKEND=llm=mnn` 与
 `NEURON_TEST_ACCEL=mnn-device=<档>`;然后用 `GET /v1/test/pin` 把钉住的值读回来核对。
 
-### 读数
+#### 读数
 
 | 档 | tok/s | TTFT | 常驻 RSS | 峰值 RSS | 显存 | 加速档真生效 |
 |---|---|---|---|---|---|---|
@@ -362,7 +486,7 @@ node scripts/check-neuron-android-report.mjs --report <report.json> --allow-subs
 ⇒ ⇒ 这三档都回落了 CPU;opencl 是 7.65 核 ⇒ ⇒ 它回落之后**还多付**了 OpenCL 档的
 mask-cache 开销。
 
-### 已知限制
+#### 已知限制
 
 - **流式是「整块到达」,不是真·增量。** crate 的流式面只接受一段 prompt(多轮模板由
   MNN 自己应用)⇒ ⇒ 上表的 TTFT **等于 total**——它不是真·首 token 延迟。
@@ -377,7 +501,7 @@ mask-cache 开销。
 `C:\Projects\iBLOC\shadow\benchmark\reports-neuron-android\20261207T125500\neuron-android-report.json`。
 那个目录被 gitignore ⇒ ⇒ 数字来自那里,不来自本仓。
 
-## 复现
+### 复现
 
 ```bash
 # LLM TTFT / 解码 tok/s / 峰值内存 vs vLLM / ollama / llama.cpp
@@ -411,7 +535,7 @@ scripts\cuda-build.bat cargo bench --bench model_bench --features "candle,cuda,t
 方法学细节(prompt 防缓存、客户端计时、预热丢弃、贪婪解码)写在
 每份生成报告的头部。
 
-## 另见
+### 另见
 
 - [/zh/reference/models](/zh/reference/models) — 支持的模型 × 后端矩阵
 - [/zh/concepts/scheduler](/zh/concepts/scheduler) — 内存预算如何与这些数字做交换

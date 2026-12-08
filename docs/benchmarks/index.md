@@ -4,9 +4,163 @@ title: Benchmarks
 
 # Benchmarks
 
-Measured speed, latency, memory and accuracy numbers for neuron's
-inference paths — one row per **model × backend** combination, all from
-the same host so numbers are directly comparable within a table.
+Two families of numbers live on this page, and they are **not** interchangeable:
+
+- **The device snapshot table** (first section) — rendered from the structured
+  snapshot committed into this repository. One row per
+  *model × backend × acceleration tier × weight artifact* cell, **mobile and
+  desktop in the same table**. `platform` and `channel` are columns and filter
+  dimensions, not separate pages.
+- **The host-side sweep** (second half of this page) — this repository's own
+  benches, run in-process on the host.
+
+::: warning Single source of truth
+The device snapshot table is **rendered from the structured snapshot** committed
+into this repository — not typed by hand. Every number comes from the
+snapshot's `run.json` + `cells.jsonl`; the page renders them and links back to
+the raw files. If a number on that table disagrees with the snapshot, **the
+snapshot wins**.
+:::
+
+## Device snapshot table — every platform in one table
+
+The benchmark page is **no longer paginated by platform**. Mobile and desktop
+cells live in **one table**: `platform` and `channel` are ordinary columns and
+filter dimensions, so a desktop CUDA tier and a mobile QNN / Adreno / Vulkan
+tier are **different tiers** and stay labelled as such — they are never merged
+into one "GPU tier".
+
+<AndroidBenchTable />
+
+### What this table is
+
+A filterable table over the committed snapshot: **one row per cell** — a cell
+being one *model × backend × acceleration tier × weight artifact* combination,
+as recorded by the structured data.
+
+The filter dimensions map onto the schema's flat fields, one to one —
+`platform`, `channel`, `run_id`, `model`, `backend`, `accel`,
+`quantization`, `dtype`, `availability`, `correctness.verdict`. No
+dimension is invented. The **value space is not uniform**: the schema declares
+an `enum` for `availability` and `correctness.verdict` only, so those two
+list their full schema value space — a value the current data has not produced
+stays selectable and is marked as absent. The remaining dimensions are plain
+strings in the schema, so their options are the values actually observed in the
+current data.
+
+Three readings are deliberately kept apart:
+
+- **Availability** is three-valued — `available` / `partial` (the acceleration
+  tier fell back) / `unavailable`. An unavailable cell carries a reason and
+  **no** speed or memory readings.
+- **A wrong answer is not an unavailable cell.** `correctness.verdict` is
+  `pass` / `mismatch` / `fail` / `error`; a cell that ran but answered
+  wrongly stays available with a `mismatch` verdict.
+- **"The knob took effect" ≠ "the backend took effect."** The fallback column
+  reports `accel_effective` and `accel_fallback_reason` — a cell that asked
+  for an accelerated tier and silently ran on the CPU shows up as `partial`,
+  with the reason attached.
+
+Anything the run could not measure is written as **"not measured" plus the
+reason** — never blank, never estimated, and memory is never passed off as
+VRAM.
+
+### Reading the bar charts
+
+The table component also renders **three bar charts** (tok/s, TTFT, resident
+RSS) from the **same filtered rows** — one filter state drives both.
+
+- **X axis — weight-artifact groups.** One cluster is one
+  *run × platform × channel × weight artifact*, so the bars inside a cluster
+  really are the same weights, measured the same way. **Bars in different
+  clusters are not directly comparable** — the clusters are separated, each
+  one is labelled with its platform and its weight id, and the tooltip names
+  the run it came from.
+- **Bar colour — availability.** Green = `available`, yellow = `partial` (the
+  acceleration tier fell back — marked **⚠**, with the fallback reason in the
+  tooltip and in the list underneath), grey = `unavailable`.
+- **Hatched bars** use the **end-to-end** tok/s window, which is **not**
+  directly comparable with the decode window.
+- **✗** marks a cell whose `correctness.verdict` is not `pass` — a wrong answer
+  is not an unavailable cell, and the chart keeps the two apart.
+- A combination that was **not measured** gets an empty slot labelled "not
+  measured" — never a zero-height bar pretending to be a reading.
+
+The device comes from the run manifest, so every cluster stays labelled with
+the hardware it was measured on. The device is deliberately **not** a filter
+dimension: it lives in `run.json`, not in the per-cell data, so there is
+nothing to filter on.
+
+### Where the data lives
+
+The schema the data is validated against lives in the **shadow** repository,
+at `benchmark/suites/neuron-android-schema.json` — currently on the shadow branch
+`feat/auto-20261208-d4f4ab58`, which is not merged into `master` yet. The
+authoritative data gate sits next to it.
+
+**Two schema versions are legal, and neither one kills the other.** `v1`
+(`shadow.neuron-android-data/1`) has no raw-evidence face — every snapshot
+already committed here is it. `v2` (`shadow.neuron-android-data/2`) adds one:
+the manifest carries an `evidence` list (relative path, capture time, byte count,
+sha256) and every cell carries `evidence_refs`. A newer version must **not**
+condemn the snapshots already committed, so the sync script accepts a whitelist
+of versions rather than pinning one.
+
+The snapshot is a **copy committed into this repository**:
+
+| what | where |
+|---|---|
+| snapshot index (available runs, their provenance and times) | `docs/benchmarks/data/<platform>/index.json` |
+| one directory per run | `docs/benchmarks/data/<platform>/<run_id>/` |
+| the run manifest (the header) | `docs/benchmarks/data/<platform>/<run_id>/run.json` |
+| the per-cell records | `docs/benchmarks/data/<platform>/<run_id>/cells.jsonl` |
+| the raw device-side evidence (v2 snapshots) | `docs/benchmarks/data/<platform>/<run_id>/evidence/` |
+
+The documentation build reads **only** these committed files ⇒ ⇒ building this
+site does **not** require the shadow repository to be present. The page picks
+up every platform directory it finds under `docs/benchmarks/data/`, so a new
+platform's snapshot lands in the same table without touching this page.
+
+### Bringing a new run in
+
+The benchmark itself lives in the **shadow** repository (the evaluation layer is
+Rust, embedded in `shadow/benchmark`); the inference backends live in neuron.
+Runs are produced in shadow and then **synchronised into this repository as a
+committed snapshot**:
+
+~~~powershell
+# 1. in the shadow repository — run the authoritative data gate on the new run
+#    (exit code 0 = pass, 1 = red, 2 = cannot decide — "cannot decide" is not green)
+#    NOTE: the gate and the schema live on the shadow branch 'feat/bench-rust-data',
+#    which is not merged into shadow's master yet.
+node scripts/check-neuron-android-data.mjs --run <run.json> --cells <cells.jsonl>
+
+# 2. in this repository — copy the run into the snapshot tree and rebuild the index
+node scripts/sync-android-benchmark-snapshot.mjs --source <shadow>/benchmark/reports-neuron-android/<run_id>
+#    (add --dry-run to validate without writing)
+
+# 3. commit the snapshot (run.json + cells.jsonl + README.md + index.json + evidence/) and rebuild the docs
+~~~
+
+The snapshot carries its own provenance — the source repositories and their
+commits, the device, the timestamps and the schema version are in the run
+manifest's header, so a snapshot stays interpretable after both repositories
+move on.
+
+### What these numbers are not
+
+These are **bench-side readings**, produced by the harness. They are not a
+statement about what ships. Whether a given backend × acceleration tier is
+reachable from the product channel is a separate question, answered by the
+capability/channel tables and the known-gaps list — not by this table.
+
+### See also
+
+- [/reference/models](/reference/models) — supported model × backend matrix
+- [/concepts/engines](/concepts/engines) — when to pick which engine
+- [/concepts/scheduler](/concepts/scheduler) — how the memory budget trades against these numbers
+
+## The host-side sweep — this repository's own benches
 
 ::: tip Methodology
 Every table states its machine, revision and workload. Client-side
@@ -19,7 +173,7 @@ commands at the bottom.
 Host for all tables: Windows 11, 12 cores, 16 GB RAM, RTX 3090 24 GB
 (CUDA rows need `--features cuda`; not part of default builds).
 
-## Per-model sweep — every catalog model, one row each (2026-10-29)
+### Per-model sweep — every catalog model, one row each (2026-10-29)
 
 `benches/model_bench.rs` generates **one case per model in the capability
 catalog** and runs it **in-process** through the public registry API
@@ -36,7 +190,7 @@ Measured: **42 cases — 20 measured, 22 skipped (weights absent), 0 failed.**
 Each case runs inside its own tokio task, so an engine panic becomes a
 `failed` row naming the panic instead of killing the sweep.
 
-### LLM (candle, CUDA, greedy, 64 new tokens, f32 weights)
+#### LLM (candle, CUDA, greedy, 64 new tokens, f32 weights)
 
 | model | params | decode tok/s | p50 (ms) | notes |
 |---|---:|---:|---:|---|
@@ -45,7 +199,7 @@ Each case runs inside its own tokio task, so an engine panic becomes a
 | qwen2.5-0.5b | 0.5B | 54.8 | 544 | |
 | minicpm5-2b | 2.5B | 40.4 | 1 651 | |
 
-### Embedding (candle, CUDA, 8 short texts)
+#### Embedding (candle, CUDA, 8 short texts)
 
 | model | texts/s | p50 (ms) |
 |---|---:|---:|
@@ -54,7 +208,7 @@ Each case runs inside its own tokio task, so an engine panic becomes a
 | e5-base-v2 | 377.2 | 20.9 |
 | gte-base | 638.0 | 12.6 |
 
-### ASR (RTF = audio seconds per wall second; higher is better)
+#### ASR (RTF = audio seconds per wall second; higher is better)
 
 | model | engine | RTF | p50 (ms) | notes |
 |---|---|---:|---:|---|
@@ -63,7 +217,7 @@ Each case runs inside its own tokio task, so an engine panic becomes a
 | whisper-small | candle | 11.2 | 175 | CUDA |
 | whisper-base | candle | 12.0 | 169 | CUDA |
 
-### Vision / OCR (ONNX session path, tract executor, 640×640)
+#### Vision / OCR (ONNX session path, tract executor, 640×640)
 
 | model | engine | images/s | p50 (ms) | notes |
 |---|---|---:|---:|---|
@@ -72,7 +226,7 @@ Each case runs inside its own tokio task, so an engine panic becomes a
 | yolov8s | ort | 1.39 | 727 | |
 | ppocrv5-mobile | paddle-ocr | 2.17 | 468 | det+rec |
 
-### Rerank (1 query × 8 documents)
+#### Rerank (1 query × 8 documents)
 
 | model | engine | docs/s | p50 (ms) | notes |
 |---|---|---:|---:|---|
@@ -80,13 +234,13 @@ Each case runs inside its own tokio task, so an engine panic becomes a
 | bge-reranker-base | candle | 16.5 | 473 | XLM-RoBERTa cross-encoder |
 | jina-reranker-base-v2 | jina | 16.3 | 472 | flash-checkpoint loads via key remap; direction verified (relevant 0.83, irrelevant ≈ 0.03) |
 
-### TTS (burn, CPU)
+#### TTS (burn, CPU)
 
 | model | engine | p50 (ms) | notes |
 |---|---|---:|---|
 | voxcpm2 | burn | 91 995 | **CPU** — the burn CUDA backend links `nccl.lib`, which the CUDA toolkit does not ship; also measured ~6× slower than the CPU on this GPU (per-patch decode is latency-bound) |
 
-### Chronos2 (forecast, 64-point series → 12 steps)
+#### Chronos2 (forecast, 64-point series → 12 steps)
 
 | model | engine | status | notes |
 |---|---|---|---|
@@ -126,7 +280,7 @@ the platform default now runs at **62.4 tok/s** on this GPU — the fastest
 row in the set.
 :::
 
-## LLM decode throughput (candle engine)
+### LLM decode throughput (candle engine)
 
 | model | params | device | dtype | TTFT p50 (ms) | decode tok/s (p50) | peak RSS (MB) |
 |---|---|---|---|---:|---:|---:|
@@ -143,7 +297,7 @@ CPU backend has no bf16 matmul, so CPU rows are f32 (highest memory).
 Larger catalog models (llama-3-8b, mistral-7b, chatglm-3-6b) run on the
 same harness; numbers not yet published.
 
-## Same model × backend (neuron's own backends, same weights)
+### Same model × backend (neuron's own backends, same weights)
 
 The table above answers *"how fast is each model?"* — one row per model,
 each on the backend it is registered to. This one answers the other
@@ -158,7 +312,7 @@ in-process through the same public registry API (`register` →
 fixed prompt, greedy, 64 new tokens, streamed; warmup discarded;
 decode tok/s = (chunks − 1) / (total − first chunk); p50.
 
-### Speed — CPU, 2026-11-19 (Windows 11, 12 threads, RTX 3090 present but unused)
+#### Speed — CPU, 2026-11-19 (Windows 11, 12 threads, RTX 3090 present but unused)
 
 | model | backend | decode tok/s | TTFT (ms) | total (ms) | load (s) | note |
 |---|---|---:|---:|---:|---:|---|
@@ -177,7 +331,7 @@ because mistralrs pays the quantization at load time (15–269 s) rather
 than at first use. **Neither backend wins on both axes** — pick by
 whether the session is short (TTFT) or long (throughput).
 
-### Coverage — which backend can serve which model at all
+#### Coverage — which backend can serve which model at all
 
 | model | candle | mistralrs | why |
 |---|---|---|---|
@@ -214,7 +368,7 @@ one until the toolchain is downgraded to CUDA 12.x or the pinned
 revisions learn to emit code for 13.x.
 :::
 
-## LLM across engines (same machine, cross-framework)
+### LLM across engines (same machine, cross-framework)
 
 | stack | model / quant | device | decode tok/s |
 |---|---|---|---:|
@@ -229,7 +383,7 @@ sizes the same GPU's ceiling. The candle CUDA upgrade was perf-neutral
 on single-stream decode (26.5/26.0 vs 30.6/38.0 before — within
 run-to-run noise); the upgrade bought features, not speed.
 
-## BitNet spike (microsoft/bitnet.cpp — not shipped, NO-GO 2026-10-13)
+### BitNet spike (microsoft/bitnet.cpp — not shipped, NO-GO 2026-10-13)
 
 A 6-gate spike against the BitNet T-MAC inference stack ran on the
 spike box (Zen 3 / RTX 3090) and is **not merged** — see
@@ -256,7 +410,7 @@ assembly staying in the OpenAI adapter (fork `-cnv` crashes on the
 custom `bitnet-b1.58` arch). Re-evaluation gates are listed in the
 spike report's §4.
 
-## VLM accuracy & throughput (Mage-VL, first pass 2026-10-13)
+### VLM accuracy & throughput (Mage-VL, first pass 2026-10-13)
 
 `microsoft/Mage-VL` (MageViT + Qwen3-4B) on the candle engine (the Mage-VL model-family implementation, selected with `NEURON_LLM_RUNTIME=mage_vl`),
 CUDA bf16, greedy, sampled subsets of the official test sets:
@@ -282,7 +436,7 @@ first-token-degenerate issue that is the next fix. Reproduction harness:
 `scripts/vlm-bench/`.
 :::
 
-## OCR end-to-end latency (PP-OCR tiers × executors)
+### OCR end-to-end latency (PP-OCR tiers × executors)
 
 | model | det+rec weights | tract (cold e2e, ms) | ort (cold e2e, ms) | ort speedup | regions |
 |---|---|---:|---:|---:|---:|
@@ -296,7 +450,7 @@ Text output identical across executors and tiers. The `ort` executor
 claws back most of the mobile→server tier gap (588 → 1 362 ms, vs
 2 922 → 13 160 on tract).
 
-## ASR latency (SenseVoiceSmall, sherpa engine)
+### ASR latency (SenseVoiceSmall, sherpa engine)
 
 | wav | duration | p50 (ms) | RTF |
 |---|---:|---:|---:|
@@ -307,7 +461,7 @@ RTF < 0.1 = 10× realtime. The tract path produces transcription-parity
 output (verified 2026-09-26); its per-wav latency was not captured in
 this run.
 
-## Vision memory pooling (TensorPool)
+### Vision memory pooling (TensorPool)
 
 | path | cost |
 |---|---|
@@ -317,7 +471,7 @@ this run.
 Poolable YOLOv8n intermediates ≈ 32 MB vs ~200 MB peak without pooling
 (~6× reduction).
 
-## Static weights / memory footprints
+### Static weights / memory footprints
 
 | model | weights | resident memory |
 |---|---|---|
@@ -333,7 +487,7 @@ Poolable YOLOv8n intermediates ≈ 32 MB vs ~200 MB peak without pooling
 | bge-reranker-base (rerank) | ~1.08 GB | |
 | yolov8n (vision) | ~6 MB | poolable intermediates ~32 MB |
 
-## Android device benchmarks — rendered from the structured data
+### Android device benchmarks — rendered from the structured data
 
 The Android numbers below are also available as a **filterable table rendered
 from the committed structured snapshot** (run.json + cells.jsonl), with the
@@ -348,14 +502,14 @@ page are historical projections of earlier runs. Where they disagree with a
 snapshot, the snapshot wins.
 :::
 
-## MNN on Android (Z Fold 5, 2026-12-07)
+### MNN on Android (Z Fold 5, 2026-12-07)
 
 The MNN LLM leg ([the MNN engine](/concepts/engines#the-mnn-engine)) measured on
 a **Samsung Z Fold 5** (SM-F946U, Snapdragon 8 Gen 2, Android 15, arm64-v8a).
 Model = the `qwen2.5-1.5b` `.mnn` four-file set; 1 warmup + 3 measured reps,
 median taken; the same prompt and generation parameters in every cell.
 
-### How to run it
+#### How to run it
 
 ⚠️ **The benchmark entry point lives in the shadow repository** — neuron has no
 standalone Android cell driver of its own:
@@ -384,7 +538,7 @@ device (the bench payload is pushed to `/data/local/tmp/neuron-bench`), with
 `NEURON_TEST_BACKEND=llm=mnn` and `NEURON_TEST_ACCEL=mnn-device=<tier>`;
 the pinned values are then read back with `GET /v1/test/pin`.
 
-### The numbers
+#### The numbers
 
 | tier | tok/s | TTFT | resident RSS | peak RSS | VRAM | accelerator really in effect |
 |---|---|---|---|---|---|---|
@@ -401,7 +555,7 @@ CPU-time share is 3.86 cores (cpu) / 3.81 (vulkan) / 3.84 (npu) — the same
 order ⇒ ⇒ those three fell back to CPU; opencl is 7.65 cores ⇒ ⇒ it fell back
 **and** paid the OpenCL tier's mask-cache cost on top.
 
-### Known limitations
+#### Known limitations
 
 - **Streaming is whole-block, not incremental.** The crate's streaming face
   takes a single prompt (MNN applies the multi-turn template itself) ⇒ ⇒ the
@@ -422,7 +576,7 @@ The report behind these numbers is at
 That directory is git-ignored ⇒ ⇒ the numbers come from there, not from this
 repository.
 
-## Reproducing
+### Reproducing
 
 ```bash
 # LLM TTFT / decode tok/s / peak RSS vs vLLM / ollama / llama.cpp
@@ -465,7 +619,7 @@ scripts\cuda-build.bat cargo bench --bench model_bench --features "candle,cuda,t
 Methodology notes (prompt-nonce anti-caching, client-side timing,
 warmup discard, greedy decode) live in each generated report's header.
 
-## See also
+### See also
 
 - [/reference/models](/reference/models) — supported model × backend matrix
 - [/concepts/scheduler](/concepts/scheduler) — how the memory budget trades against these numbers

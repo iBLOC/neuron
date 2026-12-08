@@ -1,100 +1,98 @@
 ---
-title: What is neuron?
-description: Apache-2.0 Rust inference runtime for LLM / TTS / ASR / Rerank / Embedding / Vision
+title: neuron — Neural Inference Runtime
+description: Apache-2.0 Rust inference runtime for on-device AI — LLM / TTS / ASR / VAD / Rerank / Embedding / Vision / OCR, OpenAI- and Anthropic-compatible, embedded in your Rust host.
 layout: home
 
 hero:
   name: neuron
   text: Neural Inference Runtime
-  tagline: OpenAI- and Anthropic-compatible. Library-only. Embed into any Rust host.
+  tagline: OpenAI- and Anthropic-compatible HTTP inference for on-device AI — chat and vision LLMs, speech synthesis, transcription, voice activity detection, rerank, embeddings, detection, OCR and forecasting, embedded directly in your own Rust host.
   actions:
     - theme: brand
       text: Quick Start
       link: /guide/quick-start
+    - theme: alt
+      text: Capability matrix
+      link: /concepts/capabilities
     - theme: alt
       text: Benchmarks
       link: /benchmarks/
     - theme: alt
       text: GitHub
       link: https://github.com/ibloc/neuron
-    - theme: alt
-      text: API Reference
-      link: /reference/api
 
 features:
-  - title: 🤖 9 Capability Surfaces
+  - title: 🤖 One runtime, many surfaces
     details: |
-      LLM (Qwen / Llama / Phi / Mistral / ChatGLM / Gemma / MiniCPM5 / 40+ via mistralrs) ·
-      TTS (VoxCPM 0.5B + VoxCPM2 2B/48kHz) · ASR (Whisper + SenseVoice) ·
-      Rerank (BGE / mxbai / jina / Cohere) · Embedding (MiniLM BERT) ·
-      Vision (YOLOv8 / RT-DETR / DETR / RF-DETR / Florence-2) ·
-      OCR (PP-OCRv5/v6 + layout + tables) · Decision (Laya) ·
-      Forecasting (Chronos2)
-  - title: 🔌 OpenAI + Anthropic Wire-Format
+      Chat and vision LLMs, speech synthesis, transcription, voice activity
+      detection, rerank, embeddings, detection / classification / segmentation /
+      pose, OCR, forecasting and decision scoring — plus model management and
+      liveness, all served by one HTTP server.
+    link: /concepts/capabilities
+    linkText: Capability matrix
+  - title: 🔌 OpenAI + Anthropic wire format
     details: |
-      10+ OpenAI-compatible routes (/v1/chat/completions, /v1/audio/speech,
-      /v1/embeddings, /v1/rerank, /v1/vision/*, /v1/ocr/recognize,
-      /v1/models/pull, …) + /v1/messages for Anthropic Messages v1 (vision,
-      tool_use, cache_control, extended thinking, streaming SSE).
-  - title: 🛠 3 ML Frameworks, Pick What Fits
+      The OpenAI chat, audio, embeddings and rerank routes, plus Anthropic
+      Messages v1 with vision, tool_use, cache_control, extended thinking and
+      streaming SSE. The route table below is read straight from the router.
+    link: /reference/api
+    linkText: API reference
+  - title: 🛠 Backends you pick per model
     details: |
-      candle (default, LLM/ASR/Rerank/Embedding/Vision) · burn (TTS via VoxCPM) ·
-      litert_lm (on-device LLM via subprocess) — plus tract / ort ONNX
-      executors (SenseVoice ASR, Laya decisions, PP-OCR pipeline). Feature
-      flags let you opt in to just the engines you need.
-  - title: 🧠 Bounded-Memory Model Scheduler
+      candle for the default LLM leg, burn for speech synthesis, sherpa for
+      recognition and voice activity detection, ONNX executors for the vision,
+      OCR and decision surfaces, plus the mistralrs and LiteRT-LM legs — each
+      behind a feature flag, each model bound to its backend explicitly.
+    link: /concepts/engines
+    linkText: Engine selection
+  - title: 🧠 Bounded-memory model scheduler
     details: |
-      More models than fit in RAM: requests queue while resident work
-      drains, weights swap LRU-first, idle models recycle. RSS-observed
-      memory profiles self-correct at runtime. Off-switch included.
-  - title: 📦 Library-Only, Embedded
+      More models than fit in RAM: requests queue while resident work drains,
+      weights swap out LRU-first, idle models recycle. Memory profiles
+      self-correct at runtime from what is actually observed, and the whole
+      scheduler can be switched off.
+    link: /concepts/scheduler
+    linkText: The scheduler
+  - title: 📦 Library-only, embedded
     details: |
-      No standalone daemon. Hosts call neuron::run_embedded(...) and get back a
-      NeuronHandle that owns the axum server lifetime. Drop neuron into Tauri 2 /
-      Flutter (via cargo-ndk) / server-side process / any Rust binary.
-  - title: 🌍 Multi-Source Model Registry
+      No standalone daemon. The host calls neuron::run_embedded(...) and gets
+      back a NeuronHandle that owns the axum server lifetime. Drop neuron into
+      a Tauri desktop shell, a Flutter app built with cargo-ndk, a server-side
+      process or any Rust binary.
+    link: /howto/embed-into-host
+    linkText: Embed into a host
+  - title: 🌍 Multi-source model registry
     details: |
-      Plug-in sources for HuggingFace, hf-mirror (China CDN), ModelScope.
-      Per-engine and per-model source overrides. <source>:<repo> syntax in
-      POST /v1/models/pull with default-source fallback. Catalog dedup
-      across sources.
-  - title: 📜 Apache-2.0
-    details: |
-      Released under the Apache License 2.0. In-house VoxCpm vendored under
-      src/tts/voxcpm_burn/ and clean-room YOLOv8 architecture in
-      src/vision/yolov8_arch.rs. No AGPL-3.0, no copyleft.
-
+      Plug-in download sources with a documented priority order, per-engine and
+      per-model source overrides, catalog deduplication across sources, and a
+      pull API with resumable jobs.
+    link: /howto/multi-source-registry
+    linkText: Registry how-to
 ---
 
 ## What is neuron?
 
-`neuron` is a **library-only** Rust crate that hosts an OpenAI-compatible (and Anthropic Messages v1) HTTP inference server inside any Rust embedder process. It's designed for AI user-avatars / agent systems / Tauri desktop shells / Flutter mobile apps that need a full inference stack (LLM + TTS + ASR + Rerank + Embedding + Vision) without standing up a separate daemon.
+`neuron` is a **library-only** Rust crate that hosts an OpenAI-compatible (and Anthropic Messages v1) HTTP inference server **inside** any Rust embedder process. It is built for AI-avatar shells, agent runtimes, Tauri desktop apps and Flutter mobile apps that need a full inference stack — LLM, TTS, ASR, VAD, rerank, embedding, vision and OCR — without standing up a separate daemon.
 
-The wire format is byte-for-byte OpenAI / vLLM / ollama / llama.cpp / Anthropic SDK compatible, so any client that already works with those services will work with neuron unchanged.
+The wire format is byte-for-byte OpenAI / vLLM / ollama / llama.cpp / Anthropic SDK compatible, so a client that already talks to those services talks to neuron unchanged.
 
-## At a glance
+<LandingData locale="en" />
 
-| Surface | Endpoints |
-|---|---|
-| **OpenAI-compatible** | `POST /v1/chat/completions`, `POST /v1/audio/speech`, `POST /v1/audio/transcriptions`, `POST /v1/embeddings`, `POST /v1/rerank`, `POST /v1/vision/{detect,classify,segment,pose}`, `POST /v1/vision/lora/register`, `DELETE /v1/vision/lora/{id}`, `GET /v1/vision/lora/list`, `GET /v1/models`, `POST /v1/models/pull`, `GET /v1/catalog/sources` |
-| **Model-level streaming TTS** | `POST /v1/audio/speech/stream` (VoxCPM2 decodes each latent patch as the model emits it) |
-| **Anthropic Messages v1** | `POST /v1/messages` (vision, tool_use, cache_control, extended thinking, streaming SSE) |
-| **Liveness** | `GET /health`, `GET /v1/info` |
+## Why a library, not a daemon?
 
-## Why a library, not a binary?
+Most inference servers (vLLM, ollama, llama.cpp server) are standalone daemons: they bind a port and clients point at them. That is the right model for a shared GPU server, and the wrong one for a desktop app or a mobile binary:
 
-Most inference servers (vLLM, ollama, llama.cpp server) are standalone daemons — they bind a port, you point clients at it. That's the right model for shared GPU servers. It's the wrong model for embedding into a desktop app or mobile binary:
+- **Tauri desktop shell** — each app ships neuron inside its own binary instead of spawning a sidecar.
+- **Flutter mobile (via cargo-ndk)** — neuron becomes a shared library loaded by a Kotlin/Swift shim.
+- **Server-side process** — any HTTP gateway or orchestrator agent that already owns a main loop.
 
-- **Tauri 2 desktop shell**: each Tauri app should ship neuron as part of its binary, not spawn a sidecar.
-- **Flutter mobile (via cargo-ndk)**: neuron becomes a shared library loaded by a Kotlin/Swift shim.
-- **Server-side process**: any HTTP gateway or orchestrator agent that already has its own main loop.
-
-`neuron::run_embedded(NeuronEmbedConfig { port: 8085, ... })` returns a `NeuronHandle` that owns the axum server's lifetime. The host calls `handle.request_shutdown()` + `handle.join().await` for graceful drain. Drop the handle without shutdown and you leak the bind port — so the type system enforces correct lifecycle.
+`neuron::run_embedded(NeuronEmbedConfig { ... })` returns a `NeuronHandle` that owns the axum server's lifetime. The host calls `handle.request_shutdown()` and then `handle.join().await` for a graceful drain; drop the handle without shutting down and the bind port leaks — the type system enforces the lifecycle for you.
 
 ## Where to next?
 
-- [Quick Start](/guide/quick-start) — embed neuron in a Rust binary in 20 lines
-- [Benchmarks](/benchmarks/) — decode throughput, latency, memory and accuracy per model × backend
-- [Architecture](/concepts/architecture) — how the data flow works end-to-end
-- [Capabilities](/concepts/capabilities) — the 9 model surfaces, in detail
-- [OpenAI-compatible API](/reference/api) — full route table
+- [Quick Start](/guide/quick-start) — embed neuron in a Rust binary
+- [Capabilities](/concepts/capabilities) — every surface, its routes and its engines
+- [Supported Models & Backends](/reference/models) — the authoritative model × engine matrix
+- [Benchmarks](/benchmarks/) — one filterable table for every platform, rendered from the committed snapshot
+- [Architecture](/concepts/architecture) — how the data flows end to end
+- [OpenAI-compatible API](/reference/api) — the full route table

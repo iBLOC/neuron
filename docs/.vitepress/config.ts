@@ -56,14 +56,9 @@ export default defineConfig({
         ],
 
         sidebar: {
+          // ⚠️ 不再按平台分页：设备快照表（全平台一张表）与主机侧扫描同页 ⇒ 侧栏只留一条。
           '/benchmarks/': [
-            {
-              text: 'Benchmarks',
-              items: [
-                { text: 'Speed, Latency & Accuracy', link: '/benchmarks/' },
-                { text: 'Android Device Benchmarks', link: '/benchmarks/android' },
-              ],
-            },
+            { text: 'Benchmarks', link: '/benchmarks/' },
           ],
           '/guide/': [
             {
@@ -166,14 +161,9 @@ export default defineConfig({
         ],
 
         sidebar: {
+          // ⚠️ 不再按平台分页：设备快照表（全平台一张表）与主机侧扫描同页 ⇒ 侧栏只留一条。
           '/zh/benchmarks/': [
-            {
-              text: '基准测试',
-              items: [
-                { text: '速度、延迟与精度', link: '/zh/benchmarks/' },
-                { text: 'Android 真机基准', link: '/zh/benchmarks/android' },
-              ],
-            },
+            { text: '基准测试', link: '/zh/benchmarks/' },
           ],
           '/zh/guide/': [
             {
