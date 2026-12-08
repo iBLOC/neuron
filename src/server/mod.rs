@@ -362,6 +362,7 @@ mod tests {
             stream: false,
             stop: None,
             top_k: None,
+            language: None,
         };
         let resp = handlers::chat_completions(axum::extract::State(state), axum::Json(req)).await;
         assert!(resp.is_err());

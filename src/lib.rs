@@ -15,6 +15,7 @@ pub mod embedding;
 pub mod engine;
 pub mod face;
 pub mod imagegen;
+pub mod language;
 pub mod llm;
 #[cfg(feature = "candle")]
 pub mod mage_vl;

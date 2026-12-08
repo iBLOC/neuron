@@ -37,6 +37,11 @@ synapse-privacy = { path = "../synapse/crates/privacy" }
 # with the brain's read face. Its own tiny crate keeps synapse's runtime
 # dependencies out of this crate.
 synapse-modalities = { path = "../synapse/crates/modalities" }
+# Canonical language vocabulary + detector + capability semantics (the SAME
+# file the brain and every client read) — so ASR / TTS / LLM land on ONE
+# vocabulary instead of three private ones. Its own tiny crate keeps
+# synapse's runtime dependencies out of this crate.
+synapse-languages = { path = "../synapse/crates/languages" }
 reqwest = { version = "0.12", features = ["json", "multipart", "rustls-tls", "stream"], default-features = false }
 axum = { version = "0.8", features = ["ws", "multipart"] }
 tower = "0.5"

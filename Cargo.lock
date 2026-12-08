@@ -5999,6 +5999,7 @@ dependencies = [
  "serial_test",
  "sherpa-onnx",
  "symphonia",
+ "synapse-languages",
  "synapse-modalities",
  "synapse-privacy",
  "tempfile",
@@ -8878,6 +8879,10 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "synapse-languages"
+version = "0.1.0"
 
 [[package]]
 name = "synapse-modalities"

@@ -243,6 +243,13 @@ pub struct ChatCompletionsRequest {
     pub stop: Option<Vec<String>>,
     #[serde(default)]
     pub top_k: Option<u32>,
+    /// **输出语言**（`zh`／`en`／…）—— 2026-12-08 第二刀。
+    ///
+    /// ⚠️ **LLM 的语种不是「选哪一族」** ⇒ ⇒ 是「**用什么语言回答**」
+    /// ⇒ ⇒ 一条**系统指令**（加法：用户的消息一个字不动）。
+    /// **不给 ⇒ ⇒ 不注入** ⇒ ⇒ 老行为逐字不变。
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 pub async fn chat_completions(
@@ -255,9 +262,16 @@ pub async fn chat_completions(
         ));
     }
 
+    // ⚠️⚠️ **输出语言**（2026-12-08 第二刀）—— LLM 那一族的语种**不是选族**
+    // ⇒ ⇒ 是「**用什么语言回答**」⇒ ⇒ 一条**系统指令**（**加法**：用户的
+    // 消息一个字不动 ⇒ ⇒ 客户端自己的 system 消息仍在）。
+    let messages = crate::llm::language::apply_reply_language(
+        payload.messages,
+        payload.language.as_deref(),
+    );
     let req = ChatRequest {
         model: payload.model.clone(),
-        messages: payload.messages,
+        messages,
         temperature: Some(payload.temperature),
         max_tokens: payload.max_tokens,
         top_p: None,
@@ -767,10 +781,29 @@ pub async fn audio_transcriptions(
     // ⚠️ **按 model 路由**（口径抄 /v1/audio/speech 那条：显式未知 id ⇒ ⇒
     // 400；其余失败 ⇒ ⇒ 回落兜底）⇒ ⇒ 打错的 id **响亮失败**，而不是
     // 静悄悄拿另一枚权重转写。
+    // ⚠️⚠️ **按语种选引擎**（2026-12-08 第二刀；与 TTS 那一族同一套语义）
+    // ⇒ ⇒ 显式点名的那一枚**不会听**这一种语种 ⇒ ⇒ **响亮拒绝**（不许硬
+    // 转写出胡话 ⇒ ⇒ 失败长得像成功）。
+    //
+    // ⚠️ **没点名 ⇒ ⇒ 老行为逐字不变**（兜底 runtime）⇒ ⇒ 「盘上有就能用」
+    // 那条路**不许**被这一刀改窄（注册表空时那枚兜底 runtime 仍在）。
+    //
+    // ⚠️ **ASR 的语种来自请求提示**（音频里没有语种字段）⇒ ⇒ 没给提示 ⇒ ⇒
+    // 未知 ⇒ ⇒ 放行。
+    let lang = crate::asr::language::resolve_requested_language(language.as_deref());
     let runtime = match model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
-        Some(id) => match state.asr_registry.runtime_for(id).await {
+        Some(id) => match state
+            .asr_registry
+            .runtime_for_language(Some(id), lang)
+            .await
+        {
             Ok(rt) => rt,
             Err(e) if e.error_type == "model_not_registered" => {
+                return Err(ServerError::BadRequest(e.message));
+            }
+            // ⚠️ **语种不匹配 ⇒ ⇒ 400**（请求方的话需要换一枚模型 ⇒ ⇒
+            // 「用户重试也没用」这件事要说清）⇒ ⇒ 不许回落兜底。
+            Err(e) if e.error_type == "invalid_request_error" => {
                 return Err(ServerError::BadRequest(e.message));
             }
             Err(_) => state.asr.clone(),

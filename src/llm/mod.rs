@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::DeviceSelection;
 
+pub mod language;
 pub mod registry;
 pub use ChatLlmRuntime as LlmRuntime;
 pub use registry::{LlmRuntimeRegistry, TryRegisterDownloaded};

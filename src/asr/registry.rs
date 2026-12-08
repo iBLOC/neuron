@@ -163,6 +163,130 @@ impl AsrRuntimeRegistry {
         None
     }
 
+    /// **按语种挑一枚已注册的模型 id** —— **纯逻辑**（不加载权重 ⇒ ⇒ 可判据）。
+    ///
+    /// ⚠️ **与 TTS 那一族同一套语义**（`crate::tts::registry` 的同名函数）
+    /// ⇒ ⇒ 两个模态不会漂成两套规矩：
+    /// **显式点名 ⇒ ⇒ 就用它**（不许静默换族）；但这一族**不会听**这一种
+    /// 语种 ⇒ ⇒ **响亮拒绝**（说清该换哪一族）。
+    /// **不点名 ⇒ ⇒ 旧默认腿优先**（第一个注册的）⇒ ⇒ 否则按
+    /// [`crate::asr::language::family_preference`] **确定性**排序取第一个
+    /// （**不许靠文件系统顺序**）。
+    ///
+    /// ⚠️ **ASR 的语种来自请求提示**（音频里没有语种字段）⇒ ⇒ **没给提示
+    /// ⇒ ⇒ Unknown ⇒ ⇒ 全部放行** ⇒ ⇒ **老行为不变**。
+    pub fn select_model_for_language(
+        &self,
+        explicit: Option<&str>,
+        lang: crate::asr::language::TextLanguage,
+    ) -> Result<String, NeuronError> {
+        if let Some(id) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+            if !crate::asr::language::family_supports_language(id, lang) {
+                let missing = crate::language::missing_language_labels(
+                    crate::asr::language::family_languages(id),
+                    lang,
+                );
+                return Err(NeuronError::invalid_input(format!(
+                    "ASR model '{id}' cannot understand {} (it only understands {}) -- \
+                     use a multilingual model such as 'sensevoice-small' \
+                     instead of transcribing {} audio with a {}-only model",
+                    lang.label(),
+                    missing.join("/"),
+                    lang.label(),
+                    id
+                )));
+            }
+            return Ok(id.to_string());
+        }
+        let registered: Vec<String> = self
+            .registered
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| r.model_id.clone())
+            .collect();
+        if registered.is_empty() {
+            // ⚠️ **一个模型都没注册 ⇒ ⇒ 说清「没装」**（不是「不会听这一种」）
+            // ⇒ ⇒ 不许让「没装」被读成「这一族不会听」⇒ ⇒ **失败要说真话**。
+            return Err(NeuronError::invalid_input(format!(
+                "NoRegisteredModel: register at least one ASR model (none of them can understand {})",
+                lang.label()
+            )));
+        }
+        // ⚠️ **旧默认腿（第一个注册的）会这一种语种 ⇒ ⇒ 就用它**
+        // ⇒ ⇒ 老行为不变（这一刀不许改掉默认腿）。
+        if let Some(legacy) = registered.first()
+            && crate::asr::language::family_supports_language(legacy, lang)
+        {
+            return Ok(legacy.clone());
+        }
+        // ⚠️ **只有「会听懂这一种语种」的族才是候选** ⇒ ⇒ 英文音频**不会**
+        // 被喂进纯中文族。
+        let mut candidates: Vec<String> = registered
+            .iter()
+            .filter(|id| crate::asr::language::family_supports_language(id, lang))
+            .cloned()
+            .collect();
+        if candidates.is_empty() {
+            return Err(NeuronError::invalid_input(format!(
+                "no registered ASR model can understand {} -- install a multilingual \
+                 model such as 'sensevoice-small' first",
+                lang.label()
+            )));
+        }
+        // ⚠️⚠️ **确定性排序**（不许靠文件系统顺序 ⇒ ⇒ 默认腿不确定那族病）。
+        candidates.sort_by_key(|id| {
+            (
+                crate::asr::language::family_preference(id),
+                id.clone(),
+            )
+        });
+        Ok(candidates.remove(0))
+    }
+
+    /// **按语种选引擎** —— 英文音频**不许**被喂进纯中文族。
+    ///
+    /// ⚠️ 顺序与 TTS 那一族**逐字同款**（显式 ⇒ ⇒ 不许静默换族；不点名 ⇒ ⇒
+    /// 同语种候选里按偏好逐个试）⇒ ⇒ 两个模态不会漂。
+    pub async fn runtime_for_language(
+        &self,
+        explicit: Option<&str>,
+        lang: crate::asr::language::TextLanguage,
+    ) -> Result<Arc<dyn AsrRuntime>, NeuronError> {
+        // ⚠️ **先挑 id（纯逻辑）** ⇒ ⇒ 语种不匹配 ⇒ ⇒ **响亮拒绝**（400）。
+        let picked = self.select_model_for_language(explicit, lang)?;
+        // ⚠️ **点名的那一枚加载不了 ⇒ ⇒ 照它的原话报错**（不许静默换族）。
+        if explicit.map(str::trim).filter(|s| !s.is_empty()).is_some() {
+            return self.runtime_for(&picked).await;
+        }
+        // ⚠️ **不点名 ⇒ ⇒ 挑中的那枚加载不了就退到下一枚**（**同语种**的下一枚）
+        // ⇒ ⇒ 但**只在这一族里退**（不许退到纯中文族去听英文）。
+        let mut candidates: Vec<String> = self
+            .registered
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| r.model_id.clone())
+            .filter(|id| crate::asr::language::family_supports_language(id, lang))
+            .collect();
+        candidates.sort_by_key(|id| {
+            (
+                crate::asr::language::family_preference(id),
+                id.clone(),
+            )
+        });
+        let mut last_err: Option<NeuronError> = None;
+        for id in candidates {
+            match self.runtime_for(&id).await {
+                Ok(rt) => return Ok(rt),
+                Err(e) => last_err = Some(e),
+            }
+        }
+        Err(last_err.unwrap_or_else(|| {
+            NeuronError::invalid_input("no usable ASR model for the requested language")
+        }))
+    }
+
     pub async fn runtime_for(&self, model_id: &str) -> Result<Arc<dyn AsrRuntime>, NeuronError> {
         let entry = {
             let registered = self.registered.lock().unwrap();

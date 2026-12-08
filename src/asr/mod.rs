@@ -447,6 +447,7 @@ pub use llamacpp::LlamaCppAsrRuntime;
 pub mod audio;
 pub mod wav;
 
+pub mod language;
 pub mod registry;
 pub use registry::AsrRuntimeRegistry;
 
