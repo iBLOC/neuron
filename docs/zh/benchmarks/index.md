@@ -30,9 +30,13 @@ title: 基准测试
 一次跑测的**可筛选表**：**一格一行** —— 一格＝一个
 *模型 × 后端 × 加速档 × 权重件* 的组合，与结构化数据里的「格」一一对应。
 
-过滤维度就是 schema 里的**扁平可枚举字段**，逐字对应 —— `platform`、`channel`、
+过滤维度映射到 schema 的扁平字段，逐字对应 —— `platform`、`channel`、
 `run_id`、`model`、`backend`、`accel`、`quantization`、`dtype`、
-`availability`、`correctness.verdict`。**不自造维度**；可选项由数据现算。
+`availability`、`correctness.verdict`。**不自造维度**。但**各维度的值空间并不
+一样**：schema 里**只有 `availability` 与 `correctness.verdict` 声明了 `enum`**，
+这两个维度的选项给出 schema 的全枚举 —— 当前数据里没出现过的值仍然可选，并标出
+「当前数据里没出现」；**其余维度在 schema 里只是字符串**，选项取当前数据里实际
+出现过的取值。
 
 三件事刻意分开：
 

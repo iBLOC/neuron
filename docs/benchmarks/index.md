@@ -38,10 +38,15 @@ A filterable table over the committed snapshot: **one row per cell** — a cell
 being one *model × backend × acceleration tier × weight artifact* combination,
 as recorded by the structured data.
 
-The filter dimensions are the **flat, enumerable fields of the schema**, one to
-one — `platform`, `channel`, `run_id`, `model`, `backend`, `accel`,
+The filter dimensions map onto the schema's flat fields, one to one —
+`platform`, `channel`, `run_id`, `model`, `backend`, `accel`,
 `quantization`, `dtype`, `availability`, `correctness.verdict`. No
-invented dimensions; the option values are computed from the data itself.
+dimension is invented. The **value space is not uniform**: the schema declares
+an `enum` for `availability` and `correctness.verdict` only, so those two
+list their full schema value space — a value the current data has not produced
+stays selectable and is marked as absent. The remaining dimensions are plain
+strings in the schema, so their options are the values actually observed in the
+current data.
 
 Three readings are deliberately kept apart:
 

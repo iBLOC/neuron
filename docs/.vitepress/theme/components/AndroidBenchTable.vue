@@ -40,6 +40,9 @@ const ALL = '__all__'
 // ---- 过滤维度（与 schema 扁平字段一一对应） ------------------------------
 // `enum` = 该字段按 schema 的**全枚举**（这一批数据里没出现的值也留在选项里，
 // 缺席是看得见的）；`observed` = 当前数据实际出现的值。
+// ⚠️ schema 里**声明了 enum 的只有 availability 与 correctness.verdict 两个字段**；
+//    其余维度（backend / model / accel / quantization / dtype 等）在 schema 里只是
+//    字符串 ⇒ ⇒ 它们的选项取当前数据实际出现过的取值，不假装有全枚举。
 const DIMS = [
   { key: 'platform', field: 'platform', get: (c) => c.platform },
   { key: 'channel', field: 'channel', get: (c) => c.channel },
@@ -480,8 +483,8 @@ const totals = computed(() => {
       <p class="src-note">
         {{
           ZH
-            ? '过滤维度与 schema 的扁平可枚举字段一一对应，不自造维度；取值由数据现算。platform 与 channel 是普通的筛选维度 —— 页面**不再按平台分页**，移动端与桌面端的格在同一张表里。'
-            : 'Every filter maps one-to-one onto a flat, enumerable field of the schema — no invented dimensions; values are computed from the data. platform and channel are ordinary filter dimensions: the page is **no longer paginated by platform** — mobile and desktop cells live in one table.'
+            ? '过滤维度映射到 schema 的扁平字段，不自造维度。但各维度的值空间并不一样：schema 里**只有 availability 与 correctness.verdict 声明了 enum**，这两个维度给出 schema 的全枚举（当前数据里没出现过的值仍然可选，并标出「当前数据里没出现」）；其余维度的选项取当前数据里实际出现过的取值。platform 与 channel 是普通的筛选维度 —— 页面**不再按平台分页**，移动端与桌面端的格在同一张表里。'
+            : 'Every filter maps onto a flat field of the schema — no invented dimensions. The value space is not uniform: the schema declares an enum for availability and correctness.verdict only, so those two list their full schema value space (a value the current data has not produced stays selectable and is marked as absent); the remaining dimensions are plain strings in the schema, so their options are the values actually observed in the current data. platform and channel are ordinary filter dimensions: the page is **no longer paginated by platform** — mobile and desktop cells live in one table.'
         }}
       </p>
       <div class="filter-grid">
