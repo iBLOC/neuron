@@ -35,8 +35,8 @@ Embedding / Vision / OCR —— 通过 **OpenAI 兼容 HTTP API** 对外服务
 
 | 能力 | 端点 | 引擎 |
 |---|---|---|
-| LLM 对话 | `/v1/chat/completions`、`/v1/messages` | candle、mistralrs、litert、llamacpp、mage_vl |
-| VLM（图像+视频） | chat 携带 `image_url` | mage_vl（Microsoft Mage-VL）、llamacpp（mtmd,如 MiniCPM-V 4.7） |
+| LLM 对话 | `/v1/chat/completions`、`/v1/messages` | candle、mistralrs、litert、llamacpp |
+| VLM（图像+视频） | chat 携带 `image_url` | candle（Mage-VL 模型族）、llamacpp（mtmd,如 MiniCPM-V 4.7） |
 | TTS | `/v1/audio/speech`、`/v1/audio/speech/stream`（模型级流式） | burn（VoxCPM 0.5B / VoxCPM2 2B）、sherpa（VITS —— 42 MB aishell3 / 60 MB melo / 124 MB fanchen-C） |
 | ASR | `/v1/audio/transcriptions` | sherpa、tract（SenseVoiceSmall）、candle（Whisper） |
 | VAD | `/v1/audio/vad` | sherpa（Silero VAD —— 1.8 MB） |

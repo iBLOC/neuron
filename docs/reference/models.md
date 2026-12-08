@@ -62,7 +62,9 @@ under the `candle` engine; tag `is_default: true`.
 Engines are the `engine_impl` strings used in config registrations and
 `/v1/models`; per-request inference *executors* (e.g. tract vs ort inside the
 OCR engine) are noted separately. All entries require their feature flag
-(see [/concepts/feature-flags](/concepts/feature-flags)).
+(see [/concepts/feature-flags](/concepts/feature-flags)). An `engine_impl` is
+not always an execution backend: `mage_vl` names the **Mage-VL model family
+implemented on the candle engine**.
 
 ### LLM (chat, streaming, tools)
 
@@ -84,7 +86,7 @@ OCR engine) are noted separately. All entries require their feature flag
 | Qwen/Qwen3.8-27B | mistralrs | 27B | Qwen 3.8 **text chat only**; architecture is Qwen3.5 verbatim (`model_type: "qwen3_5"`). Thinking output is forwarded as `reasoning_content`; vision, tools, and `reasoning_effort` / `preserve_thinking` are not wired. See `examples/qwen3_8_27b_smoke.rs` |
 | Qwen/Qwen3.8-Flash-Next | mistralrs | 125B + 51B N-gram (6B active) | Qwen4 architecture preview (`model_type: "qwen4_exp"`). ~360 GB bf16; default ISQ q4 budgets ~99 GB. CUDA QSA path needs the `cuda,flash-attn,cutile` features. **Text chat only**; thinking output is forwarded; vision, tools, YaRN/1M, and thinking-control knobs are not wired. See `examples/qwen3_8_flash_next_smoke.rs` |
 | unsloth/Qwen3.8-Flash-Next-GGUF | llamacpp | 125B + 51B N-gram (6B active) | GGUF arch `qwen4exp`. Split sets are supported: point at the directory holding `*-00001-of-*.gguf` and the first shard is resolved automatically. Text-only probe; same gaps as the mistralrs entry |
-| microsoft/Mage-VL | mage_vl | 4B | image+video, own candle port |
+| microsoft/Mage-VL | candle (Mage-VL) | 4B | image+video, own candle port — a **model family on the candle engine**, not a separate execution backend |
 | qwen2.5-1.5b | mnn | 1.5B | **MNN's C++ LLM engine via a Rust FFI binding** (`MNN::Transformer::Llm`). The registered id comes from `NEURON_LLM_DEFAULT_MODEL` (default `qwen2.5-1.5b`); the weights are the `.mnn` four-file set — see [MNN weights](#mnn-weights-the-four-file-set) |
 
 ::: warning The `litert` model set is fixed by the bundled `lit` binary
@@ -385,6 +387,11 @@ env vars:
 | litert | `NEURON_LLM_RUNTIME=litert` |
 | mnn | `NEURON_LLM_RUNTIME=mnn` |
 | mistralrs | `NEURON_LLM_RUNTIME=mistralrs` |
-| mage_vl | `NEURON_LLM_RUNTIME=mage_vl` |
+| mage_vl (Mage-VL model family on candle) | `NEURON_LLM_RUNTIME=mage_vl` |
 | cohere | `NEURON_RERANK_RUNTIME=cohere` (hosted) |
 | paddle-ocr | config registration `capability = "ocr", engine = "paddle-ocr"` |
+
+The `mage_vl` row is **not** a separate execution backend: Mage-VL is a model
+family that ships its own runtime implementation on top of the **candle**
+engine. `NEURON_LLM_RUNTIME=mage_vl` selects that implementation inside
+candle; it does not switch the backend.

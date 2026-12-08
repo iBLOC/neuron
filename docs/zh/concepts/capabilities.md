@@ -13,12 +13,14 @@ neuron 暴露 **10 个能力面(capability)**：在存在 OpenAI 对应格式的
 **端点**：`POST /v1/chat/completions`（OpenAI chat）、`POST /v1/messages`（Anthropic Messages v1）
 
 **引擎**：
-- **candle**（默认）——经 `candle-transformers` 支持 Qwen 2/2.5/3/3.5、Llama 2/3、Phi-3、Mistral、ChatGLM、**MiniCPM5-1B（平台默认）/ MiniCPM5-2B**。从 `config.json` 的 `model_type` 字段自动检测（MiniCPM5 上报 `model_type = "llama"`，走同一条 Llama 架构路径）
+- **candle**（默认）——经 `candle-transformers` 支持 Qwen 2/2.5/3/3.5、Llama 2/3、Phi-3、Mistral、ChatGLM、**MiniCPM5-1B（平台默认）/ MiniCPM5-2B**。从 `config.json` 的 `model_type` 字段自动检测（MiniCPM5 上报 `model_type = "llama"`，走同一条 Llama 架构路径）。它同时承载 **Mage-VL** 模型族（见下）
 - **litert_lm**（可选，`--features litert`）——经 Google LiteRT-LM 子进程支持 Gemma 3 / 3n / 4（shell 出 `lit` 二进制）
 - **mistralrs**（可选，`--features mistralrs`）——经 mistral.rs 引擎支持 40+ 模型家族，带 PagedAttention、prefix caching、KV cache、逐 token 流式输出、ISQ（即时量化）
-- **mage_vl**（无需额外特性；随默认 `candle` 提供）——Microsoft Mage-VL：从零开始的 candle 移植版 MageViT（24 层 codec 原生 ViT，在 16×16 网格上对 t/h/w 施加 3D RoPE + I/P 帧补丁稀疏化）+ Qwen3-4B-Instruct-2507 解码器 + StreamMind 门控（约 0.5B 的事件分类器）。经 `adapter_dispatch` 系统同时覆盖 `/v1/chat/completions`（OpenAI vision）与 `/v1/messages`（Anthropic vision）
 
-**选择**：`NEURON_LLM_RUNTIME=candle|litert|mistralrs|mage_vl` + 在 `NeuronConfig::registrations` 中逐模型注册。Mage-VL 还需设置 `NEURON_MAGE_VL_SHARD_DIR=/path/to/shards`（必须包含 `model-00001-of-00002.safetensors` + `model-00002-of-00002.safetensors`）。
+**引擎上的模型族**（模型族*不是*执行后端——它跑在下面点名的那个引擎上）：
+- **candle 上的 Mage-VL**（无需额外特性；随默认 `candle` 提供）——Microsoft Mage-VL：从零开始的 candle 移植版 MageViT（24 层 codec 原生 ViT，在 16×16 网格上对 t/h/w 施加 3D RoPE + I/P 帧补丁稀疏化）+ Qwen3-4B-Instruct-2507 解码器 + StreamMind 门控（约 0.5B 的事件分类器）。经 `adapter_dispatch` 系统同时覆盖 `/v1/chat/completions`（OpenAI vision）与 `/v1/messages`（Anthropic vision）。底层引擎就是 **candle**（没有 `mage_vl` 这个 Cargo 特性）——Mage-VL 只是自带了一套运行时实现
+
+**选择**：`NEURON_LLM_RUNTIME=candle|litert|mistralrs` 选的是**执行后端**；`NEURON_LLM_RUNTIME=mage_vl` 选的是 **candle 引擎内的 Mage-VL 模型族实现**（同一个 candle 后端，换的是运行时实现）+ 在 `NeuronConfig::registrations` 中逐模型注册。Mage-VL 还需设置 `NEURON_MAGE_VL_SHARD_DIR=/path/to/shards`（必须包含 `model-00001-of-00002.safetensors` + `model-00002-of-00002.safetensors`）。
 
 **流式**：OpenAI SSE 格式 `data: {chunk}\n\n`；Anthropic Messages SSE 事件；原生 `data: [DONE]` 终止符。Mage-VL 在两条路由上都通过经 StreamMind 事件分类器门控的真实 KV-cache 生成实现逐 token 流式输出。
 
@@ -268,7 +270,7 @@ Decision 是一种*打分*型能力面，而非生成式能力面：给定一个
 
 | 能力面 | OpenAI 路由 | Anthropic 路由 | 引擎 | 特性开关 | 默认 |
 |---|---|---|---|---|---|
-| LLM | `/v1/chat/completions` | `/v1/messages` | candle（含 MiniCPM5-1B/2B）/ litert_lm / mistralrs / **mage_vl** | `candle`（默认） | ✅ |
+| LLM | `/v1/chat/completions` | `/v1/messages` | candle（含 MiniCPM5-1B/2B 与 Mage-VL 模型族）/ litert_lm / mistralrs | `candle`（默认） | ✅ |
 | TTS | `/v1/audio/speech` | — | burn（VoxCPM 0.5B / VoxCPM2 2B·48 kHz）/ **sherpa**-onnx（VITS：aishell3 42 MB / melo 60 MB / fanchen-C 124 MB） | `voxcpm`、`sherpa` | — |
 | ASR | `/v1/audio/transcriptions` | — | candle（Whisper）/ sherpa-onnx（SenseVoiceSmall）/ tract ONNX（SenseVoiceSmall，prepped graph） | `candle`（默认） | ✅ |
 | VAD | `/v1/audio/vad`（neuron 形状） | — | sherpa-onnx（Silero VAD，1.8 MB） | `sherpa` | — |

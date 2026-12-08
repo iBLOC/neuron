@@ -37,8 +37,8 @@ Built on [candle](https://github.com/huggingface/candle) · inspired by
 
 | capability | endpoint(s) | engines |
 |---|---|---|
-| LLM chat | `/v1/chat/completions`, `/v1/messages` | candle, mistralrs, litert, llamacpp, mage_vl |
-| VLM (image+video) | chat with `image_url` parts | mage_vl (Microsoft Mage-VL), llamacpp (mtmd, e.g. MiniCPM-V 4.7) |
+| LLM chat | `/v1/chat/completions`, `/v1/messages` | candle, mistralrs, litert, llamacpp |
+| VLM (image+video) | chat with `image_url` parts | candle (Mage-VL model family), llamacpp (mtmd, e.g. MiniCPM-V 4.7) |
 | TTS | `/v1/audio/speech`, `/v1/audio/speech/stream` (model-level streaming) | burn (VoxCPM 0.5B / VoxCPM2 2B), sherpa (VITS — 42 MB aishell3 / 60 MB melo / 124 MB fanchen-C) |
 | ASR | `/v1/audio/transcriptions` | sherpa, tract (SenseVoiceSmall), candle (Whisper) |
 | VAD | `/v1/audio/vad` | sherpa (Silero VAD — 1.8 MB) |

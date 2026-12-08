@@ -942,18 +942,18 @@ Catalog addresses: each supported model is one `SupportedModel` variant (`src/mo
 
 Other catalog families — loadable by capability, by backend. ✓ = the model is served by that backend today; the source of truth for capabilities is `default_capabilities()` in `src/capabilities/catalog.rs`, and for the model list and its download addresses the `SupportedModel` enum in `src/models/supported.rs` — the two are pinned against each other by `test_capability_and_download_catalogs_agree` (see docs/reference/models.md for the full table including defaults + build flags):
 
-| Capability | candle | burn | litert | mistralrs | mage_vl | sherpa | tract | ort | Cohere |
-|---|---|---|---|---|---|---|---|---|---|---|
-| LLM | ✓ (Qwen2/3, Llama2/3, Phi-3, Mistral, ChatGLM, MiniCPM5) | | ✓ (`gemma3-1b`, `phi-4-mini`, `qwen2.5-1.5b`) | ✓ (40+ families) | ✓ (`microsoft/Mage-VL`) | | | | | |
-| TTS | | ✓ (VoxCPM 0.5B + VoxCPM2) | | | | | | | | |
-| ASR | ✓ (Whisper) | | | | | ✓ | ✓ | | | |
-| Rerank | ✓ (BGE / mxbai / jina) | | | | | | | | | ✓ (hosted) |
-| Embedding | ✓ (MiniLM; EmbeddingGemma 2 via its own `gemma2` engine) | | | | | | | | | |
-| Vision | ✓ (ONNX session path: YOLOv8 / YOLO11 / RT-DETR / DETR / RF-DETR) | | | | | | | ✓ (tract executor) | | |
-| Chronos2 | ✓ (needs `--features chronos2` + a checkpoint) | | | | | | | | | |
-| Decision | | | | | | | ✓ | ✓ (bit-exact path) | | |
+| Capability | candle | burn | litert | mistralrs | sherpa | tract | ort | Cohere |
+|---|---|---|---|---|---|---|---|---|
+| LLM | ✓ (Qwen2/3, Llama2/3, Phi-3, Mistral, ChatGLM, MiniCPM5) + **Mage-VL** (model family on candle) | | ✓ (`gemma3-1b`, `phi-4-mini`, `qwen2.5-1.5b`) | ✓ (40+ families) | | | | |
+| TTS | | ✓ (VoxCPM 0.5B + VoxCPM2) | | | | | | |
+| ASR | ✓ (Whisper) | | | | | ✓ | ✓ | |
+| Rerank | ✓ (BGE / mxbai / jina) | | | | | | | |
+| Embedding | ✓ (MiniLM; EmbeddingGemma 2 via its own `gemma2` engine) | | | | | | | |
+| Vision | ✓ (ONNX session path: YOLOv8 / YOLO11 / RT-DETR / DETR / RF-DETR) | | | | | | | ✓ (tract executor) |
+| Chronos2 | ✓ (needs `--features chronos2` + a checkpoint) | | | | | | | |
+| Decision | | | | | | | ✓ | ✓ (bit-exact path) |
 
-**`mage_vl` is a dedicated column even though it sits on candle.** `MageVlRuntime` (`src/mage_vl/runtime.rs`) implements `engine::LlmRuntime` on top of candle directly — its own MageViT vision tower + Mage-specific multimodal token sequencer + per-request KV-cache reset. candle-transformers ships none of those, so the generic candle LLM runtime cannot serve `microsoft/Mage-VL`. Listing it as a candle row would be misleading; the dedicated column expresses "this model id has its own engine, even though both share the candle primitives".
+**Mage-VL is a model family on the candle engine, not a separate execution backend.** `MageVlRuntime` (`src/mage_vl/runtime.rs`) implements `engine::LlmRuntime` on top of candle directly — its own MageViT vision tower + Mage-specific multimodal token sequencer + per-request KV-cache reset. candle-transformers ships none of those, so the generic candle LLM runtime cannot serve `microsoft/Mage-VL`. The engine underneath is still **candle**: `src/mage_vl/` is gated by the `candle` Cargo feature and there is no `mage_vl` feature of its own. Hence Mage-VL is listed inside the candle column as a model family, and `NEURON_LLM_RUNTIME=mage_vl` is a runtime *implementation* selection within candle — not a switch of execution backend.
 
 ## Open TODOs (in source)
 
