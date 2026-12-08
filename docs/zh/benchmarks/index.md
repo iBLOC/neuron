@@ -70,6 +70,21 @@ title: 基准测试
 设备信息取自 run manifest ⇒ ⇒ 每簇永远带着「这批读数是在哪台硬件上量的」这个标注。
 设备**刻意不做成筛选维度**：它在 `run.json` 里、不在每格数据里，没有可筛的东西。
 
+### 各平台的快照分别在哪台设备上量的
+
+设备写在 run manifest 的 `device` 头部里 ⇒ ⇒ **每个平台写自己的机器** —— 本树里两个平台
+是在两台不同的设备上量的，行**从不**被折进同一个「设备档」：
+
+| 平台 | 设备 | 出处 |
+|---|---|---|
+| `android` | **Samsung Z Fold 5** —— SM-F946U，Snapdragon 8 Gen 2（Qualcomm SM8550 / kalama），Android 15，arm64-v8-a | `docs/benchmarks/data/android/*/run.json` → `device` |
+| `windows` | **RTX 3090 24 GiB 开发机** —— Windows 11 x64，主机名 `DESKTOP-AS53Q9L`，驱动 621.47 / CUDA 13.4 | `docs/benchmarks/data/windows/*/run.json` → `device` ＋ shadow 矩阵自己的平台标注 `Windows 开发机（RTX 3090 24 GiB / CUDA 13.4）` |
+
+所以 Windows 那一行的设备格显示的是**主机名**，不是显卡型号 —— Windows 跑测器没有安卓那种
+SoC / 安卓版本字段可填（那里的 `soc` 与 `android` 是空的），而拷进来的 `run.json` **不许改**
+去编一个。显卡写在这里并带出处：本机 `nvidia-smi --query-gpu=name,memory.total,driver_version` 报
+`NVIDIA GeForce RTX 3090, 24576 MiB, 621.47`。
+
 ### 数据在哪
 
 数据所依据的 schema 在 **shadow** 仓的
@@ -108,7 +123,13 @@ title: 基准测试
 node scripts/check-neuron-android-data.mjs --run <run.json> --cells <cells.jsonl>
 
 # 2. 在本仓里 —— 把 run 拷进快照树并重建索引
+# 2. 在本仓里 —— 把 run 拷进快照树并重建索引
+#    目标平台目录是**从数据现算**的 —— 取自每格的 `platform` 字段，不是参数：
+#    格写着 `windows` 就落进 docs/benchmarks/data/windows/，写着 `android` 就落进
+#    .../android/。显式给的 --target 末段与数据对不上 ⇒ ⇒ 判红（退出码 1）；
+#    格里根本没有 platform ⇒ ⇒ 判不了（退出码 2）。**一个脚本搬所有平台。**
 node scripts/sync-android-benchmark-snapshot.mjs --source <shadow>/benchmark/reports-neuron-android/<run_id>
+node scripts/sync-android-benchmark-snapshot.mjs --source <shadow>/benchmark/reports-neuron-windows/<run_id>
 #    加 --dry-run 可以只校验不落盘
 
 # 3. 提交快照（run.json ＋ cells.jsonl ＋ README.md ＋ index.json ＋ evidence/），再重建文档

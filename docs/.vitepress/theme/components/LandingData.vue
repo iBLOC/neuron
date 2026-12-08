@@ -267,6 +267,8 @@ function platformOf(run) {
   return seen.length ? seen.join(' · ') : '—'
 }
 
+/** 设备行：**只印数据里真有的字段** ⇒ ⇒ 空串字段直接不出现
+ *  （Windows 那份 device.android 是空串 ⇒ ⇒ 印出来就是假的「Android 」）。 */
 function deviceLine(device) {
   if (!device || !device.model) return ''
   const parts = [device.model]
@@ -283,13 +285,15 @@ const stats = [
   { key: 'models', value: facts.catalog.models.length, label: T.models, source: 'src/models/supported.rs' },
   { key: 'backends', value: facts.backends.length, label: T.backends, source: 'src/models/supported.rs' },
   { key: 'routes', value: facts.routes.length, label: T.routes, source: 'src/server/mod.rs' },
-  { key: 'runs', value: facts.bench.runs.length, label: T.runs, source: 'docs/benchmarks/data/android/index.json' },
-  { key: 'cells', value: facts.bench.cells.length, label: T.cells, source: 'docs/benchmarks/data/android/*/cells.jsonl' },
+  // ⚠️ 出处标注**按平台目录写**（不是写死 android）⇒ ⇒ 快照进了新平台，
+  //    首页这行出处不会指着旧目录说「数字来自这里」⇒ ⇒ 那是「假出处」。
+  { key: 'runs', value: facts.bench.runs.length, label: T.runs, source: 'docs/benchmarks/data/*/index.json' },
+  { key: 'cells', value: facts.bench.cells.length, label: T.cells, source: 'docs/benchmarks/data/*/*/cells.jsonl' },
   {
     key: 'latest',
     value: facts.bench.latestRun ? facts.bench.latestRun.runId : T.notMeasuredShort,
     label: T.latest,
-    source: 'docs/benchmarks/data/android/index.json',
+    source: 'docs/benchmarks/data/*/index.json',
   },
   {
     key: 'default',
@@ -436,7 +440,9 @@ const latestNotes = facts.bench.latestRun
             <tr v-for="r in facts.bench.runs" :key="r.runId">
               <td><code>{{ r.runId }}</code></td>
               <td>{{ platformOf(r) }}</td>
-              <td class="num">{{ r.startedAt }}</td>
+              <td class="num">
+                {{ r.startedAt || (ZH ? '未记录' : 'not recorded') }}
+              </td>
               <td>{{ deviceLine(r.device) }}</td>
               <td><code>{{ r.schemaVersion }}</code></td>
               <td class="num">{{ r.cells.length }}</td>

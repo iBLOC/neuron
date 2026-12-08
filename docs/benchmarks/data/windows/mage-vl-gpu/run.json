@@ -1,0 +1,103 @@
+{
+  "schema_version": "shadow.neuron-android-data/2",
+  "run_id": "mage-vl-gpu",
+  "generated_at": "2026-12-08T15:38:33Z",
+  "started_at": null,
+  "finished_at": null,
+  "mode": "device",
+  "suite_id": "neuron-android-e2e",
+  "suite_path": null,
+  "prompt_set_id": "neuron-android-e2e@1",
+  "prompts": {
+    "correctness": {
+      "id": "correctness",
+      "text": "只回答一个数字，不要解释：17 + 25 等于几？",
+      "expect_contains": "42"
+    },
+    "throughput": {
+      "id": "throughput",
+      "text": "请用中文写一段大约 150 字的话，介绍大语言模型是什么。",
+      "expect_contains": null
+    }
+  },
+  "generation": {
+    "max_tokens": 64,
+    "temperature": 0.0,
+    "seed": null,
+    "reps": 3,
+    "warmup": 1
+  },
+  "budget": null,
+  "telemetry_config": {
+    "cpu_source": "Windows GetSystemTimes（系统级 CPU 时间；基线→负载窗口平均）",
+    "gpu_source": "nvidia-smi --query-gpu=utilization.gpu",
+    "memory_source": "Windows 进程计数器（K32GetProcessMemoryInfo 的 WorkingSetSize / PeakWorkingSetSize）",
+    "vram_source": "nvidia-smi --query-gpu=memory.used 的前后差（整卡差值，非 per-proc）",
+    "power_source": "nvidia-smi --query-gpu=power.draw"
+  },
+  "device": {
+    "serial": "DESKTOP-AS53Q9L",
+    "model": "DESKTOP-AS53Q9L",
+    "codename": "windows",
+    "soc": "",
+    "android": "",
+    "abi": "x86_64-pc-windows-msvc",
+    "power_state": null
+  },
+  "shadow": {
+    "repo": "C:\\Projects\\iBLOC\\shadow\\.worktrees\\feat-auto-20261208-a2378122",
+    "commit": "e648c1ef78877a14a2017bd24f86802d8e80a4c3",
+    "dirty": true
+  },
+  "neuron": {
+    "repo": "C:\\Projects\\iBLOC\\neuron",
+    "commit": "68c8c8c46bac762920edda2865a4ecc017709fd2",
+    "dirty": true
+  },
+  "matrix": {
+    "path": "benchmark/suites/neuron-android-matrix.json",
+    "schema": "shadow.neuron-android-matrix/1",
+    "generated_at": "2026-12-08T14:19:28.641Z",
+    "total_cells": 501,
+    "android_cells": 168
+  },
+  "cell_ids": [
+    "windows:desktop-gpu:microsoft/Mage-VL@candle/device=cuda"
+  ],
+  "evidence": [
+    {
+      "id": "nvidia_smi:evidence/nvidia_smi/windows-desktop-gpu-microsoft-Mage-VL-candle-dev-28d894b3-nvidia-smi----------001.txt",
+      "kind": "nvidia_smi",
+      "label": "nvidia-smi（基线 ＋ 负载）",
+      "cell_id": "windows:desktop-gpu:microsoft/Mage-VL@candle/device=cuda",
+      "path": "evidence/nvidia_smi/windows-desktop-gpu-microsoft-Mage-VL-candle-dev-28d894b3-nvidia-smi----------001.txt",
+      "bytes": 47,
+      "sha256": "a97bbdec8346802f137a0b406bc6d795d618142358ee27bf5d4c438f92d2b3fe",
+      "captured_at": "2026-12-08T15:38:32Z",
+      "note": null
+    },
+    {
+      "id": "windows_system_times:evidence/windows_system_times/windows-desktop-gpu-microsoft-Mage-VL-candle-dev-28d894b3-GetSystemTimes----------002.txt",
+      "kind": "windows_system_times",
+      "label": "GetSystemTimes（基线 ＋ 负载）",
+      "cell_id": "windows:desktop-gpu:microsoft/Mage-VL@candle/device=cuda",
+      "path": "evidence/windows_system_times/windows-desktop-gpu-microsoft-Mage-VL-candle-dev-28d894b3-GetSystemTimes----------002.txt",
+      "bytes": 137,
+      "sha256": "206f1a5e4f8b2ede1f7d0726c71bd0bf4d9c989e119f086a37415faf3d9785c3",
+      "captured_at": "2026-12-08T15:38:32Z",
+      "note": null
+    }
+  ],
+  "counts": {
+    "total": 1,
+    "available": 1,
+    "partial": 0,
+    "unavailable": 0,
+    "not_measured": 0
+  },
+  "limitations": [
+    "本轮只跑 windows 平台（1 格）",
+    "分片目录：C:\\Users\\87462\\.neuron\\models\\mage-vl"
+  ],
+  "notes": []
+}
