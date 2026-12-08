@@ -283,8 +283,19 @@ family list below is *upstream's* list, not a neuron enumeration.
   Building the leg needs **cmake + a C++ toolchain** (+ libclang on PATH).
 - **Measured**: the Android device snapshot
   ([`20261207-rust-rerun-v6`](/benchmarks/android)) carries **11 llama.cpp
-  cells** — 6 model families × 6 quantisation tiers, plus one accel-fallback
-  cell and one budget experiment cell.
+  cells** — **9 weight items** across **5 model families** (`qwen2.5-0.5b`,
+  `qwen2.5-1.5b`, `qwen3-0.6b`, `qwen3.5-4b`, `minicpm5-2b`) × **5
+  quantisation tiers** (`q4_k_m`, `q4_0`, `q8_0`, `bf16`, `f16`), plus one
+  accel-fallback cell and one budget experiment cell.
+- **The static matrix and the measurements are two different lists.** The
+  machine-readable matrix (`benchmark/suites/neuron-android-matrix.json`) holds
+  **10 llama.cpp cells over 2 models** — the **registration face**
+  (`qwen3-asr-0.6b`'s ASR leg, `unsloth/Qwen3.8-Flash-Next-GGUF`'s LLM leg) —
+  and its cells carry **no quantisation tier** (it answers *model × backend ×
+  accel tier*, not *weight item*). The 9 measured items above are
+  **runtime-only** ⇒ ⇒ they appear in **no** matrix cell: they live in the run
+  snapshot `20261207-rust-rerun-v6` and in the measured list in
+  `benchmark/suites/neuron-android-backends.json`.
 
 ## Performance considerations
 

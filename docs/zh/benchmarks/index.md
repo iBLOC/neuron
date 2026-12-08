@@ -301,7 +301,8 @@ llama.cpp via a GGUF`)⇒ ⇒ 表里那行是**原因**,不是一个破折号。
 的引擎（`NEURON_LLM_RUNTIME=llamacpp`、`llamacpp` Cargo 特性）——见
 [llama.cpp 那条腿](/zh/concepts/engines#llamacpp-那条腿)。它的读数**存在**，
 在**真机**上：Android 快照
-[`20261207-rust-rerun-v6`](/zh/benchmarks/android) 里有 **11 格 llama.cpp**。
+[`20261207-rust-rerun-v6`](/zh/benchmarks/android) 里有 **11 格 llama.cpp**
+（9 件权重件 ＋ 1 格加速回落 ＋ 1 格预算实验）。
 主机侧对应物是 `benches/llamacpp_speed.rs`，列在下面的[复现](#复现)清单里；
 它要同一套本机缺的 C++ 工具链 ⇒ ⇒ 主机侧的 llama.cpp 数字**至今未测到**。
 
@@ -336,9 +337,10 @@ pin `aebc405d` 能编)。⇒ ⇒ 所以上面那些行**只有 CPU 档**;CUDA �
 对照行,用来标定同一块 GPU 的上限。candle CUDA 升级对单流解码性能中性
 (26.5/26.0 vs 升级前 30.6/38.0 —— 在噪声范围内),升级买到的是特性而非速度。
 
-⚠️ **这一行不是 neuron 的 llama.cpp 腿。** neuron 自 2026-10-15 起有自己内建的
-`llamacpp` 引擎 —— 与外部 llama.cpp server 是两件事：运行时不同、GGUF 装载
-规则不同、真机读数也不同。见
+⚠️ **这一行不是 neuron 的 llama.cpp 腿。** neuron 自 **2026-10-26** 起有自己
+内建的 `llamacpp` 引擎（首现在提交 `5318d3b`，
+`feat(llm): llama.cpp backend + multimodal image input`）—— 与外部 llama.cpp
+server 是两件事：运行时不同、GGUF 装载规则不同、真机读数也不同。见
 [llama.cpp 那条腿](/zh/concepts/engines#llamacpp-那条腿)。
 
 ### BitNet spike(microsoft/bitnet.cpp —— 未合入,NO-GO 2026-10-13)
@@ -448,12 +450,24 @@ YOLOv8n 可池化中间量 ≈ 32 MB,不池化峰值 ~200 MB(约 6× 削减)。
 
 ::: tip 哪一次 run 里有 llama.cpp 那几行
 已提交的快照共**四次** run，测的**不是**同一批模型：`20261207-rust-rerun-v6`
-（13 格）是 **llama.cpp** 那次 —— 13 格里 **11 格**是 `llamacpp` 后端，横跨
-6 个模型族 × 6 个量化档；而 `20261208-mnn-rerun-v8`、
+（13 格）是 **llama.cpp** 那次 —— 13 格里 **11 格**是 `llamacpp` 后端，装着
+**9 件权重件**，横跨 **5 个模型族**（`qwen2.5-0.5b`、`qwen2.5-1.5b`、
+`qwen3-0.6b`、`qwen3.5-4b`、`minicpm5-2b`）× **5 个量化档**（`q4_k_m`、
+`q4_0`、`q8_0`、`bf16`、`f16`）；而 `20261208-mnn-rerun-v8`、
 `20261208-mnn-rerun-v12`、`20261208-evidence-mnn-tiers` 是 **MNN** 那几次
 （4 / 4 / 2 格，全是 `mnn`）。把表按 `run_id` 一筛，llama.cpp 那几行就会消失
 —— 那是筛选的结果，**不是后端没了**：`backend` 筛选项里 `llamacpp` 仍在，
 只是对 MNN 那几次 run 筛出零行。
+
+⚠️ **那 11 格与静态矩阵不是同一张清单。** 机器可读的矩阵
+（`benchmark/suites/neuron-android-matrix.json`）里 llamacpp 是 **10 格 ＋
+2 个模型** —— 那是**登记面**（`qwen3-asr-0.6b` 的 ASR 腿 ＋
+`unsloth/Qwen3.8-Flash-Next-GGUF` 的 LLM 腿）—— 而且矩阵的格**不带量化档**
+（它回答的是「模型 × 后端 × 加速档」，不是「权重件」）。上面那 9 件是
+**runtime-only** ⇒ ⇒ 它们在矩阵里**一格都没有**：它们只在 run 快照与
+`benchmark/suites/neuron-android-backends.json` 的实测清单里。**这一轮刻意
+不把它们登记进矩阵** —— 矩阵维持 501 格 / 52 枚模型，等 Windows 快照落地后
+一次性收口。
 :::
 
 ::: warning 哪一份是事实源

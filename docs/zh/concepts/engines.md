@@ -267,7 +267,17 @@ MNN 的 LLM 面**没有** `usage.completion_tokens` 形状 ⇒ ⇒ 唯一权威�
   （PATH 上还要 libclang）。
 - **已测到的**：Android 真机快照
   （[`20261207-rust-rerun-v6`](/zh/benchmarks/android)）里有 **11 格 llama.cpp**
-  —— 6 个模型族 × 6 个量化档，外加一格加速回落与一格预算实验。
+  —— **9 件权重件**，横跨 **5 个模型族**（`qwen2.5-0.5b`、`qwen2.5-1.5b`、
+  `qwen3-0.6b`、`qwen3.5-4b`、`minicpm5-2b`）× **5 个量化档**（`q4_k_m`、
+  `q4_0`、`q8_0`、`bf16`、`f16`），外加一格加速回落与一格预算实验。
+- **静态矩阵与实测件是两张不同的清单。** 机器可读的矩阵
+  （`benchmark/suites/neuron-android-matrix.json`）里 llamacpp 是 **10 格 ＋
+  2 个模型** —— 那是**登记面**（`qwen3-asr-0.6b` 的 ASR 腿 ＋
+  `unsloth/Qwen3.8-Flash-Next-GGUF` 的 LLM 腿）—— 而且矩阵的格**不带量化档**
+  （它回答的是「模型 × 后端 × 加速档」，不是「权重件」）。上面那 9 件是
+  **runtime-only** ⇒ ⇒ 它们在矩阵里**一格都没有**：它们只在 run 快照
+  `20261207-rust-rerun-v6` 与 `benchmark/suites/neuron-android-backends.json`
+  的实测清单里。
 
 ## 性能考量
 

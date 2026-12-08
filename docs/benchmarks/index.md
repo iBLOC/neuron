@@ -353,7 +353,8 @@ is a real, wired engine (`NEURON_LLM_RUNTIME=llamacpp`, the `llamacpp`
 Cargo feature) — see [The llama.cpp leg](/concepts/engines#the-llamacpp-leg).
 Its readings do exist, on the **device**: the Android snapshot
 [`20261207-rust-rerun-v6`](/benchmarks/android) carries **11 llama.cpp
-cells**. The host-side counterpart is `benches/llamacpp_speed.rs`, listed
+cells** — 9 weight items ＋ one accel-fallback cell ＋ one budget experiment
+cell. The host-side counterpart is `benches/llamacpp_speed.rs`, listed
 under [Reproducing](#reproducing) below; it needs the same C++ toolchain
 that is missing here, so the host-side llama.cpp numbers are still
 unmeasured.
@@ -395,9 +396,10 @@ on single-stream decode (26.5/26.0 vs 30.6/38.0 before — within
 run-to-run noise); the upgrade bought features, not speed.
 
 ⚠️ **This row is not neuron's llama.cpp leg.** neuron has its own built-in
-`llamacpp` engine (since 2026-10-15) — a different thing from an external
-llama.cpp server, with its own runtime, its own GGUF loading rules and its
-own device readings. See
+`llamacpp` engine — it first landed on **2026-10-26** (commit `5318d3b`,
+`feat(llm): llama.cpp backend + multimodal image input`) — a different thing
+from an external llama.cpp server, with its own runtime, its own GGUF loading
+rules and its own device readings. See
 [The llama.cpp leg](/concepts/engines#the-llamacpp-leg).
 
 ### BitNet spike (microsoft/bitnet.cpp — not shipped, NO-GO 2026-10-13)
@@ -516,13 +518,27 @@ each cell's provenance attached:
 ::: tip Which run holds the llama.cpp rows
 The committed snapshots cover **four** runs, and they are **not** about the
 same models: `20261207-rust-rerun-v6` (13 cells) is the **llama.cpp** run —
-11 of its 13 cells are the `llamacpp` backend, across 6 model families × 6
-quantisation tiers — while `20261208-mnn-rerun-v8`,
+11 of its 13 cells are the `llamacpp` backend, carrying **9 weight items**
+across **5 model families** (`qwen2.5-0.5b`, `qwen2.5-1.5b`, `qwen3-0.6b`,
+`qwen3.5-4b`, `minicpm5-2b`) × **5 quantisation tiers** (`q4_k_m`, `q4_0`,
+`q8_0`, `bf16`, `f16`) — while `20261208-mnn-rerun-v8`,
 `20261208-mnn-rerun-v12` and `20261208-evidence-mnn-tiers` are the **MNN**
 runs (4 / 4 / 2 cells, all `mnn`). Filter the table by `run_id` and the
 llama.cpp rows disappear — that is the filter, not a missing backend: the
 `backend` filter still lists `llamacpp`, and it yields zero rows for the
 MNN runs.
+
+⚠️ **Those 11 cells are not the same list as the static matrix.** The
+machine-readable matrix (`benchmark/suites/neuron-android-matrix.json`) holds
+**10 llama.cpp cells over 2 models** — the **registration face**
+(`qwen3-asr-0.6b`'s ASR leg, `unsloth/Qwen3.8-Flash-Next-GGUF`'s LLM leg) —
+and its cells carry **no quantisation tier** (it answers *model × backend ×
+accel tier*, not *weight item*). The 9 measured weight items above are
+**runtime-only** ⇒ ⇒ they are in **no** matrix cell: they live in the run
+snapshot and in the measured list in
+`benchmark/suites/neuron-android-backends.json`. Registering them in the
+matrix is deliberately **not** done in this round — the matrix stays at
+501 cells / 52 models until the Windows snapshot lands.
 :::
 
 ::: warning Which is the source of truth
