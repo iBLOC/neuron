@@ -25,7 +25,7 @@ const T = ZH
   ? {
       glance: '一眼看全',
       glanceNote:
-        '下面每一个数字都在构建期从仓库里现算 —— 能力面矩阵来自 docs/concepts/capabilities.md，模型目录来自 src/models/supported.rs，路由表来自 src/server/mod.rs，真机读数来自 docs/benchmarks/data/android/ 下的提交快照。页面上没有手写的数字。',
+        '下面每一个数字都在构建期从仓库里现算 —— 能力面矩阵来自 docs/concepts/capabilities.md，模型目录来自 src/models/supported.rs，路由表来自 src/server/mod.rs，真机读数来自 docs/benchmarks/data/ 下的提交快照。页面上没有手写的数字。',
       surfaces: '能力面（矩阵行数）',
       models: '默认目录里的模型条目',
       backends: '后端实现（engine_impl）',
@@ -53,7 +53,7 @@ const T = ZH
       httpNote:
         '路由表读自 src/server/mod.rs 的 routes()，方法名与路径都按源码原样列出。完整语义见 API 参考。',
       httpLink: '看完整 API 参考',
-      bench: '真机读数（Android）',
+      bench: '真机读数',
       benchNote:
         '读数来自提交进仓的快照副本（run.json ＋ cells.jsonl），构建期渲染，不依赖任何外部仓库。最新的那次快照带原始证据面（evidence），每一格都能回溯到原始文件与 sha256。',
       benchLink: '打开可筛选的完整基准表',
@@ -108,7 +108,7 @@ const T = ZH
   : {
       glance: 'At a glance',
       glanceNote:
-        'Every number below is computed at build time out of this repository — the capability matrix from docs/concepts/capabilities.md, the model catalog from src/models/supported.rs, the route table from src/server/mod.rs, the device readings from the committed snapshot under docs/benchmarks/data/android/. No number on this page is written by hand.',
+        'Every number below is computed at build time out of this repository — the capability matrix from docs/concepts/capabilities.md, the model catalog from src/models/supported.rs, the route table from src/server/mod.rs, the device readings from the committed snapshot under docs/benchmarks/data/. No number on this page is written by hand.',
       surfaces: 'Capability surfaces (matrix rows)',
       models: 'Model entries in the default catalog',
       backends: 'Backend implementations (engine_impl)',
@@ -136,7 +136,7 @@ const T = ZH
       httpNote:
         'The route table is read from routes() in src/server/mod.rs — method and path are listed exactly as the source has them. Full semantics live in the API reference.',
       httpLink: 'Open the full API reference',
-      bench: 'Device readings (Android)',
+      bench: 'Device readings',
       benchNote:
         'These readings come from the committed snapshot copy (run.json + cells.jsonl) and are rendered at build time — no external repository has to be present. The newest snapshot carries the raw evidence plane (evidence), so every cell can be traced back to its original file and sha256.',
       benchLink: 'Open the filterable full benchmark table',
@@ -256,6 +256,15 @@ function verdict(c) {
 function kindLabel(kind) {
   const names = T.kindNames
   return names[kind] ? names[kind] : kind
+}
+
+/** 一次 run 里出现过的 platform 取值（由数据现算）。 */
+function platformOf(run) {
+  const seen = []
+  for (const c of run.cells) {
+    if (c.platform && !seen.includes(c.platform)) seen.push(c.platform)
+  }
+  return seen.length ? seen.join(' · ') : '—'
 }
 
 function deviceLine(device) {
@@ -413,6 +422,7 @@ const latestNotes = facts.bench.latestRun
           <thead>
             <tr>
               <th scope="col">{{ T.run }}</th>
+              <th scope="col">platform</th>
               <th scope="col">{{ T.startedAt }}</th>
               <th scope="col">{{ T.device }}</th>
               <th scope="col">{{ T.schema }}</th>
@@ -425,6 +435,7 @@ const latestNotes = facts.bench.latestRun
           <tbody>
             <tr v-for="r in facts.bench.runs" :key="r.runId">
               <td><code>{{ r.runId }}</code></td>
+              <td>{{ platformOf(r) }}</td>
               <td class="num">{{ r.startedAt }}</td>
               <td>{{ deviceLine(r.device) }}</td>
               <td><code>{{ r.schemaVersion }}</code></td>
@@ -443,6 +454,7 @@ const latestNotes = facts.bench.latestRun
           <thead>
             <tr>
               <th scope="col">{{ T.run }}</th>
+              <th scope="col">platform</th>
               <th scope="col">{{ T.model }}</th>
               <th scope="col">{{ T.backendCol }}</th>
               <th scope="col">{{ T.accel }}</th>
@@ -460,6 +472,7 @@ const latestNotes = facts.bench.latestRun
           <tbody>
             <tr v-for="c in facts.bench.cells" :key="c.cellId">
               <td><code class="wrap">{{ c.runId }}</code></td>
+              <td>{{ c.platform }}</td>
               <td>{{ c.model }}</td>
               <td>{{ c.backend }}</td>
               <td>{{ c.accel }}</td>

@@ -15,8 +15,8 @@ hero:
       text: Capability matrix
       link: /concepts/capabilities
     - theme: alt
-      text: Device benchmarks
-      link: /benchmarks/android
+      text: Benchmarks
+      link: /benchmarks/
     - theme: alt
       text: GitHub
       link: https://github.com/ibloc/neuron
@@ -93,6 +93,6 @@ Most inference servers (vLLM, ollama, llama.cpp server) are standalone daemons: 
 - [Quick Start](/guide/quick-start) — embed neuron in a Rust binary
 - [Capabilities](/concepts/capabilities) — every surface, its routes and its engines
 - [Supported Models & Backends](/reference/models) — the authoritative model × engine matrix
-- [Android Device Benchmarks](/benchmarks/android) — filter the committed snapshot by model, backend, accel and availability
+- [Benchmarks](/benchmarks/) — one filterable table for every platform, rendered from the committed snapshot
 - [Architecture](/concepts/architecture) — how the data flows end to end
 - [OpenAI-compatible API](/reference/api) — the full route table

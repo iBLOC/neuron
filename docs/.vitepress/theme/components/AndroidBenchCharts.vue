@@ -33,10 +33,8 @@ import { computed } from 'vue'
 const props = defineProps({
   /** 父组件算好的、与表格完全相同的筛选结果 */
   rows: { type: Array, default: () => [] },
-  /** run.json 的 device（拿来如实标注「同一台硬件」） */
-  device: { type: Object, default: null },
-  /** 当前快照目录名（证据链接用） */
-  runId: { type: String, default: '' },
+  /** 每个快照的元信息（run_id / 平台目录 / 设备）—— 设备随 run 走，不在每格数据里 */
+  runs: { type: Array, default: () => [] },
   locale: { type: String, default: 'en' },
 })
 
@@ -52,9 +50,9 @@ const T = {
   weightNote: ZH
     ? '同一簇＝同一枚权重件（簇内可并排比）；跨簇是**不同权重件**，簇间已分隔并标出权重件 id —— 跨簇的柱高不可直接比速度。'
     : 'One cluster = one weight artifact (comparable inside a cluster). Across clusters the weight artifacts differ — clusters are separated and labelled with the weight id, so bar heights across clusters are not directly comparable.',
-  sameDevice: ZH ? '同一台设备' : 'same device',
-  noDevice: ZH ? '（本次快照未记录设备）' : '(this snapshot records no device)',
-  run: ZH ? '本次快照' : 'snapshot',
+  sameDevice: ZH ? '本次筛选里各快照的设备' : 'devices of the runs in this filter',
+  noDevice: ZH ? '（这些快照没有记录设备）' : '(these runs record no device)',
+  run: ZH ? '快照' : 'runs',
   higher: ZH ? '越高越好' : 'higher is better',
   lower: ZH ? '越低越好' : 'lower is better',
   avail: ZH ? '可用' : 'available',
@@ -118,6 +116,22 @@ function weightKey(c) {
   return [c.model, c.quantization, c.dtype].map((x) => (x === null || x === undefined ? '' : String(x))).join('|')
 }
 
+/**
+ * 簇主键＝**run + platform + channel + 权重件**。
+ *
+ * ⚠️ 平台必须在键里：同一枚权重件在 Windows（CUDA 档）与 Android（QNN / Adreno 档）
+ * 上是**两次不同的测量、不同档**，绝不并到一簇里假装可比。
+ * 簇内＝同一次跑测、同一平台渠道、同一枚权重件 ⇒ 簇内可并排比；跨簇不可直接比。
+ */
+function clusterKey(c) {
+  return [
+    String(c.run_id || ''),
+    String(c.platform || ''),
+    String(c.channel || ''),
+    weightKey(c),
+  ].join('::')
+}
+
 
 function quantLabel(c) {
   if (c.quantization) return String(c.quantization)
@@ -174,7 +188,11 @@ function triState(v) {
 function evidenceLinks(c) {
   const refs = c.evidence_refs
   if (!Array.isArray(refs) || !refs.length) return []
-  const base = 'https://github.com/iBLOC/neuron/blob/main/docs/benchmarks/data/android/' + (props.runId || '')
+  const base =
+    'https://github.com/iBLOC/neuron/blob/main/docs/benchmarks/data/' +
+    (c.__platform_dir || '') +
+    '/' +
+    (c.__run_dir || '')
   return refs
     .map((r) => String(r))
     .filter((r) => r.indexOf('/') > 0)
@@ -190,7 +208,7 @@ function evidenceLinks(c) {
 const clusters = computed(() => {
   const map = new Map()
   props.rows.forEach((c) => {
-    const key = weightKey(c)
+    const key = clusterKey(c)
     if (!map.has(key)) map.set(key, { key: key, cells: [] })
     map.get(key).cells.push(c)
   })
@@ -208,6 +226,9 @@ const clusters = computed(() => {
   return list
     .map((cl, i) => ({ cl: cl, i: i }))
     .sort((a, b) => {
+      const ap = String(a.cl.cells[0].platform || '')
+      const bp = String(b.cl.cells[0].platform || '')
+      if (ap !== bp) return ap < bp ? -1 : 1
       const am = String(a.cl.cells[0].model || '')
       const bm = String(b.cl.cells[0].model || '')
       if (am !== bm) return am < bm ? -1 : 1
@@ -259,6 +280,13 @@ function buildChart(metric) {
     const ql = quantLabel(cl.cells[0])
     cl.model = model
     cl.quantLabel = ql
+    // ⚠️ 平台必须**逐簇**标出：Windows 的 CUDA 档与 Android 的 QNN / Adreno 档
+    //    是不同的档，不许在图上混成同一个「GPU 档」。
+    cl.platform = String(cl.cells[0].platform || '')
+    cl.channel = String(cl.cells[0].channel || '')
+    cl.runId = String(cl.cells[0].run_id || '')
+    cl.platformLabel = cl.platform
+    cl.platformTitle = [cl.platform, cl.channel, cl.runId].filter(Boolean).join(' · ')
     // 簇宽＝至少放得下模型名（模型名是簇的主标签，不能被截成没用的省略号）
     cl.w = Math.max(cl.bars.length * BAR_W, Math.min(280, model.length * 6.4 + 22))
     cl.x = x
@@ -277,19 +305,28 @@ function buildChart(metric) {
   const groups = []
   cs.forEach((cl, i) => {
     const model = String(cl.cells[0].model || '')
+    const groupKey = String(cl.cells[0].platform || '') + '::' + model
     const last = groups[groups.length - 1]
-    if (last && last.model === model) {
+    if (last && last.groupKey === groupKey) {
       last.endX = cl.x + cl.w
       last.keys.push(cl.key)
     } else {
-      groups.push({ model: model, startX: cl.x, endX: cl.x + cl.w, keys: [cl.key], first: i })
+      groups.push({
+        model: model,
+        groupKey: groupKey,
+        platform: String(cl.cells[0].platform || ''),
+        startX: cl.x,
+        endX: cl.x + cl.w,
+        keys: [cl.key],
+        first: i,
+      })
     }
   })
   // 一个模型可能对应**多枚权重件**（多个簇）⇒ ⇒ 这时才需要顶部那个分组头；
   // 只对应一枚权重件时，模型名直接写在簇标签上（省掉一行、也不会被截没）。
   const modelClusterCount = {}
   cs.forEach((cl) => {
-    const m = String(cl.cells[0].model || '')
+    const m = String(cl.cells[0].platform || '') + '::' + String(cl.cells[0].model || '')
     modelClusterCount[m] = (modelClusterCount[m] || 0) + 1
   })
   groups.forEach((g) => {
@@ -305,9 +342,9 @@ function buildChart(metric) {
     }
   })
   cs.forEach((cl) => {
-    const m = String(cl.cells[0].model || '')
+    const m = String(cl.cells[0].platform || '') + '::' + String(cl.cells[0].model || '')
     cl.multiModel = modelClusterCount[m] > 1
-    cl.modelLabel = cl.multiModel ? '' : m
+    cl.modelLabel = cl.multiModel ? '' : String(cl.cells[0].model || '')
     // 权重件 id 也要按簇宽截断（长 id 会压到邻居身上）⇒ ⇒ 完整 id 放 title
     const maxW = Math.floor((cl.w - 8) / 5.7)
     cl.weightLabel =
@@ -352,15 +389,26 @@ const charts = computed(() => METRICS.map(buildChart))
 
 const hasRows = computed(() => props.rows.length > 0)
 
+/** 当前筛选里出现过的 run（图表只标这些 run 的设备）。 */
+const shownRuns = computed(() => {
+  const ids = new Set(props.rows.map((c) => String(c.run_id || '')))
+  return props.runs.filter((r) => ids.has(String(r.run_id)))
+})
+
 const deviceText = computed(() => {
-  const d = props.device
-  if (!d) return T.noDevice
-  const parts = []
-  if (d.model) parts.push(String(d.model))
-  if (d.soc) parts.push(String(d.soc))
-  if (d.codename) parts.push(String(d.codename))
-  if (d.android) parts.push('Android ' + String(d.android))
-  return parts.join(' · ')
+  const lines = []
+  for (const r of shownRuns.value) {
+    const d = r.device
+    if (!d) continue
+    const parts = []
+    if (d.model) parts.push(String(d.model))
+    if (d.soc) parts.push(String(d.soc))
+    if (d.codename) parts.push(String(d.codename))
+    if (d.android) parts.push('Android ' + String(d.android))
+    const line = parts.join(' · ')
+    if (line && !lines.includes(line)) lines.push(line)
+  }
+  return lines.length ? lines.join(' | ') : T.noDevice
 })
 
 /** 回落 / 未测到的格：原因逐条列出（原因取自数据，不是手写）。 */
@@ -386,7 +434,7 @@ const fallbackNotes = computed(() => {
     <p class="src-note">{{ T.intro }}</p>
     <p class="src-note chart-meta">
       <strong>{{ T.sameDevice }}：</strong>{{ deviceText }}
-      <span class="muted">· {{ T.run }}：<code>{{ runId }}</code></span>
+      <span class="muted">· {{ T.run }}：<code v-for="r in shownRuns" :key="r.run_id">{{ r.run_id }}</code></span>
     </p>
 
     <p v-if="!hasRows" class="warn">{{ T.empty }}</p>
@@ -463,6 +511,7 @@ const fallbackNotes = computed(() => {
               />
               <g v-for="(b, bi) in cl.bars" :key="cl.key + '-' + bi">
                 <title>{{ b.cell.model }} · {{ b.cell.backend }} · {{ b.cell.accel }}
+platform: {{ b.cell.platform }} · channel: {{ b.cell.channel }} · run: {{ b.cell.run_id }}
 weight artifact: {{ b.cell.weight_id }}
 availability: {{ b.cell.availability }}{{ b.reason ? ' — ' + b.reason : '' }}
 {{ b.value === null ? T.notMeasured : ch.metric.label + ': ' + b.valueText }}
@@ -542,6 +591,10 @@ accel tier: {{ b.accelEff }} · backend: {{ b.backendEff }} · correctness: {{ b
               <text class="cluster-weight" :x="cl.x + cl.w / 2" :y="ch.baselineY + (AXIS_H - 38)" text-anchor="middle">
                 <title>{{ cl.key }}</title>
                 {{ cl.weightLabel }}
+              </text>
+              <text class="cluster-platform" :x="cl.x + cl.w / 2" :y="ch.baselineY + (AXIS_H - 24)" text-anchor="middle">
+                <title>{{ cl.platformTitle }}</title>
+                {{ cl.platformLabel }}
               </text>
             </g>
           </svg>
@@ -682,6 +735,11 @@ svg {
 }
 .cluster-weight {
   fill: var(--vp-c-text-3);
+  font-size: 9.5px;
+  font-family: var(--vp-font-family-mono);
+}
+.cluster-platform {
+  fill: var(--vp-c-text-2);
   font-size: 9.5px;
   font-family: var(--vp-font-family-mono);
 }

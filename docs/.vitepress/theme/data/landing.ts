@@ -15,22 +15,13 @@
  * "not measured" with its reason — never estimated, never filled in.
  */
 
-import indexJson from '../../../benchmarks/data/android/index.json'
 import capsEnRaw from '../../../concepts/capabilities.md?raw'
 import capsZhRaw from '../../../zh/concepts/capabilities.md?raw'
 import supportedSrc from '../../../../src/models/supported.rs?raw'
 import serverSrc from '../../../../src/server/mod.rs?raw'
 import catalogSrc from '../../../../src/capabilities/catalog.rs?raw'
-
-const cellFiles = import.meta.glob(
-  '../../../benchmarks/data/android/*/cells.jsonl',
-  { query: '?raw', import: 'default', eager: true },
-) as Record<string, string>
-
-const runFiles = import.meta.glob(
-  '../../../benchmarks/data/android/*/run.json',
-  { eager: true, import: 'default' },
-) as Record<string, any>
+// 快照装载与基准页共用同一个入口（按平台目录发现，不预设平台名）。
+import { loadSnapshot } from './snapshot'
 
 // ---------------------------------------------------------------------------
 // Parsing helpers
@@ -187,6 +178,8 @@ export function parseCatalog(src: string, catalogSrcText: string): CatalogFacts 
 export interface Cell {
   runId: string
   cellId: string
+  platform: string
+  channel: string
   model: string
   capability: string
   backend: string
@@ -219,6 +212,7 @@ export interface Cell {
 export interface Run {
   runId: string
   dir: string
+  platformDir: string
   schemaVersion: string
   startedAt: string
   finishedAt: string
@@ -233,11 +227,6 @@ export interface Run {
 export interface UnmeasuredItem {
   text: string
   cells: number
-}
-
-function dirOf(path: string): string | null {
-  const m = path.match(/android\/([^/]+)\/[^/]+$/)
-  return m ? m[1] : null
 }
 
 function num(v: unknown): number | null {
@@ -256,6 +245,8 @@ function normalizeCell(raw: any, runId: string): Cell {
   return {
     runId: raw.run_id || runId,
     cellId: raw.cell_id || '',
+    platform: raw.platform || '',
+    channel: raw.channel || '',
     model: raw.model || '',
     capability: raw.capability || '',
     backend: raw.backend || '',
@@ -297,31 +288,17 @@ export interface BenchFacts {
 }
 
 export function parseBench(): BenchFacts {
-  const index = (indexJson && (indexJson as any).runs) || []
-  const cellsByDir: Record<string, any[]> = {}
-  for (const [path, raw] of Object.entries(cellFiles)) {
-    const dir = dirOf(path)
-    if (!dir) continue
-    cellsByDir[dir] = String(raw)
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((l) => JSON.parse(l))
-  }
-  const runByDir: Record<string, any> = {}
-  for (const [path, obj] of Object.entries(runFiles)) {
-    const dir = dirOf(path)
-    if (!dir) continue
-    runByDir[dir] = obj
-  }
-
-  const runs: Run[] = index.map((entry: any) => {
-    const manifest = runByDir[entry.dir] || {}
-    const rawCells = cellsByDir[entry.dir] || []
+  // ⚠️ 快照按**平台目录**发现（见 ./snapshot.ts）⇒ ⇒ 哪个平台的数据落在哪个目录都能读到，
+  //    首页的读数不会因为新平台进仓而停在旧平台上。
+  const snapshot = loadSnapshot()
+  const runs: Run[] = snapshot.map((r) => {
+    const manifest = r.manifest || {}
+    const entry = r.index_entry || {}
     return {
-      runId: entry.run_id || entry.dir,
-      dir: entry.dir,
-      schemaVersion: manifest.schema_version || entry.schema_version || '',
+      runId: r.run_id,
+      dir: r.dir,
+      platformDir: r.platform_dir,
+      schemaVersion: r.schema_version || '',
       startedAt: manifest.started_at || entry.started_at || '',
       finishedAt: manifest.finished_at || entry.finished_at || '',
       generatedAt: manifest.generated_at || entry.generated_at || '',
@@ -329,7 +306,7 @@ export function parseBench(): BenchFacts {
       counts: manifest.counts || entry.counts || {},
       matrix: manifest.matrix || {},
       generation: manifest.generation || {},
-      cells: rawCells.map((c) => normalizeCell(c, entry.run_id || entry.dir)),
+      cells: r.cells.map((c) => normalizeCell(c, r.run_id)),
     }
   })
 

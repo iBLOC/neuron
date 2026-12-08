@@ -15,8 +15,8 @@ hero:
       text: 能力面矩阵
       link: /zh/concepts/capabilities
     - theme: alt
-      text: 真机基准
-      link: /zh/benchmarks/android
+      text: 基准测试
+      link: /zh/benchmarks/
     - theme: alt
       text: GitHub
       link: https://github.com/iBLOC/neuron
@@ -87,6 +87,6 @@ features:
 - [快速开始](/zh/guide/quick-start)——在 Rust 二进制里嵌入 neuron
 - [能力面](/zh/concepts/capabilities)——每一张能力面、它的路由与它的引擎
 - [支持的模型与后端](/zh/reference/models)——权威的模型 × 引擎矩阵
-- [Android 真机基准](/zh/benchmarks/android)——按模型、后端、加速档、可用性筛选提交快照
+- [基准测试](/zh/benchmarks/)——全平台一张可筛选表，读数直接来自提交快照
 - [架构](/zh/concepts/architecture)——数据在内部怎么流动
 - [OpenAI 兼容 API](/zh/reference/api)——完整路由表
