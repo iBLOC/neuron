@@ -397,7 +397,12 @@ impl TtsRuntime for Ming3TtsRuntime {
         }))
     }
 
-    async fn synthesize(&self, text: &str, voice: Option<&str>) -> ChatResult<TtsAudio> {
+    async fn synthesize(
+        &self,
+        text: &str,
+        voice: Option<&str>,
+        _lang: Option<&str>,
+    ) -> ChatResult<TtsAudio> {
         let guard = self.inner.lock().unwrap();
         let loaded = guard.as_ref().ok_or_else(|| {
             NeuronError::not_initialized(

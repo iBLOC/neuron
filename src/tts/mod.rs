@@ -55,6 +55,19 @@ pub mod clone_audio;
 pub mod registry;
 pub use registry::TtsRuntimeRegistry;
 
+/// **TTS 的语种** —— **单一真相源**（检测 ＋ 家族能力表）。
+///
+/// ⚠️ 2026-12-08 真机撞出来的真缺陷：整条链路上**没有语种这个字段**
+/// ⇒ ⇒ 英文文本被喂进纯中文 VITS ⇒ ⇒ 合成出胡话 ⇒ ⇒ 而端点回 200
+/// ＋ 非空音频 ⇒ ⇒ **失败长得像成功**。
+///
+/// ⇒ ⇒ 这一族**不许有第二份**（路由面与拒绝面同吃 [`language`]）。
+pub mod language;
+pub use language::{
+    detect_language, family_languages, family_supports_language, parse_language_hint,
+    resolve_language, TextLanguage,
+};
+
 /// **WAV 取证的唯一读法**（三代 VoxCPM 的端到端判据共用）——
 /// ⚠️ 位深与归一化除数必须**成对**（16-bit ⇒ 32768，32-bit ⇒ 2³¹）；
 /// 旧写法按 i32 满量程除 16-bit ⇒ 幅度缩小 65536 倍 ⇒ 「全静音」是判据造的。
@@ -432,6 +445,11 @@ pub struct TtsStreamOptions<'a> {
     pub reference_audio: Option<&'a [f32]>,
     /// Transcript of `reference_audio` (continuation-style prompts).
     pub prompt_text: Option<&'a str>,
+    /// **语种**（`zh`／`en`／其它写法）—— 与非流式那条腿**同一形状**。
+    ///
+    /// ⚠️ **不许省**：流式那条腿以前**整条丢掉了语种** ⇒ ⇒ 英文文本照样
+    /// 喂进纯中文族 ⇒ ⇒ 胡话（与非流式那条腿同形的错）。
+    pub language: Option<&'a str>,
 }
 
 impl Default for TtsStreamOptions<'_> {
@@ -441,6 +459,7 @@ impl Default for TtsStreamOptions<'_> {
             format: TtsStreamFormat::Wav,
             reference_audio: None,
             prompt_text: None,
+            language: None,
         }
     }
 }
@@ -522,7 +541,21 @@ pub trait TtsRuntime: Send + Sync {
     where
         Self: Sized;
 
-    async fn synthesize(&self, text: &str, voice: Option<&str>) -> ChatResult<TtsAudio>;
+    /// **合成一段文本**。
+    ///
+    /// ⚠️ `lang`（zh／en／None＝按文本判）是 **2026-12-08 新加的第三个
+    /// 参数** —— 以前整条链路**没有语种** ⇒ ⇒ 英文文本被喂进纯中文族
+    /// ⇒ ⇒ **合成出胡话**（而端点回 200 ＋ 非空音频 ⇒ ⇒ **失败长得像
+    /// 成功**）。
+    ///
+    /// ⇒ ⇒ 形状对齐 ASR 那条腿（`transcribe(audio, lang)`）—— **仓内既有
+    /// 范式**，不是新发明。
+    async fn synthesize(
+        &self,
+        text: &str,
+        voice: Option<&str>,
+        lang: Option<&str>,
+    ) -> ChatResult<TtsAudio>;
 
     /// Voice cloning from reference audio (VoxCPM2). `reference_audio` is
     /// mono 16 kHz f32 samples in [-1, 1]; `prompt_text` is its transcript
@@ -549,9 +582,10 @@ pub trait TtsRuntime: Send + Sync {
         &self,
         text: &str,
         voice: Option<&str>,
+        lang: Option<&str>,
     ) -> ChatResult<BoxStream<'static, ChatResult<Bytes>>> {
         use async_stream::stream;
-        let audio = self.synthesize(text, voice).await?;
+        let audio = self.synthesize(text, voice, lang).await?;
         let mut bytes = audio.audio.into_iter();
         let stream = stream! {
             const CHUNK: usize = 16 * 1024;
@@ -590,7 +624,7 @@ pub trait TtsRuntime: Send + Sync {
                 self.synthesize_clone(text, Some(reference), options.prompt_text)
                     .await?
             }
-            None => self.synthesize(text, options.voice).await?,
+            None => self.synthesize(text, options.voice, options.language).await?,
         };
         let bytes: Vec<u8> = match options.format {
             TtsStreamFormat::Wav => audio.audio,
@@ -648,7 +682,12 @@ mod stream_format_tests {
             Err(NeuronError::not_implemented("not used"))
         }
 
-        async fn synthesize(&self, _text: &str, _voice: Option<&str>) -> ChatResult<TtsAudio> {
+        async fn synthesize(
+            &self,
+            _text: &str,
+            _voice: Option<&str>,
+            _lang: Option<&str>,
+        ) -> ChatResult<TtsAudio> {
             let mut wav = wav_header(16_000, 1, Some((self.samples.len() * 2) as u32));
             wav.extend_from_slice(&pcm_i16_bytes(&self.samples));
             Ok(TtsAudio {
@@ -698,7 +737,7 @@ mod stream_format_tests {
         .await
         .expect("chunks");
         // Same bytes as the non-streaming response.
-        let full = runtime.synthesize("hello", None).await.expect("synthesize");
+        let full = runtime.synthesize("hello", None, None).await.expect("synthesize");
         assert_eq!(bytes, full.audio);
     }
 
@@ -839,7 +878,7 @@ mod voxcpm_tests {
     #[tokio::test]
     async fn test_voxcpm_synthesize_without_load_returns_not_initialized() {
         let runtime = VoxCpmTtsRuntime::new();
-        let result = runtime.synthesize("hello", Some("default")).await;
+        let result = runtime.synthesize("hello", Some("default"), None).await;
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert_eq!(err.error_type, "not_initialized");

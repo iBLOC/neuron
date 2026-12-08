@@ -316,6 +316,12 @@ pub struct SpeechRequest {
     pub model: Option<String>,
     pub input: String,
     pub voice: Option<String>,
+    /// **语种**（`zh`／`en`／其它写法）—— 2026-12-08 新加。
+    ///
+    /// ⚠️ **不给就按文本判**（[`crate::tts::language::resolve_language`]）
+    /// ⇒ ⇒ **英文文本不会被当成中文** ⇒ ⇒ 纯中文族**不许**硬合成出胡话。
+    #[serde(default)]
+    pub language: Option<String>,
     #[serde(default = "default_speed")]
     pub speed: f32,
     #[serde(default = "default_format")]
@@ -349,6 +355,9 @@ pub struct SpeechStreamRequest {
     pub model: Option<String>,
     pub input: String,
     pub voice: Option<String>,
+    /// **语种**（与 [`SpeechRequest::language`] **同一形状**）。
+    #[serde(default)]
+    pub language: Option<String>,
     #[serde(default = "default_speed")]
     pub speed: f32,
     /// `wav` (default) emits a WAV container with placeholder sizes;
@@ -386,10 +395,24 @@ pub async fn audio_speech_stream(
         return Err(ServerError::BadRequest("input cannot be empty".to_string()));
     }
 
-    let model = payload.model.as_deref().unwrap_or("voxcpm2");
-    let rt = match state.tts_registry.runtime_for(model).await {
+    // ⚠️⚠️ **按语种选引擎**（与 `/v1/audio/speech` **同一口径**）。
+    let lang = crate::tts::language::resolve_language(
+        &payload.input,
+        payload.language.as_deref(),
+    );
+    // ⚠️ 同 [audio_speech]：**没点名 ⇒ ⇒ 按语种挑**（写死 `"voxcpm2"`
+    // 那一枚同样没注册 ⇒ ⇒ 这一面恒 400）。
+    let model = payload.model.as_deref().filter(|m| !m.trim().is_empty());
+    let rt = match state
+        .tts_registry
+        .runtime_for_language(model, lang)
+        .await
+    {
         Ok(rt) => rt,
         Err(e) if e.error_type == "model_not_registered" => {
+            return Err(ServerError::BadRequest(e.message));
+        }
+        Err(e) if e.error_type == "invalid_request_error" => {
             return Err(ServerError::BadRequest(e.message));
         }
         Err(_) => state.tts.clone(),
@@ -411,6 +434,7 @@ pub async fn audio_speech_stream(
         format,
         reference_audio: reference.as_deref(),
         prompt_text: payload.prompt_text.as_deref(),
+        language: payload.language.as_deref(),
     };
 
     let stream = rt
@@ -435,13 +459,36 @@ pub async fn audio_speech(
         return Err(ServerError::BadRequest("input cannot be empty".to_string()));
     }
 
+    // ⚠️⚠️ **按语种选引擎**（2026-12-08 真机撞出来的真缺陷）——
+    // 以前整条链路**没有语种** ⇒ ⇒ 英文文本被喂进**纯中文族**
+    // ⇒ ⇒ 合成出**胡话** ⇒ ⇒ 而端点回 200 ＋ 非空音频 ⇒ ⇒
+    // **失败长得像成功**。
+    //
+    // ⚠️ **语种是「从字节读出来的事实」** ⇒ ⇒ 客户端给的 hint 只在
+    // **判不出来**时兜底 ⇒ ⇒ 客户端写死 `zh-CN` 也不会把英文翻成中文。
+    let lang = crate::tts::language::resolve_language(
+        &payload.input,
+        payload.language.as_deref(),
+    );
     // Explicit unknown model id → 400 (caller asked for something we don't have).
     // Other registry failures (load-time crash, etc.) still fall back to the
     // shortcut so a transient misconfiguration doesn't surface as a hard error.
-    let model = payload.model.as_deref().unwrap_or("echo-tts");
-    let rt = match state.tts_registry.runtime_for(model).await {
+    // ⚠️ **没点名 ⇒ ⇒ 按语种挑**（`None`）⇒ ⇒ 英文文本**不会**落到纯中文族。
+    //
+    // ⚠️ **以前写死 `"echo-tts"`** —— 那是**一个没注册的 id** ⇒ ⇒ 这一面
+    // **恒 400**（「没点名」这条路根本走不通）⇒ ⇒ 语种路由也就没机会生效。
+    let model = payload.model.as_deref().filter(|m| !m.trim().is_empty());
+    let rt = match state
+        .tts_registry
+        .runtime_for_language(model, lang)
+        .await
+    {
         Ok(rt) => rt,
         Err(e) if e.error_type == "model_not_registered" => {
+            return Err(ServerError::BadRequest(e.message));
+        }
+        // ⚠️ **语种不匹配 ⇒ ⇒ 响亮拒绝**（400）—— 不许硬合成出胡话。
+        Err(e) if e.error_type == "invalid_request_error" => {
             return Err(ServerError::BadRequest(e.message));
         }
         Err(_) => state.tts.clone(),
@@ -478,7 +525,11 @@ pub async fn audio_speech(
 
     if payload.stream {
         let stream = rt
-            .synthesize_stream(&payload.input, payload.voice.as_deref())
+            .synthesize_stream(
+                &payload.input,
+                payload.voice.as_deref(),
+                payload.language.as_deref(),
+            )
             .await
             .map_err(|e| ServerError::Internal(e.to_string()))?;
         let body = Body::from_stream(stream);
@@ -491,7 +542,11 @@ pub async fn audio_speech(
     }
 
     let audio = rt
-        .synthesize(&payload.input, payload.voice.as_deref())
+        .synthesize(
+            &payload.input,
+            payload.voice.as_deref(),
+            payload.language.as_deref(),
+        )
         .await
         .map_err(|e| ServerError::Internal(e.to_string()))?;
 

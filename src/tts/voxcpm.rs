@@ -287,7 +287,12 @@ impl TtsRuntime for VoxCpmTtsRuntime {
     }
 
     #[cfg(feature = "voxcpm")]
-    async fn synthesize(&self, text: &str, _voice: Option<&str>) -> ChatResult<TtsAudio> {
+    async fn synthesize(
+        &self,
+        text: &str,
+        _voice: Option<&str>,
+        _lang: Option<&str>,
+    ) -> ChatResult<TtsAudio> {
         if text.is_empty() {
             return Err(NeuronError::invalid_input("text cannot be empty"));
         }
@@ -381,7 +386,12 @@ impl TtsRuntime for VoxCpmTtsRuntime {
     }
 
     #[cfg(not(feature = "voxcpm"))]
-    async fn synthesize(&self, text: &str, _voice: Option<&str>) -> ChatResult<TtsAudio> {
+    async fn synthesize(
+        &self,
+        text: &str,
+        _voice: Option<&str>,
+        _lang: Option<&str>,
+    ) -> ChatResult<TtsAudio> {
         if text.is_empty() {
             return Err(NeuronError::invalid_input("text cannot be empty"));
         }
@@ -501,7 +511,7 @@ mod tests {
     #[tokio::test]
     async fn test_voxcpm_synthesize_without_load_returns_not_initialized() {
         let runtime = VoxCpmTtsRuntime::new();
-        let result = runtime.synthesize("hello", Some("default")).await;
+        let result = runtime.synthesize("hello", Some("default"), None).await;
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert_eq!(err.error_type, "not_initialized");
@@ -752,7 +762,7 @@ mod tests {
         let registry = crate::tts::TtsRuntimeRegistry::new(config);
         let rt = registry.runtime_for("voxcpm-0.5b").await.expect("runtime");
         let audio = rt
-            .synthesize("你好，这是语音合成测试。", None)
+            .synthesize("你好，这是语音合成测试。", None, None)
             .await
             .expect("synthesize");
         assert!(!audio.audio.is_empty(), "合成回了空音频");
@@ -861,7 +871,7 @@ mod tests {
         let registry = crate::tts::TtsRuntimeRegistry::new(config);
         let rt = registry.runtime_for("voxcpm-1.5").await.expect("runtime");
         let audio = rt
-            .synthesize("你好，这是 VoxCPM1.5 的合成测试。", None)
+            .synthesize("你好，这是 VoxCPM1.5 的合成测试。", None, None)
             .await
             .expect("synthesize");
         assert!(!audio.audio.is_empty(), "合成回了空音频");

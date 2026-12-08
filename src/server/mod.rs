@@ -382,6 +382,8 @@ mod tests {
             model: None,
             input: "".into(),
             voice: None,
+            // ⚠️ **语种**（2026-12-08 新字段）—— 不给 ⇒ ⇒ 按文本判。
+            language: None,
             speed: 1.0,
             response_format: "mp3".into(),
             stream: false,

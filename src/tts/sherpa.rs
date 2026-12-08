@@ -94,6 +94,9 @@ pub struct SherpaTtsRuntime {
     tts: Mutex<Option<sherpa_onnx::OfflineTts>>,
     sample_rate: u32,
     num_speakers: i32,
+    /// **这一族是谁**（模型 id）—— 语种护栏要靠它 ⇒ ⇒ 空串＝判不出 ⇒ ⇒
+    /// **放行**（规格缺失 ≠ 不支持）。
+    model_id: String,
 }
 
 impl SherpaTtsRuntime {
@@ -102,6 +105,7 @@ impl SherpaTtsRuntime {
             tts: Mutex::new(None),
             sample_rate: 0,
             num_speakers: 0,
+            model_id: String::new(),
         }
     }
 
@@ -190,6 +194,7 @@ impl SherpaTtsRuntime {
             tts: Mutex::new(Some(tts)),
             sample_rate,
             num_speakers,
+            model_id: String::new(),
         })
     }
 
@@ -285,14 +290,28 @@ impl TtsRuntime for SherpaTtsRuntime {
         // ⇒ ⇒ 两条腿不可能各找各的。
         let roots = crate::config::NeuronConfig::model_roots();
         let path = Self::resolve_model_path_in(model, &roots).map_err(NeuronError::not_implemented)?;
-        let runtime = Self::from_dir(&path)?;
+        let mut runtime = Self::from_dir(&path)?;
+        // ⚠️ **记住这一族是谁** —— 语种护栏靠它判「这一族会不会说英文」
+        // ⇒ ⇒ 空串＝判不出 ⇒ ⇒ 放行（规格缺失 ≠ 不支持）。
+        runtime.model_id = model.to_string();
         Ok(Box::new(runtime))
     }
 
-    async fn synthesize(&self, text: &str, voice: Option<&str>) -> ChatResult<TtsAudio> {
+    async fn synthesize(
+        &self,
+        text: &str,
+        voice: Option<&str>,
+        lang: Option<&str>,
+    ) -> ChatResult<TtsAudio> {
         if text.trim().is_empty() {
             return Err(NeuronError::invalid_input("empty text"));
         }
+        // ⚠️⚠️ **语种护栏**（2026-12-08 真机撞出来的真缺陷）——
+        // 纯中文族（aishell3／fanchen-C）拿到英文文本 ⇒ ⇒ **响亮拒绝**
+        // ⇒ ⇒ **不许硬合成一段胡话出来**（而端点回 200 ＋ 非空音频 ⇒ ⇒
+        // **失败长得像成功**）。
+        crate::tts::language::ensure_family_can_speak(&self.model_id, text, lang)
+            .map_err(NeuronError::invalid_input)?;
         let (samples, sample_rate) = self.generate_samples(text, voice, 1.0)?;
         let sample_rate = if sample_rate == 0 { self.sample_rate } else { sample_rate };
         let mut wav = wav_header(sample_rate, 1, Some((samples.len() * 2) as u32));
@@ -373,7 +392,7 @@ mod tests {
     #[tokio::test]
     async fn synthesizing_before_loading_says_not_initialized() {
         let runtime = SherpaTtsRuntime::new();
-        let err = runtime.synthesize("hello", None).await.unwrap_err();
+        let err = runtime.synthesize("hello", None, None).await.unwrap_err();
         assert_eq!(err.error_type, "not_initialized");
     }
 
@@ -381,7 +400,7 @@ mod tests {
     #[tokio::test]
     async fn empty_text_is_rejected() {
         let runtime = SherpaTtsRuntime::new();
-        let err = runtime.synthesize("   ", None).await.unwrap_err();
+        let err = runtime.synthesize("   ", None, None).await.unwrap_err();
         assert_eq!(err.error_type, "invalid_request_error");
     }
 

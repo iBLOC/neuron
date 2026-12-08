@@ -337,6 +337,139 @@ impl TtsRuntimeRegistry {
         out
     }
 
+    /// **按语种挑一枚已注册的模型 id** —— **纯逻辑**（不加载权重 ⇒ ⇒ 可判据）。
+    ///
+    /// ⚠️ **显式点名 ⇒ ⇒ 就用它**（不许静默换别的族）；但这一族**不会说**
+    /// 这一种语种 ⇒ ⇒ **响亮拒绝**（说清该换哪一族）。
+    ///
+    /// ⚠️ **不点名 ⇒ ⇒ 旧默认腿优先**（第一个注册的 ⇒ ⇒ 中文那档的老行为
+    /// 不变）⇒ ⇒ 否则按 [`crate::tts::language::family_preference`]
+    /// **确定性**排序取第一个（**不许靠文件系统顺序**）。
+    pub fn select_model_for_language(
+        &self,
+        explicit: Option<&str>,
+        lang: crate::tts::language::TextLanguage,
+    ) -> Result<String, NeuronError> {
+        if let Some(id) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+            if !crate::tts::language::family_supports_language(id, lang) {
+                let missing = crate::tts::language::missing_languages(id, lang);
+                return Err(NeuronError::invalid_input(format!(
+                    "TTS model '{id}' cannot speak {} (it only speaks {}) -- \\
+                     install a bilingual model such as 'vits-melo-tts-zh_en' \\
+                     instead of synthesizing {} text with a {}-only voice",
+                    lang.label(),
+                    missing.join("/"),
+                    lang.label(),
+                    id
+                )));
+            }
+            return Ok(id.to_string());
+        }
+        let registered: Vec<String> = self
+            .registered
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| r.model_id.clone())
+            .collect();
+        if registered.is_empty() {
+            // ⚠️ **一个模型都没注册 ⇒ ⇒ 说清「没装」**（不是「不会说这一种」）
+            // ⇒ ⇒ 沿用仓里既有的那句口径（`UnavailableTtsRuntime` 也用它）
+            // ⇒ ⇒ 不许让「没装」被读成「这一族不会说」⇒ ⇒ **失败要说真话**。
+            return Err(NeuronError::invalid_input(format!(
+                "NoRegisteredModel: register at least one TTS model (none of them can speak {})",
+                lang.label()
+            )));
+        }
+        // ⚠️ **旧默认腿（第一个注册的）会这一种语种 ⇒ ⇒ 就用它**
+        // ⇒ ⇒ 中文那档的**老行为不变**（不因为这一刀改掉默认腿）。
+        if let Some(legacy) = registered.first() {
+            if crate::tts::language::family_supports_language(legacy, lang) {
+                return Ok(legacy.clone());
+            }
+        }
+        // ⚠️ **只有「会说这一种语种」的族才是候选** ⇒ ⇒ 英文文本**不会**
+        // 被喂进纯中文族。
+        let mut candidates: Vec<String> = registered
+            .iter()
+            .filter(|id| crate::tts::language::family_supports_language(id, lang))
+            .cloned()
+            .collect();
+        if candidates.is_empty() {
+            return Err(NeuronError::invalid_input(format!(
+                "no registered TTS model can speak {} -- install a bilingual model \\
+                 such as 'vits-melo-tts-zh_en' first",
+                lang.label()
+            )));
+        }
+        // ⚠️⚠️ **确定性排序**（不许靠文件系统顺序 ⇒ ⇒ 默认腿不确定）。
+        //
+        // ⚠️ `auto_register_downloaded` 按 `read_dir` 顺序登记 ⇒ ⇒ 注册表
+        // 的**先后**取决于**文件系统** ⇒ ⇒ 「默认腿是哪一枚」不可复现
+        // ⇒ ⇒ 所以这里**按规格表排序**（[`crate::tts::language::family_preference`]）
+        // ⇒ ⇒ **同一台机器两次启动挑到同一枚**。
+        candidates.sort_by_key(|id| {
+            (
+                crate::tts::language::family_preference(id),
+                id.clone(),
+            )
+        });
+        Ok(candidates.remove(0))
+    }
+
+    /// **按语种选引擎** —— 英文文本**不许**被喂进纯中文族。
+    ///
+    /// ## 顺序（硬约束）
+    ///
+    /// 1. **显式点名** ⇒ ⇒ 就用它；但这一族**不会说**这一种语种 ⇒ ⇒
+    ///    **响亮拒绝**（说清该换哪一族）⇒ ⇒ 不许静默换别的族。
+    /// 2. **不点名** ⇒ ⇒ 在已注册的模型里挑一个**会说**这一种语种的：
+    ///    - 旧默认腿（**第一个注册的**）会这一种 ⇒ ⇒ 就用它（**老行为不变**）；
+    ///    - 否则 ⇒ ⇒ 按 [`crate::tts::language::family_preference`] **确定性**
+    ///      排序取第一个（**不许靠文件系统顺序** ⇒ ⇒ 默认腿不确定那族病）；
+    ///    - 一个都没有 ⇒ ⇒ **响亮拒绝**（说清该装哪一族）。
+    ///
+    /// ⚠️ **能力表只有一份**（[`crate::tts::language::family_languages`]）
+    /// ⇒ ⇒ 路由面与拒绝面**同吃这一张** ⇒ ⇒ 不许两处各写各的。
+    pub async fn runtime_for_language(
+        &self,
+        explicit: Option<&str>,
+        lang: crate::tts::language::TextLanguage,
+    ) -> Result<Arc<dyn TtsRuntime>, NeuronError> {
+        // ⚠️ **先挑 id（纯逻辑）** ⇒ ⇒ 语种不匹配 ⇒ ⇒ **响亮拒绝**（400）。
+        let picked = self.select_model_for_language(explicit, lang)?;
+        // ⚠️ **点名的那一枚加载不了 ⇒ ⇒ 照它的原话报错**（不许静默换族）。
+        if explicit.map(str::trim).filter(|s| !s.is_empty()).is_some() {
+            return self.runtime_for(&picked).await;
+        }
+        // ⚠️ **不点名 ⇒ ⇒ 挑中的那枚加载不了就退到下一枚**（**同语种**的下一枚）
+        // ⇒ ⇒ 但**只在这一族里退**（不许退到纯中文族去念英文）。
+        let mut candidates: Vec<String> = self
+            .registered
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| r.model_id.clone())
+            .filter(|id| crate::tts::language::family_supports_language(id, lang))
+            .collect();
+        candidates.sort_by_key(|id| {
+            (
+                crate::tts::language::family_preference(id),
+                id.clone(),
+            )
+        });
+        let mut last_err: Option<NeuronError> = None;
+        for id in candidates {
+            match self.runtime_for(&id).await {
+                Ok(rt) => return Ok(rt),
+                Err(e) => last_err = Some(e),
+            }
+        }
+        Err(last_err.unwrap_or_else(|| {
+            NeuronError::invalid_input("no usable TTS model for the requested language")
+        }))
+    }
+
     pub async fn runtime_for(&self, model_id: &str) -> Result<Arc<dyn TtsRuntime>, NeuronError> {
         let entry = {
             let registered = self.registered.lock().unwrap();
@@ -534,8 +667,13 @@ impl TtsRuntime for LazyTtsRuntime {
         ))
     }
 
-    async fn synthesize(&self, text: &str, voice: Option<&str>) -> Result<TtsAudio, NeuronError> {
-        self.resolve().await?.synthesize(text, voice).await
+    async fn synthesize(
+        &self,
+        text: &str,
+        voice: Option<&str>,
+        lang: Option<&str>,
+    ) -> Result<TtsAudio, NeuronError> {
+        self.resolve().await?.synthesize(text, voice, lang).await
     }
 
     async fn synthesize_clone(
@@ -592,6 +730,7 @@ impl TtsRuntime for UnavailableTtsRuntime {
         &self,
         _text: &str,
         _voice: Option<&str>,
+        _lang: Option<&str>,
     ) -> crate::llm::ChatResult<TtsAudio> {
         Err(NeuronError::new(
             "NoRegisteredModel: register at least one TTS model",
@@ -618,7 +757,7 @@ mod tests {
         let registry = Arc::new(TtsRuntimeRegistry::new(Arc::new(NeuronConfig::default())));
         let shortcut = registry.lazy_default_runtime();
         assert_eq!(shortcut.name(), "unavailable");
-        let err = shortcut.synthesize("hello", None).await.unwrap_err();
+        let err = shortcut.synthesize("hello", None, None).await.unwrap_err();
         assert!(
             err.message.contains("NoRegisteredModel"),
             "got: {}",
@@ -643,7 +782,7 @@ mod tests {
         let registry = Arc::new(TtsRuntimeRegistry::new(Arc::new(NeuronConfig::default())));
         let shortcut = registry.lazy_default_runtime();
         // No model registered → the unavailable stub, not a panic.
-        let err = shortcut.synthesize("hello", None).await.unwrap_err();
+        let err = shortcut.synthesize("hello", None, None).await.unwrap_err();
         assert!(
             err.message.contains("NoRegisteredModel"),
             "got: {}",
@@ -972,6 +1111,159 @@ mod tests {
             registry.available_cpu_bytes(),
             crate::config::ResourceTracker::detect().available_cpu_bytes(),
             "TTS 账本必须与探测同一把尺（16 GB 兜底常数不许回来）"
+        );
+    }
+
+    /// ⚠️⚠️ **语种路由**（2026-12-08）—— 「英文文本不许被喂进纯中文族」。
+    ///
+    /// ⚠️ **这一族是承重的**：把「路由会挑纯中文族」写成真 ⇒ ⇒ 英文文本
+    /// 就会落进中文族 ⇒ ⇒ **胡话** ⇒ ⇒ 而端点回 200 ＋ 非空音频 ⇒ ⇒
+    /// **失败长得像成功**。
+    ///
+    /// ⚠️ **纯逻辑**（不加载权重）⇒ ⇒ 判据不需要真模型。
+    #[cfg(feature = "sherpa")]
+    #[test]
+    fn the_language_router_never_picks_a_pure_chinese_family_for_english() {
+        use crate::tts::language::TextLanguage;
+
+        let registry = TtsRuntimeRegistry::new(Arc::new(NeuronConfig::default()));
+        registry
+            .register(
+                "vits-zh-aishell3".into(),
+                TtsImpl::Sherpa,
+                DeviceSelection::Cpu,
+                1024,
+            )
+            .unwrap();
+        registry
+            .register(
+                "vits-melo-tts-zh_en".into(),
+                TtsImpl::Sherpa,
+                DeviceSelection::Cpu,
+                1024,
+            )
+            .unwrap();
+
+        let picked = registry
+            .select_model_for_language(None, TextLanguage::English)
+            .expect("英文 ⇒ ⇒ 挑得到一枚会说英文的族");
+        assert_eq!(
+            picked, "vits-melo-tts-zh_en",
+            "英文文本不许落到纯中文族（那正是「胡话」那一族）"
+        );
+    }
+
+    /// ⚠️ **中文那档的老行为不变** —— 不点名且**旧默认腿**（第一个注册的）
+    /// 会这一种语种 ⇒ ⇒ 就用它（不许因为这一刀把默认腿换掉）。
+    #[cfg(feature = "sherpa")]
+    #[test]
+    fn the_legacy_default_leg_still_serves_chinese() {
+        use crate::tts::language::TextLanguage;
+
+        let registry = TtsRuntimeRegistry::new(Arc::new(NeuronConfig::default()));
+        registry
+            .register(
+                "vits-zh-aishell3".into(),
+                TtsImpl::Sherpa,
+                DeviceSelection::Cpu,
+                1024,
+            )
+            .unwrap();
+        registry
+            .register(
+                "vits-melo-tts-zh_en".into(),
+                TtsImpl::Sherpa,
+                DeviceSelection::Cpu,
+                1024,
+            )
+            .unwrap();
+
+        let picked = registry
+            .select_model_for_language(None, TextLanguage::Chinese)
+            .expect("中文 ⇒ ⇒ 挑得到");
+        assert_eq!(
+            picked, "vits-zh-aishell3",
+            "中文那档的老行为不变（默认腿仍是第一个注册的那枚）"
+        );
+    }
+
+    /// ⚠️ **显式点名纯中文族 ＋ 英文 ⇒ ⇒ 响亮拒绝**（不许静默换族 ⇒ ⇒
+    /// 不许硬合成胡话 ⇒ ⇒ 错误文案要说清该换哪一族）。
+    #[cfg(feature = "sherpa")]
+    #[test]
+    fn an_explicit_pure_chinese_family_refuses_english_loudly() {
+        use crate::tts::language::TextLanguage;
+
+        let registry = TtsRuntimeRegistry::new(Arc::new(NeuronConfig::default()));
+        registry
+            .register(
+                "vits-zh-aishell3".into(),
+                TtsImpl::Sherpa,
+                DeviceSelection::Cpu,
+                1024,
+            )
+            .unwrap();
+
+        let err = registry
+            .select_model_for_language(Some("vits-zh-aishell3"), TextLanguage::English)
+            .expect_err("纯中文族 ＋ 英文 ⇒ ⇒ 必须拒绝");
+        assert!(
+            err.message.contains("cannot speak"),
+            "要说清是语种不支持：{}",
+            err.message
+        );
+        assert!(
+            err.message.contains("vits-melo-tts-zh_en"),
+            "要说清该换哪一族：{}",
+            err.message
+        );
+        assert_eq!(
+            err.error_type, "invalid_request_error",
+            "语种不匹配是请求方的问题 ⇒ ⇒ 那一格必须映射成 400"
+        );
+    }
+
+    /// ⚠️ **盘上只有纯中文族 ＋ 英文文本 ⇒ ⇒ 响亮拒绝**（说清该装哪一族）
+    /// —— 不许「挑不到就随便挑一个」。
+    #[cfg(feature = "sherpa")]
+    #[test]
+    fn a_registry_with_only_a_chinese_family_refuses_english() {
+        use crate::tts::language::TextLanguage;
+
+        let registry = TtsRuntimeRegistry::new(Arc::new(NeuronConfig::default()));
+        registry
+            .register(
+                "vits-zh-aishell3".into(),
+                TtsImpl::Sherpa,
+                DeviceSelection::Cpu,
+                1024,
+            )
+            .unwrap();
+
+        let err = registry
+            .select_model_for_language(None, TextLanguage::English)
+            .expect_err("只有纯中文族 ⇒ ⇒ 英文必须被拒");
+        assert!(
+            err.message.contains("vits-melo-tts-zh_en"),
+            "要说清该装哪一族：{}",
+            err.message
+        );
+    }
+
+    /// ⚠️ **一个模型都没注册 ⇒ ⇒ 说清「没装」**（不是「不会说这一种」）
+    /// —— 不许让「没装」被读成「这一族不会说」。
+    #[test]
+    fn an_empty_registry_says_not_registered_not_a_language_problem() {
+        use crate::tts::language::TextLanguage;
+
+        let registry = TtsRuntimeRegistry::new(Arc::new(NeuronConfig::default()));
+        let err = registry
+            .select_model_for_language(None, TextLanguage::English)
+            .expect_err("没有模型 ⇒ ⇒ 必须报错");
+        assert!(
+            err.message.contains("NoRegisteredModel"),
+            "要说清是没装模型：{}",
+            err.message
         );
     }
 }

@@ -450,7 +450,12 @@ impl TtsRuntime for VoxCpm2TtsRuntime {
     }
 
     #[cfg(feature = "voxcpm")]
-    async fn synthesize(&self, text: &str, _voice: Option<&str>) -> ChatResult<TtsAudio> {
+    async fn synthesize(
+        &self,
+        text: &str,
+        _voice: Option<&str>,
+        _lang: Option<&str>,
+    ) -> ChatResult<TtsAudio> {
         if text.is_empty() {
             return Err(NeuronError::invalid_input("text cannot be empty"));
         }
@@ -529,7 +534,12 @@ impl TtsRuntime for VoxCpm2TtsRuntime {
     }
 
     #[cfg(not(feature = "voxcpm"))]
-    async fn synthesize(&self, text: &str, _voice: Option<&str>) -> ChatResult<TtsAudio> {
+    async fn synthesize(
+        &self,
+        text: &str,
+        _voice: Option<&str>,
+        _lang: Option<&str>,
+    ) -> ChatResult<TtsAudio> {
         if text.is_empty() {
             return Err(NeuronError::invalid_input("text cannot be empty"));
         }
@@ -1050,7 +1060,7 @@ mod tests {
     #[tokio::test]
     async fn test_voxcpm2_synthesize_without_load_returns_not_initialized() {
         let runtime = VoxCpm2TtsRuntime::new();
-        let result = runtime.synthesize("hello", None).await;
+        let result = runtime.synthesize("hello", None, None).await;
         assert!(result.is_err());
         assert_eq!(result.err().unwrap().error_type, "not_initialized");
     }
@@ -1153,7 +1163,7 @@ mod tests {
         let registry = crate::tts::TtsRuntimeRegistry::new(config);
         let rt = registry.runtime_for("voxcpm2").await.expect("runtime");
         let audio = rt
-            .synthesize("你好，这是语音合成测试。", None)
+            .synthesize("你好，这是语音合成测试。", None, None)
             .await
             .expect("synthesize");
         assert!(!audio.audio.is_empty(), "合成回了空音频");
