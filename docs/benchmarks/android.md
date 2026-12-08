@@ -42,6 +42,29 @@ VRAM.
 
 <AndroidBenchTable />
 
+## Reading the bar charts
+
+The table component also renders **three bar charts** (tok/s, TTFT, resident
+RSS) from the **same filtered rows** — one filter state drives both.
+
+- **X axis — weight-artifact groups.** One cluster is one weight artifact
+  (`weight_id` from the snapshot), so bars inside a cluster really are the same
+  weights. **Bars in different clusters are not directly comparable** — the
+  clusters are separated and each one is labelled with its weight id.
+  Within a cluster, the bars are the **backend × acceleration tier** variants.
+- **Bar colour — availability.** Green = `available`, yellow = `partial` (the
+  acceleration tier fell back — marked **⚠**, with the fallback reason in the
+  tooltip and in the list underneath), grey = `unavailable`.
+- **Hatched bars** use the **end-to-end** tok/s window, which is **not**
+  directly comparable with the decode window.
+- **✗** marks a cell whose `correctness.verdict` is not `pass` — a wrong answer
+  is not an unavailable cell, and the chart keeps the two apart.
+- A combination that was **not measured** gets an empty slot labelled "not
+  measured" — never a zero-height bar pretending to be a reading.
+
+The device comes from the run manifest, so the charts are always labelled with
+the hardware they were measured on.
+
 ## Where the data lives
 
 The schema the data is validated against lives in the **shadow** repository,

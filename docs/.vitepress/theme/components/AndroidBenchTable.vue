@@ -13,6 +13,7 @@
  * 不自造维度。维度取值全部由数据现算，不写死。
  */
 import { computed, reactive, ref } from 'vue'
+import AndroidBenchCharts from './AndroidBenchCharts.vue'
 
 const props = defineProps({
   locale: { type: String, default: 'en' },
@@ -72,9 +73,31 @@ const runs = computed(() =>
   }),
 )
 
-// ⚠️ **默认选最新一次 run**（快照索引按 `started_at` **升序** ⇒ ⇒ 最后一条＝最新）。
-//    否则读者一进页面看到的是**最旧**那次的读数 ⇒ ⇒ 新跑的格得手动切 run 才看得到。
-const selectedDir = ref(RUN_INDEX.length ? RUN_INDEX[RUN_INDEX.length - 1].dir : null)
+// ⚠️ **默认落在「格数最多」的那次 run**（**由数据现算**，不写死任何一个 run 名）。
+//    理由：默认视图要能一眼看出「同硬件下不同模型 × 不同后端（× 加速档）」的差异 ——
+//    覆盖面太窄的快照（例如只有两格、只覆盖一个模型的两档）当默认，读者进来看到的是
+//    两根柱子，横向比较无从谈起 ⇒ ⇒ 落不回「最新一次」。
+//    排序规则：**格数降序**；格数相同 ⇒ ⇒ 取 `started_at` 较晚的那次（同为最新）。
+//    ⚠️ 这是**默认视图的选择**，不是新增筛选维度 —— 九维筛选体系一字未动。
+const defaultDir = computed(() => {
+  if (!RUN_INDEX.length) return null
+  const scored = RUN_INDEX.map((entry, i) => {
+    const manifest = runByDir[entry.dir]
+    const total =
+      (entry.counts && entry.counts.total) ||
+      (manifest && manifest.counts && manifest.counts.total) ||
+      (cellsByDir[entry.dir] ? cellsByDir[entry.dir].length : 0)
+    return { entry: entry, total: total, i: i, started: String(entry.started_at || '') }
+  })
+  scored.sort((a, b) => {
+    if (b.total !== a.total) return b.total - a.total
+    if (a.started !== b.started) return a.started < b.started ? 1 : -1
+    return a.i - b.i
+  })
+  return scored[0].entry.dir
+})
+
+const selectedDir = ref(defaultDir.value)
 const selected = computed(() => runs.value.find((r) => r.dir === selectedDir.value) || null)
 const manifest = computed(() => (selected.value ? selected.value.manifest : null))
 const rows = computed(() => (selected.value && selected.value.cells ? selected.value.cells : []))
@@ -502,7 +525,7 @@ const counts = computed(() => provenance.value && provenance.value.counts ? prov
           <span class="filter-label">{{ ZH ? 'run（快照）' : 'run (snapshot)' }}</span>
           <select v-model="selectedDir">
             <option v-for="r in RUN_INDEX" :key="r.dir" :value="r.dir">
-              {{ r.run_id }} — {{ r.started_at }}
+              {{ r.run_id }} — {{ r.started_at }} — {{ r.counts ? r.counts.total : '?' }} {{ ZH ? '格' : 'cells' }}
             </option>
           </select>
         </label>
@@ -517,6 +540,16 @@ const counts = computed(() => provenance.value && provenance.value.counts ? prov
       </p>
       <p v-if="selected && selected.missing" class="warn">{{ selected.missing }}</p>
     </section>
+
+    <!-- ===== 柱状图 ===== -->
+    <!-- ⚠️ 传的是**同一个** filtered（表与图共用一套筛选状态）＋ run.json 的 device
+         （只用来如实标注「同一台设备」，**不是**新增筛选维度）。 -->
+    <AndroidBenchCharts
+      :rows="filtered"
+      :device="provenance ? provenance.device : null"
+      :run-id="selectedDir || ''"
+      :locale="locale"
+    />
 
     <!-- ===== 表 ===== -->
     <section>
