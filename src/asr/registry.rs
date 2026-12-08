@@ -10,12 +10,12 @@ use crate::llm::NeuronError;
 
 #[cfg(feature = "candle")]
 use crate::WhisperAsrRuntime;
+#[cfg(feature = "llamacpp")]
+use crate::asr::LlamaCppAsrRuntime;
 #[cfg(feature = "sherpa")]
 use crate::asr::SherpaAsrRuntime;
 #[cfg(feature = "tract")]
 use crate::asr::TractSenseVoiceRuntime;
-#[cfg(feature = "llamacpp")]
-use crate::asr::LlamaCppAsrRuntime;
 
 pub struct AsrRuntimeRegistry {
     pub registered: Arc<Mutex<Vec<RegisteredAsr>>>,
@@ -235,12 +235,7 @@ impl AsrRuntimeRegistry {
             )));
         }
         // ⚠️⚠️ **确定性排序**（不许靠文件系统顺序 ⇒ ⇒ 默认腿不确定那族病）。
-        candidates.sort_by_key(|id| {
-            (
-                crate::asr::language::family_preference(id),
-                id.clone(),
-            )
-        });
+        candidates.sort_by_key(|id| (crate::asr::language::family_preference(id), id.clone()));
         Ok(candidates.remove(0))
     }
 
@@ -269,12 +264,7 @@ impl AsrRuntimeRegistry {
             .map(|r| r.model_id.clone())
             .filter(|id| crate::asr::language::family_supports_language(id, lang))
             .collect();
-        candidates.sort_by_key(|id| {
-            (
-                crate::asr::language::family_preference(id),
-                id.clone(),
-            )
-        });
+        candidates.sort_by_key(|id| (crate::asr::language::family_preference(id), id.clone()));
         let mut last_err: Option<NeuronError> = None;
         for id in candidates {
             match self.runtime_for(&id).await {

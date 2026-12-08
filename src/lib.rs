@@ -33,14 +33,14 @@ pub mod vision;
 
 pub use asr::{AsrImpl, AsrRuntime, AsrRuntimeRegistry, Transcription};
 
+#[cfg(feature = "llamacpp")]
+pub use asr::llamacpp::LlamaCppAsrRuntime;
 #[cfg(feature = "tract")]
 pub use asr::sensevoice::TractSenseVoiceRuntime;
 #[cfg(feature = "sherpa")]
 pub use asr::sherpa::SherpaAsrRuntime;
 #[cfg(feature = "candle")]
 pub use asr::whisper::WhisperAsrRuntime;
-#[cfg(feature = "llamacpp")]
-pub use asr::llamacpp::LlamaCppAsrRuntime;
 pub use config::{DeviceSelection, NeuronConfig};
 #[cfg(feature = "tract")]
 pub use decision::tract_session::TractDecisionRuntime;

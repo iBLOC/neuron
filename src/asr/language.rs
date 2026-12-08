@@ -11,7 +11,7 @@
 //! ⇒ ⇒ **不许把 TTS 那套「检测优先」抄到 ASR**（音频里没有字可数）
 //! ⇒ ⇒ **也不许因为「说不清」就拒**（规格缺失 ≠ 不支持）。
 
-use crate::language::{parse_language_hint, supports_language, Language};
+use crate::language::{Language, parse_language_hint, supports_language};
 
 /// **ASR 这一族的语种**（＝语种核心的词汇）。
 pub use crate::language::Language as TextLanguage;
@@ -76,7 +76,8 @@ pub fn family_supports_language(model_id: &str, lang: TextLanguage) -> bool {
 /// ⚠️ 音频里没有语种字段 ⇒ ⇒ 这一格**只能信请求** ⇒ ⇒ 但「没给」与
 /// 「给了不认识」**都落未知** ⇒ ⇒ 未知**放行**（不误拒）。
 pub fn resolve_requested_language(hint: Option<&str>) -> TextLanguage {
-    hint.and_then(parse_language_hint).unwrap_or(TextLanguage::Unknown)
+    hint.and_then(parse_language_hint)
+        .unwrap_or(TextLanguage::Unknown)
 }
 
 /// **引擎护栏** —— 「这一族能不能听懂这一种语种」。
@@ -182,7 +183,10 @@ mod tests {
             TextLanguage::Unknown
         );
         // ⚠️ 不认识的提示 ⇒ ⇒ 未知（**不许猜成中文**）。
-        assert_eq!(resolve_requested_language(Some("ru")), TextLanguage::Unknown);
+        assert_eq!(
+            resolve_requested_language(Some("ru")),
+            TextLanguage::Unknown
+        );
     }
 
     #[test]

@@ -25,10 +25,7 @@ pub use crate::language::reply_instruction;
 /// 插一条 system ⇒ ⇒ 客户端自己的 system 消息**仍在**（不是替换它）。
 ///
 /// ⚠️ **语种判不出来 ⇒ ⇒ 原样返回**（不许猜）⇒ ⇒ 老行为不变。
-pub fn apply_reply_language(
-    messages: Vec<ChatMessage>,
-    hint: Option<&str>,
-) -> Vec<ChatMessage> {
+pub fn apply_reply_language(messages: Vec<ChatMessage>, hint: Option<&str>) -> Vec<ChatMessage> {
     let Some(lang) = hint.and_then(crate::language::parse_language_hint) else {
         return messages;
     };
@@ -60,10 +57,7 @@ mod tests {
     #[test]
     fn an_explicit_language_adds_one_system_instruction() {
         // ⚠️ **承重**：这一格红了 ⇒ ⇒ 「用英文问、用中文答」没人管。
-        let out = apply_reply_language(
-            vec![msg("user", "hello")],
-            Some("en-US"),
-        );
+        let out = apply_reply_language(vec![msg("user", "hello")], Some("en-US"));
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].role, "system");
         assert_eq!(out[0].content, "Reply in English.");
@@ -278,8 +272,16 @@ mod json_tests {
             "messages": [{ "role": "user", "content": "2026" }],
         });
         let out = apply_reply_language_json(body);
-        assert_eq!(out.pointer("/messages/0/role").and_then(|r| r.as_str()), Some("user"));
-        assert_eq!(out.pointer("/messages").and_then(|m| m.as_array()).map(|a| a.len()), Some(1));
+        assert_eq!(
+            out.pointer("/messages/0/role").and_then(|r| r.as_str()),
+            Some("user")
+        );
+        assert_eq!(
+            out.pointer("/messages")
+                .and_then(|m| m.as_array())
+                .map(|a| a.len()),
+            Some(1)
+        );
     }
 
     #[test]
@@ -291,7 +293,10 @@ mod json_tests {
             ]
         });
         let out = apply_reply_language_json(body);
-        let arr = out.pointer("/messages").and_then(|m| m.as_array()).expect("messages");
+        let arr = out
+            .pointer("/messages")
+            .and_then(|m| m.as_array())
+            .expect("messages");
         assert_eq!(arr.len(), 2, "同一句指令不许注入两次");
     }
 }
