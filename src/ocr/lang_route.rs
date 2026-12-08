@@ -19,13 +19,13 @@
 
 /// Normalize a user-supplied language tag: lowercase, trimmed, primary
 /// subtag only (`zh-CN` → `zh`, `pt_BR` → `pt`).
+///
+/// ⚠️ **归一只有一份**（2026-12-08 第五刀）—— 实现住在**家族级 crate**
+/// （`synapse-languages::normalize_tag`）⇒ ⇒ 这一族**不再自己写一份**
+/// ⇒ ⇒ 否则「截主标签」这一条口径会**与语种词表那份漂移**
+/// ⇒ ⇒ （此前 OCR 用「截主标签」、语种词表用「前缀匹配」⇒ ⇒ 两套口径并存）。
 pub fn normalize(lang: &str) -> String {
-    lang.trim()
-        .to_lowercase()
-        .split(['-', '_'])
-        .next()
-        .unwrap_or("")
-        .to_string()
+    crate::language::normalize_tag(lang)
 }
 
 /// Static BCP-47 → pack mapping (`None` = the default zh/en/ja rec).
@@ -90,6 +90,18 @@ mod tests {
         assert_eq!(normalize("  PT_br "), "pt");
         assert_eq!(normalize("FR"), "fr");
         assert_eq!(normalize("ja"), "ja");
+    }
+
+    #[test]
+    fn the_normalization_comes_from_the_family_crate() {
+        // ⚠️ **承重**：OCR 这一族的归一与家族级那份**必须逐字一致**
+        // ⇒ ⇒ 一旦有人在这里另写一份 ⇒ ⇒ 这一条红。
+        for (tag, expected) in crate::language::LANGUAGE_TAG_CASES {
+            assert_eq!(normalize(tag).as_str(), *expected, "tag={tag}");
+        }
+        // ⚠️ **不截断**的那两行才是承重的：前缀匹配会把拼音当语种。
+        assert_eq!(normalize("zhongwen"), "zhongwen");
+        assert_eq!(normalize("engineering"), "engineering");
     }
 
     #[test]

@@ -11,8 +11,8 @@
 
 pub use synapse_languages::{
     detect_language, is_cjk_ideograph, is_japanese_kana, is_korean_hangul,
-    missing_language_labels, parse_language_hint, reply_instruction, resolve_language,
-    supports_language, Language, LANGUAGES,
+    missing_language_labels, normalize_tag, parse_language_hint, reply_instruction,
+    resolve_language, supports_language, Language, LANGUAGE_TAG_CASES, LANGUAGES,
 };
 
 #[cfg(test)]
