@@ -1,0 +1,433 @@
+Stable Game Driver: com.samsung.gamedriver.sm8550
+Pre-release Game Driver: com.qualcomm.qti.gpudrivers.kalama.api33
+
+Memory snapshot for GPU 0:
+Global total: 467480576
+Proc 1786 total: 244936704
+Proc 2838 total: 67608576
+Proc 3795 total: 12726272
+Proc 4156 total: 2576384
+Proc 4487 total: 56492032
+Proc 7289 total: 17469440
+Proc 19398 total: 66822144
+Proc 22664 total: 1867776
+Proc 29191 total: 86728704
+
+driverPackageName = system
+driverVersionName = 
+driverVersionCode = 0
+driverBuildTime = 0
+glLoadingCount = 56
+glLoadingFailureCount = 0
+angleLoadingCount = 0
+angleLoadingFailureCount = 0
+vkLoadingCount = 35
+vkLoadingFailureCount = 0
+vulkanVersion = 4206592
+cpuVulkanVersion = 0
+glesVersion = 196610
+
+appPackageName = air.com.ziwei001.zwmobilepro
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x403000
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime: 26978437 6467605
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames: ,
+
+appPackageName = com.sec.android.app.samsungapps
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x403000
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime: 6869271
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames: ,
+
+appPackageName = com.tencent.qqlive
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = com.xiaomi.smarthome
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = org.khronos.openxr.runtime_broker
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = com.google.android.packageinstaller
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = tv.danmaku.bilibilihd
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = com.alibaba.mnnllm.android
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = com.sec.android.app.myfiles
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = android
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = com.ibloc.shadow
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 1
+createdVulkanSwapchain = 1
+vulkanApiVersion = 0x401000
+vulkanDeviceFeaturesEnabled = 0x82000
+glDriverLoadingTime: 22418490 22418490 22418490 22418490 22418490 22418490 22418490 22418490 22418490 22418490 22418490 22418490 22418490 22418490 22418490 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime: 23043854 10219167 6558541 7113073 12326458 6654531 6085104 8187760 4973281 12592552 7311407 4636146 6400104 6885469 6547656 6692240
+vulkanInstanceExtensions: 0xf3a8bad9 0x3466e6d9
+vulkanDeviceExtensions: 0xc85f1eda 0xd0ab6d9b 0xf8283fa1 0xd3cab8b9 0x28e3b7ef 0x7948a7c4 0x814e31c8 0x6ed0ac5d 0xf12c7ac 0xe62316a9 0x43344c41 0xce1e853c
+vulkanEngineNames: Impeller,
+
+appPackageName = com.qiyi.video.pad
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x403000
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490 22418490 22418490 22418490 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime: 6223802 6249427 87142031 9725573
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames: ,
+
+appPackageName = bin.mt.plus
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = org.cv10.monado.out_of_process.launcher_preview
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = com.sec.android.app.launcher
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = com.github.android
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x403000
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime: 6327187
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames: ,
+
+appPackageName = com.sec.android.app.desktoplauncher
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = com.google.android.permissioncontroller
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = com.samsung.android.app.soundpicker
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = org.khronos.openxr.hello_xr.opengles
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+appPackageName = com.android.settings
+driverVersionCode = 0
+cpuVulkanInUse = 0
+falsePrerotation = 0
+gles1InUse = 0
+angleInUse = 0
+createdGlesContext = 1
+createdVulkanDevice = 0
+createdVulkanSwapchain = 0
+vulkanApiVersion = 0x0
+vulkanDeviceFeaturesEnabled = 0x0
+glDriverLoadingTime: 22418490
+angleDriverLoadingTime:
+vkDriverLoadingTime:
+vulkanInstanceExtensions:
+vulkanDeviceExtensions:
+vulkanEngineNames:
+
+
+GPU work information.
+gpu_id uid total_active_duration_ns total_inactive_duration_ns
+1 1000 2518424695867 231741279101932
+1 2000 545179292898 510830508936
+1 10046 52893804370 96312407108040
+1 10064 26983905 5565294062
+1 10081 287543561 67389088964
+1 10087 4362707488 413967685946
+1 10131 2789998 3649948178
+1 10149 1346422537 3490865235583
+1 10205 7838743 14574757499
+1 10227 61734838 11987267449
+1 10311 2572500 1837968072
+1 10331 1428965003805 45873467480128
+1 10332 363633249684 48674943605563
+1 10334 323225753 62958149172
+1 10335 1657864 907286406
+1 10354 849085404 26968155627
+1 10355 38378278 7421070521
+1 10361 664010 910663229
+1 10362 918476942 74431115840
+1 10378 113495924 31563401876
+1 10409 23461427979 612444953766
+1 10429 345038977052 5211555761731
+

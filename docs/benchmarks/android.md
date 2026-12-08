@@ -44,11 +44,18 @@ VRAM.
 
 ## Where the data lives
 
-The schema the data is validated against (`shadow.neuron-android-data/1`)
-lives in the **shadow** repository, at
-`benchmark/suites/neuron-android-schema.json` — currently on the shadow branch
-`feat/bench-rust-data`, which is not merged into `master` yet. The authoritative
-data gate sits next to it.
+The schema the data is validated against lives in the **shadow** repository,
+at `benchmark/suites/neuron-android-schema.json` — currently on the shadow branch
+`feat/auto-20261208-d4f4ab58`, which is not merged into `master` yet. The
+authoritative data gate sits next to it.
+
+**Two schema versions are legal, and neither one kills the other.** `v1`
+(`shadow.neuron-android-data/1`) has no raw-evidence face — every snapshot
+already committed here is it. `v2` (`shadow.neuron-android-data/2`) adds one:
+the manifest carries an `evidence` list (relative path, capture time, byte count,
+sha256) and every cell carries `evidence_refs`. A newer version must **not**
+condemn the snapshots already committed, so the sync script accepts a whitelist
+of versions rather than pinning one.
 
 The snapshot is a **copy committed into this repository**:
 
@@ -58,6 +65,7 @@ The snapshot is a **copy committed into this repository**:
 | one directory per run | `docs/benchmarks/data/android/<run_id>/` |
 | the run manifest (the header) | `docs/benchmarks/data/android/<run_id>/run.json` |
 | the per-cell records | `docs/benchmarks/data/android/<run_id>/cells.jsonl` |
+| the raw device-side evidence (v2 snapshots) | `docs/benchmarks/data/android/<run_id>/evidence/` |
 
 The documentation build reads **only** these committed files ⇒ ⇒ building this
 site does **not** require the shadow repository to be present.
@@ -80,7 +88,7 @@ node scripts/check-neuron-android-data.mjs --run <run.json> --cells <cells.jsonl
 node scripts/sync-android-benchmark-snapshot.mjs --source <shadow>/benchmark/reports-neuron-android/<run_id>
 #    (add --dry-run to validate without writing)
 
-# 3. commit the snapshot (run.json + cells.jsonl + README.md + index.json) and rebuild the docs
+# 3. commit the snapshot (run.json + cells.jsonl + README.md + index.json + evidence/) and rebuild the docs
 ~~~
 
 The snapshot carries its own provenance — the source repositories and their

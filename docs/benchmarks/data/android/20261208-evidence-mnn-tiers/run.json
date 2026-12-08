@@ -1,0 +1,299 @@
+{
+  "schema_version": "shadow.neuron-android-data/2",
+  "run_id": "20261208-evidence-mnn-tiers",
+  "generated_at": "2026-12-08T03:51:20Z",
+  "started_at": "2026-12-08T03:49:54Z",
+  "finished_at": "2026-12-08T03:51:20Z",
+  "mode": "device",
+  "suite_id": "neuron-android-e2e",
+  "suite_path": "benchmark/suites/neuron-android-e2e.json",
+  "prompt_set_id": "neuron-android-e2e@1",
+  "prompts": {
+    "correctness": {
+      "id": "correctness",
+      "text": "只回答一个数字，不要解释：17 + 25 等于几？",
+      "expect_contains": "42"
+    },
+    "throughput": {
+      "id": "throughput",
+      "text": "请用中文写一段大约 150 字的话，介绍大语言模型是什么。",
+      "expect_contains": null
+    }
+  },
+  "generation": {
+    "max_tokens": 64,
+    "temperature": 0.0,
+    "seed": null,
+    "reps": 2,
+    "warmup": 0
+  },
+  "budget": null,
+  "telemetry_config": {
+    "cpu_source": "/proc/stat（两次快照之差）",
+    "gpu_source": "/sys/class/kgsl/kgsl-3d0/gpubusy",
+    "memory_source": "/proc/<pid>/status 的 VmRSS / VmHWM",
+    "vram_source": "dumpsys gpu 的 per-proc 行（进程不在列表里 ⇒ 实测的 0）",
+    "power_source": "/sys/class/power_supply/*/current_now（读不到 ⇒ 未测到 ＋ 原因）"
+  },
+  "device": {
+    "serial": "adb-RFCW70FK31W-0kuJYy (2)._adb-tls-connect._tcp",
+    "model": "SM-F946U",
+    "codename": "q5q",
+    "soc": "Qualcomm SM8550 (kalama)",
+    "android": "15",
+    "abi": "arm64-v8a",
+    "power_state": "USB"
+  },
+  "shadow": {
+    "repo": "C:\\Projects\\iBLOC\\shadow\\.worktrees\\feat-auto-20261208-d4f4ab58",
+    "commit": "fc7668c69f2a725459c72d1e781bea377e78f827",
+    "dirty": true
+  },
+  "neuron": {
+    "repo": "C:\\Projects\\iBLOC\\neuron",
+    "commit": "464c587c32f05aa6776faf663c06051efc0941fb",
+    "dirty": true
+  },
+  "matrix": {
+    "path": "benchmark/suites/neuron-android-matrix.json",
+    "schema": "shadow.neuron-android-matrix/1",
+    "generated_at": "2026-12-07T11:38:34.719Z",
+    "total_cells": 496,
+    "android_cells": 166
+  },
+  "cell_ids": [
+    "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu#int4-c77f49b8adfa-829365300",
+    "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan#int4-c77f49b8adfa-829365300"
+  ],
+  "evidence": [
+    {
+      "id": "kgsl_gpu_busy_percentage:evidence/kgsl_gpu_busy_percentage/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-baseline-001.txt",
+      "kind": "kgsl_gpu_busy_percentage",
+      "label": "baseline",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu",
+      "path": "evidence/kgsl_gpu_busy_percentage/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-baseline-001.txt",
+      "bytes": 5,
+      "sha256": "541fc8839de8eeb7e5f7a5eab2e51f897acd6f543e77c17e71282b6d0d36a0c3",
+      "captured_at": "2026-12-08T03:49:59Z",
+      "note": null
+    },
+    {
+      "id": "dumpsys_gpu:evidence/dumpsys_gpu/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-baseline-002.txt",
+      "kind": "dumpsys_gpu",
+      "label": "baseline",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu",
+      "path": "evidence/dumpsys_gpu/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-baseline-002.txt",
+      "bytes": 11173,
+      "sha256": "eb1ad77cb6cc24ac2c66327b57b9f5b0332c3bc2da5446907a3c3abaa17e7cc7",
+      "captured_at": "2026-12-08T03:49:59Z",
+      "note": null
+    },
+    {
+      "id": "proc_status:evidence/proc_status/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-baseline-003.txt",
+      "kind": "proc_status",
+      "label": "baseline",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu",
+      "path": "evidence/proc_status/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-baseline-003.txt",
+      "bytes": 1161,
+      "sha256": "847fd0f1b6614ec7900b944dcb3390f5c8784644574aa3ead8c394482e119d6f",
+      "captured_at": "2026-12-08T03:49:59Z",
+      "note": null
+    },
+    {
+      "id": "proc_stat:evidence/proc_stat/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-baseline-004.txt",
+      "kind": "proc_stat",
+      "label": "baseline",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu",
+      "path": "evidence/proc_stat/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-baseline-004.txt",
+      "bytes": 2304,
+      "sha256": "69f5d8d7d88d3c441caf2427ab3f62ad04c781fbf5067be13165d3e8d9365bbf",
+      "captured_at": "2026-12-08T03:49:59Z",
+      "note": null
+    },
+    {
+      "id": "kgsl_gpu_busy_percentage:evidence/kgsl_gpu_busy_percentage/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-005.txt",
+      "kind": "kgsl_gpu_busy_percentage",
+      "label": "load",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu",
+      "path": "evidence/kgsl_gpu_busy_percentage/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-005.txt",
+      "bytes": 5,
+      "sha256": "541fc8839de8eeb7e5f7a5eab2e51f897acd6f543e77c17e71282b6d0d36a0c3",
+      "captured_at": "2026-12-08T03:50:09Z",
+      "note": null
+    },
+    {
+      "id": "dumpsys_gpu:evidence/dumpsys_gpu/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-006.txt",
+      "kind": "dumpsys_gpu",
+      "label": "load",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu",
+      "path": "evidence/dumpsys_gpu/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-006.txt",
+      "bytes": 11173,
+      "sha256": "1629a71ac7a37083257d1ffed8e8eb92d8633c9381be54a9fd78826770514a3c",
+      "captured_at": "2026-12-08T03:50:09Z",
+      "note": null
+    },
+    {
+      "id": "proc_status:evidence/proc_status/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-007.txt",
+      "kind": "proc_status",
+      "label": "load",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu",
+      "path": "evidence/proc_status/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-007.txt",
+      "bytes": 1162,
+      "sha256": "70e73faf448f1b7c82c136334330d45484671c5edcc9aaf60c9d3fb346a444ec",
+      "captured_at": "2026-12-08T03:50:10Z",
+      "note": null
+    },
+    {
+      "id": "proc_stat:evidence/proc_stat/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-008.txt",
+      "kind": "proc_stat",
+      "label": "load",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu",
+      "path": "evidence/proc_stat/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-008.txt",
+      "bytes": 2304,
+      "sha256": "7e249321edfe8b69ac700613f31c000545ec4efda000c5a3d6cb39e2e67f05ce",
+      "captured_at": "2026-12-08T03:50:10Z",
+      "note": null
+    },
+    {
+      "id": "kgsl_gpubusy:evidence/kgsl_gpubusy/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-window-009.txt",
+      "kind": "kgsl_gpubusy",
+      "label": "load-window",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu",
+      "path": "evidence/kgsl_gpubusy/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-window-009.txt",
+      "bytes": 179,
+      "sha256": "bd2f5f086e04e471263f89f73967a6eb469810a5040d874cc762c47aedc301a1",
+      "captured_at": "2026-12-08T03:50:10Z",
+      "note": "每行一个采样（原文逐字），行分隔是宿主侧加的"
+    },
+    {
+      "id": "kgsl_gpubusy_timeline:evidence/kgsl_gpubusy_timeline/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-window-010.txt",
+      "kind": "kgsl_gpubusy_timeline",
+      "label": "load-window",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu",
+      "path": "evidence/kgsl_gpubusy_timeline/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-0897f19c-load-window-010.txt",
+      "bytes": 431,
+      "sha256": "bb0971acf364690cd2c480812db77bf40f2567dce3c1c63eb4e2f26b53c56c55",
+      "captured_at": "2026-12-08T03:50:10Z",
+      "note": null
+    },
+    {
+      "id": "kgsl_gpu_busy_percentage:evidence/kgsl_gpu_busy_percentage/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-baseline-011.txt",
+      "kind": "kgsl_gpu_busy_percentage",
+      "label": "baseline",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan",
+      "path": "evidence/kgsl_gpu_busy_percentage/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-baseline-011.txt",
+      "bytes": 5,
+      "sha256": "541fc8839de8eeb7e5f7a5eab2e51f897acd6f543e77c17e71282b6d0d36a0c3",
+      "captured_at": "2026-12-08T03:50:13Z",
+      "note": null
+    },
+    {
+      "id": "dumpsys_gpu:evidence/dumpsys_gpu/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-baseline-012.txt",
+      "kind": "dumpsys_gpu",
+      "label": "baseline",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan",
+      "path": "evidence/dumpsys_gpu/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-baseline-012.txt",
+      "bytes": 11173,
+      "sha256": "1629a71ac7a37083257d1ffed8e8eb92d8633c9381be54a9fd78826770514a3c",
+      "captured_at": "2026-12-08T03:50:13Z",
+      "note": null
+    },
+    {
+      "id": "proc_status:evidence/proc_status/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-baseline-013.txt",
+      "kind": "proc_status",
+      "label": "baseline",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan",
+      "path": "evidence/proc_status/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-baseline-013.txt",
+      "bytes": 1160,
+      "sha256": "1fe5c79556417c7b5cf5814f6f8af780bf976cb1366dcd9d1b6d0cff009a4e2c",
+      "captured_at": "2026-12-08T03:50:14Z",
+      "note": null
+    },
+    {
+      "id": "proc_stat:evidence/proc_stat/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-baseline-014.txt",
+      "kind": "proc_stat",
+      "label": "baseline",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan",
+      "path": "evidence/proc_stat/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-baseline-014.txt",
+      "bytes": 2304,
+      "sha256": "a18e43f110ced8c25440f12f4a05af828e59e0ffb79e6bb426c76bcc9177ffe6",
+      "captured_at": "2026-12-08T03:50:14Z",
+      "note": null
+    },
+    {
+      "id": "kgsl_gpu_busy_percentage:evidence/kgsl_gpu_busy_percentage/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-015.txt",
+      "kind": "kgsl_gpu_busy_percentage",
+      "label": "load",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan",
+      "path": "evidence/kgsl_gpu_busy_percentage/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-015.txt",
+      "bytes": 5,
+      "sha256": "541fc8839de8eeb7e5f7a5eab2e51f897acd6f543e77c17e71282b6d0d36a0c3",
+      "captured_at": "2026-12-08T03:51:18Z",
+      "note": null
+    },
+    {
+      "id": "dumpsys_gpu:evidence/dumpsys_gpu/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-016.txt",
+      "kind": "dumpsys_gpu",
+      "label": "load",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan",
+      "path": "evidence/dumpsys_gpu/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-016.txt",
+      "bytes": 11204,
+      "sha256": "f42ecca1785e33e9738e52da4a8920a2d55e5327f2d5e02598b9bec6cdf92b56",
+      "captured_at": "2026-12-08T03:51:18Z",
+      "note": null
+    },
+    {
+      "id": "proc_status:evidence/proc_status/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-017.txt",
+      "kind": "proc_status",
+      "label": "load",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan",
+      "path": "evidence/proc_status/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-017.txt",
+      "bytes": 1160,
+      "sha256": "c0998e67bf75be0eb788e21c8893b5644d088fa8342d35295cf9f7db1eddf800",
+      "captured_at": "2026-12-08T03:51:18Z",
+      "note": null
+    },
+    {
+      "id": "proc_stat:evidence/proc_stat/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-018.txt",
+      "kind": "proc_stat",
+      "label": "load",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan",
+      "path": "evidence/proc_stat/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-018.txt",
+      "bytes": 2304,
+      "sha256": "bdbda3cbff61df451de2a3e29b20b4d230f9414e7f0de08242e5a9c3177bf10a",
+      "captured_at": "2026-12-08T03:51:19Z",
+      "note": null
+    },
+    {
+      "id": "kgsl_gpubusy:evidence/kgsl_gpubusy/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-window-019.txt",
+      "kind": "kgsl_gpubusy",
+      "label": "load-window",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan",
+      "path": "evidence/kgsl_gpubusy/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-window-019.txt",
+      "bytes": 1584,
+      "sha256": "713b4b51670b2c3f2869fd4f5781bc049eb3f231ef35a35180182cdfa1577938",
+      "captured_at": "2026-12-08T03:51:19Z",
+      "note": "每行一个采样（原文逐字），行分隔是宿主侧加的"
+    },
+    {
+      "id": "kgsl_gpubusy_timeline:evidence/kgsl_gpubusy_timeline/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-window-020.txt",
+      "kind": "kgsl_gpubusy_timeline",
+      "label": "load-window",
+      "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan",
+      "path": "evidence/kgsl_gpubusy_timeline/android-mobile-android-qwen2.5-1.5b-mnn-mnn-devi-212e9976-load-window-020.txt",
+      "bytes": 3068,
+      "sha256": "e6f2706a352f6a77e8ce464e670b5c47bcfa1d73adf75cf1a699ffc80d2471a2",
+      "captured_at": "2026-12-08T03:51:19Z",
+      "note": null
+    }
+  ],
+  "counts": {
+    "total": 2,
+    "available": 2,
+    "partial": 0,
+    "unavailable": 0,
+    "not_measured": 0
+  },
+  "limitations": [],
+  "notes": []
+}

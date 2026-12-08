@@ -37,9 +37,15 @@ title: Android 真机基准
 
 ## 数据在哪
 
-数据所依据的 schema（`shadow.neuron-android-data/1`）在 **shadow** 仓的
+数据所依据的 schema 在 **shadow** 仓的
 `benchmark/suites/neuron-android-schema.json` —— 目前在 shadow 的
-`feat/bench-rust-data` 分支上（**尚未合进 master**）；权威数据闸就在它旁边。
+`feat/auto-20261208-d4f4ab58` 分支上（**尚未合进 master**）；权威数据闸就在它旁边。
+
+**两个 schema 版本都合法，且互不判死。** `v1`
+（`shadow.neuron-android-data/1`）没有原始证据面 —— 本仓已提交的快照都是它；
+`v2`（`shadow.neuron-android-data/2`）多一份证据面：manifest 带 `evidence`
+清单（相对路径 ＋ 采集时刻 ＋ 字节数 ＋ sha256），每格带 `evidence_refs`。
+**升版不许把已提交的旧快照判死** ⇒ ⇒ 同步脚本按**白名单**收版本，而不是钉死一个。
 
 快照是**提交进本仓的一份副本**：
 
@@ -49,6 +55,7 @@ title: Android 真机基准
 | 每个 run 一个目录 | `docs/benchmarks/data/android/<run_id>/` |
 | 跑测 manifest（**数据头部**） | `docs/benchmarks/data/android/<run_id>/run.json` |
 | 逐格记录 | `docs/benchmarks/data/android/<run_id>/cells.jsonl` |
+| 原始设备侧证据（v2 快照） | `docs/benchmarks/data/android/<run_id>/evidence/` |
 
 文档构建**只读**上面这些已提交的文件 ⇒ ⇒ **构建这个站不需要 shadow 仓在场**。
 
@@ -67,7 +74,7 @@ node scripts/check-neuron-android-data.mjs --run <run.json> --cells <cells.jsonl
 node scripts/sync-android-benchmark-snapshot.mjs --source <shadow>/benchmark/reports-neuron-android/<run_id>
 #    加 --dry-run 可以只校验不落盘
 
-# 3. 提交快照（run.json ＋ cells.jsonl ＋ README.md ＋ index.json），再重建文档
+# 3. 提交快照（run.json ＋ cells.jsonl ＋ README.md ＋ index.json ＋ evidence/），再重建文档
 ~~~
 
 快照自带出处 —— 来源仓与它们的 commit、设备、时间戳、schema version 都在 run

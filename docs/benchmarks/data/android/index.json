@@ -1,6 +1,6 @@
 {
-  "schema_version": "shadow.neuron-android-data/1",
-  "generated_at": "2026-12-07T23:43:12Z",
+  "schema_version": "shadow.neuron-android-index/1",
+  "generated_at": "2026-12-08T04:14:41Z",
   "generator": "neuron scripts/sync-android-benchmark-snapshot.mjs",
   "runs": [
     {
@@ -119,6 +119,46 @@
         "total": 4,
         "available": 2,
         "partial": 2,
+        "unavailable": 0,
+        "not_measured": 0
+      }
+    },
+    {
+      "run_id": "20261208-evidence-mnn-tiers",
+      "dir": "20261208-evidence-mnn-tiers",
+      "path": "docs/benchmarks/data/android/20261208-evidence-mnn-tiers",
+      "schema_version": "shadow.neuron-android-data/2",
+      "mode": "device",
+      "suite_id": "neuron-android-e2e",
+      "prompt_set_id": "neuron-android-e2e@1",
+      "started_at": "2026-12-08T03:49:54Z",
+      "finished_at": "2026-12-08T03:51:20Z",
+      "generated_at": "2026-12-08T03:51:20Z",
+      "device": {
+        "model": "SM-F946U",
+        "codename": "q5q",
+        "soc": "Qualcomm SM8550 (kalama)",
+        "android": "15",
+        "abi": "arm64-v8a",
+        "power_state": "USB",
+        "serial": "adb-RFCW70FK31W-0kuJYy (2)._adb-tls-connect._tcp"
+      },
+      "source": {
+        "shadow": {
+          "repo": "C:\\Projects\\iBLOC\\shadow\\.worktrees\\feat-auto-20261208-d4f4ab58",
+          "commit": "fc7668c69f2a725459c72d1e781bea377e78f827",
+          "dirty": true
+        },
+        "neuron": {
+          "repo": "C:\\Projects\\iBLOC\\neuron",
+          "commit": "464c587c32f05aa6776faf663c06051efc0941fb",
+          "dirty": true
+        }
+      },
+      "counts": {
+        "total": 2,
+        "available": 2,
+        "partial": 0,
         "unavailable": 0,
         "not_measured": 0
       }

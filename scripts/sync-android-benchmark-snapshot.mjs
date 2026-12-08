@@ -21,9 +21,12 @@
  * 2. 逐条校验：schema_version 一致、run_id 一致、cell_id 不重复、
  *    manifest.counts 与 cells 现算一致（**不许**信 manifest 里的计数）。
  * 3. 把 run.json ＋ cells.jsonl **原样**拷进 <target>/<run_id>/（字节不改）。
- * 4. 重建 <target>/index.json —— 列出每个可用 run 的出处与时间
+ * 4. 把 run 目录里的**原始设备侧证据**（evidence/ 目录，v2 起有）一起拷进去 ——
+ *    run.json 里的证据路径是**相对 run 目录**的 ⇒ ⇒ 目录结构原样搬过去，
+ *    快照内的相对路径仍然成立 ⇒ ⇒ 拷完逐件核对（存在 ＋ 字节数 ＋ sha256）。
+ * 5. 重建 <target>/index.json —— 列出每个可用 run 的出处与时间
  *    （来源仓 ＋ commit ／ 设备 ／ 起止时间 ／ schema_version）。
- * 5. 该 run 目录里**没有** README.md 时，按数据生成一份（不手写数字）。
+ * 6. 该 run 目录里**没有** README.md 时，按数据生成一份（不手写数字）。
  *
  * ## 退出码（与仓内其它闸同款）
  * · 0 = 通过；1 = 判红（口径不一致）；2 = 判不了（文件不在／读不了）——**判不了不是绿**。
@@ -37,14 +40,52 @@
  * 建议先跑权威闸，再跑本脚本同步。
  */
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync, cpSync } from 'node:fs'
 import { dirname, resolve, join, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createHash } from 'node:crypto'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(HERE, '..')
 
-const EXPECTED_SCHEMA = 'shadow.neuron-android-data/1'
+/**
+ * 数据 schema 的**白名单** —— 不是「钉死某一个」。
+ *
+ * ⚠️ **v1 与 v2 都合法**：v1 没有原始证据面（仓里已提交的旧快照都是它）；
+ *    v2 多了证据面 —— run.json 一份 evidence 清单（相对路径 ＋ 采集时刻 ＋
+ *    字节数 ＋ sha256），每格一份 evidence_refs（它引用了哪几件证据）。
+ *    **升版不许把已提交的旧快照判死** ⇒ ⇒ 这里按「在不在白名单里」判，
+ *    不按「等于某一个版本」判（对标 shadow 侧的 KNOWN_DATA_SCHEMA_VERSIONS）。
+ */
+const KNOWN_DATA_SCHEMA_VERSIONS = [
+  'shadow.neuron-android-data/1',
+  'shadow.neuron-android-data/2',
+]
+
+/**
+ * 索引文件（index.json）**自己**的 schema 版本 —— 与「数据」schema 是两件事。
+ *
+ * ⚠️ 索引横跨多个数据版本（v1 与 v2 的 run 可以并存）⇒ ⇒ 单一版本号表达不了
+ *    ⇒ ⇒ 顶层记索引自己的版本；各 run 的**数据**版本记在 runs[].schema_version。
+ */
+const INDEX_SCHEMA_VERSION = 'shadow.neuron-android-index/1'
+
+/**
+ * **没有**证据面的版本（v1）—— 这些版本本来就没有 evidence 清单 ⇒ ⇒ 那一层不适用
+ * （**不是**判它「该有证据却没落」）。
+ *
+ * ⚠️ 口径**逐字对齐** shadow 侧的 `has_evidence_face`：**除 v1 以外都算有证据面**
+ *    ⇒ ⇒ 将来出 v3 时，证据面的义务**自动**生效（**按版本加严，不是按版本放宽**）
+ *    ⇒ ⇒ 这里刻意**不**写成「在白名单里才算有证据面」（那样会漏掉未来版本的义务）。
+ */
+const EVIDENCE_FREE_SCHEMA_VERSIONS = ['shadow.neuron-android-data/1']
+
+/**
+ * 这一份数据有没有证据面。
+ */
+function hasEvidenceFace(schemaVersion) {
+  return !EVIDENCE_FREE_SCHEMA_VERSIONS.includes(schemaVersion)
+}
 
 function parseArgs(argv) {
   const out = { source: null, target: join(REPO, 'docs', 'benchmarks', 'data', 'android'), dryRun: false }
@@ -122,12 +163,28 @@ function readRun(source) {
 
 function check(manifest, cells) {
   const problems = []
-  if (manifest.schema_version !== EXPECTED_SCHEMA) {
-    problems.push('run.json 的 schema_version 不是 ' + EXPECTED_SCHEMA + '（是 ' + manifest.schema_version + '）')
+  const warnings = []
+  if (!KNOWN_DATA_SCHEMA_VERSIONS.includes(manifest.schema_version)) {
+    problems.push(
+      'run.json 的 schema_version 不在已知版本白名单里（' +
+        KNOWN_DATA_SCHEMA_VERSIONS.join(' / ') +
+        '）（是 ' + manifest.schema_version + '）'
+    )
   }
   for (const [i, cell] of cells.entries()) {
-    if (cell.schema_version !== EXPECTED_SCHEMA) {
-      problems.push('第 ' + (i + 1) + ' 条的 schema_version 不是 ' + EXPECTED_SCHEMA)
+    if (!KNOWN_DATA_SCHEMA_VERSIONS.includes(cell.schema_version)) {
+      problems.push(
+        '第 ' + (i + 1) + ' 条的 schema_version 不在已知版本白名单里（' +
+          KNOWN_DATA_SCHEMA_VERSIONS.join(' / ') +
+          '）（是 ' + cell.schema_version + '）'
+      )
+    } else if (cell.schema_version !== manifest.schema_version) {
+      // ⚠️ **只提示、不判红**：权威闸（shadow 侧）**没有**这条比对 ⇒ ⇒ 本脚本
+      //    比权威闸更严 ⇒ ⇒ 会出现「权威绿、这里红」的假红 ⇒ ⇒ 不许自造更严的口径。
+      warnings.push(
+        '第 ' + (i + 1) + ' 条的 schema_version（' + cell.schema_version +
+          '）与 manifest（' + manifest.schema_version + '）不一致（权威闸未比这一项 ⇒ ⇒ 只提示）'
+      )
     }
     if (cell.run_id !== manifest.run_id) {
       problems.push('第 ' + (i + 1) + ' 条的 run_id（' + cell.run_id + '）与 manifest（' + manifest.run_id + '）不一致')
@@ -151,7 +208,72 @@ function check(manifest, cells) {
       problems.push('manifest.counts.' + k + '＝' + declared[k] + '，但 cells.jsonl 现算是 ' + counted[k])
     }
   }
-  return { problems, counted }
+  return { problems, warnings, counted }
+}
+
+/** 证据面：把 run 目录里的 evidence/ 整棵树搬进快照，并逐件核对。
+ *
+ * ## 为什么必须一起搬
+ * run.json 里的证据 `path` 是**相对 run 目录**的（shadow 侧闸按 run.json 所在目录解析）
+ * ⇒ ⇒ 只搬 run.json ＋ cells.jsonl 会让快照里的证据路径**全部悬空**
+ * ⇒ ⇒ 证据目录必须**原样**跟着进快照，相对路径才继续成立。
+ *
+ * ## 搬完怎么算「成立」
+ * 逐件核对三件事（与 shadow 侧闸的证据面同口径）：
+ * ① 文件在快照里真的存在；② 字节数与清单一致；③ sha256 与清单一致
+ * ⇒ ⇒ 「已落盘」与「落的是原文」分开钉。
+ */
+function copyEvidence(sourceDir, destDir, manifest) {
+  const problems = []
+  const evidenceDir = join(sourceDir, 'evidence')
+  const entries = Array.isArray(manifest.evidence) ? manifest.evidence : []
+  if (!entries.length) {
+    if (hasEvidenceFace(manifest.schema_version) && manifest.mode === 'device') {
+      // 有证据面的版本 ＋ device 模式 ⇒ ⇒ 必须带证据清单（与 shadow 侧闸同口径）。
+      problems.push(
+        '这一份数据有证据面（schema ' + manifest.schema_version + '）且是 device 模式 ⇒ ⇒ 必须带证据清单'
+      )
+    }
+    // v1 本来就没有这一面 ⇒ ⇒ 不搬（**不是**判它「该有却没落」）。
+    return { problems, copied: 0 }
+  }
+  if (!existsSync(evidenceDir)) {
+    problems.push('run.json 里有 ' + entries.length + ' 件证据，但源目录没有 evidence/ ⇒ ⇒ 证据面悬空')
+    return { problems, copied: 0 }
+  }
+  const destEvidence = join(destDir, 'evidence')
+  mkdirSync(destEvidence, { recursive: true })
+  cpSync(evidenceDir, destEvidence, { recursive: true })
+  for (const a of entries) {
+    const rel = String(a.path || '')
+    // 路径必须相对 run 目录（不许绝对路径、不许 .. 跳出目录）—— 与 shadow 侧闸同口径。
+    const norm = rel.replace(/\\/g, '/')
+    if (!norm || norm.startsWith('/') || norm.includes(':') || norm.split('/').some((s) => s === '..')) {
+      problems.push('证据 ' + a.id + ' 的路径必须相对 run 目录（不许绝对路径、不许 ..）：' + rel)
+      continue
+    }
+    const abs = join(destDir, ...norm.split('/'))
+    if (!existsSync(abs)) {
+      problems.push('证据 ' + a.id + ' 的文件在快照里不存在：' + rel)
+      continue
+    }
+    const data = readFileSync(abs)
+    if (typeof a.bytes === 'number' && data.length !== a.bytes) {
+      problems.push(
+        '证据 ' + a.id + ' 的字节数对不上：清单记 ' + a.bytes + '，快照里实际 ' + data.length
+      )
+      continue
+    }
+    if (a.sha256) {
+      const sha = createHash('sha256').update(data).digest('hex')
+      if (sha !== a.sha256) {
+        problems.push(
+          '证据 ' + a.id + ' 的 sha256 对不上（原文被改写过？）：清单 ' + a.sha256 + '，快照里 ' + sha
+        )
+      }
+    }
+  }
+  return { problems, copied: entries.length }
 }
 
 /** 按数据生成一份 README（**不手写任何数字**）。 */
@@ -195,6 +317,12 @@ function renderReadme(manifest, cells, counted) {
   L.push('|---|---|')
   L.push('| `run.json` | 本次跑测的 manifest —— **头部**：run id、schema version、时间戳、两仓 commit、设备、提示词集与生成参数、遥测配置、cell id 清单、汇总计数。 |')
   L.push('| `cells.jsonl` | 逐格记录，一行一条 JSON：稳定 cell id（带权重件身份）、扁平可枚举维度、可用性、读数、正确性判定、回落判定、出处。 |')
+  const evidence = Array.isArray(manifest.evidence) ? manifest.evidence : []
+  if (evidence.length) {
+    L.push(
+      '| `evidence/` | 原始设备侧证据 ' + evidence.length + ' 件（dumpsys gpu 全文 ／ /proc/stat 两次快照 ／ kgsl gpubusy 采样序列 ／ proc_status 等），每件带字节数 ＋ sha256；`run.json` 里的证据路径**相对本目录** ⇒ ⇒ 快照自带原文。 |'
+    )
+  }
   L.push('')
   L.push('## 怎么验')
   L.push('')
@@ -270,7 +398,7 @@ function rebuildIndex(target) {
   }
   runs.sort((a, b) => String(a.started_at || '').localeCompare(String(b.started_at || '')))
   const index = {
-    schema_version: EXPECTED_SCHEMA,
+    schema_version: INDEX_SCHEMA_VERSION,
     generated_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
     generator: 'neuron scripts/sync-android-benchmark-snapshot.mjs',
     runs,
@@ -281,12 +409,13 @@ function rebuildIndex(target) {
 function main() {
   const args = parseArgs(process.argv)
   const { manifest, cells, runPath, cellsPath } = readRun(args.source)
-  const { problems, counted } = check(manifest, cells)
+  const { problems, warnings, counted } = check(manifest, cells)
   if (problems.length) {
     console.error('[sync] 判红：')
     for (const p of problems) console.error('  ✖ ' + p)
     process.exit(1)
   }
+  for (const w of warnings) console.warn('[sync] 提示：' + w)
   const runId = manifest.run_id
   const destDir = join(args.target, runId)
   console.log('[sync] 校验通过：' + runId + '（' + counted.total + ' 格）')
@@ -298,6 +427,16 @@ function main() {
   mkdirSync(destDir, { recursive: true })
   copyFileSync(runPath, join(destDir, 'run.json'))
   copyFileSync(cellsPath, join(destDir, 'cells.jsonl'))
+  // 证据面：**整棵 evidence/ 一起搬** ⇒ ⇒ run.json 里的相对路径在快照内仍然成立。
+  const evidence = copyEvidence(args.source, destDir, manifest)
+  if (evidence.problems.length) {
+    console.error('[sync] 判红（证据面）：')
+    for (const p of evidence.problems) console.error('  ✖ ' + p)
+    process.exit(1)
+  }
+  if (evidence.copied) {
+    console.log('[sync] 证据面：' + evidence.copied + ' 件原始证据随快照进仓（逐件核对字节数 ＋ sha256 通过）')
+  }
   const readmePath = join(destDir, 'README.md')
   if (!existsSync(readmePath)) {
     writeFileSync(readmePath, renderReadme(manifest, cells, counted), 'utf8')
