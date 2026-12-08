@@ -14,6 +14,7 @@ neuron 支持 **3 个 ML 框架**以及**每个框架的多个实现**，覆盖�
 | LLM | litert_lm | `litert` | — | 经 Google LiteRT-LM 子进程支持 `gemma3-1b` / `phi-4-mini` / `qwen2.5-1.5b`（shell 出固定版本的 `lit` v0.7.0 二进制,它的注册表只有这三个） |
 | LLM | mistralrs | `mistralrs` | — | 经 mistral.rs 引擎支持 40+ 模型家族（PagedAttention、prefix caching、KV cache、ISQ） |
 | LLM | mnn | `mnn` | — | **阿里 MNN 的 C++ LLM 引擎，经 Rust FFI 直连**（`MNN::Transformer::Llm`，走 `mnn-rs` 0.1.7 crate）。MNN 的 C++ **静态编进产物**——构建期需要 MNN 的 C++ 源码 + cmake。见 [MNN 引擎](#mnn-引擎) |
+| LLM | llamacpp | `llamacpp` | — | **llama.cpp 生态出的任意 GGUF** —— Qwen 2/3、Llama 2/3、Mistral、DeepSeek、GLM、Phi 4、Gemma 2/3、Yi、Mixtral、DBRX、Command-R 等 —— 经安全的 `llama-cpp-2` 绑定加载，**不需要 safetensors→GGUF 转换**。GGUF 自带的 chat template 会被自动采用（文件里没带时回落 ChatML）。**运行时本身不下载权重** —— 它加载本地 `.gguf` 路径。GPU 档：**只有 CUDA**（`llamacpp-cuda`）；**没有 Vulkan 那一档**，所以 `device=vulkan` 会回落 CPU。构建期需要 cmake ＋ C++ 工具链。见 [llama.cpp 那条腿](#llamacpp-那条腿) |
 | LLM | candle (Mage-VL) | `candle`（默认） | — | **neuron 原生的 Microsoft Mage-VL candle 移植**：MageViT 24 层 codec 原生 ViT（3D RoPE、I/P 帧补丁稀疏化）+ Qwen3-4B-Instruct-2507 解码器 + StreamMind 门控；经 `adapter_dispatch` 系统覆盖 OpenAI `/v1/chat/completions` 与 Anthropic `/v1/messages`。Mage-VL 是 **candle 引擎下的模型族实现**，不是另一个执行后端——用 `NEURON_LLM_RUNTIME=mage_vl` 选它 |
 | TTS | burn (VoxCpm) | `voxcpm` | — | **VoxCPM 三代均可加载**（burn 0.21 + `hound`）：0.5B、1.5、2。0.5B / 1.5：直接读上游 checkpoint（`pytorch_model.bin` / `model.safetensors` + `audiovae.pth`，无转换步骤）；1.5 另带自己的 AudioVAE 形状（5 段 encoder、44.1 kHz），来自上游 `config.json`。VoxCPM2（2B、48 kHz、30 种语言）：直接加载上游 `openbmb/VoxCPM2` 检查点（无需转换），约需 10 GB 内存 |
 | ASR | candle (Whisper) | `candle` | ✅ | 经 `candle-transformers` 的 Whisper |
@@ -226,6 +227,48 @@ MNN 的 LLM 面**没有** `usage.completion_tokens` 形状 ⇒ ⇒ 唯一权威�
 ⇒ ⇒ 总数不会被报小。**绝不回退 `chars/4`。**
 :::
 
+## llamacpp 那条腿
+
+**llama.cpp** 是 neuron 经安全的 `llama-cpp-2` 绑定内嵌的 GGUF 运行时。
+它是唯一一个**不按模型族**划分的引擎：运行时加载你指给它的任意 `.gguf`
+文件 ⇒ ⇒ 下面的家族清单是**上游**的清单，不是 neuron 的枚举。
+
+| 部件 | 位置 |
+|---|---|
+| 引擎 id | `llamacpp` —— `LlmImpl::LlamaCpp` 序列化成 `"llamacpp"`（`src/llm/mod.rs:239`、`:266`） |
+| LLM 运行时 | `src/llm/llamacpp_runtime.rs` |
+| ASR 运行时 | `src/asr/llamacpp.rs` —— `AsrImpl::LlamaCpp`（`src/asr/mod.rs:41`、`:248`），mtmd **音频**投影器 |
+| Cargo 特性 | `llamacpp`（`= ["dep:llama-cpp-2"]`）；`llamacpp-cuda` 追加 CUDA 那一档 |
+| 能力槽分派 | `src/server/state.rs` —— LLM `Some("llamacpp")`，ASR `Some("llamacpp") \| Some("qwen3-asr")` |
+
+- **服务哪一族模型**：**llama.cpp 生态出的任意 GGUF** —— Qwen 2/3、Llama 2/3、
+  Mistral、DeepSeek、GLM、Phi 4、Gemma 2/3、Yi、Mixtral、DBRX、Command-R 等
+  —— **不需要 safetensors→GGUF 转换**。neuron 的运行时**没有架构白名单**；
+  架构由上游 llama.cpp 从文件本身判。GGUF 自带的 chat template 会被自动采用
+  （文件里没带时回落 ChatML）。
+- **目录里只有 2 枚，运行时服务的是整个生态。** `SupportedModel` 枚举恰好登记
+  **两枚** llama.cpp 条目 —— `qwen3-asr-0.6b`（ASR，可从
+  `ggml-org/Qwen3-ASR-0.6B-GGUF` 下载）与 `unsloth/Qwen3.8-Flash-Next-GGUF`
+  （LLM，runtime-only）。这是**目录的上限，不是能力的上限**：盘上任意 GGUF
+  都能加载。把模型 id 指到路径，或把文件放进
+  `$NEURON_MODEL_DIRS/llamacpp/<id>/` —— `model.gguf`、
+  `*-00001-of-*.gguf` 首片、或单一量化子目录（unsloth 布局）都认。
+  同时出现多套分片集时**拒绝猜**，不猜（`resolve_gguf_path`，
+  `src/llm/llamacpp_runtime.rs`）。
+- **运行时本身不下载权重**：模型 id **就是**本地 `.gguf` 路径（或按模型目录
+  解析出的裸 id）。
+- **量化档也不由 neuron 枚举**：真值是 GGUF 头的 `general.file_type`
+  （`Q4_K_M`、`Q8_0`、`BF16`、`F16` 等）。neuron 调度器按 id 字符串**猜**
+  精度，而那个猜测是**内存记账**约定，不是能力声明。
+- **GPU 档**：**只有 CUDA**（`llamacpp-cuda`）。**没有 Vulkan 那一档** ——
+  `Cargo.toml` 没有 `llamacpp-vulkan` 特性 ⇒ ⇒ 产物里没有 Vulkan 后端
+  （上游 llama.cpp 自己读回 `supports_gpu_offload=false`）⇒ ⇒
+  `device=vulkan` **回落 CPU**。构建这条腿需要 **cmake ＋ C++ 工具链**
+  （PATH 上还要 libclang）。
+- **已测到的**：Android 真机快照
+  （[`20261207-rust-rerun-v6`](/zh/benchmarks/android)）里有 **11 格 llama.cpp**
+  —— 6 个模型族 × 6 个量化档，外加一格加速回落与一格预算实验。
+
 ## 性能考量
 
 | 引擎 | 内存 | 编译时间 | 冷启动 | 吞吐 |
@@ -236,6 +279,8 @@ MNN 的 LLM 面**没有** `usage.completion_tokens` 形状 ⇒ ⇒ 唯一权威�
 | litert_lm | 低（子进程） | 快 | 子进程开销 | 模型集合固定——固定的 `lit` 注册表只有 `gemma3-1b` / `phi-4-mini` / `qwen2.5-1.5b` |
 | mistralrs | 高（显存） | 慢 | 快 | 并发服务多请求最佳 |
 | burn (VoxCpm) | 低 | 中（burn + hound） | 快 | 单模型吞吐 |
+| llamacpp（CPU） | 低（GGUF 文件大小） | 慢（cmake + C++ 工具链） | 慢（mmap + 装载） | 单模型吞吐；权重已预量化 |
+| llamacpp（CUDA） | 中（显存） | 更慢（还要 nvcc） | 慢 | 卸载档位经 `NEURON_LLAMA_CPP_GPU_LAYERS` |
 
 > **并发提示：** candle LLM 路径在整个解码循环外层持有一把 `std::sync::Mutex`
 > ——请求严格串行，没有 continuous batching 或 prefix caching。并发负载下它排队

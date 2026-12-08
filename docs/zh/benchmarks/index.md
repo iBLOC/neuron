@@ -33,10 +33,11 @@ title: 基准测试
 过滤维度映射到 schema 的扁平字段，逐字对应 —— `platform`、`channel`、
 `run_id`、`model`、`backend`、`accel`、`quantization`、`dtype`、
 `availability`、`correctness.verdict`。**不自造维度**。但**各维度的值空间并不
-一样**：schema 里**只有 `availability` 与 `correctness.verdict` 声明了 `enum`**，
-这两个维度的选项给出 schema 的全枚举 —— 当前数据里没出现过的值仍然可选，并标出
-「当前数据里没出现」；**其余维度在 schema 里只是字符串**，选项取当前数据里实际
-出现过的取值。
+一样**：`availability` 与 `correctness.verdict` 是闭集，这两个维度的选项给出
+schema 的全枚举 —— 当前数据里没出现过的值仍然可选，并标出「当前数据里没出现」；
+**其余维度的选项取全部已提交快照里实际出现过的取值**（跨 run 现算）⇒ ⇒ 于是像
+`llamacpp` 这样的后端**不会因为某次 run 里没有它**就从下拉里消失，它只是在那次
+run 上筛出零行。
 
 三件事刻意分开：
 
@@ -296,6 +297,14 @@ llama.cpp via a GGUF`)⇒ ⇒ 表里那行是**原因**,不是一个破折号。
 不在这几张表里,是因为该后端要 C++ 工具链(cmake + libclang)而本机没有
 ——那是**构建环境**级的跳过,报告里如实记成跳过。
 
+⚠️ 那个跳过是**这台主机**的，不是这条腿的：neuron 的 llama.cpp 腿是真接线
+的引擎（`NEURON_LLM_RUNTIME=llamacpp`、`llamacpp` Cargo 特性）——见
+[llama.cpp 那条腿](/zh/concepts/engines#llamacpp-那条腿)。它的读数**存在**，
+在**真机**上：Android 快照
+[`20261207-rust-rerun-v6`](/zh/benchmarks/android) 里有 **11 格 llama.cpp**。
+主机侧对应物是 `benches/llamacpp_speed.rs`，列在下面的[复现](#复现)清单里；
+它要同一套本机缺的 C++ 工具链 ⇒ ⇒ 主机侧的 llama.cpp 数字**至今未测到**。
+
 复现:
 
 ```bash
@@ -323,10 +332,14 @@ pin `aebc405d` 能编)。⇒ ⇒ 所以上面那些行**只有 CPU 档**;CUDA �
 | neuron / mistralrs | 1B Q4_K (ISQ) | cpu | ~6.7 |
 | neuron / candle | 1B f16 | cpu | 1.6–2.6 |
 
-² llama.cpp **不是** neuron 的一部分 —— 它是 candle 0.11 升级 A/B
-测试里的对照行,用来标定同一块 GPU 的上限。candle CUDA 升级对
-单流解码性能中性(26.5/26.0 vs 升级前 30.6/38.0 —— 在噪声范围内),
-升级买到的是特性而非速度。
+² 这一行是**外部 llama.cpp server** —— 它是 candle 0.11 升级 A/B 测试里的
+对照行,用来标定同一块 GPU 的上限。candle CUDA 升级对单流解码性能中性
+(26.5/26.0 vs 升级前 30.6/38.0 —— 在噪声范围内),升级买到的是特性而非速度。
+
+⚠️ **这一行不是 neuron 的 llama.cpp 腿。** neuron 自 2026-10-15 起有自己内建的
+`llamacpp` 引擎 —— 与外部 llama.cpp server 是两件事：运行时不同、GGUF 装载
+规则不同、真机读数也不同。见
+[llama.cpp 那条腿](/zh/concepts/engines#llamacpp-那条腿)。
 
 ### BitNet spike(microsoft/bitnet.cpp —— 未合入,NO-GO 2026-10-13)
 
@@ -433,6 +446,16 @@ YOLOv8n 可池化中间量 ≈ 32 MB,不池化峰值 ~200 MB(约 6× 削减)。
 
 - [/zh/benchmarks/android](/zh/benchmarks/android) —— 渲染出来的可筛选表
 
+::: tip 哪一次 run 里有 llama.cpp 那几行
+已提交的快照共**四次** run，测的**不是**同一批模型：`20261207-rust-rerun-v6`
+（13 格）是 **llama.cpp** 那次 —— 13 格里 **11 格**是 `llamacpp` 后端，横跨
+6 个模型族 × 6 个量化档；而 `20261208-mnn-rerun-v8`、
+`20261208-mnn-rerun-v12`、`20261208-evidence-mnn-tiers` 是 **MNN** 那几次
+（4 / 4 / 2 格，全是 `mnn`）。把表按 `run_id` 一筛，llama.cpp 那几行就会消失
+—— 那是筛选的结果，**不是后端没了**：`backend` 筛选项里 `llamacpp` 仍在，
+只是对 MNN 那几次 run 筛出零行。
+:::
+
 ::: warning 哪一份是事实源
 **结构化快照**是事实源；本页的 markdown 表是更早几轮跑测的历史投影。
 两者不一致时，**以快照为准**。
@@ -511,6 +534,13 @@ mask-cache 开销。
 # 能力 × 引擎矩阵(需要 neuron_server 跑在 :18083)
 # (报告 -> target/model-matrix.md)
 cargo bench --bench model_matrix --features "candle,tract,sherpa,voxcpm"
+
+# neuron 自己的 llama.cpp 腿,进程内(驱动 LlamaCppLlmRuntime 跑本地 GGUF
+# —— 这是 neuron 的引擎,不是外部 llama.cpp server)
+# (报告 -> target/llamacpp-speed.md)
+# ⚠️ 需要 `llamacpp` 特性 ⇒ cmake + C++ 工具链(PATH 上还要 libclang);
+#    用 NEURON_LLAMACPP_MODEL_PATH 指到 GGUF
+cargo bench --bench llamacpp_speed --features llamacpp
 
 # ASR tract-vs-sherpa(报告 -> target/asr-speed-compare.md)
 cargo bench --bench asr_speed --features tract,sherpa
