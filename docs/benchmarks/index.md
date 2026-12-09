@@ -155,7 +155,6 @@ committed snapshot**:
 node scripts/check-neuron-android-data.mjs --run <run.json> --cells <cells.jsonl>
 
 # 2. in this repository — copy the run into the snapshot tree and rebuild the index
-# 2. in this repository — copy the run into the snapshot tree and rebuild the index
 #    The target platform directory is **derived from the data** — the `platform`
 #    field of the cells — not from a flag: cells saying `windows` land in
 #    docs/benchmarks/data/windows/, cells saying `android` in .../android/.

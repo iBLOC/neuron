@@ -124,7 +124,6 @@ SoC / 安卓版本字段可填（那里的 `soc` 与 `android` 是空的），�
 node scripts/check-neuron-android-data.mjs --run <run.json> --cells <cells.jsonl>
 
 # 2. 在本仓里 —— 把 run 拷进快照树并重建索引
-# 2. 在本仓里 —— 把 run 拷进快照树并重建索引
 #    目标平台目录是**从数据现算**的 —— 取自每格的 `platform` 字段，不是参数：
 #    格写着 `windows` 就落进 docs/benchmarks/data/windows/，写着 `android` 就落进
 #    .../android/。显式给的 --target 末段与数据对不上 ⇒ ⇒ 判红（退出码 1）；
