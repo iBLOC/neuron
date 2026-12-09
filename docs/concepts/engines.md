@@ -14,6 +14,7 @@ neuron supports **3 ML frameworks** and **multiple impls per framework** to cove
 | LLM | litert_lm | `litert` | — | `gemma3-1b` / `phi-4-mini` / `qwen2.5-1.5b` via Google LiteRT-LM subprocess (shells out to the pinned `lit` v0.7.0 binary — its registry holds exactly those three) |
 | LLM | mistralrs | `mistralrs` | — | 40+ model families via mistral.rs engine (PagedAttention, prefix caching, KV cache, ISQ) |
 | LLM | mnn | `mnn` | — | **Alibaba MNN's C++ LLM engine reached through a Rust FFI binding** (`MNN::Transformer::Llm`, via the `mnn-rs` 0.1.7 crate). The MNN C++ is **compiled into the binary** — the build needs the MNN C++ sources + cmake. See [The MNN engine](#the-mnn-engine) |
+| LLM | llamacpp | `llamacpp` | — | **Any GGUF the llama.cpp ecosystem ships** — Qwen 2/3, Llama 2/3, Mistral, DeepSeek, GLM, Phi 4, Gemma 2/3, Yi, Mixtral, DBRX, Command-R, … — via the safe `llama-cpp-2` binding, with **no safetensors→GGUF conversion step**. The GGUF's embedded chat template is used automatically (ChatML fallback when the file carries none). **The runtime does not download weights** — it loads a local `.gguf` path. GPU tiers: **CUDA only** (`llamacpp-cuda`); there is **no Vulkan build**, so `device=vulkan` falls back to CPU. Build needs cmake + a C++ toolchain. See [The llama.cpp leg](#the-llamacpp-leg) |
 | LLM | candle (Mage-VL) | `candle` (default) | — | **neuron-native candle port of Microsoft Mage-VL**: MageViT 24-layer codec-native ViT (3D RoPE, I/P-frame patch sparsity) + Qwen3-4B-Instruct-2507 decoder + StreamMind gate; reaches OpenAI `/v1/chat/completions` + Anthropic `/v1/messages` via the `adapter_dispatch` system. Mage-VL is a **model-family implementation on the candle engine**, not a separate execution backend — select it with `NEURON_LLM_RUNTIME=mage_vl` |
 | TTS | burn (VoxCpm) | `voxcpm` | — | **All three VoxCPM generations are loadable** (burn 0.21 + `hound`): 0.5B, 1.5 and 2. 0.5B / 1.5: the upstream checkpoints are read directly (`pytorch_model.bin` / `model.safetensors` + `audiovae.pth`, no conversion step); 1.5 additionally brings its own AudioVAE shape (5-stage encoder, 44.1 kHz), read from the upstream `config.json`. VoxCPM2 (2B, 48 kHz, 30 languages): loads the upstream `openbmb/VoxCPM2` checkpoints directly (no conversion), ~10 GB RAM |
 | ASR | candle (Whisper) | `candle` | ✅ | Whisper via `candle-transformers` |
@@ -238,6 +239,64 @@ prompt + generated, so the total is never understated. **Never fall back to
 `chars/4`.**
 :::
 
+## The llama.cpp leg
+
+**llama.cpp** is the GGUF runtime neuron embeds through the safe
+`llama-cpp-2` binding. It is the one engine that is **not model-family
+based**: the runtime loads whatever `.gguf` file it is pointed at, so the
+family list below is *upstream's* list, not a neuron enumeration.
+
+| piece | where |
+|---|---|
+| Engine id | `llamacpp` — `LlmImpl::LlamaCpp` serialises to `"llamacpp"` (`src/llm/mod.rs:239`, `:266`) |
+| LLM runtime | `src/llm/llamacpp_runtime.rs` |
+| ASR runtime | `src/asr/llamacpp.rs` — `AsrImpl::LlamaCpp` (`src/asr/mod.rs:41`, `:248`), mtmd **audio** projector |
+| Cargo feature | `llamacpp` (`= ["dep:llama-cpp-2"]`); `llamacpp-cuda` adds the CUDA tier |
+| Capability-slot dispatch | `src/server/state.rs` — LLM `Some("llamacpp")`, ASR `Some("llamacpp") \| Some("qwen3-asr")` |
+
+- **Which models it serves**: **any GGUF the llama.cpp ecosystem ships** — Qwen
+  2/3, Llama 2/3, Mistral, DeepSeek, GLM, Phi 4, Gemma 2/3, Yi, Mixtral, DBRX,
+  Command-R, … — with **no safetensors→GGUF conversion step**. neuron's runtime
+  holds **no architecture whitelist**; the architecture is upstream llama.cpp's
+  call, made from the file. The GGUF's embedded chat template is used
+  automatically (ChatML fallback when the file carries none).
+- **The catalogue lists 2; the runtime serves the whole ecosystem.** The
+  `SupportedModel` enum registers exactly **two** llama.cpp entries —
+  `qwen3-asr-0.6b` (ASR, downloadable from `ggml-org/Qwen3-ASR-0.6B-GGUF`)
+  and `unsloth/Qwen3.8-Flash-Next-GGUF` (LLM, runtime-only). That is a
+  **catalogue limit, not a capability limit**: any GGUF on disk is loadable.
+  Point the model id at a path, or drop the file into
+  `$NEURON_MODEL_DIRS/llamacpp/<id>/` — `model.gguf`, a
+  `*-00001-of-*.gguf` first shard, or a single quant sub-directory (unsloth
+  layout) are all recognised. Several shard sets at once are **refused, not
+  guessed** (`resolve_gguf_path`, `src/llm/llamacpp_runtime.rs`).
+- **The runtime does not download weights**: the model id *is* the local
+  `.gguf` path (or an id resolved under the model dirs).
+- **Quantisation is not enumerated by neuron either**: the truth is the GGUF
+  header's `general.file_type` (`Q4_K_M`, `Q8_0`, `BF16`, `F16`, …).
+  neuron's scheduler only *guesses* precision from the id string, and that
+  guess is a **memory-accounting** convention, not a capability statement.
+- **GPU tiers**: **CUDA only** (`llamacpp-cuda`). **There is no Vulkan build**
+  — `Cargo.toml` has no `llamacpp-vulkan` feature ⇒ ⇒ the shipped binary has
+  no Vulkan backend (upstream llama.cpp itself reads back
+  `supports_gpu_offload=false`) ⇒ ⇒ `device=vulkan` **falls back to CPU**.
+  Building the leg needs **cmake + a C++ toolchain** (+ libclang on PATH).
+- **Measured**: the Android device snapshot
+  ([`20261207-rust-rerun-v6`](/benchmarks/android)) carries **11 llama.cpp
+  cells** — **9 weight items** across **5 model families** (`qwen2.5-0.5b`,
+  `qwen2.5-1.5b`, `qwen3-0.6b`, `qwen3.5-4b`, `minicpm5-2b`) × **5
+  quantisation tiers** (`q4_k_m`, `q4_0`, `q8_0`, `bf16`, `f16`), plus one
+  accel-fallback cell and one budget experiment cell.
+- **The static matrix and the measurements are two different lists.** The
+  machine-readable matrix (`benchmark/suites/neuron-android-matrix.json`) holds
+  **10 llama.cpp cells over 2 models** — the **registration face**
+  (`qwen3-asr-0.6b`'s ASR leg, `unsloth/Qwen3.8-Flash-Next-GGUF`'s LLM leg) —
+  and its cells carry **no quantisation tier** (it answers *model × backend ×
+  accel tier*, not *weight item*). The 9 measured items above are
+  **runtime-only** ⇒ ⇒ they appear in **no** matrix cell: they live in the run
+  snapshot `20261207-rust-rerun-v6` and in the measured list in
+  `benchmark/suites/neuron-android-backends.json`.
+
 ## Performance considerations
 
 | Engine | Memory | Compile time | Cold start | Throughput |
@@ -248,6 +307,8 @@ prompt + generated, so the total is never understated. **Never fall back to
 | litert_lm | Low (subprocess) | Fast | Subprocess overhead | Fixed model set — the pinned `lit` registry ships `gemma3-1b` / `phi-4-mini` / `qwen2.5-1.5b` |
 | mistralrs | High (VRAM) | Slow | Fast | Best for serving many concurrent requests |
 | burn (VoxCpm) | Low | Medium (burn + hound) | Fast | Single-model throughput |
+| llamacpp (CPU) | Low (GGUF file size) | Slow (cmake + C++ toolchain) | Slow (mmap + load) | Single-model throughput; pre-quantised weights |
+| llamacpp (CUDA) | Medium (VRAM) | Slower (+ nvcc) | Slow | Offload tiers via `NEURON_LLAMA_CPP_GPU_LAYERS` |
 
 > **Concurrency caveat:** the candle LLM path holds a single `std::sync::Mutex`
 > around the loaded model for the entire decode loop — requests are strictly

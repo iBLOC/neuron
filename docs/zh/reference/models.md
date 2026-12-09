@@ -82,6 +82,16 @@ feature flag(见 [/zh/concepts/feature-flags](/zh/concepts/feature-flags))。`en
 | microsoft/Mage-VL | candle (Mage-VL) | 4B | 图像+视频,自研 candle 移植——**candle 引擎下的模型族**,不是另一个执行后端 |
 | qwen2.5-1.5b | mnn | 1.5B | **MNN 的 C++ LLM 引擎,经 Rust FFI 直连**(`MNN::Transformer::Llm`)。注册的 id 取自 `NEURON_LLM_DEFAULT_MODEL`(默认 `qwen2.5-1.5b`);权重是 `.mnn` 四件套——见 [MNN 权重](#mnn-权重四件套) |
 
+::: warning llama.cpp 那一行是**目录条目**，不是能力上限
+llama.cpp 那条腿加载**上游生态出的任意 GGUF** —— 它没有架构白名单 ⇒ ⇒ 家族
+清单是**上游**的，不是 neuron 的。neuron 枚举的只是**登记面**：下面两枚
+（ASR 表里的 `qwen3-asr-0.6b`，与上面的 GGUF 行）—— 那正是 `/v1/models`
+对外声明的内容。量化档同样**不被枚举**：真值是 GGUF 头的
+`general.file_type`（`Q4_K_M`、`Q8_0`、`BF16`、`F16` 等），而 neuron
+调度器按 id 字符串**猜**精度只用于内存记账。运行时本身不下载权重：模型 id
+**就是**本地 `.gguf` 路径。见 [llama.cpp 那条腿](/zh/concepts/engines#llamacpp-那条腿)。
+:::
+
 ::: warning `litert` 的模型集合由内置 `lit` 二进制决定
 `litert_lm` 固定使用 LiteRT-LM **v0.7.0** 的 `lit` CLI,它的下载注册表里
 只有三个模型:`gemma3-1b`、`phi-4-mini`、`qwen2.5-1.5b`。其它 id(包括所有
@@ -231,6 +241,7 @@ Silero 是**有状态的 512 采样窗模型**,而绑定**不检查**你一次�
 | sensevoice-small | sherpa | 官方 sherpa-onnx 绑定 |
 | sensevoice-small | tract | 纯 Rust ONNX 路径;需 prep 工具(`cargo run --release --example prep_onnx_refactor -- --tool sensevoice`) |
 | whisper-base / tiny / small / medium / large-v3 | candle | 任意 Whisper checkpoint;模型目录里还需 `mel_filters.safetensors` |
+| qwen3-asr-0.6b | llamacpp | Qwen3-ASR 0.6B（阿里，Apache-2.0），走 llama.cpp 的 mtmd **音频**投影器（`PROJECTOR_TYPE_QWEN3A`）—— 权重是**成对**的：文本 GGUF ＋ `mmproj-*.gguf` 音频投影器；音频 16 kHz。请用上游 `ggml-org/Qwen3-ASR-0.6B-GGUF` 仓的权重 —— 第三方再转换那份带的 chat template 不同，只有上游那份能在 llama.cpp 的模板引擎下渲染 |
 
 ### Rerank(重排)
 
@@ -340,6 +351,7 @@ checkpoint)。请通过环境变量显式注册,见
 | sherpa | `NEURON_ASR_RUNTIME=sherpa`(ASR)/ `NEURON_TTS_RUNTIME=sherpa`(TTS)/ `NEURON_VAD_RUNTIME=sherpa`(VAD)—— 一个绑定、三条能力腿 |
 | burn | `NEURON_TTS_RUNTIME=voxcpm` / `voxcpm2` |
 | litert | `NEURON_LLM_RUNTIME=litert` |
+| llamacpp | `NEURON_LLM_RUNTIME=llamacpp`（LLM）/ `NEURON_ASR_RUNTIME=llamacpp`（ASR —— Qwen3-ASR） |
 | mnn | `NEURON_LLM_RUNTIME=mnn` |
 | mistralrs | `NEURON_LLM_RUNTIME=mistralrs` |
 | mage_vl（candle 上的 Mage-VL 模型族） | `NEURON_LLM_RUNTIME=mage_vl` |
