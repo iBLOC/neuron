@@ -112,7 +112,11 @@ curl -X POST http://localhost:8085/v1/ocr/recognize \
 
 ## 5. 其他语言
 
-可选的 `rec-<pack>/` 子目录存放按文字系统划分的识别模型。请求的 `languages` 字段会路由到其中一个语种包：
+可选的 `rec-<pack>/` 子目录存放按文字系统划分的识别模型。请求的 `languages` 字段会路由到其中一个语种包。
+
+**下面这张表转写自 `src/ocr/lang_route.rs` 的 `pack_for_language` —— 那是唯一真相源。** 本页与 `AGENTS.md` 都跟随它，谁也不自己留一份。
+
+请求值在查表前先归一：家族级 `synapse-languages` crate 的 `normalize_tag` 会去空白、转小写，并且只保留主标签（`zh-CN` → `zh`、`pt_BR` → `pt`、`fr-FR` → `fr`）。它**故意不做前缀匹配** —— 前缀匹配会把 `zhongwen`（拼音）判成中文、把 `engineering` 判成英文。
 
 | 请求值 | 语种包 | 模型 |
 |---|---|---|
@@ -122,8 +126,16 @@ curl -X POST http://localhost:8085/v1/ocr/recognize \
 | `ru`、`uk` 等 | `rec-cyrillic` | `cyrillic_PP-OCRv5_mobile_rec_onnx` |
 | `ar`、`fa` 等 | `rec-arabic` | `arabic_PP-OCRv5_mobile_rec_onnx` |
 | `hi`、`mr`、`ne` | `rec-devanagari` | `devanagari_PP-OCRv5_mobile_rec_onnx` |
+| `th` | `rec-thai` | `th_PP-OCRv5_mobile_rec_onnx` |
+| `el` | `rec-greek` | `el_PP-OCRv5_mobile_rec_onnx` |
+| `te` | `rec-telugu` | `te_PP-OCRv5_mobile_rec_onnx` |
+| `ta` | `rec-tamil` | `ta_PP-OCRv5_mobile_rec_onnx` |
+
+未路由的码，以及 `zh` / `en` / `ja`，一律走默认 rec。
 
 直接给出精确的语种包名（`"latin"`）也可作为逃生通道。语种包词典应使用 PaddleOCR 仓库中的 `ppocr/utils/dict/ppocrv5_<script>_dict.txt` — 较旧的 `<script>_dict.txt` 文件与 v5 导出不匹配（运行时会以明确的词表大小错误拒绝错误配对）。
+
+**新增的四个包按文字系统命名，但上游是按语言码发布的** —— `rec-thai/` 里装的是 `th_PP-OCRv5_mobile_rec_onnx` ＋ `ppocrv5_th_dict.txt`，`rec-greek/` 里是 `el_…` ＋ `ppocrv5_el_dict.txt`，`rec-telugu/` 里是 `te_…` ＋ `ppocrv5_te_dict.txt`，`rec-tamil/` 里是 `ta_…` ＋ `ppocrv5_ta_dict.txt`。词典行数必须与图的输出宽度逐字对上（空白符 ＋ 行 ＋ 末尾空格）：`th` 524 → 526、`el` 354 → 356、`te` 540 → 542、`ta` 513 → 515、`latin` 836 → 838。配错的那一对在装载期就被拒，错误信息里带两边的词表大小。
 
 ```bash
 curl -X POST http://localhost:8085/v1/ocr/recognize \

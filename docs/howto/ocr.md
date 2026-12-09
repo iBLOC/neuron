@@ -126,7 +126,15 @@ row); `text` is the lines joined by newlines.
 ## 5. Other languages
 
 Optional `rec-<pack>/` subdirectories hold per-script recognition models.
-A request's `languages` field routes to one pack:
+A request's `languages` field routes to one pack.
+
+**The table below is transcribed from `src/ocr/lang_route.rs` (`pack_for_language`) — that function is the single source of truth.** This page and `AGENTS.md` both follow it; neither keeps its own copy of the mapping.
+
+Request values are normalized before the lookup: the family-level
+`synapse-languages` crate's `normalize_tag` trims, lowercases and keeps
+only the primary subtag (`zh-CN` → `zh`, `pt_BR` → `pt`, `fr-FR` → `fr`).
+It is deliberately **not** a prefix match — a prefix match would judge
+`zhongwen` (pinyin) as Chinese and `engineering` as English.
 
 | Request value | Pack | Model |
 |---|---|---|
@@ -136,11 +144,27 @@ A request's `languages` field routes to one pack:
 | `ru`, `uk`, … | `rec-cyrillic` | `cyrillic_PP-OCRv5_mobile_rec_onnx` |
 | `ar`, `fa`, … | `rec-arabic` | `arabic_PP-OCRv5_mobile_rec_onnx` |
 | `hi`, `mr`, `ne` | `rec-devanagari` | `devanagari_PP-OCRv5_mobile_rec_onnx` |
+| `th` | `rec-thai` | `th_PP-OCRv5_mobile_rec_onnx` |
+| `el` | `rec-greek` | `el_PP-OCRv5_mobile_rec_onnx` |
+| `te` | `rec-telugu` | `te_PP-OCRv5_mobile_rec_onnx` |
+| `ta` | `rec-tamil` | `ta_PP-OCRv5_mobile_rec_onnx` |
+
+Anything unrouted — and `zh` / `en` / `ja` — stays on the default rec.
 
 An exact pack name (`"latin"`) also works as an escape hatch. Pack dicts
 are `ppocr/utils/dict/ppocrv5_<script>_dict.txt` from the PaddleOCR repo —
 the older `<script>_dict.txt` files do not match the v5 exports (the
 runtime rejects the wrong pairing with a clear vocab-size error).
+
+**The four newer packs are named after the script, but upstream ships them
+by language code** — `rec-thai/` holds `th_PP-OCRv5_mobile_rec_onnx` plus
+`ppocrv5_th_dict.txt`, `rec-greek/` holds `el_…` plus
+`ppocrv5_el_dict.txt`, `rec-telugu/` holds `te_…` plus
+`ppocrv5_te_dict.txt`, `rec-tamil/` holds `ta_…` plus
+`ppocrv5_ta_dict.txt`. The dict's line count must match the graph's output
+width exactly (blank + lines + trailing space): `th` 524 → 526, `el` 354 →
+356, `te` 540 → 542, `ta` 513 → 515, `latin` 836 → 838. A mismatched pair
+is refused at load time with both vocab sizes in the message.
 
 ```bash
 curl -X POST http://localhost:8085/v1/ocr/recognize \

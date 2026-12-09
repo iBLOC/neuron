@@ -172,6 +172,52 @@ GET    /v1/models/pull/{job_id}    (poll specific job)
 DELETE /v1/models/pull/{job_id}    (cancel)
 ```
 
+#### `GET /v1/models`——每一行带什么
+
+输入模态在每一行上分**两条轴**。两条轴**允许不一致**，不一致时**两列都是对的**：
+
+| 字段 | 哪一条轴 | 含义 |
+|---|---|---|
+| `input_modalities` | 部署真相 | **这一条实现**真能吃什么——引擎自报，并已归一到 canonical 词表（`text` / `image` / `audio` / `video` / `pdf`） |
+| `input_modalities_source` | — | 上一列的出处：引擎自报时是 `"upstream"`，引擎没说时是 `null` |
+| `documented_input_modalities` | 模型卡真相 | **官方模型卡**说这条**模型**吃什么，来自出厂清单 |
+| `documented_input_modalities_doc` | — | 上一列所依据的官方文档地址；没有出处时是 `null` |
+
+⚠️ **空 ＝「不知道」，绝不是「只能吃文本」。** `input_modalities: []` ＋
+`input_modalities_source: null` ⇒ ⇒ 引擎没说 ⇒ ⇒ 客户端要能说「不知道」，
+**不许**拿「文本模型」顶。`documented_input_modalities: []` ⇒ ⇒ 官方文档里
+没登记 ⇒ ⇒ 同样是「不知道」，**不是**「只能吃文本」。
+`documented_input_modalities_doc: null` ⇒ ⇒ 没有出处地址。
+
+⚠️ **两条轴不许混成一条。** 本地那条 `embeddinggemma-2` 官方卡逐字吃**四模态**
+（text / image / audio / video），而**本仓的实现**只吃文本 ⇒ ⇒ 部署真相那一列
+读作 `["text"]`，模型卡那一列读作四个 ⇒ ⇒ **两列长得不一样才是对的形状**；
+把它们并成一列，正是客户端「界面说能吃视频、运行时必失败」的来路。
+
+⚠️ `documented_*` 这一对随「模型卡真相」那一轴进仓 ⇒ ⇒ 早于它的服务端构建
+只出前面两列 ⇒ ⇒ 客户端**也不许**把「这一列没出现」当成「只能吃文本」。
+
+```json
+{
+  "id": "llm/qwen3-0.6b",
+  "object": "model",
+  "owned_by": "neuron",
+  "engine": "llm",
+  "engine_impl": "candle",
+  "recommended": true,
+  "supported": true,
+  "input_modalities": ["text"],
+  "input_modalities_source": "upstream",
+  "documented_input_modalities": [],
+  "documented_input_modalities_doc": null
+}
+```
+
+（节选——`available` / `memory` / `sources` 等其余列从略，它们与模态字段无关。）
+上面这个例子是**负控**：官方卡里没有登记 `qwen3-0.6b` ⇒ ⇒
+`documented_input_modalities` 是空的、出处是 `null` ⇒ ⇒ 「不知道」，不是
+「只能吃文本」。
+
 ### Liveness(存活探针)
 
 ```

@@ -175,6 +175,58 @@ GET    /v1/models/pull/{job_id}    (poll specific job)
 DELETE /v1/models/pull/{job_id}    (cancel)
 ```
 
+#### `GET /v1/models` — what each row carries
+
+Input modalities live in **two separate axes** on every row. They are allowed to
+disagree, and when they do, **both are right**:
+
+| Field | Axis | Meaning |
+|---|---|---|
+| `input_modalities` | deployment truth | what **this implementation** really ingests — engine-reported and normalized to the canonical vocabulary (`text` / `image` / `audio` / `video` / `pdf`) |
+| `input_modalities_source` | — | where the row above came from: `"upstream"` when the engine reported it, `null` when it did not |
+| `documented_input_modalities` | model-card truth | what the **official model card** says this model ingests, from the factory catalog |
+| `documented_input_modalities_doc` | — | the official doc URL that row above is based on; `null` when there is none |
+
+⚠️ **Empty means "unknown" — never "text-only".** `input_modalities: []` with
+`input_modalities_source: null` means the engine did not say ⇒ ⇒ a client must
+be able to say "unknown" and must **not** substitute "text model".
+`documented_input_modalities: []` means the official card does not register it
+⇒ ⇒ again "unknown", **not** "text-only". `documented_input_modalities_doc:
+null` means there is no source URL.
+
+⚠️ **The two axes must not be merged.** The local `embeddinggemma-2` officially
+takes four modalities (text / image / audio / video) while **this
+implementation** only ingests text ⇒ ⇒ the deployment-truth row reads
+`["text"]` and the model-card row reads four ⇒ ⇒ **two rows that differ is the
+correct shape**; collapsing them into one is how a client ends up promising
+video and failing at runtime.
+
+⚠️ The `documented_*` pair ships with the model-card axis ⇒ ⇒ a server build
+that predates it serves only the first two fields ⇒ ⇒ a client must not read
+"the field is missing" as "text-only" either.
+
+```json
+{
+  "id": "llm/qwen3-0.6b",
+  "object": "model",
+  "owned_by": "neuron",
+  "engine": "llm",
+  "engine_impl": "candle",
+  "recommended": true,
+  "supported": true,
+  "input_modalities": ["text"],
+  "input_modalities_source": "upstream",
+  "documented_input_modalities": [],
+  "documented_input_modalities_doc": null
+}
+```
+
+(Abridged — `available` / `memory` / `sources` and the rest of the row are
+omitted here; they do not depend on the modality fields.) The example above is
+a **negative control**: the official card does not register `qwen3-0.6b` ⇒ ⇒
+`documented_input_modalities` is empty and the doc URL is `null` ⇒ ⇒
+"unknown", not "text-only".
+
 ### Liveness
 
 ```
