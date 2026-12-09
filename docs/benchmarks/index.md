@@ -91,6 +91,24 @@ the hardware it was measured on. The device is deliberately **not** a filter
 dimension: it lives in `run.json`, not in the per-cell data, so there is
 nothing to filter on.
 
+### Which device each platform's snapshot was measured on
+
+The device travels in the run manifest's `device` header, so **each platform
+names its own machine** — the platforms in this tree were measured on
+different devices, and their rows are never folded into one "device tier":
+
+| platform | device | source |
+|---|---|---|
+| `android` | **Samsung Z Fold 5** — SM-F946U, Snapdragon 8 Gen 2 (Qualcomm SM8550 / kalama), Android 15, arm64-v8-a | `docs/benchmarks/data/android/*/run.json` → `device` |
+| `windows` | **RTX 3090 24 GiB development box** — Windows 11 x64, host `DESKTOP-AS53Q9L`, driver 621.47 / CUDA 13.4 | `docs/benchmarks/data/windows/*/run.json` → `device` ＋ the shadow matrix's own platform label `Windows 开发机（RTX 3090 24 GiB / CUDA 13.4）` |
+
+The Windows row's device cell therefore shows the **host name**, not the GPU
+model: the Windows runner has no Android-style SoC / Android-version field to
+fill in (`soc` and `android` are empty there), and the copied `run.json` is
+never edited to fake one. The GPU is named here instead, with its source — the
+host's own `nvidia-smi --query-gpu=name,memory.total,driver_version` reports
+`NVIDIA GeForce RTX 3090, 24576 MiB, 621.47`.
+
 ### Where the data lives
 
 The schema the data is validated against lives in the **shadow** repository,
@@ -136,7 +154,15 @@ committed snapshot**:
 node scripts/check-neuron-android-data.mjs --run <run.json> --cells <cells.jsonl>
 
 # 2. in this repository — copy the run into the snapshot tree and rebuild the index
+# 2. in this repository — copy the run into the snapshot tree and rebuild the index
+#    The target platform directory is **derived from the data** — the `platform`
+#    field of the cells — not from a flag: cells saying `windows` land in
+#    docs/benchmarks/data/windows/, cells saying `android` in .../android/.
+#    An explicit --target whose last segment disagrees with the data is rejected
+#    (exit 1); a run whose cells carry no platform at all cannot be decided
+#    (exit 2). The same script serves every platform.
 node scripts/sync-android-benchmark-snapshot.mjs --source <shadow>/benchmark/reports-neuron-android/<run_id>
+node scripts/sync-android-benchmark-snapshot.mjs --source <shadow>/benchmark/reports-neuron-windows/<run_id>
 #    (add --dry-run to validate without writing)
 
 # 3. commit the snapshot (run.json + cells.jsonl + README.md + index.json + evidence/) and rebuild the docs

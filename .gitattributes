@@ -1,0 +1,3 @@
+# 快照里的证据件是**原件**：run.json 记着字节数 ＋ sha256 ⇒ ⇒ 行尾转换会让一次
+# 干净 checkout 的字节与记录对不上（数据闸当场判红）⇒ ⇒ 这棵目录按二进制处理。
+docs/benchmarks/data/**/evidence/** -text

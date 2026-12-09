@@ -1,0 +1,88 @@
+{
+  "schema_version": "shadow.neuron-android-index/1",
+  "generated_at": "2026-12-08T17:49:40Z",
+  "generator": "neuron scripts/sync-android-benchmark-snapshot.mjs",
+  "platform": "windows",
+  "runs": [
+    {
+      "run_id": "mage-vl-cpu",
+      "dir": "mage-vl-cpu",
+      "path": "docs/benchmarks/data/windows/mage-vl-cpu",
+      "schema_version": "shadow.neuron-android-data/2",
+      "mode": "device",
+      "suite_id": "neuron-android-e2e",
+      "prompt_set_id": "neuron-android-e2e@1",
+      "started_at": null,
+      "finished_at": null,
+      "generated_at": "2026-12-08T15:58:42Z",
+      "device": {
+        "model": "DESKTOP-AS53Q9L",
+        "codename": "windows",
+        "soc": "",
+        "android": "",
+        "abi": "x86_64-pc-windows-msvc",
+        "power_state": null,
+        "serial": "DESKTOP-AS53Q9L"
+      },
+      "source": {
+        "shadow": {
+          "repo": "C:\\Projects\\iBLOC\\shadow\\.worktrees\\feat-auto-20261208-a2378122",
+          "commit": "e648c1ef78877a14a2017bd24f86802d8e80a4c3",
+          "dirty": true
+        },
+        "neuron": {
+          "repo": "C:\\Projects\\iBLOC\\neuron",
+          "commit": "68c8c8c46bac762920edda2865a4ecc017709fd2",
+          "dirty": true
+        }
+      },
+      "counts": {
+        "total": 1,
+        "available": 0,
+        "partial": 0,
+        "unavailable": 1,
+        "not_measured": 0
+      }
+    },
+    {
+      "run_id": "mage-vl-gpu",
+      "dir": "mage-vl-gpu",
+      "path": "docs/benchmarks/data/windows/mage-vl-gpu",
+      "schema_version": "shadow.neuron-android-data/2",
+      "mode": "device",
+      "suite_id": "neuron-android-e2e",
+      "prompt_set_id": "neuron-android-e2e@1",
+      "started_at": null,
+      "finished_at": null,
+      "generated_at": "2026-12-08T15:38:33Z",
+      "device": {
+        "model": "DESKTOP-AS53Q9L",
+        "codename": "windows",
+        "soc": "",
+        "android": "",
+        "abi": "x86_64-pc-windows-msvc",
+        "power_state": null,
+        "serial": "DESKTOP-AS53Q9L"
+      },
+      "source": {
+        "shadow": {
+          "repo": "C:\\Projects\\iBLOC\\shadow\\.worktrees\\feat-auto-20261208-a2378122",
+          "commit": "e648c1ef78877a14a2017bd24f86802d8e80a4c3",
+          "dirty": true
+        },
+        "neuron": {
+          "repo": "C:\\Projects\\iBLOC\\neuron",
+          "commit": "68c8c8c46bac762920edda2865a4ecc017709fd2",
+          "dirty": true
+        }
+      },
+      "counts": {
+        "total": 1,
+        "available": 1,
+        "partial": 0,
+        "unavailable": 0,
+        "not_measured": 0
+      }
+    }
+  ]
+}

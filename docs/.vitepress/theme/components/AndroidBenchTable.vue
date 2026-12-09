@@ -212,7 +212,12 @@ function vram(c) {
   // ⚠️ 显存必须**实测**才有值：未实测就写「未测到 ＋ 原因」，**不用内存顶替**。
   if (!m.vram_measured) return noReading(m.vram_reason)
   const v = fmtBytes(m.vram_bytes)
-  return v === null ? noReading(T.noReading) : v
+  if (v === null) return noReading(T.noReading)
+  // ⚠️ **实测了也要说清「这是什么口径的显存」** —— Windows 侧那格是
+  //    「nvidia-smi 整卡已用显存之差」（Windows WDDM 下 per-proc 显存不可得）
+  //    ⇒ ⇒ 只印字节数 ⇒ ⇒ 读者会把它当成进程独占值 ⇒ ⇒ **失败长得像成功**
+  //    ⇒ ⇒ 口径写在数据里（measurement.vram_reason）⇒ ⇒ 这里**现算**出来。
+  return m.vram_reason ? v + '（' + m.vram_reason + '）' : v
 }
 
 function power(c) {
@@ -380,7 +385,9 @@ const totals = computed(() => {
               <td>{{ r.platforms.length ? r.platforms.join(' · ') : '—' }}</td>
               <td>{{ r.channels.length ? r.channels.join(' · ') : '—' }}</td>
               <td>{{ deviceLine(r) }}</td>
-              <td class="num">{{ r.started_at }}</td>
+              <td class="num">
+                {{ r.started_at || (ZH ? '未记录（本次跑测没记起止时间）' : 'not recorded (this run recorded no start time)') }}
+              </td>
               <td><code>{{ r.schema_version }}</code></td>
               <td class="num">
                 total={{ runCounts(r).total !== undefined ? runCounts(r).total : r.cells.length }} ·
@@ -405,7 +412,8 @@ const totals = computed(() => {
             <tr>
               <th>{{ ZH ? '起止时间（UTC）' : 'start → finish (UTC)' }}</th>
               <td>
-                <code>{{ r.manifest.started_at }}</code> → <code>{{ r.manifest.finished_at }}</code>
+                <code>{{ r.manifest.started_at || (ZH ? '未记录' : 'not recorded') }}</code> →
+                <code>{{ r.manifest.finished_at || (ZH ? '未记录' : 'not recorded') }}</code>
                 <span class="muted">({{ ZH ? '生成于' : 'generated' }} <code>{{ r.manifest.generated_at }}</code>)</span>
               </td>
             </tr>
