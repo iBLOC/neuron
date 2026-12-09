@@ -172,51 +172,89 @@ GET    /v1/models/pull/{job_id}    (poll specific job)
 DELETE /v1/models/pull/{job_id}    (cancel)
 ```
 
-#### `GET /v1/models`——每一行带什么
+#### `GET /v1/models`——两张不同的响应形状
 
-输入模态在每一行上分**两条轴**。两条轴**允许不一致**，不一致时**两列都是对的**：
+`GET /v1/models`（列表）与 `GET /v1/models/{engine}/{id}`（单模型）是**两组
+不同的字段集**——客户端不许把一面当另一面读。
 
-| 字段 | 哪一条轴 | 含义 |
+**列表行**——`data[]` 里的每一项：
+
+| 字段 | 类型 | 含义 |
 |---|---|---|
-| `input_modalities` | 部署真相 | **这一条实现**真能吃什么——引擎自报，并已归一到 canonical 词表（`text` / `image` / `audio` / `video` / `pdf`） |
-| `input_modalities_source` | — | 上一列的出处：引擎自报时是 `"upstream"`，引擎没说时是 `null` |
-| `documented_input_modalities` | 模型卡真相 | **官方模型卡**说这条**模型**吃什么，来自出厂清单 |
-| `documented_input_modalities_doc` | — | 上一列所依据的官方文档地址；没有出处时是 `null` |
+| `id` | string | `<engine>/<model_id>` |
+| `object` | string | 恒为 `"model"` |
+| `created` | number | Unix 时间戳（服务端时钟） |
+| `owned_by` | string | 恒为 `"neuron"` |
+| `engine` | string | 能力族（`llm`、`embedding`、`ocr`……） |
+| `engine_impl` | string | 背后那族引擎实现（`candle`、`llamacpp`……） |
+| `recommended` | bool | `false` ＝ 历史代（仍可下载，但不再推荐） |
+| `supported` | bool | `false` ＝ 这个 build 服务不了它 |
+| `unsupported_reason` | string \| null | 为什么不行——面向用户的说法 |
+| `capabilities` | string[] | 能力名 |
+| `input_modalities` | string[] | **这一条实现**真能吃什么——canonical 词（`text` / `image` / `audio` / `video` / `pdf`） |
+| `input_modalities_source` | string \| null | 数组非空时是 `"upstream"`，为空时是 `null` |
+| `available` | bool | 权重在不在盘上 |
+| `path` | string \| null | 盘上路径 |
+| `size_bytes` | number \| null | 盘上大小 |
+| `file_count` | number \| null | 盘上文件数 |
+| `memory` | object \| null | 内存账本判读（`null` ＝ 这一台判不了） |
+| `sources` | array | 下载地址 |
+| `source` | string | 主地址的源 id（这一行没有地址时为空串） |
+| `default_repo` | string \| null | 默认下载仓 |
+| `is_default` | bool \| null | 默认模型那行为 `true`，其余为 `null` |
+
+外层信封是 `{ "object": "list", "supported_count": N, "available_count": M,
+"filter": { "engine": …, "source": … }, "data": [ … ] }`。
+
+**单模型行**——`GET /v1/models/{engine}/{id}`：
+
+`id` / `object` / `engine` / `input_modalities` / `input_modalities_source` /
+`status` / `path` / `size_bytes` / `file_count` / `files` / `modified_at` /
+`compatible_engines`。
+
+⚠️ **两面不是同一组字段。** 单模型那一面没有 `engine_impl`、没有
+`recommended`、没有 `supported`、没有 `memory`、没有 `sources`，而多了
+`files` / `modified_at` / `compatible_engines`。
+
+⚠️ **`input_modalities_source` 是硬编码推导，不是出处报告。** 已提交代码里
+它逐字就是：数组非空 ⇒ `"upstream"`，数组为空 ⇒ `null`。而那个数组来自
+**内置的静态能力目录**（`capabilities::catalog::default_input_modalities()`
+—— 按 model id 查静态目录，再归一到 canonical 词表），**不是**运行时引擎逐行
+上报 ⇒ ⇒ 不许把 `"upstream"` 读成「引擎在运行时答的」，也不许把 `null`
+读成「引擎什么都没说」——它的意思是「静态目录里没有这一条」。
 
 ⚠️ **空 ＝「不知道」，绝不是「只能吃文本」。** `input_modalities: []` ＋
-`input_modalities_source: null` ⇒ ⇒ 引擎没说 ⇒ ⇒ 客户端要能说「不知道」，
-**不许**拿「文本模型」顶。`documented_input_modalities: []` ⇒ ⇒ 官方文档里
-没登记 ⇒ ⇒ 同样是「不知道」，**不是**「只能吃文本」。
-`documented_input_modalities_doc: null` ⇒ ⇒ 没有出处地址。
+`input_modalities_source: null` ⇒ ⇒ 静态目录不认识这一条 ⇒ ⇒ 客户端要能说
+「不知道」，**不许**拿「文本模型」顶。
 
-⚠️ **两条轴不许混成一条。** 本地那条 `embeddinggemma-2` 官方卡逐字吃**四模态**
-（text / image / audio / video），而**本仓的实现**只吃文本 ⇒ ⇒ 部署真相那一列
-读作 `["text"]`，模型卡那一列读作四个 ⇒ ⇒ **两列长得不一样才是对的形状**；
-把它们并成一列，正是客户端「界面说能吃视频、运行时必失败」的来路。
-
-⚠️ `documented_*` 这一对随「模型卡真相」那一轴进仓 ⇒ ⇒ 早于它的服务端构建
-只出前面两列 ⇒ ⇒ 客户端**也不许**把「这一列没出现」当成「只能吃文本」。
+⚠️ **还没上线 —— 「模型卡真相」那一轴。** 第二条轴（「**官方模型卡**说这条
+**模型**吃什么」；规划中的字段名 `documented_input_modalities` 与
+`documented_input_modalities_doc`）**不在任何已提交的代码路径里** ——
+`git log --all -S 'documented_input_modalities' -- src/` 全仓历史**零命中**
+⇒ ⇒ 上面两张响应里**都没有**这两个字段 ⇒ ⇒ 客户端读到的是 `undefined`
+⇒ ⇒ 现在不许按它们写逻辑。那条轴随出厂「模型卡清单」一起上线（住在 synapse 的
+`synapse-modalities` crate），而那边**还没提交** ⇒ ⇒ **未上线**。
 
 ```json
 {
   "id": "llm/qwen3-0.6b",
   "object": "model",
+  "created": 1765000000,
   "owned_by": "neuron",
   "engine": "llm",
   "engine_impl": "candle",
   "recommended": true,
   "supported": true,
+  "capabilities": ["llm"],
   "input_modalities": ["text"],
-  "input_modalities_source": "upstream",
-  "documented_input_modalities": [],
-  "documented_input_modalities_doc": null
+  "input_modalities_source": "upstream"
 }
 ```
 
-（节选——`available` / `memory` / `sources` 等其余列从略，它们与模态字段无关。）
-上面这个例子是**负控**：官方卡里没有登记 `qwen3-0.6b` ⇒ ⇒
-`documented_input_modalities` 是空的、出处是 `null` ⇒ ⇒ 「不知道」，不是
-「只能吃文本」。
+（节选——`unsupported_reason` / `available` / `path` / `size_bytes` /
+`file_count` / `memory` / `sources` / `source` / `default_repo` /
+`is_default` 从略：它们与模态字段无关，而 `available` 还取决于权重在不在
+盘上。）
 
 ### Liveness(存活探针)
 
