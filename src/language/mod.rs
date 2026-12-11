@@ -10,9 +10,9 @@
 //! （TTS／ASR／LLM）继续用 `crate::language::…` 这一条路径。
 
 pub use synapse_languages::{
-    detect_language, is_cjk_ideograph, is_japanese_kana, is_korean_hangul,
-    missing_language_labels, normalize_tag, parse_language_hint, reply_instruction,
-    resolve_language, supports_language, Language, LANGUAGE_TAG_CASES, LANGUAGES,
+    LANGUAGE_TAG_CASES, LANGUAGES, Language, detect_language, is_cjk_ideograph, is_japanese_kana,
+    is_korean_hangul, missing_language_labels, normalize_tag, parse_language_hint,
+    reply_instruction, resolve_language, supports_language,
 };
 
 #[cfg(test)]

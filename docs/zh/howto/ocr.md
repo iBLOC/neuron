@@ -112,18 +112,80 @@ curl -X POST http://localhost:8085/v1/ocr/recognize \
 
 ## 5. 其他语言
 
-可选的 `rec-<pack>/` 子目录存放按文字系统划分的识别模型。请求的 `languages` 字段会路由到其中一个语种包：
+可选的 `rec-<pack>/` 子目录存放按文字系统划分的识别模型。请求的 `languages` 字段会路由到其中一个语种包。
 
-| 请求值 | 语种包 | 模型 |
+**下面这张表转写自 `src/ocr/lang_route.rs` 的 `pack_for_language` —— 那是唯一真相源。** 本页与 `AGENTS.md` 都跟随它，谁也不自己留一份。
+
+请求值在查表前先归一：家族级 `synapse-languages` crate 的 `normalize_tag` 会去空白、转小写，并且只保留主标签（`zh-CN` → `zh`、`pt_BR` → `pt`、`fr-FR` → `fr`）。它**故意不做前缀匹配** —— 前缀匹配会把 `zhongwen`（拼音）判成中文、把 `engineering` 判成英文。
+
+| 请求值 | 语种包目录 | 上游仓（HuggingFace） |
 |---|---|---|
-| `zh` / `en` / `ja`（默认） | 默认 rec | `PP-OCRv5/v6_*_rec_onnx` |
-| `fr`、`de`、`es` 等 | `rec-latin` | `latin_PP-OCRv5_mobile_rec_onnx` |
-| `ko` | `rec-korean` | `korean_PP-OCRv5_mobile_rec_onnx` |
-| `ru`、`uk` 等 | `rec-cyrillic` | `cyrillic_PP-OCRv5_mobile_rec_onnx` |
-| `ar`、`fa` 等 | `rec-arabic` | `arabic_PP-OCRv5_mobile_rec_onnx` |
-| `hi`、`mr`、`ne` | `rec-devanagari` | `devanagari_PP-OCRv5_mobile_rec_onnx` |
+| `zh` / `en` / `ja`（默认） | *默认 rec*（不是包） | `PaddlePaddle/PP-OCRv5_mobile_rec_onnx`、`PaddlePaddle/PP-OCRv6_medium_rec_onnx` |
+| `fr`、`de`、`es` 等 | `rec-latin` | `PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx` |
+| `ko` | `rec-korean` | `PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx` |
+| `ru`、`uk` 等 | `rec-cyrillic` | `PaddlePaddle/cyrillic_PP-OCRv5_mobile_rec_onnx` |
+| `ar`、`fa` 等 | `rec-arabic` | `PaddlePaddle/arabic_PP-OCRv5_mobile_rec_onnx` |
+| `hi`、`mr`、`ne` | `rec-devanagari` | `PaddlePaddle/devanagari_PP-OCRv5_mobile_rec_onnx` |
+| `th` | `rec-thai` | `PaddlePaddle/th_PP-OCRv5_mobile_rec_onnx` |
+| `el` | `rec-greek` | `PaddlePaddle/el_PP-OCRv5_mobile_rec_onnx` |
+| `te` | `rec-telugu` | `PaddlePaddle/te_PP-OCRv5_mobile_rec_onnx` |
+| `ta` | `rec-tamil` | `PaddlePaddle/ta_PP-OCRv5_mobile_rec_onnx` |
 
-直接给出精确的语种包名（`"latin"`）也可作为逃生通道。语种包词典应使用 PaddleOCR 仓库中的 `ppocr/utils/dict/ppocrv5_<script>_dict.txt` — 较旧的 `<script>_dict.txt` 文件与 v5 导出不匹配（运行时会以明确的词表大小错误拒绝错误配对）。
+未路由的码，以及 `zh` / `en` / `ja`，一律走默认 rec。直接给出精确的语种包名（`"latin"`）也可作为逃生通道。
+
+⚠️ **上游按语言码命名，我们按文字系统命名** —— `rec-thai/` 来自 `th_…`，`rec-greek/` 来自 `el_…`，`rec-telugu/` 来自 `te_…`，`rec-tamil/` 来自 `ta_…` ⇒ ⇒ 按我们的包名去 HF 找仓会 404。
+
+### 包目录里的文件名必须叫什么
+
+⚠️ **「上游那一份叫什么」与「我们包里必须摆哪几个文件名」是两件事。** 上游发的是
+`inference.onnx` ＋ `ppocrv5_<code>_dict.txt`；而加载器只认 `rec-<pack>/` 里
+**固定的那几个文件名**（`src/ocr/paddle_runtime.rs` 的 `discover_rec_packs` ／
+`find_file`）：
+
+| 是什么 | 加载器只认的文件名 | 说明 |
+|---|---|---|
+| 识别图 | `rec.prepped.onnx`、`rec.onnx`、`rec_infer.onnx` | 逐字文件名，在包目录第一层 |
+| 识别词表 | `dict.txt`、`keys.txt` | 逐字文件名，在包目录第一层 |
+
+所以包目录长这样 —— **注意文件名**：
+
+```
+ppocrv6/
+├── det.prepped.onnx
+├── rec.prepped.onnx
+├── dict.txt
+└── rec-thai/
+    ├── rec.prepped.onnx        # ← 上游的 inference.onnx，prep 过或改名
+    └── dict.txt                # ← 上游的 ppocrv5_th_dict.txt，改名
+```
+
+⚠️ **换成别的文件名 ⇒ 那个包会被静默丢掉。** `inference.onnx` 与
+`ppocrv5_th_dict.txt` 是**上游**的名字，照搬进去**不认** ⇒ ⇒ 加载器打
+`[neuron] ocr: language pack dir <dir> lacks a rec graph or dict; ignored`
+并跳过那个包 ⇒ ⇒ 路由到它的请求随后报
+`languages routed to pack 'thai' but no rec-thai/ directory exists in the model dir`
+—— 目录其实在，只是从头就没被发现。
+
+手动摆一个包：
+
+1. 抓上表那个上游仓，它的图叫 `inference.onnx`；
+2. 放进包目录并命名为 `rec.prepped.onnx` ——
+   `cargo run --release --example prep_onnx_refactor -- --tool ppocr inference.onnx rec.prepped.onnx`
+   （见上面 §2）—— 或者把没改过的导出改名成 `rec_infer.onnx`；
+3. 从 PaddleOCR 仓下载上游词表 `ppocr/utils/dict/ppocrv5_<code>_dict.txt`，放进包目录并
+   **命名为 `dict.txt`**。
+
+⚠️ **词典行数必须与图的输出宽度逐字对上**（空白符 ＋ 行 ＋ 末尾空格）：
+`latin` 836 → 838、`th` 524 → 526、`el` 354 → 356、`te` 540 → 542、
+`ta` 513 → 515（在上游词典与其导出图上实测）。配错的那一对在**第一次路由到
+该包的识别请求**上被拒，错误信息带两边的词表大小：
+`vocab size N does not match the recognition graph's M outputs — wrong dict
+for this rec export (pack 'thai')`。旧 v3 时期的 `<script>_dict.txt` 与 v5
+导出不配。
+
+⚠️ **仓里没有脚本会替你抓语言包。** `scripts/fetch-bench-models.sh` 只抓默认
+rec（`PaddlePaddle/PP-OCRv5_mobile_rec_onnx` ＋ `..._det_onnx`），**没有**任何
+脚本或清单列出那几个带语言码的仓 ⇒ ⇒ 包目录得自己摆。
 
 ```bash
 curl -X POST http://localhost:8085/v1/ocr/recognize \

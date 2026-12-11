@@ -22,9 +22,7 @@
 //! ❸ **不匹配就响亮拒绝** —— 纯中文族拿到英文文本 ⇒ ⇒ **明确报错**
 //! （说明该换哪一族）⇒ ⇒ **不许硬合成一段胡话出来**。
 
-use crate::language::{
-    missing_language_labels, supports_language, Language,
-};
+use crate::language::{Language, missing_language_labels, supports_language};
 
 /// **TTS 这一族的语种**（＝语种核心的词汇）。
 pub use crate::language::Language as TextLanguage;
@@ -47,7 +45,8 @@ pub fn resolve_language(text: &str, hint: Option<&str>) -> TextLanguage {
     if detected != TextLanguage::Unknown {
         return detected;
     }
-    hint.and_then(parse_language_hint).unwrap_or(TextLanguage::Unknown)
+    hint.and_then(parse_language_hint)
+        .unwrap_or(TextLanguage::Unknown)
 }
 
 /// **解析调用方给的语种提示** —— ⚠️ **TTS 只认中英**（这一族的家族表里
@@ -193,7 +192,10 @@ mod tests {
             "vits-melo-tts-zh_en",
             TextLanguage::Chinese
         ));
-        assert!(family_supports_language("voxcpm-0.5b", TextLanguage::English));
+        assert!(family_supports_language(
+            "voxcpm-0.5b",
+            TextLanguage::English
+        ));
         assert!(family_supports_language("voxcpm2", TextLanguage::English));
     }
 
@@ -271,9 +273,7 @@ mod tests {
         assert!(family_preference("vits-melo-tts-zh_en") < family_preference("ming3"));
         assert!(family_preference("vits-zh-aishell3") < family_preference("no-such-family"));
         // ⚠️ 双语族必须排在纯中文族**前面**（英文那一档才不会落到纯中文族）。
-        assert!(
-            family_preference("vits-melo-tts-zh_en") < family_preference("vits-zh-aishell3")
-        );
+        assert!(family_preference("vits-melo-tts-zh_en") < family_preference("vits-zh-aishell3"));
     }
 
     #[test]
@@ -284,4 +284,3 @@ mod tests {
         );
     }
 }
-

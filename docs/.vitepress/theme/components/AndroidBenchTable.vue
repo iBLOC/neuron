@@ -40,9 +40,17 @@ const ALL = '__all__'
 // ---- 过滤维度（与 schema 扁平字段一一对应） ------------------------------
 // `enum` = 该字段按 schema 的**全枚举**（这一批数据里没出现的值也留在选项里，
 // 缺席是看得见的）；`observed` = 当前数据实际出现的值。
-// ⚠️ schema 里**声明了 enum 的只有 availability 与 correctness.verdict 两个字段**；
-//    其余维度（backend / model / accel / quantization / dtype 等）在 schema 里只是
-//    字符串 ⇒ ⇒ 它们的选项取当前数据实际出现过的取值，不假装有全枚举。
+//
+// ⚠️ **值空间从哪来**（2026-12-09 订正）：
+//    · 本组件**不复制** shadow 仓 schema 里的枚举清单 —— 跨仓复制必然漂 ⇒ ⇒
+//      backend / model / accel / quantization / dtype 这几个维度的选项，取
+//      **全部已提交快照里实际出现过的值**（跨 run 现算）⇒ ⇒ 切 run **不会**让
+//      某个后端（比如 llamacpp）从下拉里消失，只是那一档筛出零行。
+//    · 契约枚举在 shadow 仓那份 schema 里：`backend` / `accel` 是闭集
+//      （与后端目录逐字对账，有判据钉住），`quantization` 钉的是 GGUF
+//      `general.file_type` 那张权威表 ＋ MNN 的 `int{bit}`。
+//    · 这里显式声明的 `enum`（availability / verdict）是**本组件自己那份**
+//      —— 它们是闭集，且与 schema 一一对应。
 const DIMS = [
   { key: 'platform', field: 'platform', get: (c) => c.platform },
   { key: 'channel', field: 'channel', get: (c) => c.channel },
@@ -212,7 +220,12 @@ function vram(c) {
   // ⚠️ 显存必须**实测**才有值：未实测就写「未测到 ＋ 原因」，**不用内存顶替**。
   if (!m.vram_measured) return noReading(m.vram_reason)
   const v = fmtBytes(m.vram_bytes)
-  return v === null ? noReading(T.noReading) : v
+  if (v === null) return noReading(T.noReading)
+  // ⚠️ **实测了也要说清「这是什么口径的显存」** —— Windows 侧那格是
+  //    「nvidia-smi 整卡已用显存之差」（Windows WDDM 下 per-proc 显存不可得）
+  //    ⇒ ⇒ 只印字节数 ⇒ ⇒ 读者会把它当成进程独占值 ⇒ ⇒ **失败长得像成功**
+  //    ⇒ ⇒ 口径写在数据里（measurement.vram_reason）⇒ ⇒ 这里**现算**出来。
+  return m.vram_reason ? v + '（' + m.vram_reason + '）' : v
 }
 
 function power(c) {
@@ -380,7 +393,9 @@ const totals = computed(() => {
               <td>{{ r.platforms.length ? r.platforms.join(' · ') : '—' }}</td>
               <td>{{ r.channels.length ? r.channels.join(' · ') : '—' }}</td>
               <td>{{ deviceLine(r) }}</td>
-              <td class="num">{{ r.started_at }}</td>
+              <td class="num">
+                {{ r.started_at || (ZH ? '未记录（本次跑测没记起止时间）' : 'not recorded (this run recorded no start time)') }}
+              </td>
               <td><code>{{ r.schema_version }}</code></td>
               <td class="num">
                 total={{ runCounts(r).total !== undefined ? runCounts(r).total : r.cells.length }} ·
@@ -405,7 +420,8 @@ const totals = computed(() => {
             <tr>
               <th>{{ ZH ? '起止时间（UTC）' : 'start → finish (UTC)' }}</th>
               <td>
-                <code>{{ r.manifest.started_at }}</code> → <code>{{ r.manifest.finished_at }}</code>
+                <code>{{ r.manifest.started_at || (ZH ? '未记录' : 'not recorded') }}</code> →
+                <code>{{ r.manifest.finished_at || (ZH ? '未记录' : 'not recorded') }}</code>
                 <span class="muted">({{ ZH ? '生成于' : 'generated' }} <code>{{ r.manifest.generated_at }}</code>)</span>
               </td>
             </tr>
@@ -483,8 +499,8 @@ const totals = computed(() => {
       <p class="src-note">
         {{
           ZH
-            ? '过滤维度映射到 schema 的扁平字段，不自造维度。但各维度的值空间并不一样：schema 里**只有 availability 与 correctness.verdict 声明了 enum**，这两个维度给出 schema 的全枚举（当前数据里没出现过的值仍然可选，并标出「当前数据里没出现」）；其余维度的选项取当前数据里实际出现过的取值。platform 与 channel 是普通的筛选维度 —— 页面**不再按平台分页**，移动端与桌面端的格在同一张表里。'
-            : 'Every filter maps onto a flat field of the schema — no invented dimensions. The value space is not uniform: the schema declares an enum for availability and correctness.verdict only, so those two list their full schema value space (a value the current data has not produced stays selectable and is marked as absent); the remaining dimensions are plain strings in the schema, so their options are the values actually observed in the current data. platform and channel are ordinary filter dimensions: the page is **no longer paginated by platform** — mobile and desktop cells live in one table.'
+            ? '过滤维度映射到 schema 的扁平字段，不自造维度。但各维度的值空间并不一样：availability 与 correctness.verdict 是闭集，这两个维度给出 schema 的全枚举（当前数据里没出现过的值仍然可选，并标出「当前数据里没出现」）；其余维度的选项取**全部已提交快照**里实际出现过的取值（跨 run 现算）—— 于是像 llamacpp 这样的后端**不会因为某次 run 里没有它**就从下拉里消失，它只是在那次 run 上筛出零行。platform 与 channel 是普通的筛选维度 —— 页面**不再按平台分页**，移动端与桌面端的格在同一张表里。'
+            : 'Every filter maps onto a flat field of the schema — no invented dimensions. The value space is not uniform: availability and correctness.verdict are closed sets, so those two list their full schema value space (a value the current data has not produced stays selectable and is marked as absent); the remaining dimensions take their options from every value actually observed across **all committed snapshots** (computed across runs) — so a backend like llamacpp does **not** drop out of the dropdown just because one run has no cell for it; it simply matches zero rows on that run. platform and channel are ordinary filter dimensions: the page is **no longer paginated by platform** — mobile and desktop cells live in one table.'
         }}
       </p>
       <div class="filter-grid">

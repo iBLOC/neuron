@@ -124,7 +124,14 @@ pub async fn info_handler(State(state): State<ServerState>) -> Json<serde_json::
 /// `accel_pins` 就是空的 ⇒ ⇒ 「空」＝「没钉」＝「走生产自动调度」。
 pub async fn test_pin(State(state): State<ServerState>) -> Json<serde_json::Value> {
     const SLOTS: &[&str] = &[
-        "llm", "asr", "tts", "embedding", "rerank", "vision", "ocr", "vad",
+        "llm",
+        "asr",
+        "tts",
+        "embedding",
+        "rerank",
+        "vision",
+        "ocr",
+        "vad",
     ];
 
     let mut backend_pins = serde_json::Map::new();
@@ -265,10 +272,8 @@ pub async fn chat_completions(
     // ⚠️⚠️ **输出语言**（2026-12-08 第二刀）—— LLM 那一族的语种**不是选族**
     // ⇒ ⇒ 是「**用什么语言回答**」⇒ ⇒ 一条**系统指令**（**加法**：用户的
     // 消息一个字不动 ⇒ ⇒ 客户端自己的 system 消息仍在）。
-    let messages = crate::llm::language::apply_reply_language(
-        payload.messages,
-        payload.language.as_deref(),
-    );
+    let messages =
+        crate::llm::language::apply_reply_language(payload.messages, payload.language.as_deref());
     let req = ChatRequest {
         model: payload.model.clone(),
         messages,
@@ -410,18 +415,11 @@ pub async fn audio_speech_stream(
     }
 
     // ⚠️⚠️ **按语种选引擎**（与 `/v1/audio/speech` **同一口径**）。
-    let lang = crate::tts::language::resolve_language(
-        &payload.input,
-        payload.language.as_deref(),
-    );
+    let lang = crate::tts::language::resolve_language(&payload.input, payload.language.as_deref());
     // ⚠️ 同 [audio_speech]：**没点名 ⇒ ⇒ 按语种挑**（写死 `"voxcpm2"`
     // 那一枚同样没注册 ⇒ ⇒ 这一面恒 400）。
     let model = payload.model.as_deref().filter(|m| !m.trim().is_empty());
-    let rt = match state
-        .tts_registry
-        .runtime_for_language(model, lang)
-        .await
-    {
+    let rt = match state.tts_registry.runtime_for_language(model, lang).await {
         Ok(rt) => rt,
         Err(e) if e.error_type == "model_not_registered" => {
             return Err(ServerError::BadRequest(e.message));
@@ -480,10 +478,7 @@ pub async fn audio_speech(
     //
     // ⚠️ **语种是「从字节读出来的事实」** ⇒ ⇒ 客户端给的 hint 只在
     // **判不出来**时兜底 ⇒ ⇒ 客户端写死 `zh-CN` 也不会把英文翻成中文。
-    let lang = crate::tts::language::resolve_language(
-        &payload.input,
-        payload.language.as_deref(),
-    );
+    let lang = crate::tts::language::resolve_language(&payload.input, payload.language.as_deref());
     // Explicit unknown model id → 400 (caller asked for something we don't have).
     // Other registry failures (load-time crash, etc.) still fall back to the
     // shortcut so a transient misconfiguration doesn't surface as a hard error.
@@ -492,11 +487,7 @@ pub async fn audio_speech(
     // ⚠️ **以前写死 `"echo-tts"`** —— 那是**一个没注册的 id** ⇒ ⇒ 这一面
     // **恒 400**（「没点名」这条路根本走不通）⇒ ⇒ 语种路由也就没机会生效。
     let model = payload.model.as_deref().filter(|m| !m.trim().is_empty());
-    let rt = match state
-        .tts_registry
-        .runtime_for_language(model, lang)
-        .await
-    {
+    let rt = match state.tts_registry.runtime_for_language(model, lang).await {
         Ok(rt) => rt,
         Err(e) if e.error_type == "model_not_registered" => {
             return Err(ServerError::BadRequest(e.message));
@@ -1680,4 +1671,3 @@ mod resolve_family_tests {
         let _ = rt;
     }
 }
-

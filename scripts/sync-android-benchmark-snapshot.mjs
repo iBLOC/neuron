@@ -3,17 +3,26 @@
  * 把 shadow 侧新跑出来的一次 run **同步进 neuron 仓的快照目录** ＋ 重建快照索引。
  *
  * ## 为什么脚本在 neuron 侧
- * 数据是**提交进 git 的快照副本**（neuron 仓 docs/benchmarks/data/android/）⇒ ⇒
+ * 数据是**提交进 git 的快照副本**（neuron 仓 docs/benchmarks/data/<平台>/）⇒ ⇒
  * 文档构建**不许**依赖 shadow 仓在场。本脚本是**人工同步步骤**（拷文件 ＋ 重建索引），
  * 不是构建步骤：构建只读仓内已有的快照。
+ *
+ * ## 平台**从数据现算**，不靠参数
+ * 快照根目录名（＝平台目录名）由**这批格自己的 platform 字段**决定 ⇒ ⇒
+ * 搬 android 的 run 落进 data/android/，搬 windows 的 run 落进 data/windows/。
+ * ⚠️ **不许拿平台名当参数传进来** —— 那样参数与数据可以不一致（把 Windows 的读数
+ * 搬进 android 目录 ⇒ ⇒ 页面上「Windows 的行」带着 Android 的设备标注
+ * ⇒ ⇒ **失败长得像成功**）⇒ ⇒ 这里宁可从数据推导，也不给这个错留入口。
+ * 一批格里出现**两个不同的 platform** ⇒ ⇒ 判红（那不是一次跑测 ⇒ ⇒ 不该进一个目录）。
  *
  * ## 用法
  *
  *   node scripts/sync-android-benchmark-snapshot.mjs --source <run 目录> [--target <快照根>] [--dry-run]
  *
  *   --source <dir>   必填。含 run.json ＋ cells.jsonl 的目录
- *                     （shadow 侧：benchmark/reports-neuron-android/<run_id>/）。
- *   --target <dir>   快照根，默认 docs/benchmarks/data/android。
+ *                     （shadow 侧：benchmark/reports-neuron-android/<run_id>/
+ *                     或 benchmark/reports-neuron-windows/<run_id>/）。
+ *   --target <dir>   快照根，默认 docs/benchmarks/data/<平台>（平台由数据现算）。
  *   --dry-run        只校验 ＋ 打印将要做的事，不落盘。
  *
  * ## 它做什么
@@ -88,7 +97,9 @@ function hasEvidenceFace(schemaVersion) {
 }
 
 function parseArgs(argv) {
-  const out = { source: null, target: join(REPO, 'docs', 'benchmarks', 'data', 'android'), dryRun: false }
+  // ⚠️ **target 默认留空** —— 它由**这批格的 platform 现算**（见 platformOf）
+  // ⇒ ⇒ 不给「平台名当参数」留入口 ⇒ ⇒ 参数与数据不可能不一致。
+  const out = { source: null, target: null, dryRun: false }
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i]
     const next = () => {
@@ -110,10 +121,40 @@ function parseArgs(argv) {
   }
   if (!out.source) {
     console.error('用法：node scripts/sync-android-benchmark-snapshot.mjs --source <run 目录> [--target <快照根>] [--dry-run]')
+    console.error('（目标平台目录由数据里的 platform 现算；--target 只在你要落到别处时才给，且必须是同一个平台目录）')
     process.exit(2)
   }
   out.source = resolve(out.source)
   return out
+}
+
+/**
+ * 这批格的 platform **现算** —— 快照根目录名（平台目录）由它决定。
+ *
+ * ## 为什么从数据推导，而不是从参数拿
+ * 平台名一旦能靠参数传进来，参数就可能与数据不一致 ⇒ ⇒ 把 Windows 的读数搬进
+ * data/android/ ⇒ ⇒ 页面上「Windows 的行」带着 Android 的设备标注
+ * ⇒ ⇒ **失败长得像成功**（数字是真的，归属是假的）⇒ ⇒ 这里不给这个错留入口。
+ *
+ * ## 一批格出现两个 platform ⇒ ⇒ 判红
+ * 那不是「一次跑测」⇒ ⇒ 不该落进任何单一平台目录 ⇒ ⇒ 宁可判红也不硬塞。
+ */
+function platformOf(cells) {
+  const seen = []
+  for (const cell of cells) {
+    const p = cell && cell.platform
+    if (p === null || p === undefined || p === '') continue
+    if (!seen.includes(String(p))) seen.push(String(p))
+  }
+  if (!seen.length) {
+    console.error('判不了：cells.jsonl 里的格没有 platform 字段 ⇒ ⇒ 不知道该落进哪个平台目录')
+    process.exit(2)
+  }
+  if (seen.length > 1) {
+    console.error('判红：这一份 run 的格分属多个平台（' + seen.join(' / ') + '）⇒ ⇒ 那不是一次跑测 ⇒ ⇒ 不该落进一个平台目录')
+    process.exit(1)
+  }
+  return seen[0]
 }
 
 /** 计数现算 —— 不信 manifest 里写好的那一份。 */
@@ -276,16 +317,28 @@ function copyEvidence(sourceDir, destDir, manifest) {
   return { problems, copied: entries.length }
 }
 
-/** 按数据生成一份 README（**不手写任何数字**）。 */
-function renderReadme(manifest, cells, counted) {
+/** 按数据生成一份 README（**不手写任何数字**）。
+ *
+ * ⚠️ **平台中立**：标题与设备行都按数据现算 ⇒ ⇒ Windows 的快照不会印出
+ * "Android 15" 这种空串拼出来的假标注（那正是「失败长得像成功」）。
+ */
+function renderReadme(manifest, cells, counted, platform) {
   const d = manifest.device || {}
   const g = manifest.generation || {}
+  // 设备行：**只印数据里真有的字段** ⇒ ⇒ 空串字段直接不出现。
+  const deviceParts = []
+  if (d.model) deviceParts.push(d.model)
+  if (d.soc) deviceParts.push(d.soc)
+  if (d.codename) deviceParts.push(d.codename)
+  if (d.android) deviceParts.push('Android ' + d.android)
+  if (d.abi) deviceParts.push(d.abi)
+  const deviceLine = deviceParts.join(' / ')
   const L = []
   L.push('---')
-  L.push('title: Android benchmark snapshot — ' + manifest.run_id)
+  L.push('title: ' + platform + ' benchmark snapshot — ' + manifest.run_id)
   L.push('---')
   L.push('')
-  L.push('# Android benchmark snapshot — ' + manifest.run_id)
+  L.push('# ' + platform + ' benchmark snapshot — ' + manifest.run_id)
   L.push('')
   L.push('> **这个目录是本次跑测的唯一事实源。**')
   L.push('> 人读的 markdown 报告是这两份文件的**投影**，不是反过来。')
@@ -295,14 +348,17 @@ function renderReadme(manifest, cells, counted) {
   L.push('')
   L.push('| 字段 | 值 |')
   L.push('|---|---|')
+  L.push('| platform | ' + platform + ' |')
   L.push('| run_id | ' + manifest.run_id + ' |')
   L.push('| schema_version | ' + manifest.schema_version + ' |')
   L.push('| generated_at | ' + manifest.generated_at + ' |')
-  L.push('| started_at → finished_at | ' + manifest.started_at + ' → ' + manifest.finished_at + ' |')
+  L.push('| started_at → finished_at | ' +
+    (manifest.started_at || '未记录（本次跑测没记起止时间）') + ' → ' +
+    (manifest.finished_at || '未记录（本次跑测没记起止时间）') + ' |')
   L.push('| mode | ' + manifest.mode + ' |')
   L.push('| suite | ' + manifest.suite_id + ' (' + (manifest.suite_path || '') + ') |')
   L.push('| prompt_set_id | ' + manifest.prompt_set_id + ' |')
-  L.push('| device | ' + d.model + ' (' + d.codename + ' / ' + d.soc + ' / Android ' + d.android + ' / ' + d.abi + ') |')
+  L.push('| device | ' + deviceLine + ' |')
   L.push('| device serial | ' + d.serial + ' |')
   L.push('| power state | ' + (d.power_state || '') + ' |')
   L.push('| shadow repo | ' + (manifest.shadow && manifest.shadow.repo) + ' @ ' + (manifest.shadow && manifest.shadow.commit) + ' |')
@@ -319,8 +375,14 @@ function renderReadme(manifest, cells, counted) {
   L.push('| `cells.jsonl` | 逐格记录，一行一条 JSON：稳定 cell id（带权重件身份）、扁平可枚举维度、可用性、读数、正确性判定、回落判定、出处。 |')
   const evidence = Array.isArray(manifest.evidence) ? manifest.evidence : []
   if (evidence.length) {
+    // 证据种类**按清单现算** ⇒ ⇒ 不写死某一平台的证据种类（Windows 那批是
+    // nvidia_smi ／ windows_system_times，不是 android 的 dumpsys_gpu ／ proc_stat）。
+    const kinds = []
+    for (const e of evidence) {
+      if (e.kind && !kinds.includes(String(e.kind))) kinds.push(String(e.kind))
+    }
     L.push(
-      '| `evidence/` | 原始设备侧证据 ' + evidence.length + ' 件（dumpsys gpu 全文 ／ /proc/stat 两次快照 ／ kgsl gpubusy 采样序列 ／ proc_status 等），每件带字节数 ＋ sha256；`run.json` 里的证据路径**相对本目录** ⇒ ⇒ 快照自带原文。 |'
+      '| `evidence/` | 原始设备侧证据 ' + evidence.length + ' 件（' + (kinds.join(' ／ ') || '（清单未记种类）') + '），每件带字节数 ＋ sha256；`run.json` 里的证据路径**相对本目录** ⇒ ⇒ 快照自带原文。 |'
     )
   }
   L.push('')
@@ -346,8 +408,13 @@ function renderReadme(manifest, cells, counted) {
   return L.join('\n')
 }
 
-/** 重建索引：列出每个可用 run 的出处与时间。 */
-function rebuildIndex(target) {
+/** 重建索引：列出每个可用 run 的出处与时间。
+ *
+ * ⚠️ 索引里的 path **按平台目录现算**（原来写死 'android'）⇒ ⇒ Windows 的快照
+ * 索引里写的是 docs/benchmarks/data/windows/<run_id> ⇒ ⇒ 页面链回原文时链到
+ * 真实位置（链错位置＝读者点开是「查无此文件」＝ 失败长得像成功）。
+ */
+function rebuildIndex(target, platformDir) {
   const runs = []
   let entries = []
   try {
@@ -372,7 +439,7 @@ function rebuildIndex(target) {
     runs.push({
       run_id: m.run_id,
       dir,
-      path: 'docs/benchmarks/data/android/' + dir,
+      path: 'docs/benchmarks/data/' + platformDir + '/' + dir,
       schema_version: m.schema_version,
       mode: m.mode,
       suite_id: m.suite_id,
@@ -401,6 +468,7 @@ function rebuildIndex(target) {
     schema_version: INDEX_SCHEMA_VERSION,
     generated_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
     generator: 'neuron scripts/sync-android-benchmark-snapshot.mjs',
+    platform: platformDir,
     runs,
   }
   return index
@@ -417,8 +485,23 @@ function main() {
   }
   for (const w of warnings) console.warn('[sync] 提示：' + w)
   const runId = manifest.run_id
-  const destDir = join(args.target, runId)
+  // ⚠️ **平台从数据现算**（不是参数）⇒ ⇒ 目标目录不可能与数据不一致。
+  const platform = platformOf(cells)
+  const defaultTarget = join(REPO, 'docs', 'benchmarks', 'data', platform)
+  const target = args.target || defaultTarget
+  // ⚠️ 显式给了 --target ⇒ ⇒ 它的末段必须是**同一个平台目录**
+  // ⇒ ⇒ 否则就是「把 Windows 的读数搬进 android 目录」⇒ ⇒ 当场判红。
+  const targetPlatform = basename(target)
+  if (targetPlatform !== platform) {
+    console.error(
+      '判红：--target 的末段是「' + targetPlatform + '」，但这批格的 platform 是「' + platform +
+      '」⇒ ⇒ 那会把读数搬进**别的平台**的目录 ⇒ ⇒ 页面上归属就假了'
+    )
+    process.exit(1)
+  }
+  const destDir = join(target, runId)
   console.log('[sync] 校验通过：' + runId + '（' + counted.total + ' 格）')
+  console.log('[sync] 平台（由数据现算）：' + platform)
   console.log('[sync] 目标目录：' + destDir)
   if (args.dryRun) {
     console.log('[sync] --dry-run：不落盘。')
@@ -439,13 +522,13 @@ function main() {
   }
   const readmePath = join(destDir, 'README.md')
   if (!existsSync(readmePath)) {
-    writeFileSync(readmePath, renderReadme(manifest, cells, counted), 'utf8')
+    writeFileSync(readmePath, renderReadme(manifest, cells, counted, platform), 'utf8')
     console.log('[sync] 生成 README.md（按数据渲染）')
   } else {
     console.log('[sync] README.md 已存在，保持原样（不覆盖）')
   }
-  const index = rebuildIndex(args.target)
-  writeFileSync(join(args.target, 'index.json'), JSON.stringify(index, null, 2) + '\n', 'utf8')
+  const index = rebuildIndex(target, platform)
+  writeFileSync(join(target, 'index.json'), JSON.stringify(index, null, 2) + '\n', 'utf8')
   console.log('[sync] 重建 index.json（' + index.runs.length + ' 个 run）')
 }
 

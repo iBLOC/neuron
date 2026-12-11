@@ -175,6 +175,96 @@ GET    /v1/models/pull/{job_id}    (poll specific job)
 DELETE /v1/models/pull/{job_id}    (cancel)
 ```
 
+#### `GET /v1/models` — the two response shapes
+
+`GET /v1/models` (the list) and `GET /v1/models/{engine}/{id}` (one model) are
+**two different field sets** — a client must not read one as the other.
+
+**List row** — one entry of `data[]`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | `<engine>/<model_id>` |
+| `object` | string | always `"model"` |
+| `created` | number | Unix timestamp (server clock) |
+| `owned_by` | string | always `"neuron"` |
+| `engine` | string | capability family (`llm`, `embedding`, `ocr`, …) |
+| `engine_impl` | string | the engine implementation behind it (`candle`, `llamacpp`, …) |
+| `recommended` | bool | `false` = legacy generation (still downloadable) |
+| `supported` | bool | `false` = this build cannot serve it |
+| `unsupported_reason` | string \| null | why not — user-facing text |
+| `capabilities` | string[] | capability names |
+| `input_modalities` | string[] | what **this implementation** ingests — canonical words (`text` / `image` / `audio` / `video` / `pdf`) |
+| `input_modalities_source` | string \| null | `"upstream"` when the array is non-empty, `null` when it is empty |
+| `available` | bool | the weights are on disk |
+| `path` | string \| null | on-disk path |
+| `size_bytes` | number \| null | on-disk size |
+| `file_count` | number \| null | number of files on disk |
+| `memory` | object \| null | memory-ledger verdict (`null` = this machine cannot decide) |
+| `sources` | array | download addresses |
+| `source` | string | source id of the primary address (empty when the row has none) |
+| `default_repo` | string \| null | default download repo |
+| `is_default` | bool \| null | `true` on the default model, `null` otherwise |
+
+The envelope is `{ "object": "list", "supported_count": N, "available_count": M,
+"filter": { "engine": …, "source": … }, "data": [ … ] }`.
+
+**Single-model row** — `GET /v1/models/{engine}/{id}`:
+
+`id` / `object` / `engine` / `input_modalities` / `input_modalities_source` /
+`status` / `path` / `size_bytes` / `file_count` / `files` / `modified_at` /
+`compatible_engines`.
+
+⚠️ **The two shapes are not the same set.** The single-model face has no
+`engine_impl`, no `recommended`, no `supported`, no `memory`, no `sources`
+— and it adds `files` / `modified_at` / `compatible_engines`.
+
+⚠️ **`input_modalities_source` is a hard-coded derivation, not a provenance
+report.** In the shipped code it is literally: array non-empty ⇒ `"upstream"`,
+array empty ⇒ `null`. The array itself comes from the **built-in capability
+catalog** (`capabilities::catalog::default_input_modalities()` — the model id
+looked up in the static catalog, then normalized to the canonical vocabulary),
+**not** from a runtime engine reporting row by row ⇒ ⇒ do not read
+`"upstream"` as "the engine answered at runtime", and do not read `null` as
+"the engine said nothing" either — it means "the catalog has no entry for this
+id".
+
+⚠️ **Empty means "unknown" — never "text-only".** `input_modalities: []` with
+`input_modalities_source: null` means the catalog does not know this model ⇒ ⇒
+a client must be able to say "unknown" and must **not** substitute "text
+model".
+
+⚠️ **Not shipped yet — the model-card axis.** A second axis ("what the
+*official model card* says this model ingests"; planned field names
+`documented_input_modalities` and `documented_input_modalities_doc`) is **not
+in any committed code path** — `git log --all -S 'documented_input_modalities'
+-- src/` returns nothing across the whole history ⇒ ⇒ **neither field appears
+in the responses above** ⇒ ⇒ a client reading them gets `undefined` ⇒ ⇒ do
+not build logic on them yet. The axis ships with the factory model-card
+catalog (synapse's `synapse-modalities` crate), which is still uncommitted
+there ⇒ ⇒ **未上线**.
+
+```json
+{
+  "id": "llm/qwen3-0.6b",
+  "object": "model",
+  "created": 1765000000,
+  "owned_by": "neuron",
+  "engine": "llm",
+  "engine_impl": "candle",
+  "recommended": true,
+  "supported": true,
+  "capabilities": ["llm"],
+  "input_modalities": ["text"],
+  "input_modalities_source": "upstream"
+}
+```
+
+(Abridged — `unsupported_reason` / `available` / `path` / `size_bytes` /
+`file_count` / `memory` / `sources` / `source` / `default_repo` /
+`is_default` are omitted here: they do not depend on the modality fields, and
+`available` depends on whether the weights happen to be on disk.)
+
 ### Liveness
 
 ```

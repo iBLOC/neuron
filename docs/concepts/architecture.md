@@ -55,7 +55,7 @@ src/
 │   ├── catalog.rs               # default_capabilities() — initial registry population
 │   ├── model_caps.rs            # ModelRegistration DTO
 │   ├── api_style.rs             # OpenAI vs Anthropic dispatching
-│   ├── modality.rs              # text / audio / image / video modality tags
+│   ├── modality.rs              # text / image / audio / video / document_input modality tags
 │   └── mod.rs                   # Capability enum + CapabilityRegistries + register_engine()
 ├── canonical/                   # Canonical request/response DTOs (OpenAI + Anthropic shapes)
 │   ├── content.rs               # TextContent / ImageContent / AudioContent
@@ -159,6 +159,8 @@ src/
 ├── api_error.rs                 # ApiError + ApiResult (OpenAI/Anthropic-shaped)
 └── runtime registry shortcuts on ServerState (llm, tts, asr, rerank, embedding, vision)
 ```
+
+`src/capabilities/modality.rs` carries the five input faces — `text` / `image` / `audio` / `video` / `document_input`. **Only the canonical set goes out on the wire**: `text` / `image` / `audio` / `video` / `pdf`. `document_input` folds into `pdf` during normalization (the one document class in that vocabulary), so clients see one spelling and never have to normalize themselves. The vocabulary itself lives in the family-level `synapse-modalities` crate (synapse commit `c2cfab8`), so neuron, synapse and the endbrain share one list.
 
 ## Trait surface
 

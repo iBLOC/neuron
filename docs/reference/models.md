@@ -89,6 +89,19 @@ implemented on the candle engine**.
 | microsoft/Mage-VL | candle (Mage-VL) | 4B | image+video, own candle port — a **model family on the candle engine**, not a separate execution backend |
 | qwen2.5-1.5b | mnn | 1.5B | **MNN's C++ LLM engine via a Rust FFI binding** (`MNN::Transformer::Llm`). The registered id comes from `NEURON_LLM_DEFAULT_MODEL` (default `qwen2.5-1.5b`); the weights are the `.mnn` four-file set — see [MNN weights](#mnn-weights-the-four-file-set) |
 
+::: warning The llama.cpp row is a **catalogue** entry, not the capability limit
+The llama.cpp leg loads **any GGUF** the upstream ecosystem ships — it holds no
+architecture whitelist, so the family list is *upstream's*, not neuron's. What
+neuron enumerates is only the **registration** face: the two entries below
+(`qwen3-asr-0.6b` in the ASR table, and the GGUF row above), which is what
+`/v1/models` advertises. Quantisation is likewise **not enumerated** — the
+truth is the GGUF header's `general.file_type` (`Q4_K_M`, `Q8_0`, `BF16`,
+`F16`, …), and neuron's scheduler only *guesses* precision from the id string
+for memory accounting. The runtime does not download weights: the model id *is*
+the local `.gguf` path. See
+[The llama.cpp leg](/concepts/engines#the-llamacpp-leg).
+:::
+
 ::: warning The `litert` model set is fixed by the bundled `lit` binary
 The `litert_lm` crate pins the LiteRT-LM **v0.7.0** `lit` CLI, whose download
 registry holds exactly three models: `gemma3-1b`, `phi-4-mini` and
@@ -266,6 +279,7 @@ whether telencephalon has a slot for them, not by what the binding can do:
 | sensevoice-small | sherpa | official sherpa-onnx binding |
 | sensevoice-small | tract | pure-Rust ONNX path; needs the prep tool (`cargo run --release --example prep_onnx_refactor -- --tool sensevoice`) |
 | whisper-base / tiny / small / medium / large-v3 | candle | any Whisper checkpoint; also needs `mel_filters.safetensors` in the model dir |
+| qwen3-asr-0.6b | llamacpp | Qwen3-ASR 0.6B (Alibaba, Apache-2.0) through llama.cpp's mtmd **audio** projector (`PROJECTOR_TYPE_QWEN3A`) — the weights are a **pair**: the text GGUF plus an `mmproj-*.gguf` audio projector; 16 kHz audio. Take them from the upstream `ggml-org/Qwen3-ASR-0.6B-GGUF` repo — the third-party re-conversion ships a different chat template and only the upstream one renders under llama.cpp's template engine |
 
 ### Rerank
 
@@ -385,6 +399,7 @@ env vars:
 | sherpa | `NEURON_ASR_RUNTIME=sherpa` (ASR) / `NEURON_TTS_RUNTIME=sherpa` (TTS) / `NEURON_VAD_RUNTIME=sherpa` (VAD) — one binding, three capability slots |
 | burn | `NEURON_TTS_RUNTIME=voxcpm` / `voxcpm2` |
 | litert | `NEURON_LLM_RUNTIME=litert` |
+| llamacpp | `NEURON_LLM_RUNTIME=llamacpp` (LLM) / `NEURON_ASR_RUNTIME=llamacpp` (ASR — Qwen3-ASR) |
 | mnn | `NEURON_LLM_RUNTIME=mnn` |
 | mistralrs | `NEURON_LLM_RUNTIME=mistralrs` |
 | mage_vl (Mage-VL model family on candle) | `NEURON_LLM_RUNTIME=mage_vl` |
