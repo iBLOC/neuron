@@ -1,0 +1,311 @@
+{
+  "schema": "neuron.acestep-candle-probe/1",
+  "weights_dir": "C:/Projects/iBLOC/neuron/models/music/ACE-Music/ACE-Step-v1-3.5B/hf-bf16+f32",
+  "host": {
+    "rss_start_mb": 3.59375,
+    "peak_rss_mb": 10511.7421875,
+    "rss_end_mb": 6.74609375
+  },
+  "stage1": [
+    {
+      "name": "transformer",
+      "file": "ace_step_transformer.safetensors",
+      "bytes": 6611422728,
+      "tensors": 874,
+      "params": 3305659264.0,
+      "dtypes": [
+        "BF16"
+      ],
+      "families": {
+        "Conformer 相对位置": 18,
+        "adaLN 调制": 37,
+        "其它": 1,
+        "前馈": 24,
+        "卷积": 72,
+        "嵌入表": 8,
+        "归一化": 26,
+        "时间步嵌入": 4,
+        "条件投影": 4,
+        "注意力投影": 624,
+        "深度卷积": 48,
+        "补丁嵌入卷积": 6,
+        "输出头": 2
+      },
+      "support": {
+        "手写": 22,
+        "现成": 815,
+        "适配": 37
+      },
+      "matrix": [
+        {
+          "family": "Conformer 相对位置",
+          "support": "手写",
+          "tensors": 18,
+          "note": "u/v 外积形式的相对位置编码"
+        },
+        {
+          "family": "adaLN 调制",
+          "support": "适配",
+          "tensors": 37,
+          "note": "shift/scale/gate 六路调制（线性层现成，组装要自己接）"
+        },
+        {
+          "family": "其它",
+          "support": "现成",
+          "tensors": 1,
+          "note": "未归类"
+        },
+        {
+          "family": "前馈",
+          "support": "现成",
+          "tensors": 24,
+          "note": "线性层（gelu_new/gated-gelu 现成）"
+        },
+        {
+          "family": "卷积",
+          "support": "现成",
+          "tensors": 72,
+          "note": "conv1d/conv2d"
+        },
+        {
+          "family": "嵌入表",
+          "support": "现成",
+          "tensors": 8,
+          "note": "embedding 查表"
+        },
+        {
+          "family": "归一化",
+          "support": "现成",
+          "tensors": 26,
+          "note": "RMSNorm/LayerNorm（candle-nn 现成）"
+        },
+        {
+          "family": "时间步嵌入",
+          "support": "手写",
+          "tensors": 4,
+          "note": "正弦位置编码 + 两层 MLP"
+        },
+        {
+          "family": "条件投影",
+          "support": "现成",
+          "tensors": 4,
+          "note": "条件向量的线性投影"
+        },
+        {
+          "family": "注意力投影",
+          "support": "现成",
+          "tensors": 624,
+          "note": "线性层（RoPE 与 mask 要自己接）"
+        },
+        {
+          "family": "深度卷积",
+          "support": "现成",
+          "tensors": 48,
+          "note": "depthwise conv1d（candle conv1d 支持 groups）"
+        },
+        {
+          "family": "补丁嵌入卷积",
+          "support": "现成",
+          "tensors": 6,
+          "note": "patch embed 的 conv1d"
+        },
+        {
+          "family": "输出头",
+          "support": "现成",
+          "tensors": 2,
+          "note": "线性层 + adaLN 表"
+        }
+      ],
+      "load_seconds": 9.852011,
+      "load_ok": true,
+      "load_error": null,
+      "rss_after_load_mb": 1451.03515625
+    },
+    {
+      "name": "dcae",
+      "file": "music_dcae_f8c8.safetensors",
+      "bytes": 313646516,
+      "tensors": 192,
+      "params": 156812426.0,
+      "dtypes": [
+        "BF16"
+      ],
+      "families": {
+        "倒残差 ConvNeXt 块": 12,
+        "卷积": 98,
+        "归一化": 46,
+        "注意力投影": 36
+      },
+      "support": {
+        "现成": 180,
+        "适配": 12
+      },
+      "matrix": [
+        {
+          "family": "倒残差 ConvNeXt 块",
+          "support": "适配",
+          "tensors": 12,
+          "note": "1x1 扩缩 + 深度卷积 + 通道 LayerNorm 的组合"
+        },
+        {
+          "family": "卷积",
+          "support": "现成",
+          "tensors": 98,
+          "note": "conv1d/conv2d"
+        },
+        {
+          "family": "归一化",
+          "support": "现成",
+          "tensors": 46,
+          "note": "RMSNorm/LayerNorm（candle-nn 现成）"
+        },
+        {
+          "family": "注意力投影",
+          "support": "现成",
+          "tensors": 36,
+          "note": "线性层（RoPE 与 mask 要自己接）"
+        }
+      ],
+      "load_seconds": 0.3846212,
+      "load_ok": true,
+      "load_error": null,
+      "rss_after_load_mb": 300.88671875
+    },
+    {
+      "name": "vocoder",
+      "file": "music_vocoder.safetensors",
+      "bytes": 206350988,
+      "tensors": 713,
+      "params": 103138386.0,
+      "dtypes": [
+        "BF16"
+      ],
+      "families": {
+        "其它": 41,
+        "卷积": 242,
+        "归一化": 38,
+        "权重归一化参数": 354,
+        "梅尔滤波器组": 2,
+        "深度可分离卷积": 36
+      },
+      "support": {
+        "手写": 356,
+        "现成": 357
+      },
+      "matrix": [
+        {
+          "family": "其它",
+          "support": "现成",
+          "tensors": 41,
+          "note": "未归类"
+        },
+        {
+          "family": "卷积",
+          "support": "现成",
+          "tensors": 242,
+          "note": "conv1d/conv2d"
+        },
+        {
+          "family": "归一化",
+          "support": "现成",
+          "tensors": 38,
+          "note": "RMSNorm/LayerNorm（candle-nn 现成）"
+        },
+        {
+          "family": "权重归一化参数",
+          "support": "手写",
+          "tensors": 354,
+          "note": "parametrized weight-norm：g/v 两张量要合成 w"
+        },
+        {
+          "family": "梅尔滤波器组",
+          "support": "手写",
+          "tensors": 2,
+          "note": "STFT + 梅尔三角滤波器（rustfft 在仓里可用，过滤器要自己写）"
+        },
+        {
+          "family": "深度可分离卷积",
+          "support": "现成",
+          "tensors": 36,
+          "note": "depthwise conv1d"
+        }
+      ],
+      "load_seconds": 0.2686889,
+      "load_ok": true,
+      "load_error": null,
+      "rss_after_load_mb": 199.046875
+    },
+    {
+      "name": "umt5",
+      "file": "umt5-base.safetensors",
+      "bytes": 1127460248,
+      "tensors": 122,
+      "params": 281861376.0,
+      "dtypes": [
+        "F32"
+      ],
+      "families": {
+        "其它": 48,
+        "前馈": 36,
+        "嵌入表": 1,
+        "归一化": 25,
+        "相对位置偏置": 12
+      },
+      "support": {
+        "手写": 12,
+        "现成": 110
+      },
+      "matrix": [
+        {
+          "family": "其它",
+          "support": "现成",
+          "tensors": 48,
+          "note": "未归类"
+        },
+        {
+          "family": "前馈",
+          "support": "现成",
+          "tensors": 36,
+          "note": "线性层（gelu_new/gated-gelu 现成）"
+        },
+        {
+          "family": "嵌入表",
+          "support": "现成",
+          "tensors": 1,
+          "note": "embedding 查表"
+        },
+        {
+          "family": "归一化",
+          "support": "现成",
+          "tensors": 25,
+          "note": "RMSNorm/LayerNorm（candle-nn 现成）"
+        },
+        {
+          "family": "相对位置偏置",
+          "support": "手写",
+          "tensors": 12,
+          "note": "T5 式分桶（bidirectional、32 桶、max_distance 128）"
+        }
+      ],
+      "load_seconds": 1.0198734,
+      "load_ok": true,
+      "load_error": null,
+      "rss_after_load_mb": 1077.29296875
+    }
+  ],
+  "stage1_seconds": 12.1613322,
+  "dtype_probe": "BF16 上的 matmul：**成功**（本机 CPU 能直接算这一档）",
+  "stage2": {
+    "ran": true,
+    "note": "",
+    "tokens": 12,
+    "forward_seconds": 0.0618759,
+    "max_abs_diff": 0.0020116567611694336,
+    "mean_abs_diff": 0.0000693174302415716,
+    "ref_absmax": 1.199286937713623,
+    "ref_std": 0.13851078422961793,
+    "candle_absmax": 1.1992406845092773,
+    "rel_max_diff": 0.0016773773630892291,
+    "pass_1e_3": false
+  }
+}

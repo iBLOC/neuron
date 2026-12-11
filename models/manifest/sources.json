@@ -179,6 +179,15 @@
       "license": "未留证（仓内自带，未记录来源）",
       "evidence": "repo-shipped",
       "notes": "**遗留两层布局**（没有量化档那一层）"
+    },
+    "music/ACE-Music/ACE-Step-v1-3.5B/hf-bf16+f32": {
+      "repo": "ACE-Music/ACE-Step-v1-3.5B",
+      "file": "ace_step_transformer/diffusion_pytorch_model.safetensors",
+      "commit": "82cd0d7b6322bd28cd4e830fe675ddb6180ce36c",
+      "url": "https://huggingface.co/ACE-Music/ACE-Step-v1-3.5B/tree/82cd0d7b6322bd28cd4e830fe675ddb6180ce36c",
+      "license": "apache-2.0",
+      "evidence": "sha256-matches-repo-lfs",
+      "notes": "一件权重＝四个组件（ace_step_transformer 6.61 GB / music_dcae_f8c8 313 MB / music_vocoder 206 MB / umt5-base 1.13 GB），dtype 是 BF16×3 + F32×1 ⇒ 档位段因此是 hf-bf16+f32；本机取自魔搭镜像（同一仓同一提交，四个 safetensors 的 sha256 与 HF 仓内 lfs oid 逐字节一致）；仓内布局要求「一个档位目录只放一件权重的那一份」，而上游三个组件同名 diffusion_pytorch_model.safetensors ⇒ 落位时按组件加了前缀（配置与分词器保留上游相对路径）"
     }
   }
 }

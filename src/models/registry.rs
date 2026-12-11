@@ -23,6 +23,11 @@ pub enum EngineType {
     /// （`Capability::Vad` ⇒ 路由 `/v1/audio/vad`）⇒ ⇒ 它不是本刀新造的
     /// 词 ⇒ ⇒ sherpa 的 Silero VAD（**1.8 MB**）落进来就是**补齐**。
     Vad,
+    /// ⚠️ **音乐（音乐生成）** —— 模型库目录规范的「类型段」沿用
+    /// `EngineType::as_str()` ⇒ ⇒ 要让 `models/music/…` 这一格**有出处**，
+    /// 这里就得有这一档（规范 v1 §2.2 定的词是 `music`，不带下划线，
+    /// 与既有的 `imagegen` 平级）。
+    Music,
 }
 
 impl EngineType {
@@ -38,6 +43,7 @@ impl EngineType {
             "ocr" => Ok(Self::Ocr),
             "imagegen" | "image-gen" | "image_gen" | "t2i" => Ok(Self::ImageGen),
             "vad" => Ok(Self::Vad),
+            "music" => Ok(Self::Music),
             _ => Err(format!("unknown engine type: {s}")),
         }
     }
@@ -54,6 +60,7 @@ impl EngineType {
             Self::Ocr => "ocr",
             Self::ImageGen => "imagegen",
             Self::Vad => "vad",
+            Self::Music => "music",
         }
     }
 }
@@ -119,6 +126,7 @@ impl Registry {
                 EngineType::Ocr,
                 EngineType::ImageGen,
                 EngineType::Vad,
+                EngineType::Music,
             ] {
                 let engine_dir = root.join(engine.as_str());
                 if !engine_dir.is_dir() {

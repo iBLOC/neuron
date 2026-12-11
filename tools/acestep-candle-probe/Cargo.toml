@@ -1,0 +1,17 @@
+[package]
+name = "acestep-candle-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# ⚠️ 独立工作区：这一棵**不**进 neuron's workspace ⇒ ⇒ 编译产物与主检出/兄弟工作树无关。
+[workspace]
+
+[dependencies]
+candle-core = { git = "https://github.com/huggingface/candle.git", rev = "66a8cf184a5a519671454066b1b9efd446ec9f5c" }
+candle-nn = { git = "https://github.com/huggingface/candle.git", rev = "66a8cf184a5a519671454066b1b9efd446ec9f5c" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3

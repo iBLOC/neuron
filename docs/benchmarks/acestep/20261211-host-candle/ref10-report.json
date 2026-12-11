@@ -1,0 +1,43 @@
+{
+  "args": {
+    "duration": 10.0,
+    "steps": 8,
+    "guidance": 15.0,
+    "cfg_type": "apg",
+    "prompt": "soft piano ballad, warm strings, gentle drums",
+    "out": "C:\\t\\acestep-probe\\ref10",
+    "threads": 12,
+    "ckpt": "C:\\t\\acestep-probe\\ckpt",
+    "dump_latents": true
+  },
+  "torch": "2.11.0+cu128",
+  "threads": 12,
+  "load_seconds": 10.674048900604248,
+  "peak_rss_after_load_mb": 7237.078125,
+  "text_embed_seconds": 0.6835410594940186,
+  "text_embed_shape": [
+    1,
+    12,
+    768
+  ],
+  "text_embed_dtype": "torch.bfloat16",
+  "generate_seconds": 3.5527548789978027,
+  "outputs": [
+    "C:\\t\\acestep-probe\\ref10\\ref.wav"
+  ],
+  "forward_calls": 0,
+  "forward_seconds": [],
+  "peak_rss_mb": 7237.078125,
+  "wav": [
+    {
+      "path": "C:\\t\\acestep-probe\\ref10\\ref.wav",
+      "sr": 48000,
+      "frames": 477031,
+      "channels": 2,
+      "duration_s": 9.938,
+      "rms": 0.11979159721316761,
+      "peak": 0.709564208984375,
+      "nonzero_frac": 0.9953378291976832
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "schema": "neuron.model-store/1",
-  "generated_at": "2026-12-11T11:10:44.440Z",
+  "generated_at": "2026-12-11T15:35:13.083Z",
   "root": "models/",
   "layout": {
     "axes": [
@@ -13,9 +13,9 @@
     "id": "运行时 id＝<模型路径>/<量化档>（档位写进 id 的最后一段 ⇒ 既有解析面零改动）"
   },
   "totals": {
-    "artifacts": 18,
-    "weight_bytes": 26646180044,
-    "files": 83
+    "artifacts": 19,
+    "weight_bytes": 34905060524,
+    "files": 96
   },
   "artifacts": [
     {
@@ -1281,6 +1281,152 @@
           "role": "tokenizer",
           "bytes": 4109683,
           "sha256": "c57d63b4ec886c35ba195879a6a6827b29f6bc48635d49dd256ade69f170ca99"
+        }
+      ]
+    },
+    {
+      "path": "music/ACE-Music/ACE-Step-v1-3.5B/hf-bf16+f32",
+      "id": "ACE-Music/ACE-Step-v1-3.5B/hf-bf16+f32",
+      "layout": "type/model/tier",
+      "type": "music",
+      "model": "ACE-Music/ACE-Step-v1-3.5B",
+      "tier": "hf-bf16+f32",
+      "format": "safetensors",
+      "quantization": {
+        "scheme": "bf16+f32",
+        "detected": [
+          {
+            "file": "ace_step_transformer.safetensors",
+            "scheme": "bf16",
+            "format": "safetensors",
+            "meta": {
+              "dtypes": [
+                "bf16"
+              ]
+            }
+          },
+          {
+            "file": "music_dcae_f8c8.safetensors",
+            "scheme": "bf16",
+            "format": "safetensors",
+            "meta": {
+              "dtypes": [
+                "bf16"
+              ]
+            }
+          },
+          {
+            "file": "music_vocoder.safetensors",
+            "scheme": "bf16",
+            "format": "safetensors",
+            "meta": {
+              "dtypes": [
+                "bf16"
+              ]
+            }
+          },
+          {
+            "file": "umt5-base.safetensors",
+            "scheme": "f32",
+            "format": "safetensors",
+            "meta": {
+              "dtypes": [
+                "f32"
+              ]
+            }
+          }
+        ]
+      },
+      "bytes": 8258880480,
+      "files_total_bytes": 8275794359,
+      "source": {
+        "repo": "ACE-Music/ACE-Step-v1-3.5B",
+        "file": "ace_step_transformer/diffusion_pytorch_model.safetensors",
+        "commit": "82cd0d7b6322bd28cd4e830fe675ddb6180ce36c",
+        "url": "https://huggingface.co/ACE-Music/ACE-Step-v1-3.5B/tree/82cd0d7b6322bd28cd4e830fe675ddb6180ce36c",
+        "license": "apache-2.0",
+        "base_model": null,
+        "evidence": "sha256-matches-repo-lfs"
+      },
+      "notes": "一件权重＝四个组件（ace_step_transformer 6.61 GB / music_dcae_f8c8 313 MB / music_vocoder 206 MB / umt5-base 1.13 GB），dtype 是 BF16×3 + F32×1 ⇒ 档位段因此是 hf-bf16+f32；本机取自魔搭镜像（同一仓同一提交，四个 safetensors 的 sha256 与 HF 仓内 lfs oid 逐字节一致）；仓内布局要求「一个档位目录只放一件权重的那一份」，而上游三个组件同名 diffusion_pytorch_model.safetensors ⇒ 落位时按组件加了前缀（配置与分词器保留上游相对路径）",
+      "files": [
+        {
+          "path": "ace_step_transformer.config.json",
+          "role": "config",
+          "bytes": 639,
+          "sha256": "4d78beb6afb4c7f3705256b44faaf60f3e1e2d78f4015ca87740f3695d7f5447"
+        },
+        {
+          "path": "ace_step_transformer.safetensors",
+          "role": "weight",
+          "bytes": 6611422728,
+          "sha256": "e810f16728d8a2e0d1b9c3a907aac8c9a427ce38edbd890cb3dce5ff92da5aad"
+        },
+        {
+          "path": "config.json",
+          "role": "config",
+          "bytes": 639,
+          "sha256": "4d78beb6afb4c7f3705256b44faaf60f3e1e2d78f4015ca87740f3695d7f5447"
+        },
+        {
+          "path": "music_dcae_f8c8.config.json",
+          "role": "config",
+          "bytes": 1034,
+          "sha256": "b14a49a8c52a52c2c8050098af1a946810a8a1a0b6e50abc75ba81371383cf04"
+        },
+        {
+          "path": "music_dcae_f8c8.safetensors",
+          "role": "weight",
+          "bytes": 313646516,
+          "sha256": "2b0cb469307ac50659d1880db2a99bae47d0df335cbb36853964662d4b80e8ee"
+        },
+        {
+          "path": "music_vocoder.config.json",
+          "role": "config",
+          "bytes": 940,
+          "sha256": "39ddc4c417e01dc3be1862fcf315887358dd61b7f91c3cc8227f65072984bb55"
+        },
+        {
+          "path": "music_vocoder.safetensors",
+          "role": "weight",
+          "bytes": 206350988,
+          "sha256": "c92c9b46e28ab7b37b777780cf4308ad7ddac869636bb77aa61599358c4bc1c0"
+        },
+        {
+          "path": "README.md",
+          "role": "other",
+          "bytes": 3513,
+          "sha256": "b5674b0c01f5b8e6e38291f1d36baa749a60f5cd5c450b70d23e247a772d930f"
+        },
+        {
+          "path": "umt5-base.config.json",
+          "role": "config",
+          "bytes": 848,
+          "sha256": "afae5da9a35e2b293cee66536f03fc2581cfc3f3d5707d3a262b552748de1572"
+        },
+        {
+          "path": "umt5-base.safetensors",
+          "role": "weight",
+          "bytes": 1127460248,
+          "sha256": "779cec0d210b2123e21d0a9cd8128f02b4d412627355028965a8be0b241cc3b6"
+        },
+        {
+          "path": "umt5-base.special_tokens_map.json",
+          "role": "config",
+          "bytes": 7079,
+          "sha256": "456b58fd240a06c743a7c2cf8008bec501240d68ebd1fc4018ea569505fea270"
+        },
+        {
+          "path": "umt5-base.tokenizer_config.json",
+          "role": "config",
+          "bytes": 61728,
+          "sha256": "ed9a3a8b0faa71a70a32847e0435fe036e6e112d4df4edb7bb48a921e344dc05"
+        },
+        {
+          "path": "umt5-base.tokenizer.json",
+          "role": "config",
+          "bytes": 16837459,
+          "sha256": "20a46ac256746594ed7e1e3ef733b83fbc5a6f0922aa7480eda961743de080ef"
         }
       ]
     },
