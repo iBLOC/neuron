@@ -13,9 +13,16 @@ neuron 的权重统一放在**一个**模型库根（model root）下。根由�
 | `NEURON_MODEL_DIRS` | 多根，平台分隔符（Windows `;`） | 通用 |
 | `NEURON_MODEL_DIR` | 单根 | 通用 |
 | `NEURON_MODELS_DIR` | 单根 | **嵌脑**：宿主把 `<data_dir>/models` 指到这儿 |
-| （默认） | `~/.neuron/models` | **永远排最后** —— 不是「env 有就不看默认」 |
+| （默认） | `resolved_model_dir()` 的返回值 | **永远排最后** —— 不是「env 有就不看默认」 |
 
 判定住在 `src/config.rs:155` `model_roots_from`（纯函数那一半可单独证）。
+
+⚠️ **默认根那一格不是写死的 `~/.neuron/models`** —— `model_roots()`（`src/config.rs:147-148`）
+把 `resolved_model_dir()`（`src/config.rs:109`）的返回值当默认根，而它的口径是
+（`src/config.rs:105-127`）：**新根 `~/.neuron/models` 在 ⇒ 用新根；新根不在而旧根
+`~/.neure/models` 在 ⇒ ⇒ 返回旧根**（并 `warn` 一句，`src/config.rs:119-123`）；
+两根都不在 ⇒ 返回新根路径。⇒ ⇒ 读者照做时若「新根不在、旧根在」，默认那一档指的是**旧根**
+⇒ ⇒ 要让默认档指着共享库，要么**先建出新根**，要么**显式设 env**（env 排前面，压得住它）。
 各条腿另有专用覆盖口，优先级在上述四格之上：`NEURON_ASR_MODEL_PATH`、
 `NEURON_LLM_MODEL_PATH`、`NEURON_MNN_MODEL_PATH`、`NEURON_SPK_MODEL_PATH`、
 `NEURON_FACE_MODEL_DIR`、`NEURON_ASR_ONNX_FILE`。
@@ -63,14 +70,19 @@ models/**/*.mnn
 
 ## 4. 跨仓引用面（**改法 ＋ 目标文件**；本仓这一刀只改 neuron）
 
-| 仓 | 目标文件 | 改法 |
-|---|---|---|
-| `shadow-desktop` | `src-tauri/src/lib.rs`（约 `:234`，当前 `model_dir: None`） | 把桌面端的模型根改成从 `NEURON_MODEL_DIRS` 取（或显式指到共享的 `models/`）⇒ ⇒ 桌面端与端脑读同一份权重 |
-| `shadow-mobile` | `android/…/MainActivity.kt`（约 `:925-953`，把 `context.filesDir` 当 dataDir） | 保持 dataDir 语义；端脑侧已 `set_var("NEURON_MODELS_DIR", …)`（`telencephalon/src/neuron_embed.rs:592-597`）⇒ ⇒ 手机用 app 私有目录，**桌面用共享目录**，两处根不同是**有意**的 |
-| `telencephalon` | `src/neuron_embed.rs`（桌面 `:564-569`、移动 `:592-597`） | 桌面端目前走 `NeuronConfig::new()`（只读进程 env）⇒ ⇒ 要接共享库**先在宿主侧设 `NEURON_MODEL_DIRS`**，或改这一格显式 `with_model_dirs([…])` |
-| `encephalon` | `src/mobile/mod.rs`（约 `:499-505`，派生 `<filesDir>/models`） | 移动端那格不用改（app 私有目录）；要改成共享目录才动 |
-| `shadow`（bench 工具） | `benchmark/tools/neuron-android-cells.mjs`（约 `:262`）、`benchmark/src/neuron_android.rs`（约 `:860-861`） | 已经设 `NEURON_MODEL_DIRS` ⇒ ⇒ 只需把它的值指向共享 `models/`（或加进多根列表） |
-| `shadow`（fixtures） | 引用 `~/.neuron/models/asr/sensevoice-small/{en,zh}.wav` 的那几处 | 若 fixture 指向共享库，注意那两件 wav 在**默认根**里，不在共享库里 ⇒ ⇒ 要么继续用默认根，要么把 fixture 改成显式路径 |
+| 启动点 | 目标文件（文件＋行号） | **现状（照实）** | 改法 |
+|---|---|---|---|
+| **neuron server**（neuron 仓内） | `examples/neuron_server.rs:41` `NeuronConfig::from_env()`（→ `src/config.rs:433` `apply_model_dirs_env`，定义在 `src/config.rs:583`） | **已经在代码里吃 env** ⇒ 设 `NEURON_MODEL_DIRS` 就能指共享库 | **只设 env，不改代码** |
+| `shadow-desktop` | `src-tauri/src/lib.rs:230-234`（当前 `model_dir: None`，注释写明「模型库落点不覆盖」） | **不指**模型根 ⇒ 走**默认根** `$HOME/.neuron/models` | 把模型库落点改成共享的 `neuron/models`；**或者**宿主侧设 `NEURON_MODEL_DIRS`（桌面端走 `NeuronConfig::new()`，只读进程 env ⇒ 设了就吃） |
+| `shadow-mobile` | `android/…/MainActivity.kt:925-953`（把 `context.filesDir` 当 dataDir） | 用 **app 私有目录** `<filesDir>/models`（端脑侧 `set_var("NEURON_MODELS_DIR", …)`，`telencephalon/src/neuron_embed.rs:592-597`） | **不用改** —— 手机要的是私有目录，**与桌面用不同根是有意的** |
+| `telencephalon` | `src/neuron_embed.rs`（桌面 `:564-569`、移动 `:592-597`） | 桌面：走 `NeuronConfig::new()`（**只读进程 env**）⇒ 宿主设了 env 就吃；移动：私有目录 | 桌面若要**显式**指共享库：改 `:564-569` 那格显式 `with_model_dirs([…])`；否则宿主设 env 即可 |
+| `encephalon` | `src/mobile/mod.rs:499-505`（派生 `<filesDir>/models`） | 移动端派生私有目录 | **不用改**（要改成共享目录才动） |
+| `shadow`（bench harness） | `benchmark/tools/neuron-android-cells.mjs:262`、`benchmark/src/neuron_android.rs:859-862`、`scripts/check-device-embedding.mjs:84` | **已经设** `NEURON_MODEL_DIRS` ⇒ 指向**设备上**的模型根 | 要指共享库就把值换掉（注意：设备侧是设备目录，不是 PC 的共享目录） |
+| `shadow`（fixtures） | 引用 `~/.neuron/models/asr/sensevoice-small/{en,zh}.wav` 的那几处 | 指着**默认根** | 那两件 wav 在默认根里、**不在共享库里** ⇒ ⇒ 要么继续用默认根，要么把 fixture 改成显式路径 |
+
+⇒ ⇒ **「家族统一引用这一处」目前只落地了一半** —— 设 env 的两面（neuron server、bench harness）
+**已经能用**共享库；桌面／移动／端脑**都还没有**真正指向 `neuron/models`。
+本轮**只出改法清单，不改兄弟仓**（它们主检出有在飞改动）。
 
 **注意优先级**：`NEURON_MODEL_DIRS` 里的根**排在默认根之前**，但默认根**永远在列表里**
 ⇒ ⇒ 桌面端指了共享库也不会丢掉 `~/.neuron/models` 里已下载的模型。
@@ -81,6 +93,10 @@ models/**/*.mnn
 
 1. 给工作树的**类型目录**建 junction，指向主检出那一份（`models/README.md` 有逐行命令）；
 2. 启动时用 `NEURON_MODEL_DIRS` 指到主检出那一份。
+
+**本工作树现状读数（2026-12-11）**：办法 A 已建 **7 个 junction**
+（`llamacpp`／`llm`／`mnn`／`asr`／`vad`／`embedding`／`kws`）⇒ ⇒ 透过 junction 在工作树里
+能读到主检出那一份（`kws` 那份 **37,353,799 B／25 个文件**可见）⇒ ⇒ **工作树里没有第二份权重**。
 
 ⚠️ junction 的对象是**类型目录**，不是 `models/` 本身 —— `models/README.md` 与 `models/manifest/`
 是进 git 的工作树自己那一份，把 `models/` 整个换成 junction 会让 git 认为这两个文件被删。

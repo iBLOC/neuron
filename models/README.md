@@ -69,17 +69,20 @@ HF safetensors 原件带 `hf-` 前缀（`hf-bf16`）以免和 GGUF 的同名档�
 档位写在 **id 的最后一段**：`<模型路径>/<量化档>`（例：`qwen3-0.6b/q8_0`）。
 这样既有解析面**一个字都不用改**就命中三层路径：
 
-| 解析面 | 代码位置 | 拼出的路径 |
+| 解析面 | 代码位置（文件＋行号） | 拼出的路径 |
 |---|---|---|
 | 注册面（下载落盘面） | `src/models/registry.rs:189` `model_path` | `<root>/<engine>/<id>` |
-| ASR | `src/asr/mod.rs:296` `find_asr_model_dir` | `<root>/asr/<id>` |
+| ASR 目录面 | `src/asr/mod.rs:296` `find_asr_model_dir` | `<root>/asr/<id>` |
+| ASR GGUF 成对面 | `src/asr/mod.rs:160` `resolve_asr_gguf_pair` | 同一目录里「恰好一份文本 GGUF ＋ 恰好一份 `mmproj-*.gguf`」 |
 | LLM（candle） | `src/llm/candle_runtime.rs:408` `find_llm_model_dir` | `<root>/llm/<id>` |
-| LLM（llama.cpp） | `src/llm/llamacpp_runtime.rs:1466` `resolve_gguf_path` | `<root>/{llamacpp,candle}/<id>` |
-| LLM（MNN） | `src/llm/mnn_runtime.rs:136` | `<root>/mnn/<id>` |
-| Embedding | `src/embedding/registry.rs` | `<root>/embedding/<id>` |
-| Rerank | `src/rerank/mod.rs:111` | `<root>/rerank/<id>` |
-| TTS | `src/tts/mod.rs:152` | `<root>/tts/<id>` |
-| VAD | `src/vad/mod.rs:48` | `<root>/vad/<id>` |
+| LLM（llama.cpp） | `src/llm/llamacpp_runtime.rs:1470` `resolve_gguf_path` | `<root>/{llamacpp,candle}/<id>` |
+| 投影器发现 | `src/llm/llamacpp_runtime.rs:1604` `resolve_mmproj_path` | 投影器必须与它的文本 GGUF **同址** |
+| LLM（MNN） | `src/llm/mnn_runtime.rs:135` `find_mnn_model_dir` | `<root>/mnn/<id>`（另有 `<root>/<id>`、`<root>/llm/<id>` 两个兜底） |
+| Embedding **解析面** | `src/embedding/mod.rs:83` `find_embedding_model_dir`（根拼接在 `:85`） | `<root>/embedding/<id>` |
+| Embedding **注册面** | `src/embedding/registry.rs:120` `try_register_downloaded` | 同一条路径，注册面与解析面同址 |
+| Rerank | `src/rerank/mod.rs:111` `find_rerank_model_dir` | `<root>/rerank/<id>` |
+| TTS | `src/tts/mod.rs:133` `resolve_tts_model_dir_with_alternates`（根拼接在 `:154`） | `<root>/tts/<id>` |
+| VAD | `src/vad/mod.rs:40` `resolve_vad_model_dir`（根拼接在 `:50`） | `<root>/vad/<id>` |
 | bench | `src/bench/model_matrix.rs:371` `resolve_model_dir` | `<root>/<cap>/<id>` |
 
 例：`id = "qwen3-0.6b/q8_0"` ⇒ ⇒ `<root>/llamacpp/qwen3-0.6b/q8_0/`。
@@ -87,33 +90,63 @@ HF safetensors 原件带 `hf-` 前缀（`hf-bf16`）以免和 GGUF 的同名档�
 ### 两条硬约束（解析面的既有纪律，别破）
 
 1. **一个档位目录里只放一个模型的那一份权重。** ASR 的 GGUF 腿要求「**恰好一份**文本
-   GGUF ＋ **恰好一份** `mmproj-*.gguf`」（`src/asr/mod.rs:154`）⇒ ⇒ 同一档位的两份不同
-   产物必须落**两个**档位目录（例：`q8_0` 与 `q8_0-ggml-org`），否则解析面会判「歧义」并拒载。
+   GGUF ＋ **恰好一份** `mmproj-*.gguf`」（`src/asr/mod.rs:160` `resolve_asr_gguf_pair`）
+   ⇒ ⇒ 同一档位的两份不同产物必须落**两个**档位目录（例：`q8_0` 与 `q8_0-ggml-org`），
+   否则解析面会判「歧义」并拒载。
 2. **投影器与主权重同址。** `mmproj-*.gguf` 必须和它的文本 GGUF 在**同一个档位目录**
-   （llama.cpp 的发现约定，`src/llm/llamacpp_runtime.rs:1592` `resolve_mmproj_path`）。
+   （llama.cpp 的发现约定，`src/llm/llamacpp_runtime.rs:1604` `resolve_mmproj_path`）。
 
 ---
 
 ## 怎么被引用
 
-根从环境变量来（`src/config.rs:155` `model_roots_from`，**从高到低**）：
+根从环境变量来（判定住在 `src/config.rs:155` `model_roots_from`，**从高到低**）：
 
 1. `NEURON_MODEL_DIRS` —— 多根，平台分隔符（Windows `;`）
 2. `NEURON_MODEL_DIR` —— 单根
 3. `NEURON_MODELS_DIR` —— 嵌脑那一格：宿主给的 `<data_dir>/models`
-4. 默认根 `~/.neuron/models` —— **永远排最后**（不是「env 有就不看默认」）
+4. **默认根**（那一格**不是写死的 `~/.neuron/models`**，见下）—— **永远排最后**
+   （不是「env 有就不看默认」）
 
 ```powershell
 $env:NEURON_MODEL_DIRS = 'C:\Projects\iBLOC\neuron\models;C:\Users\87462\.neuron\models'
 ```
+
+### ⚠️ 默认根那一格不是写死的 `~/.neuron/models`
+
+`model_roots()`（`src/config.rs:147-148`）把 `resolved_model_dir()`（`src/config.rs:109`）
+的返回值当那一档默认根；而 `resolved_model_dir()` 的口径是（`src/config.rs:105-127`）：
+
+| 盘上事实 | 返回哪一根 | 附带行为 |
+|---|---|---|
+| `~/.neuron/models` 在 | **新根** `~/.neuron/models` | —— |
+| 新根不在、**旧根 `~/.neure/models` 在** | **旧根** `~/.neure/models` | `warn` 一句「用的是改名前的模型库，搬过去可消音」（`src/config.rs:119-123`） |
+| 两根都不在 | 新根路径（还不存在） | —— |
+
+⇒ ⇒ **读者照做时**：若你的机器上「新根不在、旧根在」⇒ ⇒ 默认那一档指的是**旧根**
+⇒ ⇒ 要让默认档就指着共享库，要么**先建出新根**，要么**显式设 env**（env 排前面，压得住它）。
+（本机今天：新根在、旧根不在 ⇒ ⇒ 这一档恰好就是 `~/.neuron/models`。）
 
 其余三条腿还有各自的专用覆盖口（优先级在本表之上）：
 `NEURON_ASR_MODEL_PATH`（目录）、`NEURON_LLM_MODEL_PATH`（目录）、`NEURON_MNN_MODEL_PATH`（目录）、
 `NEURON_SPK_MODEL_PATH`（文件或目录）、`NEURON_FACE_MODEL_DIR`（目录）、
 `NEURON_ASR_ONNX_FILE`（ASR 目录里选哪张 onnx 图）。
 
-**跨仓怎么接**：桌面端（`shadow-desktop`）、移动端（`shadow-mobile`）、端脑（`telencephalon`）
-各自怎么把根递给 neuron，见 [`docs/model-store.md`](../docs/model-store.md) 的「跨仓引用面」。
+### 各启动点怎么拿到这个根（**现状照实**）
+
+| 启动点 | 文件＋行号 | 现在在代码里指不指模型根 | 怎么拿 |
+|---|---|---|---|
+| **neuron server**（仓内示例） | `examples/neuron_server.rs:41` `NeuronConfig::from_env()`（→ `src/config.rs:433` `apply_model_dirs_env`，定义在 `src/config.rs:583`） | **指**（env 照吃） | 设 `NEURON_MODEL_DIRS` 即生效，**不用改代码** |
+| **bench harness**（shadow） | `benchmark/tools/neuron-android-cells.mjs:262`；`benchmark/src/neuron_android.rs:859-862` | **指** | 已经把 `NEURON_MODEL_DIRS` 设成**设备上**的模型根（不是 PC 的共享目录） |
+| **bench 探针**（shadow） | `scripts/check-device-embedding.mjs:84` | **指** | 同上 |
+| **桌面端**（shadow-desktop） | `shadow-desktop/src-tauri/src/lib.rs:230-234`（`model_dir: None`） | **不指** | 走**默认根** `$HOME/.neuron/models`（该处注释写明「模型库落点不覆盖」）⇒ ⇒ 要吃共享库：改这一格，或在宿主侧设 env |
+| **移动端**（shadow-mobile） | `shadow-mobile/android/…/MainActivity.kt:925-953` | **不指（共享库）** | dataDir＝`context.filesDir` ⇒ 端脑派生 `<filesDir>/models` ⇒ **app 私有目录**（不是共享库） |
+| **端脑**（telencephalon） | `telencephalon/src/neuron_embed.rs:564-569`（桌面）／`:592-597`（移动） | 桌面**不指**／移动**指私有目录** | 桌面走 `NeuronConfig::new()`（**只读进程 env**）⇒ ⇒ 宿主设了 `NEURON_MODEL_DIRS` 它就吃 |
+
+⇒ ⇒ **「家族统一引用这一处」目前只落地了一半**：设 env 的两面（neuron server、bench harness）
+**已经能用**共享库；桌面／移动／端脑**都还没有**真正指向 `neuron/models` ⇒ ⇒
+本轮**只出改法清单，不改兄弟仓**（它们主检出有在飞改动）⇒ ⇒
+逐个启动点的改法与目标文件见 [`docs/model-store.md`](../docs/model-store.md) 的「跨仓引用面」。
 
 ---
 
@@ -136,6 +169,10 @@ foreach ($t in @('llamacpp','llm','mnn','asr','vad','embedding','kws','tts','rer
 **注意：junction 的对象是「类型目录」，不是 `models/` 本身** —— `models/README.md` 与
 `models/manifest/` 是**进 git 的**（工作树自己那一份），把 `models/` 整个换成 junction 会让 git
 认为这两个文件被删了。
+
+**本工作树现状（2026-12-11）**：办法 A **已执行** —— 7 个 junction（`llamacpp`／`llm`／
+`mnn`／`asr`／`vad`／`embedding`／`kws`）⇒ ⇒ 工作树里能透过 junction 读到主检出那一份
+（`kws` 那份：**37,353,799 B／25 个文件**）⇒ ⇒ **工作树里没有第二份权重**。
 
 **办法 B：不动工作树，启动时用环境变量指到主检出那一份。**
 
