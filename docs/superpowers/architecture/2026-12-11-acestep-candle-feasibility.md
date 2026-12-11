@@ -61,12 +61,12 @@ C:\Projects\iBLOC\neuron\models\music\ACE-Music\ACE-Step-v1-3.5B\hf-bf16+f32\
 
 | # | 落点 | 改法 |
 |---|---|---|
-| 1 | `src/models/registry.rs:11-30` | `enum EngineType` 加 `Music` 变体 |
-| 2 | `src/models/registry.rs:40` | `parse()` 认 `music` |
-| 3 | `src/models/registry.rs:57` | `as_str()` 返 `music` |
-| 4 | `src/models/registry.rs:130` | `Registry::list()` 的引擎遍历数组加 `EngineType::Music` |
-| 5 | `src/models/source.rs:98-119` | `preferred_weight_extensions()` 的**穷举 match** 加 `Music` 那一臂（与 Llm 同组 `["safetensors"]`） |
-| 6 | `src/engine/registry.rs:83/105` | **穷举面被编译器抓出来的两处**（`Capability` 就是 `EngineType` 的别名）⇒ 如实返回「没有这一格」，**不许拿别的引擎顶上** |
+| 1 | `src/models/registry.rs:26-30` | `enum EngineType` 加 `Music` 变体（带注释：类型段沿用 `as_str()` ⇒ `models/music/…` 才有出处） |
+| 2 | `src/models/registry.rs:46` | `parse()` 认 `music` |
+| 3 | `src/models/registry.rs:63` | `as_str()` 返 `music` |
+| 4 | `src/models/registry.rs:129` | `Registry::list()` 的引擎遍历数组加 `EngineType::Music` |
+| 5 | `src/models/source.rs:110` | `preferred_weight_extensions()` 的**穷举 match** 加 `Music` 那一臂（与 Llm 同组 `["safetensors"]`） |
+| 6 | `src/engine/registry.rs:101/123` | **穷举面被编译器抓出来的两处**（`Capability` 就是 `EngineType` 的别名）⇒ 如实返回「没有这一格」，**不许拿别的引擎顶上** |
 
 - **档位段为什么是 `hf-bf16+f32`**：这一件权重**含两种 dtype**（三个组件 BF16、umt5-base F32）
   ⇒ ⇒ 清单生成器自己算出的 scheme 就是 `bf16+f32` ⇒ ⇒ 目录名就照它写（约定：目录名不许对权重说假话）。
@@ -220,7 +220,7 @@ C:\Projects\iBLOC\neuron\models\music\ACE-Music\ACE-Step-v1-3.5B\hf-bf16+f32\
 |---|---|---|
 | **桌面 CPU（Windows／Linux，无独显）** | ✅ **go（有条件）** | 算力不是墙（10 秒音频 8 步 3.55 s／峰值 7.24 GB）；墙是移植量（27–41 人日） |
 | **桌面 GPU** | ✅ go（**更优**：BF16／FP16 面成熟，DiT 那 8–12 人日的主要成本在「组装」而不是「算」） | 本机无独显 ⇒ ⇒ **未测到** |
-| **手机（端侧那一格）** | ❌ **no-go** | ① 3.5B 的 BF16 权重 6.61 GB ＋ DCAE／声码器／umt5 ≈ 8.26 GB，超过仓里那条「手机 ≈ 4–5 GB 常驻」的实测口径（`docs/reference/placement.md`）；② 端侧无 GPU 加速面；③ 声码器那 356 个「要手写」张量在手机上另算一份工作量 |
+| **手机（端侧那一格）** | ❌ **no-go** | ① 3.5B 的 BF16 权重 6.61 GB ＋ DCAE／声码器／umt5 ≈ 8.26 GB，超过仓里那条「手机 ≈ 4–5 GB 常驻」的实测口径（⚠️ 那份文档 `docs/reference/placement.md` 在**兄弟分支** `feat/placement-20261211`（commit `cf4ef28`）上，**不在本分支** ⇒ ⇒ 这一格引的是那笔的读数：Fold 5 上 qwen3.5-4b-q8_0 4331 MB RSS／minicpm5-2b f16 4842 MB RSS ⇒ ⇒ 10.9 GiB RAM 大约买得起一个 4–5 GB 常驻模型）；② 端侧无 GPU 加速面；③ 声码器那 356 个「要手写」张量在手机上另算一份工作量 |
 | **改用 Stable Audio Open（TFLite）** | ⚠️ **不在本刀范围**，且许可正文本轮 **gated 未取到** ⇒ ⇒ 进产品链前必须再取一次原文 | 规范 v1 §1.2 的结论仍成立 |
 
 **⇒ ⇒ 结论一句话**：**首选路线（candle ＋ 手写移植）成立，但它是「一个 27–41 人日的工程」，不是一个「本刀就能跑通」的东西**；
