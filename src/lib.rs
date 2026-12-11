@@ -23,6 +23,7 @@ pub mod metrics;
 pub mod models;
 pub mod ocr;
 pub mod ort_pool;
+pub mod placement;
 pub mod rerank;
 pub mod scheduler;
 pub mod server;

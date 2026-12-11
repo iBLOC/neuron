@@ -258,6 +258,12 @@ required-features = ["llamacpp"]
 name = "moe_cpu_moe_probe"
 required-features = ["llamacpp"]
 
+# 【分层居住】——第一刀的实跑探针：把权重按块分、按预算居住、其余按需读。
+# → → 它给出三份读数：首 token 延迟、tok/s、进程内存曲线、读盘字节。
+[[example]]
+name = "placement_probe"
+required-features = ["candle"]
+
 # ⚠️⚠️ **Qwen3-ASR 的真权重探针** —— 它直接驱动
 # `neuron_lib::llm::LlamaCppLlmRuntime` ⇒ ⇒ 没有 llamacpp feature 就编不过
 # ⇒ ⇒ 必须补 required-features ⇒ ⇒ 否则「全树编得过」那一闸（默认档
