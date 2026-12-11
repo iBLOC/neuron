@@ -53,6 +53,7 @@
 | **SongGeneration / LeVo（腾讯）** | 自定义「MIT 外壳 + 商用禁令」 | ❌ **不能**（许可原文逐字：「refrain from using it for any commercial or production purposes under any circumstances」） | ❌ **不能** | ✅ 能（zh/en/es/ja） | 2m30s ～ 4m30s | ❌ **排除（许可一票否决）** |
 | **Mureka** | 闭源 API（ToS 3(e)） | ⚠️ **付费层能、免费层不能** | ⚠️ **有前提**（数据出境美国 ＋ ToS 3(a)「personal, non-commercial use」摩擦 ＋ 无 indemnity） | 未测到 | 未测到 | ❌ **排除（数据出境 ＋ 离线不满足）** |
 
+| **MiniMax Music 3**（`MiniMaxAI/MiniMax-Music3`） | 自定义 **`MiniMax-Music3 Community License`**（MIT 式授权 ＋ 商业条款 ＋ Exhibit A AUP；LICENSE **7373 B 逐字读到**） | ⚠️ **能，但背 4 条义务**（商业 UI **显著显示「MiniMax-Music3」**／年营收 **>2000 万美元**须**事前书面授权**／向第三方提供生成能力须建**防侵权保障体系**／违反须**赔偿并免责**） | ⚠️ **能**（首段逐字授予 publish／distribute／provide copies ⇒ **可再分发权重**）⚠️ 但**输出归属**与「输出可否用于训练他模型」**许可未表态** | ⚠️ **官方无语言清单**（模型卡无 `language` 字段）；官方博客 CN/EN 各有一首**完整中文歌词**示范 ⇒ ⇒ **demo 级证据，不是承诺** | **5 分钟**（9,000 帧 @25 帧/秒） | **桌面 GPU 档的强备选**（许可最友好；**不进端侧那一格**） |
 ### 1.2 首选与备选怎么定的（三条判据，逐条可判）
 
 ❶ **许可必须能商用** —— 「非商用」一票否决，**不因质量好而豁免**。
@@ -104,24 +105,87 @@
 ACE-Step（3.5 B／8.28 GB）**大一倍** ⇒ ⇒ 在「体量能上手机/桌面」这一判据上**更差**
 ⇒ ⇒ **备选中的备选**。
 
-### 1.2b 追加候选：DiffRhythm 与 HeartMuLa（两路取证之外的自查补齐）
+### 1.2c 追加候选：MiniMax Music 3.0（用户点名 ⇒ 以第一手来源逐条复核）
 
-| 候选 | 权重许可 | **能商用？** | **能进对外商业产品链？** | 中文歌词 | 时长 | 架构 | 体量 |
-|---|---|---|---|---|---|---|---|
-| **DiffRhythm-full**（`ASLP-lab/DiffRhythm-full`） | **Apache-2.0**（**LICENSE 原文是 Apache 2.0 全文**，逐字读到；⚠️ 模型卡 frontmatter 里的 `license_name: stable-audio-community` 是**错标** ⇒ ⇒ 以 LICENSE 原文为准） | ✅ **能** | ✅ **能** | ✅ **能**（`language: [zh, en]`） | **4m45s**（官方 README 表格逐字） | **潜空间扩散 ＋ 流匹配（DiT）**，`model_type: "diffrhythm"`，dim 2048／depth 16／heads 32 | 仓占用 **2.22 GB**（HF `usedStorage` 逐字） |
-| **HeartMuLa-oss-3B**（`HeartMuLa/HeartMuLa-oss-3B`） | **Apache-2.0**（HF `cardData.license` 逐字） | ✅ **能** | ✅ **能** | ✅ **能**（`language: [multilingual, zh, en, ja, ko, es]`） | 未测到 | 自研（llm-based MusicGen 的心脏） | **3.94 B 参数**（F32）／仓占用 **15.75 GB** |
+⚠️ **用户给的是二手信息**（开放权重／8B 基于 Qwen3.5-8B 初始化／0.6B Local LLM／
+2.4B Flow-Matching／123M Flow-VAE／HF `MiniMaxAI/MiniMax-Music3`／自定义许可／
+2026-08-20 起付费 API 对新用户关闭）⇒ ⇒ **本节逐条以第一手来源复核**，并把
+**与线索不符的地方**如实标出。
 
-⚠️ **DiffRhythm 的两个硬限制**（官方 README 逐字）：
-· **「Support local deployment: ☐」** —— **本地部署那一格官方 TODO 还没打勾**
-  ⇒ ⇒ 它只在 HF Space 上跑 ⇒ ⇒ **进 neuron 本地栈前要把那套推理代码自己跑通**
-  ⇒ ⇒ 官方仓只放了 `cfm_model.pt`（**PyTorch .pt，不是 safetensors**）
-  ＋ `config.json` ⇒ ⇒ **neuron 那条「只吃 safetensors」的下载口径对它不成立**
-  ⇒ ⇒ 要么转 safetensors，要么改那一档的`preferred_weight_extensions`。
-· 官方 TODO 里 **Colab 与 Docker 也都是 ☐** ⇒ ⇒ **官方给的部署面只有 HF Space**。
+**来源**（本机 `huggingface.co` TLS 全面失败（curl exit 35）⇒ ⇒ 全部走 `hf-mirror.com`，同仓同元数据）：
+`hf-mirror.com/api/models/MiniMaxAI/MiniMax-Music3`（HTTP 200，sha `1b525ccb…`，
+`gated=false`，`downloads=5418`，`likes=1555`，`lastModified` 2026-10-26）｜
+`…/raw/main/LICENSE`（**7373 B 逐字读到**）｜`…/raw/main/README.md`（**11697 B 逐字读到**）｜
+官方博客 `minimax.io/blog/minimax-music-3-0-…`（2026-08-13，标签 `Open Weights`）｜
+官方 API 文档 `platform.minimax.io/docs/guides/music-generation`。
 
-⚠️ **HeartMuLa 那一格**：**3.94 B 参数且权重仓 15.75 GB** ⇒ ⇒ 体量比首选的
-ACE-Step（3.5 B／8.28 GB）**大一倍** ⇒ ⇒ 在「体量能上手机/桌面」这一判据上**更差**
-⇒ ⇒ **备选中的备选**。
+**许可结论（逐字读到的原文，不是转述）**：
+· **能商用** —— 首段是 MIT 式无条件授权（"use, copy, modify, merge, publish, distribute,
+  sublicense, and/or provide copies"）⇒ ⇒ **能再分发权重**（这在本批候选里是**独一份**的正面结论）；
+· **但背 4 条义务**：❶ 商业产品/服务的**用户界面上必须显著显示「MiniMax-Music3」**；
+  ❷ **年营收 > 2000 万美元** ⇒ ⇒ 必须**事先**邮件 `api@minimax.io` 取得书面授权；
+  ❸ 向第三方提供生成能力 ⇒ ⇒ 必须建立并维护防侵权输出的技术与组织保障，**不得弱化或绕过**；
+  ❹ 违反 ⇒ ⇒ **赔偿并使 MiniMax 免责**（indemnity）；
+· 另须遵守 `Exhibit A`（AUP，19 条，2026-08-06 修订）⇒ ⇒ 含「军事用途禁用」「公开传播须标注机器生成」。
+· ⚠️ **许可未表态的两格**：**输出作品的权利归属**、**输出能否用于训练别的模型** —— 既没授予也没禁止
+  ⇒ ⇒ **进产品链前要法务判**。
+· ⚠️ **HF 元数据里没有 `license` 字段**（`cardData` 只有 library_name/pipeline_tag/tags）
+  ⇒ ⇒ **任何自动采集许可的流程在这个仓上会取到空值** ⇒ ⇒ 必须直接读 `LICENSE`。
+· ⚠️ **社区大量误标**（有站点/衍生仓写 `apache-2.0`，还有一个写 `creativeml-openrail-m`）
+  ⇒ ⇒ **一律以 `LICENSE` 原文为准**。
+
+**架构（官方三处一致 ＋ 一处官方自相矛盾）**：
+· 8B Global LLM ＋ 0.6B Local LLM ＋ 2.4B Flow-Matching ＋ 123M Flow-VAE ＋ 8 层 RVQ
+  （第 1 层语义 16384 项 ＋ 其余 7 层各 1024 项）—— 博客 EN/CN、README、`modular_model_index.json`、
+  各 `config.json` **四处一致**；
+· ⚠️ **基座官方自相矛盾**：博客 EN+CN 写「**基于 Qwen3.5-8B 初始化**」，
+  而 README ＋ LICENSE ＋ 仓库 `language_model/config.json`（`model_type: "qwen3"`、
+  `num_hidden_layers: 36`、`hidden_size: 4096`、`vocab_size: 200000`）写「**Qwen3-8B**」
+  ⇒ ⇒ **仓库证据偏向 Qwen3-8B** ⇒ ⇒ **按 Qwen3-8B 那一侧设计移植**；
+· ⚠️ **采样率官方自相矛盾**：README 三处写 **32 kHz**，而 `vocoder/config.json`
+  与 `condition_encoder/config.json` 写 **44100**（社区实现一律按 44.1 kHz）
+  ⇒ ⇒ **以仓库配置与全部可用实现为准**（44.1 kHz）。
+
+**规格**：最长 **5 分钟**整曲（9,000 帧 @25 帧/秒）；输出立体声 WAV；
+**歌词是一等输入**，段落标签 `[Intro]/[Verse]/[Pre-Chorus]/[Chorus]/[Post-Chorus]/[Bridge]/[Instrumental]/[Solo]/[Outro]`；
+**Structured Caption 三段式**（Global Metadata 含 genre/BPM/key/scale ＋ Vocal Details ＋ Arrangement）
+⇒ ⇒ **BPM 与调性是可配的**（这一格比 ACE-Step 强）；
+⚠️ 但官方明说标签与描述是「**generative control rather than strict symbolic guarantees**」
+⇒ ⇒ **不许承诺「生成的调子就是 C 大调」** ⇒ ⇒ 这直接约束 §6.3 的 `bpm_supported`／`key_supported`；
+⚠️ **没有干声/人声分离**（官方音频 tokenizer 未发布）⇒ ⇒ 做不了参考音频输入／翻唱／续写。
+
+**体量与门槛（决定性）**：
+· 仓占用 **62.6 GiB**（HF `usedStorage` 67,214,176,196 B）｜单次提交 **57.4 GB**；
+  diffusers 最小可用集 **28.5 GB**；社区最小 GGUF 集 **8.4 GB**；MLX 4bit 8.57 GiB；
+· 官方显存口径：**24 GB+ VRAM**（自动 CPU offload ≈ 22 GB，group offloading 可进 **8 GB** 显卡）；
+  官方部署路线 **SGLang-Omni（两块 CUDA GPU）**；
+· ⚠️ **官方明文「Inference requires CUDA」** ⇒ ⇒ **CPU 跑不了**（社区 GGUF 可跑 CPU，
+  但那是非官方的专用引擎 `minimaxmusic.cpp`／HOT-Step ⇒ ⇒ **llama.cpp 单独不行**）；
+· ⚠️ **没有任何官方移动端导出**（ONNX／GGUF／ExecuTorch／TFLite／CoreML／MLX 全无）
+  ⇒ ⇒ **手机那一格：出局**。
+
+**托管 API 那一格（用户线索逐条核实）** —— 官方文档逐字：
+> "Starting August 20, 2026, the paid APIs (Music Generation and Lyrics Generation) **will no longer
+> be available to new users**; existing paying users can continue to use the current API services.
+> **The free music generation APIs (Music-3.0-free, Music-2.6-free, music-cover-free) will be discontinued.**
+> To experience or use music generation capabilities, please visit [MiniMax Audio], or use the open-source
+> [MiniMax Music 3 model on Hugging Face]."
+
+⇒ ⇒ **✅ 三条线索全部属实**；⇒ ⇒ **在线服务这条路对新装不可用**，官方把新用户引向
+「消费级网页产品」与「自己下权重」—— **两者都不是可编程的在线 API 产品路径**
+⇒ ⇒ **不许把它写成可选产品路径**。
+
+**与「全局默认模型 ＋ 颞叶默认使用」合起来是否现实** —— **一半现实**：
+· ✅ **桌面 GPU 档现实**：8B 主干 ＋ Flow-Matching ＋ 官方 SGLang-Omni 服务 ⇒ ⇒
+  可以在 neuron 的 **candle** 面手写移植（与 MOSS-Image 的 DiT 移植同形）⇒ ⇒
+  但移植量比 ACE-Step **大**（多一个自研 Hybrid-LM ＋ 8 层 RVQ ＋ hidden-state fusion）；
+· ❌ **端侧那一格不现实**：官方明文 requires CUDA ＋ 权重 57.4 GB ＋ 社区最小量化 8.4 GB
+  ⇒ ⇒ **手机装不下** ⇒ ⇒ **不许把它放进「全局默认」的默认位置**（那必须是端侧能跑的档）；
+· ❌ **作为在线服务**：对新用户关闭（见上）。
+
+**⇒ 裁决**：**桌面 GPU 档的强备选**（许可最友好、能商用能再分发、整曲结构与 BPM/调性可控最强），
+但**不是首选**（首选仍是 ACE-Step：Apache-2.0 无附加载荷、8.28 GB、17 语含 zh、能上桌面 CPU/移动），
+且**绝不能进端侧那一格**，且**在线 API 对新装不可用**。
 
 ### 1.3 各候选的架构与规格（速查）
 
@@ -134,6 +198,7 @@ ACE-Step（3.5 B／8.28 GB）**大一倍** ⇒ ⇒ 在「体量能上手机/桌�
 | MusicGen | **自回归 LM ＋ EnCodec/RVQ** | 未测到 | 未测到 | ❌ | ❌ | 大档双分片 `.bin` | 未测到 | PyTorch（audiocraft） |
 | SongGeneration/LeVo | **自回归 LM（双流：人声 ＋ 伴奏）＋ Stable Audio VAE（Oobleck）** | **48000 Hz 立体声**（官方 config 逐字） | **2m30s ～ 4m30s** | ✅ zh/en/es/ja ＋ 段落标签 | ❌ **无 BPM/调性** | base 11.32 GB／large 20.49 GB／v2-large 25.80 GB | 第三方 GGUF/MLX（非官方） | PyTorch 自研 |
 
+| MiniMax Music 3 | **Hybrid-LM**（8B Global LLM ＋ 0.6B Local LLM ＋ 8 层 RVQ）＋ **Flow Matching 2.4B** ＋ **Flow-VAE 123M** ＋ vocoder | ⚠️ **官方自相矛盾**：README 三处写 **32 kHz**，仓库 `vocoder/config.json` 与全部社区实现按 **44100** | **5 分钟**（最长 9,000 帧） | ✅ **一等输入**（`[Intro]/[Verse]/[Pre-Chorus]/[Chorus]/[Post-Chorus]/[Bridge]/[Instrumental]/[Solo]/[Outro]`） | ✅ **Structured Caption 三段式**（Global Metadata 含 BPM/key/scale）⚠️ 官方明说「生成式控制，非符号保证」 | 单次提交 **57.4 GB**（最小 diffusers 集 28.5 GB；社区最小 GGUF 集 8.4 GB） | ❌ **无任何官方移动端导出**；社区量化只到 Apple Silicon 桌面 | **SGLang-Omni**（官方，两块 CUDA GPU）／diffusers（PR commit）／ComfyUI |
 ---
 
 ## 2. 「模型类型」落在哪一层 —— 模型类型轴的裁决
@@ -256,6 +321,104 @@ neuron 里「模型类型」这句话指向**三个不同的层**，本刀要落
   且把「离线/不出网」的承诺破掉 ⇒ ⇒ **属产品级裁决，不是本刀能代做的**。
 · **接 Mureka/Suno 那类云 API**：**不许** ⇒ ⇒ 理由见 §1.1（数据出境、离线不满足、
   neuron's 产品定位）。
+· **接 MiniMax Music 3.0（本地权重）**：**本刀同样不接** ⇒ ⇒ 它的官方推理面是
+  **SGLang-Omni／diffusers／ComfyUI**（README 逐字）⇒ ⇒ 三个都是**新运行时**
+  ⇒ ⇒ 违反「不擅自装新运行时」⇒ ⇒ 它是**候选**，不是**路线**（见 §1.2c）。
+
+### 2.6 「全局默认模型」：neuron 现状 ＋ 音乐这一档的默认绑定规则 ＋ 最小改动落点
+
+⚠️ **这一节答三件事**（2026-12-11 追加的硬要求）：
+❶ neuron 现有的「全局默认模型」注册与选择机制**长什么样**（哪些文件、哪些类型已有默认、
+　显式指定与环境变量的覆盖优先级）；
+❷ 音乐这一档的**默认绑定规则**（未指定 ⇒ 取全局默认音乐模型；全局没配 ⇒ **显式失败**）；
+❸ 音乐类型接进去的**最小改动落点**（文件 ＋ 行号）。
+
+#### 2.6.1 现状：neuron 的「默认模型」有三族，别混
+
+| 族 | 落点（文件 ＋ 行号） | 覆盖哪几档 | 能运行时改吗 | 「未指定 model」时会怎样 |
+|---|---|---|---|---|
+| **A 族**：目录面·**编译期常量** | `src/capabilities/catalog.rs:38` `DEFAULT_MODEL_ID = "minicpm5-1b"` → `src/models/supported.rs:504` `SupportedModel::DEFAULT`／`:1028` `is_default()` → `src/models/handlers.rs:121`（`/v1/models` 目录面按 id 后缀算 `is_default`）→ `src/llm/mod.rs:60` `ModelInfo.is_default` | **只有 LLM 一档** | ❌ **不能**（编译期常量） | ⚠️ **运行时面不读它** —— 全仓**没有**任何 `unwrap_or(DEFAULT_MODEL_ID)` 形态的读取 ⇒ ⇒ **LLM 那条腿在请求里不点名 model 也是报错**，不是「自动取默认」 |
+| **B 族**：运行时·按能力·**env 可覆盖** | `src/chronos2/mod.rs:264-267` `default_model_id()` ＝ env `NEURON_CHRONOS2_DEFAULT_MODEL` → **硬编码回落** `"chronos-bolt-small"` | **只有 chronos2 一档** | ✅ 能（env） | ✅ 取那一枚（**含硬编码回落**） |
+| **C 族**：**没有默认** | TTS／ASR／RERANK／EMBEDDING／VISION／OCR／IMAGEGEN／VAD／DECISION **九档** | — | — | 只有 `NEURON_<CAP>_RUNTIME`（选引擎）＋ `NEURON_<CAP>_MODEL_PATH`（权重路径）⇒ ⇒ **模型 id 必须显式给** |
+
+⚠️ **三个容易被当成「全局默认」的别的东西**：
+· **运行时面没有「默认」概念** —— `src/server/state.rs:1422` 的 `list_models()` 里
+  **每一档的 `is_default` 都是 `None`**（LLM／TTS／RERANK／EMBEDDING／DECISION／OCR／VISION／
+  FORECAST／VAD／IMAGEGEN 逐个核对）⇒ ⇒ 「注册进来的模型」与「默认的那一枚」在运行时**是两件事**；
+· **模型根 ≠ 默认模型** —— `src/config.rs:98` `default_model_dir()`／`:109` `resolved_model_dir()`／
+  `:147` `model_roots()` 解的是「权重从哪个根找」（`NEURON_MODEL_DIRS` 多根 → `NEURON_MODEL_DIR`
+  → `NEURON_MODELS_DIR` → 默认档），**与「用哪一枚模型」无关**；
+· **env 读取面** —— `src/config.rs:462` `env_var_result(suffix)` ＝ 读 `NEURON_<SUFFIX>`，
+  未设则回落改名前缀 `NEURE_<SUFFIX>`（并打警告）。
+
+**⇒ 结论（现状，一句话）**：neuron 今天的「全局默认」是**目录面的一次性提示**
+（告诉客户端「这一枚是默认」），**不是运行时的解析规则** ⇒ ⇒
+「未指定 ⇒ 取全局默认」这条规则在 neuron 侧**目前只有 chronos2 那一档有**，
+其余十档（含 LLM）都是**要显式点名**。
+
+#### 2.6.2 音乐这一档的默认绑定规则（v1 冻结）
+
+**四级，逐级可判**（请求体 `model` 字段为空 ⇒ 从第 ❷ 级起）：
+
+| 级 | 条件 | 结果 |
+|---|---|---|
+| ❶ | 请求体 `model` **非空** | 用它（**显式指定**，最优先） |
+| ❷ | 请求体 `model` 为空 ＋ **全局默认音乐模型已配** | 取**全局默认音乐模型** |
+| ❸ | 请求体 `model` 为空 ＋ **全局默认音乐模型没配** | ❌ **显式失败**：`404` ＋ `error.code = "no_music_model_configured"` ＋ `error.hint` 说清「配 `NEURON_MUSIC_DEFAULT_MODEL`，或在请求里点名 `model`」 |
+| ❹ | 上面任一级命中，但那一枚**没注册／权重不在盘上** | ❌ `404` ＋ `error.code = "music_model_not_available"` ＋ `error.tried` 列出试过的路径（既有 404 那一格的形状） |
+
+⚠️ **第 ❸ 级是这一节的核心**（用户逐字：「全局没配 → **显式失败**，不许静默回落到别的类型或空跑」）：
+· **不许**回落到别的类型（拿对话模型顶音乐）⇒ ⇒ 那是「失败长得像成功」；
+· **不许**空跑（返回 200 ＋ 空音频）⇒ ⇒ 那是「失败长得像成功」的另一种；
+· **不许**挑「第一个注册的引擎」（端脑那一档的既有回落，见配套文档）⇒ ⇒ 那是「界面说能调、实际调出来是别的东西」；
+· **不许**抄 chronos2 的**硬编码回落**（`src/chronos2/mod.rs:266-267`）⇒ ⇒
+  那一半抄过来，「全局没配」就变成了「静默落到一个写死的 id」⇒ ⇒ **直接违反第 ❸ 级**。
+⚠️ **每一级都必须在响应里可分辨** —— 失败要带**为什么**（`code` ＋ `hint`），
+不许只回一个状态码（那一句「静默回落」会把它伪装成成功）。
+
+#### 2.6.3 「全局默认音乐模型」放哪 —— **唯一真源**裁决
+
+| 候选 | 裁决 | 理由 |
+|---|---|---|
+| **音乐档注册表里的 `default_id`**（进程内可写） | ✅ **唯一真源** | 「默认模型」这件事**同一处** ⇒ ⇒ 目录面、运行时面、加载面**读的是同一格** |
+| 直接读 env `NEURON_MUSIC_DEFAULT_MODEL` | ❌ **不做真源**（只作**注册时的初值**） | 若 env 直读与注册表读**同时**存在 ⇒ ⇒ 就是 neuron 仓最忌讳的那一族：「注册面与加载面两个真相源」⇒ ⇒ 症状是「配了不生效／没配却生效」 |
+| 扩 `DEFAULT_MODEL_ID` 成一张「按能力的表」 | ❌ **不做** | 它是**编译期常量** ⇒ ⇒ 「全局默认」得能在部署时改（不同机器不同配置）⇒ ⇒ 扩它会把 LLM 那一档的既有语义一起改掉 |
+
+⇒ ⇒ **落地形态**：音乐档注册表（`MusicRuntimeRegistry`）多一个 `default_id: Option<String>`；
+`register_model` 的音乐臂在注册时**可选**地把这一枚标为默认；宿主启动脚本用
+`NEURON_MUSIC_DEFAULT_MODEL` 指定「注册完标哪一枚为默认」。
+⇒ ⇒ **新旋钮不与任何既有 env 撞名**（`NEURON_MUSIC_*` 是全新前缀；既有前缀全是
+`NEURON_LLM_*`／`NEURON_TTS_*`／`NEURON_ASR_*`／`NEURON_RERANK_*`／`NEURON_EMBEDDING_*`／
+`NEURON_VISION_*`／`NEURON_OCR_*`／`NEURON_IMAGEGEN_*`／`NEURON_VAD_*`／
+`NEURON_CHRONOS2_*`／`NEURON_MODEL_*`）。
+
+⚠️ **目录面本刀不动** —— `/v1/models` 的静态下载目录（`src/models/handlers.rs:121`）里
+**没有音乐条目**（§2.1 裁决：没有可服务的音乐模型之前不许加 `SupportedModel` 变体）
+⇒ ⇒ **音乐档的默认只在运行时面露出来**（`list_models()` 的 music 条目 `is_default: Some(true)`）
+⇒ ⇒ 客户端从**运行时面**知道「全局默认音乐模型是哪一枚」。
+
+#### 2.6.4 最小改动落点（文件 ＋ 行号）
+
+| # | 落点 | 现状 | 改法 | 属于 |
+|---|---|---|---|---|
+| 1 | `src/models/registry.rs:11-26` | `enum EngineType` 十一档 | 加 `Music` 变体（`#[serde(rename_all = "lowercase")]` ⇒ 序列化名 `music`） | 类型轴 |
+| 2 | `src/models/registry.rs:29-44` | `EngineType::parse` | 加 `"music"` 一臂（可顺带认 `"music-gen"`／`"music_gen"`，但**规范词只有 `music`**） | 类型轴 |
+| 3 | `src/models/registry.rs:46-58` | `EngineType::as_str` | 加 `Self::Music => "music"` | 类型轴 |
+| 4 | `src/models/registry.rs:104-120` | `Registry::list()` 的引擎遍历数组 | 加 `EngineType::Music` | 类型轴 |
+| 5 | `src/models/source.rs:98-119` | `preferred_weight_extensions()` 的**穷举 match** | 加 `EngineType::Music` 那一臂（与 Llm 同组 `["safetensors"]`）⇒ ⇒ **不加编不过** | 类型轴（**必改**） |
+| 6 | `src/models/source.rs:208+` | `required_files_for_model()` | ⚠️ 若选中候选的权重**混合格式**（MiniMax 有 `.pth` ＋ safetensors；DiffRhythm 只有 `.pt`）⇒ ⇒ 要在这里**点名**要哪几个文件 ⇒ ⇒ 否则扩展名口径会**漏掉大件**（既有的 VITS 那一格同形） | 权重下载 |
+| 7 | **新** `src/music/registry.rs` | — | `MusicRuntimeRegistry`（照 `src/imagegen/registry.rs` 同形：注册表 ＋ `resources` 配额 ＋ **`default_id: Option<String>`**） | 音乐档 |
+| 8 | **新** `src/music/mod.rs` | — | `default_model_id()` —— **唯一真源的读面**（读注册表那一份 `default_id`；**不直读 env**）＋ `MusicImpl::parse` | 音乐档 |
+| 9 | `src/server/state.rs:1570+` | `register_model` 按 capability 字符串分派（末位 `_ =>` 报未知能力） | 加 `"music"` 臂 ⇒ ⇒ `music_registry_lock` ＋ `MusicImpl::parse(&engine)` | 音乐档 |
+| 10 | `src/server/state.rs:1422+` | `list_models()` 各档 `is_default: None` | 加 music 档；**该档的 `is_default` 取注册表那一份 `default_id`**（⇒ ⇒ 唯一真源在此露出来） | 音乐档 |
+| 11 | **新** `src/music/handler.rs` ＋ `src/server/mod.rs:89-126` 的路由表 | 现有路由：`/v1/audio/speech`、`/v1/audio/speech/stream`、`/v1/audio/transcriptions`、`/v1/audio/vad`、`/v1/audio/speaker-embeddings`、`/v1/images/generations`… | 加 `POST /v1/audio/music`（⚠️ **不撞** SGLang-Omni 的 `/v1/audio/speech`，也不撞 neuron 的 TTS 那条） | 端点 |
+| 12 | `src/server/handlers.rs` | `SpeechRequest`／`ImagesGenerationsRequest` 形状 | 加 `MusicRequest`／`MusicResponse`（字段表见 §3.2／§3.3） | 端点 |
+| 13 | `src/capabilities/api_style.rs:14-30` | `ApiStyle` 的六款 helper（chat／audio／embeddings／rerank／vision／images ＋ anthropic） | 加一款 `openai_music()`（**不叫 `audio`** —— `openai_audio` 已被 TTS 占了） | 能力目录 |
+| 14 | `src/config.rs:462` | `env_var_result(suffix)` ＝ `NEURON_<SUFFIX>` | **不用改** —— `NEURON_MUSIC_DEFAULT_MODEL` 直接走这一个读取面 | 环境 |
+
+⚠️ **§2.1 裁决的两层本刀仍不动**：`src/models/supported.rs`（模型枚举）
+与 `src/capabilities/catalog.rs`（能力目录）**不加音乐条目** ⇒ ⇒
+音乐档在**下载目录面**与**能力目录面**都是空的 ⇒ ⇒ 只有一个**运行时面**。
 
 ---
 
@@ -723,6 +886,10 @@ job 形状：`job_id` ＋ 轮询，而不是另造一套）。
 · 本刀**只新增文档** ⇒ ⇒ 「判据级」读数＝**本文件自检**（字段表与 JSON schema
 逐项对账、示例逐字段对 schema、每条候选结论都有来源 URL）；
 · **未跑 cargo test** ⇒ ⇒ 不写「N passed / 0 failed」这种读数（那是编造）。
+· **§2.6 的读数是「源码逐字级」**：每个落点都带**文件 ＋ 行号**，行号取自本工作树的 HEAD
+  ⇒ ⇒ **判据级**（人可逐条复核）⇒ ⇒ 但同样**不是编译级**：本刀不改任何产品代码。
+· **§1.2c（MiniMax）的读数是「一手逐字级」**：LICENSE **7373 B** 与 README **11697 B**
+  **逐字读到**，官方博客与 API 文档经服务端读取通道取到 ⇒ ⇒ **判据级**。
 
 ⚠️ **诚实边界**：
 · 本文件的所有候选事实来自 **hf-mirror.com** 与 **api.github.com**（走 `http://127.0.0.1:7898`）
@@ -732,6 +899,14 @@ job 形状：`job_id` ＋ 轮询，而不是另造一套）。
 · 首选候选（ACE-Step）的**中文歌词能力已证（官方模型卡 language 表含 zh）**，
   但**中文说唱风格偏弱**（官方自陈）；**段落时间戳 / BPM / 调性**三格仍**未测到**。
 · 端脑那一侧的落点见**配套文档**（telencephalon 工作树内）。
+· **§2.6 的行号会随实现那一刀移动** ⇒ ⇒ 本节给的是**本工作树 HEAD（`83a527d`）的行号**
+  ⇒ ⇒ 实现那一刀必须**按符号名重新找落点**（符号名比行号耐改）。
+· **MiniMax 那一格的诚实边界**：`api.github.com` 全程**限流 403** ⇒ ⇒ 官方 GitHub 仓的
+  **文件树与 issues 逐条内容**未取全（README 同源文本按 HF 那份认定）；
+  `flowmatching_vae.pth`／`dav.pth` 的实际角色是**按参数量反推的推断**，未下载校验；
+  社区量化档只有 RTX 5090 一档实测，**无 CPU／手机／Mac 真机一手读数**。
+· **MiniMax 的托管 API 那一格**：官方文档逐字确认「2026-08-20 起付费 API 对新用户关闭、
+  三个免费 id 停用」⇒ ⇒ **在线服务对新装不可用** ⇒ ⇒ **不许写成可选产品路径**。
 
 ---
 
@@ -740,3 +915,4 @@ job 形状：`job_id` ＋ 轮询，而不是另造一套）。
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1 | 2026-12-11 | 首版。冻结：端点 `POST /v1/audio/music`、请求/产物字段表、JSON schema、歌词格式、错误与失败模式、版本策略、MIDI/LRC 对应（预留不实现）。 |
+| v1.1 | 2026-12-11 | 追加 **MiniMax Music 3.0** 第一手复核（§1.2c ＋ 结论表两行）—— **能商用但背 4 条义务**、**62.6 GiB**、**官方明文 requires CUDA**、**在线 API 对新装不可用** ⇒ ⇒ **桌面 GPU 档的强备选，不进端侧那一格**。新增 **§2.6**：「全局默认模型」的现状三族（A 族编译期常量／B 族 chronos2 env／C 族九档无默认）＋ **音乐这一档的默认绑定规则（未指定 ⇒ 全局默认；全局没配 ⇒ 显式失败 404 `no_music_model_configured`）** ＋ **14 条最小改动落点（文件 ＋ 行号）**。修掉 §1.2b 的重复段落。 |
