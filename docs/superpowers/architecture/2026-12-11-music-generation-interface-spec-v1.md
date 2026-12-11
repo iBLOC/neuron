@@ -887,7 +887,7 @@ job 形状：`job_id` ＋ 轮询，而不是另造一套）。
 逐项对账、示例逐字段对 schema、每条候选结论都有来源 URL）；
 · **未跑 cargo test** ⇒ ⇒ 不写「N passed / 0 failed」这种读数（那是编造）。
 · **台账那一格（落笔前后读数）**：本刀的台账条目**在端脑账本**（`telencephalon/AGENTS.md`），
-  编号 **U+3B63（㭣）**，**本刀新取**（不是沿用上一刀；条目自记了一次换号 U+3AEA→U+3B63）。
+  编号与落笔前后读数见**那一条的 ⑤ 段**（⚠️ **neuron 这一侧连号都不写** —— 见下面那条理由）。
   ⚠️ **neuron 这一侧不落圈码条目** —— 理由：neuron 的 `AGENTS.md` 是
   `**Status:** READ-ONLY contributor reference.` 开头的**散文式**文档，**不是台账条目体裁**
   （官方条目头形状是 `**Updated**: <日期> (<符号> **`，见父仓 `scripts/lib/ledger-entries.mjs`
