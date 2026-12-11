@@ -93,6 +93,11 @@ DWPose 另外直接放出了现成的 ONNX 导出
 
 ### 2.3 MediaPipe —— BlazePose GHUM 3D ＋ Hand Landmarker
 
+> **本节只是速览。** MediaPipe 这一族（Tasks API 的 `HolisticLandmarker`、
+> 运行时选项、采纳代价、完整接入方案）在
+> [MediaPipe Holistic —— 评估与接入方案](./skeleton-mediapipe-option.md) 里
+> 专门评过。
+
 | 项 | 值 | 来源 |
 |---|---|---|
 | 仓库 | `google-ai-edge/mediapipe` —— **Apache-2.0** | <https://github.com/google-ai-edge/mediapipe> |

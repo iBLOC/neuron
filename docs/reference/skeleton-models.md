@@ -102,6 +102,11 @@ option on an Android device.
 
 ### 2.3 MediaPipe — BlazePose GHUM 3D + Hand Landmarker
 
+> **This section is the short survey only.** The MediaPipe family — the Tasks
+> API `HolisticLandmarker`, the runtime options, the cost of adopting it, and
+> a complete adoption plan — is evaluated in
+> [MediaPipe Holistic — Evaluation and Integration Plan](./skeleton-mediapipe-option.md).
+
 | Property | Value | Source |
 |---|---|---|
 | Repository | `google-ai-edge/mediapipe` — **Apache-2.0** | <https://github.com/google-ai-edge/mediapipe> |
