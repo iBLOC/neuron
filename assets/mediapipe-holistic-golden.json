@@ -1,0 +1,182 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.13.15",
+  "cpu_count": 12,
+  "model_load_ms": 125.0,
+  "rss_after_load_mb": 171.6,
+  "images": {
+    "pose.jpg": {
+      "image": "pose.jpg",
+      "image_w": 1000,
+      "image_h": 667,
+      "latency_ms_p50": 21.92,
+      "latency_ms_p95": 28.77,
+      "latency_ms_min": 20.24,
+      "latency_ms_max": 29.19,
+      "peak_rss_mb": 231.5,
+      "rss_now_mb": 231.5,
+      "threads": 55,
+      "counts": {
+        "face_landmarks": 0,
+        "pose_landmarks": 33,
+        "pose_world_landmarks": 33,
+        "left_hand_landmarks": 21,
+        "right_hand_landmarks": 21,
+        "left_hand_world_landmarks": 21,
+        "right_hand_world_landmarks": 21,
+        "face_blendshapes": 0
+      },
+      "sample": {
+        "pose": {
+          "n": 33,
+          "first": [
+            0.46842,
+            0.41678,
+            -0.11045,
+            0.99999
+          ],
+          "last": [
+            0.30411,
+            0.94547,
+            -0.0936,
+            0.97235
+          ]
+        },
+        "pose_world": {
+          "n": 33,
+          "first": [
+            -0.07309,
+            -0.63396,
+            -0.11183
+          ],
+          "last": [
+            -0.57018,
+            0.51063,
+            -0.07895
+          ]
+        },
+        "left_hand": {
+          "n": 21,
+          "first": [
+            0.70511,
+            0.46972,
+            0.0
+          ]
+        },
+        "right_hand": {
+          "n": 21,
+          "first": [
+            0.29373,
+            0.45755,
+            0.0
+          ]
+        },
+        "left_hand_world": {
+          "n": 21,
+          "first": [
+            0.65636,
+            -0.48297,
+            -0.17548
+          ]
+        }
+      }
+    },
+    "portrait.jpg": {
+      "image": "portrait.jpg",
+      "image_w": 820,
+      "image_h": 1024,
+      "latency_ms_p50": 22.65,
+      "latency_ms_p95": 24.79,
+      "latency_ms_min": 21.34,
+      "latency_ms_max": 26.07,
+      "peak_rss_mb": 234.0,
+      "rss_now_mb": 234.0,
+      "threads": 55,
+      "counts": {
+        "face_landmarks": 478,
+        "pose_landmarks": 33,
+        "pose_world_landmarks": 33,
+        "left_hand_landmarks": 0,
+        "right_hand_landmarks": 21,
+        "left_hand_world_landmarks": 0,
+        "right_hand_world_landmarks": 21,
+        "face_blendshapes": 52
+      },
+      "sample": {
+        "pose": {
+          "n": 33,
+          "first": [
+            0.50335,
+            0.22297,
+            -1.02251,
+            0.99924
+          ],
+          "last": [
+            0.40811,
+            1.5355,
+            0.31875,
+            0.35638
+          ]
+        },
+        "pose_world": {
+          "n": 33,
+          "first": [
+            -0.00992,
+            -0.5599,
+            -0.33566
+          ],
+          "last": [
+            -0.15285,
+            0.45085,
+            0.20377
+          ]
+        },
+        "face": {
+          "n": 478,
+          "first": [
+            0.49798,
+            0.24966,
+            -0.02956
+          ]
+        },
+        "right_hand": {
+          "n": 21,
+          "first": [
+            0.56752,
+            0.75104,
+            0.0
+          ]
+        },
+        "blendshapes": {
+          "n": 52,
+          "first": [
+            "_neutral",
+            4e-05
+          ],
+          "top": [
+            [
+              "mouthSmileRight",
+              0.9336
+            ],
+            [
+              "mouthSmileLeft",
+              0.9318
+            ],
+            [
+              "browDownLeft",
+              0.9148
+            ],
+            [
+              "browDownRight",
+              0.8858
+            ],
+            [
+              "mouthUpperUpRight",
+              0.8076
+            ]
+          ]
+        }
+      }
+    }
+  }
+}

@@ -13,6 +13,9 @@ title: MediaPipe Holistic —— 评估与接入方案
 > 本文只回答一个更窄的问题：*如果产品需要 MediaPipe 有、而 DWPose 没有的
 > 东西——468 点面部网格、米制 3D 世界坐标、13.7 MB 单包、或第一方实时移动端
 > 管线——那要付出什么？*
+>
+> **§10（2026-12-12）给出实测数字与修订后的方案** —— 硬件开销、逐图延迟，
+> 以及到底哪些图能转成 ONNX。
 
 ---
 
@@ -319,7 +322,157 @@ P0 故意做得又小又便宜：它花**最少的钱**先回答「贵的路线�
 | MediaPipe 在 neuron 目标工作负载上的精度 | **未测到** | 没有读到的官方 benchmark；得自建标注集 |
 | 478 拆成 468＋10 虹膜 | **部分核实** | **478** 这个数是模型自带元数据字符串里第一手读到的；468/10 的拆分是官方通用约定，本次未逐点复核 |
 
-## 10. 来源索引
+## 10. 补记（2026-12-12）：实测硬件开销与修订后的方案
+
+> 本节**在冲突处取代 `5（路线代价）与 `8（待裁定项）**。这里每个数字都是
+> **在开发机上实测的** —— 属主机级读数，不是 neuron 的数字，也不是 MediaPipe
+> 官方公布值。
+
+### 10.1 官方运行时的实测
+
+主机：Windows 11（10.0.26300）、12 逻辑核、Python 3.13.15、官方 `mediapipe`
+1.3.0 wheel、**纯 CPU**（XNNPACK）、无 GPU。
+
+| 读数 | 值 |
+|---|---|
+| 模型加载 | **125.0 ms** |
+| 加载后峰值 RSS | **171.6 MB** |
+| 跑完检测后峰值 RSS | **231.5 MB**（pose.jpg）／**234.0 MB**（portrait.jpg） |
+| 进程线程数 | **55**（运行时自己的线程池，机器只有 12 核） |
+| 延迟 p50 | **21.92 ms**（pose.jpg，1000×667）／**22.65 ms**（portrait.jpg，820×1024） |
+| 延迟 p95 | 28.77／24.79 ms |
+
+结果对象里到底有什么（两张图，第一手读出）：
+
+| 输出 | pose.jpg | portrait.jpg |
+|---|---:|---:|
+| `pose_landmarks` | 33 | 33 |
+| `pose_world_landmarks` | 33 | 33 |
+| `left_hand_landmarks`／`right_hand_landmarks` | 21／21 | 0／21 |
+| `left_hand_world_landmarks`／`right_hand_world_landmarks` | 21／21 | 0／21 |
+| `face_landmarks` | 0（画面里没脸） | **478** |
+| `face_blendshapes` | 0 | **52** |
+
+⇒ 本机整管线 **≈22 ms/帧** ⇒ 12 核桌面 CPU 上整管线天花板 **≈45 FPS**。
+手机会慢数倍；**Z Fold 5 的数字未测到**（本机没有接设备）。
+
+读数与抽样出的 landmark 数值已作为金标文件入库：
+`assets/mediapipe-holistic-golden.json`；产出它的探针是
+`scripts/probe-mediapipe-holistic.py`。这份文件就是未来 Rust 侧实现要对拍的靶子。
+
+### 10.2 「纯 Rust／C++」这条路 —— 实测，而且只开了一半
+
+neuron 已经有 `ort`（ONNX Runtime，C++）。所以要满足「尽量用纯 Rust 或 C++」，
+最便宜的做法是：**把 MediaPipe 的 TFLite 图在开发期一次性转成 ONNX，然后用
+ONNX Runtime 从 Rust 里跑，编排与解码都用 Rust 写。** 产品侧不新增运行时、
+不构建 MediaPipe 的 C++、不用 JNI、宿主不碰运行时。
+
+转换真的做了（工具：`tflite2onnx`，仅开发期使用）：
+
+| 图 | 转换 | ONNX 字节 | ORT p50 |
+|---|---|---:|---:|
+| `face_detector` | ✅ | 425,659 | 0.75 ms |
+| `face_landmarks_detector` | ✅ | 1,177,457 | 1.31 ms |
+| `facemesh2_lite_iris_faceflag`（478 点脸） | ✅ | 1,177,457 | 1.38 ms |
+| `face_detection_short_range` | ✅ | 425,659 | 0.94 ms |
+| `hand_landmarks_detector` | ✅ | 10,948,267 | 2.59 ms |
+| `hand_landmark`（full） | ✅ | 8,099,489 | 5.50 ms |
+| `hand_landmark_lite` | ✅ | 4,133,921 | 1.75 ms |
+| `hand_recrop` | ✅ | 123,599 | 0.67 ms |
+| **`pose_detector`** | ❌ | — | — |
+| **`pose_landmarks_detector`** | ❌ | — | — |
+| `pose_landmark_full`／`pose_landmark_lite` | ❌ | — | — |
+| `palm_detection_full`／`_lite` | ❌ | — | — |
+| `hand_roi_refinement` | ❌ | — | — |
+| `face_blendshapes` | ❌ | — | — |
+
+失败原因（转换器原文）：
+
+- `pose_detection`：`NotImplementedError: Unsupported TFLite OP: 124 DENSIFY!`
+- `pose_landmarks_detector`、`pose_landmark_full/_lite`：
+  `IndexError: too many indices for array: array is 1-dimensional`，前面伴随
+  176 次 *"Data type float16 not supported/tested yet"* 与 5 次 *"Empty tensor used"*。
+- `palm_detection_*`、`hand_roi_refinement`：`IndexError: list index out of range`（float16）。
+- `face_blendshapes`：`TypeError: object of type 'int' has no len()`。
+
+**根因**：MediaPipe 的 pose／palm 图**只发布 float16** —— holistic 包是
+`float16/latest`，float32 路径 `HEAD` 返回 404。float16 权重压缩是用 TFLite 的
+**DENSIFY** 算子表达的，而这个转换器没有实现它。ONNX Runtime 本身是支持
+float16 的 ⇒ **卡住的是转换器，不是运行时。**
+
+ONNX Runtime 会话开销（八个可转换的图装进同一进程，intra-op 4／inter-op 1）：
+
+| 读数 | 值 |
+|---|---|
+| ONNX 磁盘总量 | **26,511,508 B**（25.3 MB） |
+| 进程 RSS 前 → 后 | **50.8 MB → 91.3 MB**（**+40.5 MB**） |
+| 八个图 p50 之和（含互斥变体） | 14.89 ms |
+| 真实分支合计（人脸检测＋人脸关键点＋手关键点＋recrop） | **≈5.3 ms** 图耗时 |
+
+### 10.3 修订后的最优方案 —— 是混合，不是二选一
+
+**身体＋手：DWPose / RTMPose 的 ONNX，跑在既有 `ort` 上**（首选不变 ——
+133 键含每手 21 点、有官方 AP 表、不新增依赖）。
+**面部细节（468/478 点网格 ＋ 52 类 blendshapes）：MediaPipe 的面部图转成
+ONNX，跑在同一个 `ort` 上。**
+
+为什么这是最优：
+
+- **纯 Rust／C++**：产品侧唯一的运行时仍是 ONNX Runtime（C++），仓里已有。
+  裁剪／旋转、映射与线格式都是 Rust。没有 LiteRT、没有 TFLite 运行时、
+  不构建 MediaPipe C++、不用 JNI、宿主不碰运行时。
+- **硬件开销**：面部这一支只加 **≈2 MB** ONNX ＋ **≈10–15 MB** 常驻内存。
+  MediaPipe 整个 holistic 包（13.7 MB 模型、官方运行时 234 MB RSS）**完全不需要**。
+- **时间开销**：面部这一支 **≈2.3 ms** 图耗时。
+- **许可**：两族都是 Apache-2.0，全程无任何 CMU 派生代码。
+
+这个方案**拿不到**的东西 —— 说清楚：
+
+- **身体的米制 3D 世界坐标。** pose 分支恰恰是转不了的那一支 ⇒ `pose_world`
+  拿不到，除非只为 pose 分支走 LiteRT-FFI（R1），而那会重新引入运行时依赖。
+- **拿 MediaPipe 的手当替代。** 它**能**转（2.59 ms），但 DWPose 的 133 键
+  输出里已经含每手 21 点 ⇒ 除非手部精度升为第一优先，否则是重复建设。
+- **478 点面部的规范化网格精修** —— 那一步在 MediaPipe 的 C++ `face_geometry`
+  里；ONNX 图给出的是**未解码**的 478×3。我们的 v1.1 `face_mesh` 组可以原样
+  承载（拓扑相同、未精修）。这是有据可查的差异，不是拦路虎。
+
+### 10.4 修订后的路线表（取代 `5）
+
+| 路线 | 含义 | 产品侧新增依赖 | 人日（修订） | 这次实测之后的状态 |
+|---|---|---|---:|---|
+| **R0** 只留 DWPose | 身体＋手，133 键 | 无 | **0** | 默认；不变 |
+| **R5 混合（推荐）** | R0 ＋ MediaPipe 面部支（转 ONNX）跑同一个 `ort` | **无** | **6–9** | **今天就可行** —— 转换已验证，逐图延迟已量 |
+| **R3b** pose 支走 ONNX | 自己把 MediaPipe 的 float16／DENSIFY pose 图展开，再转换 | 产品侧无（开发期转换器工作） | **8–14**，另加 3–6 的反量化 | 卡在 float16 展开；未证 |
+| **R1** 社区 `litert` crate ＋ Rust 管线 | 七个图照原样跑 | **新 crate ＋ 原生库** | 25–45 | 想在没有 C++ 构建的前提下保住 MediaPipe 的 *pose* 与米制 3D，**只剩这一条** |
+| **R2** 从源码构建 MediaPipe Tasks C API | 用上游解码、上游图 | Bazel 交叉编译 | 30–50 ＋ 基建 | 不变；最重 |
+| **R4** 宿主侧调 MediaPipe API | App 直接调 MediaPipe | neuron 侧无 | 3–6 | 仍被架构纪律禁止 |
+
+### 10.5 修订后的待裁定项（取代 `8）
+
+1. **到底要不要面部细节？** 468/478 点面部网格 ＋ 52 类 blendshapes：要 ⇒
+   **R5**（6–9 人日、**零新增依赖**）；不要 ⇒ **R0**（0 人日）。
+2. **要不要身体的米制 3D？** 只有 MediaPipe 的 pose 支给，而那恰是转不了的
+   那一支 ⇒ 要，就只能 **R1**（新增运行时依赖）或 **R2**（自建 C++）。
+   **这才是真正花钱的那个决定。**
+3. **用哪家的手？** DWPose 的（已在 133 键里）vs MediaPipe 的（可转，2.59 ms）——
+   建议先用 DWPose 的，除非手部精度变成第一优先。
+4. **权重打包**：R5 只加 ≈2 MB ⇒ **随包**；DWPose 那 ~350 MB 仍按需下载。
+5. **精度验收指标**：MediaPipe 仍无可引用的官方 AP ⇒ 沿用 `8 那条
+   「自定指标、如实标注是我们的」规矩。
+
+### 10.6 新增的「未测到」项
+
+| 项 | 状态 | 原因 |
+|---|---|---|
+| 本机 DWPose 图耗时 | **未测到** | 134 MB 的 `dw-ll_ucoco_384.onnx` 取不到 —— 本机代理（7898）已下线，直连 HF 镜像只有 ≈17 KB/s（600 s 下了 10.1 MB）⇒ 合理时间内取不完 |
+| MediaPipe 在 Z Fold 5 上 | **未测到** | 本机没有接设备 |
+| 混合方案端到端延迟 | **未测到** | 需要 Rust 侧；目前只有逐图 ONNX Runtime 数字 |
+| MediaPipe 官方公布的延迟／精度 | 仍**未测到** | `ai.google.dev` 经代理 TLS 失败（curl exit 35） |
+| 自写 float16→float32 展开后 pose 图能否干净转换 | **未测到** | 那正是 R3b 探针，本刀没做 |
+
+---
+
+## 11. 来源索引
 
 以上全部读自这些第一手位置（经本机代理 `http://127.0.0.1:7898`）：
 

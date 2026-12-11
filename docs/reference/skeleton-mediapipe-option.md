@@ -16,6 +16,9 @@ title: MediaPipe Holistic — Evaluation and Integration Plan
 > MediaPipe has and DWPose does not — a 478-point face mesh, metric 3D world
 > landmarks, a 13.7 MB single bundle, or a first-party real-time mobile
 > pipeline — what would it take?*
+>
+> **§10 (2026-12-12) carries the measured numbers and the revised plan** —
+> hardware cost, per-graph latency, and what actually converts to ONNX.
 
 ---
 
@@ -358,7 +361,175 @@ to find out whether the expensive routes are even numerically survivable.
 | MediaPipe's own accuracy on neuron's target workloads | **not measured** | no official benchmark we could read; would require our own annotated set |
 | The 468 + 10 iris decomposition of the 478 count | **partially verified** | the count **478** is first-hand from the model's own metadata string; the 468/10 split is the documented convention and was not re-verified key by key here |
 
-## 10. Source index
+## 10. Addendum (2026-12-12): measured hardware cost, and the revised plan
+
+> This section **supersedes `5 (route costs) and `8 (decision items)** where they
+> conflict. Everything here was **measured on the dev host** — those readings
+> are host-level, not neuron's, and not MediaPipe's published figures.
+
+### 10.1 The official runtime, measured
+
+Host: Windows 11 (10.0.26300), 12 logical CPUs, Python 3.13.15, official
+`mediapipe` 1.3.0 wheel, **CPU only** (XNNPACK), no GPU.
+
+| Reading | Value |
+|---|---|
+| model load | **125.0 ms** |
+| peak RSS after load | **171.6 MB** |
+| peak RSS after the detection runs | **231.5 MB** (pose.jpg) / **234.0 MB** (portrait.jpg) |
+| process threads | **55** (the runtime's own pool, on a 12-core box) |
+| latency p50 | **21.92 ms** (pose.jpg, 1000×667) / **22.65 ms** (portrait.jpg, 820×1024) |
+| latency p95 | 28.77 / 24.79 ms |
+
+What the result object actually contains (first-hand, both frames):
+
+| Output | pose.jpg | portrait.jpg |
+|---|---:|---:|
+| `pose_landmarks` | 33 | 33 |
+| `pose_world_landmarks` | 33 | 33 |
+| `left_hand_landmarks` / `right_hand_landmarks` | 21 / 21 | 0 / 21 |
+| `left_hand_world_landmarks` / `right_hand_world_landmarks` | 21 / 21 | 0 / 21 |
+| `face_landmarks` | 0 (no face in frame) | **478** |
+| `face_blendshapes` | 0 | **52** |
+
+⇒ ≈ **22 ms per frame** end-to-end on this host ⇒ a ≈ **45 FPS** ceiling for
+the whole pipeline on a 12-core desktop CPU. A phone would be several times
+slower; the **Z Fold 5 number is not measured** (no device attached).
+
+The readings plus sampled landmark values are committed as the golden file
+`assets/mediapipe-holistic-golden.json`; the probe that produced them is
+`scripts/probe-mediapipe-holistic.py`. That file is the parity target for a
+future Rust-side implementation.
+
+### 10.2 The "pure Rust / C++" route — measured, and it is half-open
+
+neuron already ships `ort` (ONNX Runtime, C++). So the cheapest way to honour
+"prefer pure Rust or C++" is: **convert MediaPipe's TFLite graphs to ONNX
+once (dev-time), run them on ONNX Runtime from Rust, and write the
+orchestration + decode in Rust.** No new product runtime, no MediaPipe C++
+build, no JNI, no host-side runtime.
+
+Conversion was actually attempted (tool: `tflite2onnx`, dev-time only):
+
+| Graph | Converted | ONNX bytes | ORT p50 |
+|---|---|---:|---:|
+| `face_detector` | ✅ | 425,659 | 0.75 ms |
+| `face_landmarks_detector` | ✅ | 1,177,457 | 1.31 ms |
+| `facemesh2_lite_iris_faceflag` (478-point face) | ✅ | 1,177,457 | 1.38 ms |
+| `face_detection_short_range` | ✅ | 425,659 | 0.94 ms |
+| `hand_landmarks_detector` | ✅ | 10,948,267 | 2.59 ms |
+| `hand_landmark` (full) | ✅ | 8,099,489 | 5.50 ms |
+| `hand_landmark_lite` | ✅ | 4,133,921 | 1.75 ms |
+| `hand_recrop` | ✅ | 123,599 | 0.67 ms |
+| **`pose_detector`** | ❌ | — | — |
+| **`pose_landmarks_detector`** | ❌ | — | — |
+| `pose_landmark_full` / `pose_landmark_lite` | ❌ | — | — |
+| `palm_detection_full` / `_lite` | ❌ | — | — |
+| `hand_roi_refinement` | ❌ | — | — |
+| `face_blendshapes` | ❌ | — | — |
+
+Failure reasons, verbatim from the converter:
+
+- `pose_detection`: `NotImplementedError: Unsupported TFLite OP: 124 DENSIFY!`
+- `pose_landmarks_detector`, `pose_landmark_full/_lite`:
+  `IndexError: too many indices for array: array is 1-dimensional`, preceded
+  by 176 × *"Data type float16 not supported/tested yet"* and 5 × *"Empty
+  tensor used"*.
+- `palm_detection_*`, `hand_roi_refinement`: `IndexError: list index out of
+  range` (float16).
+- `face_blendshapes`: `TypeError: object of type 'int' has no len()`.
+
+**Root cause:** MediaPipe publishes the **pose / palm graphs only in
+float16** — the holistic bundle is `float16/latest`, and the float32 paths
+return 404 on `HEAD`. float16 weight compression is encoded with the TFLite
+**DENSIFY** op, which this converter does not implement. ONNX Runtime itself
+handles float16 fine ⇒ **the blocker is the converter, not the runtime.**
+
+ONNX Runtime session overhead (all eight convertible graphs in one process,
+4 intra-op / 1 inter-op threads):
+
+| Reading | Value |
+|---|---|
+| total ONNX on disk | **26,511,508 B** (25.3 MB) |
+| process RSS before → after | **50.8 MB → 91.3 MB** (**+40.5 MB**) |
+| sum of per-graph p50 (all eight, including mutually exclusive variants) | 14.89 ms |
+| realistic branch total (face detect + face landmarks + hand landmarks + recrop) | **≈ 5.3 ms** of graph time |
+
+### 10.3 The revised optimal plan — a hybrid, not a switch
+
+**Body + hands: DWPose / RTMPose ONNX on the existing `ort`** (unchanged
+primary — 133 keys including 21 points per hand, official AP tables, no new
+dependency).
+**Face detail (468/478-point mesh + 52 blendshapes): MediaPipe's face graphs
+converted to ONNX, run on the same `ort`.**
+
+Why this is the optimum:
+
+- **Pure Rust / C++**: the only product-side runtime stays ONNX Runtime
+  (C++), already in the tree. Cropping/rotation, the mapping and the wire
+  format are Rust. No LiteRT, no TFLite runtime, no MediaPipe C++ build, no
+  JNI, no host-side runtime.
+- **Hardware cost**: the face branch adds ≈ **2 MB** of ONNX and ≈ 10–15 MB
+  of resident memory. MediaPipe's whole holistic bundle (13.7 MB of models,
+  234 MB of RSS in the official runtime) is **not needed at all**.
+- **Time cost**: the face branch is ≈ **2.3 ms** of graph time.
+- **Licence**: both families are Apache-2.0; no CMU-derived code anywhere.
+
+What this plan cannot give — stated plainly:
+
+- **MediaPipe's metric 3D world landmarks for the body.** The pose branch is
+  exactly the one that cannot be converted ⇒ `pose_world` stays unavailable
+  unless we take the LiteRT-FFI route (R1) for the pose branch alone, which
+  reintroduces a runtime dependency.
+- **MediaPipe's hands as an alternative.** They *do* convert (2.59 ms), but
+  DWPose already ships 21-point hands inside its 133-key whole-body output ⇒
+  redundant unless hand accuracy becomes the top priority.
+- **The canonical-mesh refinement** of the 478 face points — that step lives
+  in MediaPipe's C++ `face_geometry`; the ONNX graph yields the **undecoded**
+  478×3 values. Our v1.1 `face_mesh` group can carry them as-is (same
+  topology, unrefined). A documented difference, not a blocker.
+
+### 10.4 Revised route table (supersedes `5)
+
+| Route | What it means | New product dependency | Person-days (revised) | Status after this measurement |
+|---|---|---|---:|---|
+| **R0** DWPose only | body + hands, 133 keys | none | **0** | default; unchanged |
+| **R5 hybrid (recommended)** | R0 ＋ MediaPipe's face branch, converted to ONNX, on the same `ort` | **none** | **6–9** | **feasible today** — conversion verified, per-graph latency measured |
+| **R3b** pose branch via ONNX | expand MediaPipe's float16 / DENSIFY pose graphs ourselves, then convert | none in the product (dev-time converter work) | **8–14**, plus 3–6 for the dequantize pass | blocked on the float16 expansion; unproven |
+| **R1** community `litert` crate + Rust pipeline | run the seven graphs as they are | **new crate + native lib** | 25–45 | still the only way to keep MediaPipe's *pose* and its metric 3D without a C++ build |
+| **R2** MediaPipe Tasks C API from source | upstream decode, upstream graph | Bazel cross-compile | 30–50 + build infra | unchanged; heaviest |
+| **R4** host-side MediaPipe API | the app calls MediaPipe directly | none in neuron | 3–6 | still forbidden by the architecture discipline |
+
+### 10.5 Revised decision items (supersedes `8)
+
+1. **Is face detail actually needed?** 468/478-point face mesh + 52
+   blendshapes: yes ⇒ **R5** (6–9 person-days, **no new dependency**); no ⇒
+   **R0** (0 person-days).
+2. **Is metric 3D for the body needed?** Only MediaPipe's pose branch
+   provides it, and that is the branch that cannot be converted ⇒ "yes"
+   forces **R1** (a new runtime dependency) or **R2** (a C++ build). *This is
+   the decision that actually costs.*
+3. **Which hands?** DWPose's (already in the 133) vs MediaPipe's
+   (convertible, 2.59 ms) — recommendation: keep DWPose's unless hand
+   accuracy becomes the top priority.
+4. **Weight packaging**: R5 adds only ≈ 2 MB ⇒ **bundle it**; DWPose's
+   ~350 MB stays on-demand.
+5. **Accuracy metric**: still no citable official AP for MediaPipe ⇒ keep the
+   "self-defined metric, declared as ours" rule from `8.
+
+### 10.6 New "not measured" items
+
+| Item | Status | Reason |
+|---|---|---|
+| DWPose graph latency on this host | **not measured** | the 134 MB `dw-ll_ucoco_384.onnx` could not be fetched — the local proxy (7898) is down and the direct HuggingFace mirror ran at ≈17 KB/s (10.1 MB in 600 s) ⇒ not reachable in a sane time |
+| MediaPipe on Z Fold 5 | **not measured** | no device attached to this host |
+| End-to-end latency of the hybrid plan | **not measured** | needs the Rust side; only per-graph ONNX Runtime numbers exist today |
+| MediaPipe's published latency / accuracy | still **not measured** | `ai.google.dev` fails TLS through the proxy (curl exit 35) |
+| Whether a hand-written float16→float32 expansion of the pose graphs converts cleanly | **not measured** | that is exactly the R3b spike; not attempted in this cut |
+
+---
+
+## 11. Source index
 
 Everything above is read from these first-party locations (via the local
 proxy `http://127.0.0.1:7898`):
