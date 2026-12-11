@@ -1,0 +1,184 @@
+{
+  "schema": "neuron.model-store-sources/1",
+  "note": "手写台账：一个「档位目录」一行，记来源仓／提交／文件／许可／留证方式。机器读不出许可 ⇒ 这一面必须人写；scripts/gen-model-manifest.mjs 把它与盘上实测（字节数／sha256／实测档位）合成 models/manifest/models.json，缺条目就报错退出（code 2）。",
+  "evidence_vocabulary": {
+    "hf-cache-lfs-sha256": "本地 HF 缓存元数据（.cache/huggingface/download/*.metadata）里的 etag ＝ lfs sha256，与仓内条目逐字节一致",
+    "sha256-matches-repo-lfs": "本地文件 sha256 与仓内条目的 lfs oid 逐字节一致",
+    "same-repo-earlier-commit": "本地 sha256 与仓内当前条目不一致 ⇒ 同仓较早提交（本地未留 commit 元数据）",
+    "unmatched-by-hash": "按内容 sha256 在 HF 上未匹配到仓条目（search 覆盖 60 个同名仓）⇒ 来源未留证",
+    "local-conversion": "本机转换件，来源仓未留证（文件身份以 sha256 为准）",
+    "repo-shipped": "仓内自带（本仓历史内容），不是从外面搬进来的"
+  },
+  "artifacts": {
+    "llamacpp/qwen2.5-0.5b/q4_0": {
+      "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+      "file": "qwen2.5-0.5b-instruct-q4_0.gguf",
+      "commit": "9217f5db79a29953eb74d5343926648285ec7e67",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf",
+      "license": "apache-2.0",
+      "evidence": "hf-cache-lfs-sha256",
+      "notes": "Qwen 官方 GGUF 仓；q4_0 与 q8_0 两档同一提交"
+    },
+    "llamacpp/qwen2.5-0.5b/q8_0": {
+      "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+      "file": "qwen2.5-0.5b-instruct-q8_0.gguf",
+      "commit": "9217f5db79a29953eb74d5343926648285ec7e67",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q8_0.gguf",
+      "license": "apache-2.0",
+      "evidence": "hf-cache-lfs-sha256",
+      "notes": "同一仓的 q8_0 档；两档字节不同 ⇒ 必须落两个档位目录"
+    },
+    "llamacpp/qwen3-0.6b/bf16": {
+      "repo": "unsloth/Qwen3-0.6B-GGUF",
+      "file": "Qwen3-0.6B-BF16.gguf",
+      "commit": "50968a4468ef4233ed78cd7c3de230dd1d61a56b",
+      "url": "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/blob/50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-BF16.gguf",
+      "license": "apache-2.0",
+      "base_model": "Qwen/Qwen3-0.6B",
+      "evidence": "hf-cache-lfs-sha256",
+      "notes": "GGUF 元数据 general.repo_url＝https://huggingface.co/unsloth"
+    },
+    "llamacpp/qwen3-0.6b/q8_0": {
+      "repo": "unsloth/Qwen3-0.6B-GGUF",
+      "file": "Qwen3-0.6B-Q8_0.gguf",
+      "commit": "23749fefcc72300e3a2ad315e1317431b06b590a",
+      "url": "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/blob/23749fefcc72300e3a2ad315e1317431b06b590a/Qwen3-0.6B-Q8_0.gguf",
+      "license": "apache-2.0",
+      "base_model": "Qwen/Qwen3-0.6B",
+      "evidence": "hf-cache-lfs-sha256",
+      "notes": "同仓较早提交（当前仓那份 Q8_0 字节数 639447744 ≠ 本地 639446688）⇒ 与 bf16 档是两件不同产物"
+    },
+    "llamacpp/Qwen/Qwen3.5-4B/q8_0": {
+      "repo": "unsloth/Qwen3.5-4B-GGUF",
+      "file": "Qwen3.5-4B-Q8_0.gguf",
+      "commit": "e87f176479d0855a907a41277aca2f8ee7a09523",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/blob/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q8_0.gguf",
+      "license": "apache-2.0",
+      "base_model": "Qwen/Qwen3.5-4B",
+      "evidence": "hf-cache-lfs-sha256",
+      "notes": "GGUF 元数据 general.license＝apache-2.0，general.base_model＝Qwen/Qwen3.5-4B"
+    },
+    "llm/qwen3-0.6b/hf-bf16": {
+      "repo": "Qwen/Qwen3-0.6B",
+      "file": "model.safetensors",
+      "commit": "c1899de289a04d12100db370d81485cdf75e47ca",
+      "url": "https://huggingface.co/Qwen/Qwen3-0.6B/blob/c1899de289a04d12100db370d81485cdf75e47ca/model.safetensors",
+      "license": "apache-2.0",
+      "evidence": "hf-cache-lfs-sha256",
+      "notes": "HF safetensors 原件（dtype 实测 BF16）⇒ 档位名 hf-bf16"
+    },
+    "mnn/qwen2.5-1.5b/int4": {
+      "repo": null,
+      "file": null,
+      "commit": null,
+      "url": null,
+      "license": "未留证（MNN 转换件，仓内未记录许可）",
+      "evidence": "local-conversion",
+      "notes": "llm_config.json 实测 quant_bit＝4 ⇒ 档位 int4；MNN 按 config 里的相对路径找权重 ⇒ 四件套（llm.mnn／llm.mnn.weight／llm.mnn.json／tokenizer.mtok／config.json）必须同址"
+    },
+    "asr/qwen3-asr-0.6b/q8_0": {
+      "repo": "unslothai/Qwen3-ASR-0.6B-GGUF",
+      "file": "Qwen3-ASR-0.6B-Q8_0.gguf ＋ mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
+      "commit": null,
+      "url": "https://huggingface.co/unslothai/Qwen3-ASR-0.6B-GGUF",
+      "license": "apache-2.0",
+      "evidence": "sha256-matches-repo-lfs",
+      "notes": "文本 GGUF（sha bca25981…）与投影器（sha 41a342b5…）在同一仓逐字节匹配；另有 4 个镜像仓载同一份字节。投影器与文本必须同档位目录（llama.cpp 的发现约定）"
+    },
+    "asr/qwen3-asr-0.6b/q8_0-ggml-org": {
+      "repo": "ggml-org/Qwen3-ASR-0.6B-GGUF",
+      "file": "Qwen3-ASR-0.6B-Q8_0.gguf ＋ mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
+      "commit": null,
+      "url": "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF",
+      "license": "apache-2.0",
+      "evidence": "sha256-matches-repo-lfs",
+      "notes": "上游 ggml-org 那一对：文本 sha 05c9e10c…／投影器 sha 3b5e371a…；与 q8_0 那一档**字节不同** ⇒ 两个档位目录"
+    },
+    "asr/qwen3-asr-0.6b/q8_0-orphan": {
+      "repo": null,
+      "file": "official-Qwen3-ASR-0.6B-Q8_0.gguf",
+      "commit": null,
+      "url": null,
+      "license": "未留证（按内容未匹配到仓条目）",
+      "evidence": "unmatched-by-hash",
+      "notes": "只有文本那一份（sha c3c25ffc…，762381261 B），**没有配套投影器** ⇒ 这一档跑不了 ASR（解析面会响亮失败）；留着是因为它是本机已有的真实产物，不许悄悄丢"
+    },
+    "asr/qwen3-asr-0.6b/hf-bf16": {
+      "repo": "Qwen/Qwen3-ASR-0.6B",
+      "file": "model.safetensors",
+      "commit": null,
+      "url": "https://huggingface.co/Qwen/Qwen3-ASR-0.6B",
+      "license": "apache-2.0",
+      "evidence": "sha256-matches-repo-lfs",
+      "notes": "HF safetensors 原件（dtype 实测 BF16）"
+    },
+    "asr/sensevoice-small/int8": {
+      "repo": null,
+      "file": "model.onnx ＋ tokens.txt",
+      "commit": null,
+      "url": null,
+      "license": "未留证（本地无来源元数据）",
+      "evidence": "unmatched-by-hash",
+      "notes": "ONNX 内含 MatMulInteger／DynamicQuantizeLinear ⇒ 实测 int8（sha 12ca1a2a…，237115547 B）⇒ 档位 int8；**与仓内 models/sherpa-sensevoice/model.int8.onnx 不是同一份**（那份 sha C71F0CE0…，239233841 B）"
+    },
+    "vad/silero-vad/fp32": {
+      "repo": null,
+      "file": "silero_vad.onnx",
+      "commit": null,
+      "url": null,
+      "license": "未留证（本地无来源元数据）",
+      "evidence": "unmatched-by-hash",
+      "notes": "ONNX 内**无**量化算子 ⇒ 实测 fp32（sha a35ebf52…，1807522 B）"
+    },
+    "embedding/Qwen/Qwen3-Embedding-0.6B-GGUF/q8_0": {
+      "repo": "Qwen/Qwen3-Embedding-0.6B-GGUF",
+      "file": "Qwen3-Embedding-0.6B-Q8_0.gguf（本地改名 model.gguf）",
+      "commit": null,
+      "url": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF",
+      "license": "apache-2.0",
+      "base_model": "Qwen/Qwen3-0.6B-Base",
+      "evidence": "sha256-matches-repo-lfs",
+      "notes": "仓里那份叫 Qwen3-Embedding-0.6B-Q8_0.gguf，本地那件被改名成 model.gguf（llama.cpp 的通用约定）"
+    },
+    "embedding/lainsoykaf/WeMM-Embedding-2B-GGUF/q8_0": {
+      "repo": "lainsoykaf/WeMM-Embedding-2B-GGUF",
+      "file": "WeMM-Embedding-2B-Q8_0.gguf ＋ mmproj-WeMM-Embedding-2B-f16.gguf",
+      "commit": null,
+      "url": "https://huggingface.co/lainsoykaf/WeMM-Embedding-2B-GGUF",
+      "license": "apache-2.0",
+      "base_model": "tencent/WeMM-Embedding-2B",
+      "evidence": "same-repo-earlier-commit",
+      "notes": "**第三方转换**（腾讯官方仓只发 safetensors）；投影器 mmproj-f16 与仓内条目逐字节一致（sha 02115c4a…），文本那份 Q8_0 是同仓较早提交（当前仓已换成 Q4_K_M）；投影器必须与主权重同址"
+    },
+    "MiniCPM5-2B": {
+      "type": "llm",
+      "repo": "openbmb/MiniCPM5-2B",
+      "file": "model-00000-of-00001.safetensors",
+      "commit": null,
+      "url": "https://huggingface.co/openbmb/MiniCPM5-2B",
+      "license": "apache-2.0（仓内 README 口径，无独立 LICENSE 文件）",
+      "evidence": "repo-shipped",
+      "notes": "**遗留两层布局**（仓内自带，未迁）：带被 git 跟踪的元数据文件（config.json／tokenizer.json／…）⇒ 搬它要动被跟踪路径 ⇒ 单独一笔提交做"
+    },
+    "sherpa-sensevoice": {
+      "type": "asr",
+      "repo": "sherpa-onnx（SenseVoice 发布件）",
+      "file": "model.onnx / model.int8.onnx / model.prepped.onnx / probe.onnx",
+      "commit": null,
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases",
+      "license": "未留证（仓内自带，未记录来源）",
+      "evidence": "repo-shipped",
+      "notes": "**遗留两层布局**（仓内自带，未迁）；model.int8.onnx 含 MatMulInteger（真 int8）；与 asr/sensevoice-small/int8 那一件**不是同一份**"
+    },
+    "kws/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01": {
+      "type": "kws",
+      "repo": "sherpa-onnx（KWS 发布件）",
+      "file": "encoder/decoder/joiner 的 .onnx 与 .int8.onnx",
+      "commit": null,
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases",
+      "license": "未留证（仓内自带，未记录来源）",
+      "evidence": "repo-shipped",
+      "notes": "**遗留两层布局**（没有量化档那一层）"
+    }
+  }
+}
