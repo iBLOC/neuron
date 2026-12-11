@@ -52,8 +52,8 @@
 | **Meta MusicGen / AudioGen** | **CC-BY-NC 4.0**（HF `cardData.license` 逐字） | ❌ **不能** | ❌ **不能** | ❌ 不支持 | 30 s / 30 s（AudioGen） | ❌ **排除** |
 | **SongGeneration / LeVo（腾讯）** | 自定义「MIT 外壳 + 商用禁令」 | ❌ **不能**（许可原文逐字：「refrain from using it for any commercial or production purposes under any circumstances」） | ❌ **不能** | ✅ 能（zh/en/es/ja） | 2m30s ～ 4m30s | ❌ **排除（许可一票否决）** |
 | **Mureka** | 闭源 API（ToS 3(e)） | ⚠️ **付费层能、免费层不能** | ⚠️ **有前提**（数据出境美国 ＋ ToS 3(a)「personal, non-commercial use」摩擦 ＋ 无 indemnity） | 未测到 | 未测到 | ❌ **排除（数据出境 ＋ 离线不满足）** |
-
 | **MiniMax Music 3**（`MiniMaxAI/MiniMax-Music3`） | 自定义 **`MiniMax-Music3 Community License`**（MIT 式授权 ＋ 商业条款 ＋ Exhibit A AUP；LICENSE **7373 B 逐字读到**） | ⚠️ **能，但背 4 条义务**（商业 UI **显著显示「MiniMax-Music3」**／年营收 **>2000 万美元**须**事前书面授权**／向第三方提供生成能力须建**防侵权保障体系**／违反须**赔偿并免责**） | ⚠️ **能**（首段逐字授予 publish／distribute／provide copies ⇒ **可再分发权重**）⚠️ 但**输出归属**与「输出可否用于训练他模型」**许可未表态** | ⚠️ **官方无语言清单**（模型卡无 `language` 字段）；官方博客 CN/EN 各有一首**完整中文歌词**示范 ⇒ ⇒ **demo 级证据，不是承诺** | **5 分钟**（9,000 帧 @25 帧/秒） | **桌面 GPU 档的强备选**（许可最友好；**不进端侧那一格**） |
+
 ### 1.2 首选与备选怎么定的（三条判据，逐条可判）
 
 ❶ **许可必须能商用** —— 「非商用」一票否决，**不因质量好而豁免**。
@@ -197,8 +197,8 @@ ACE-Step（3.5 B／8.28 GB）**大一倍** ⇒ ⇒ 在「体量能上手机/桌�
 | Stable Audio Open | **扩散 DiT ＋ 文本编码器 ＋ VAE** | 未测到（gated） | 未测到（gated） | ❌ | 未测到 | 未测到（gated） | ✅ **官方 TFLite 目录**（`tflite-arm-path/`：dit/autoencoder/conditioners ＋ arm-path README） | PyTorch（官方有 TFLite 导出） |
 | MusicGen | **自回归 LM ＋ EnCodec/RVQ** | 未测到 | 未测到 | ❌ | ❌ | 大档双分片 `.bin` | 未测到 | PyTorch（audiocraft） |
 | SongGeneration/LeVo | **自回归 LM（双流：人声 ＋ 伴奏）＋ Stable Audio VAE（Oobleck）** | **48000 Hz 立体声**（官方 config 逐字） | **2m30s ～ 4m30s** | ✅ zh/en/es/ja ＋ 段落标签 | ❌ **无 BPM/调性** | base 11.32 GB／large 20.49 GB／v2-large 25.80 GB | 第三方 GGUF/MLX（非官方） | PyTorch 自研 |
-
 | MiniMax Music 3 | **Hybrid-LM**（8B Global LLM ＋ 0.6B Local LLM ＋ 8 层 RVQ）＋ **Flow Matching 2.4B** ＋ **Flow-VAE 123M** ＋ vocoder | ⚠️ **官方自相矛盾**：README 三处写 **32 kHz**，仓库 `vocoder/config.json` 与全部社区实现按 **44100** | **5 分钟**（最长 9,000 帧） | ✅ **一等输入**（`[Intro]/[Verse]/[Pre-Chorus]/[Chorus]/[Post-Chorus]/[Bridge]/[Instrumental]/[Solo]/[Outro]`） | ✅ **Structured Caption 三段式**（Global Metadata 含 BPM/key/scale）⚠️ 官方明说「生成式控制，非符号保证」 | 单次提交 **57.4 GB**（最小 diffusers 集 28.5 GB；社区最小 GGUF 集 8.4 GB） | ❌ **无任何官方移动端导出**；社区量化只到 Apple Silicon 桌面 | **SGLang-Omni**（官方，两块 CUDA GPU）／diffusers（PR commit）／ComfyUI |
+
 ---
 
 ## 2. 「模型类型」落在哪一层 —— 模型类型轴的裁决
@@ -209,7 +209,7 @@ neuron 里「模型类型」这句话指向**三个不同的层**，本刀要落
 
 | 层 | 是什么 | 代码落点 | 本刀动不动 |
 |---|---|---|---|
-| **① 能力/引擎类型（Capability / EngineType）** | **「这一枚模型占哪一格」** —— llm / tts / asr / rerank / embedding / vision / decision / ocr / imagegen / vad | `src/models/registry.rs` 的 `enum EngineType`（**`as_str()` 在 :45，`parse()` 在 :29**） | ✅ **本刀落这里** |
+| **① 能力/引擎类型（Capability / EngineType）** | **「这一枚模型占哪一格」** —— llm / tts / asr / rerank / embedding / vision / decision / ocr / imagegen / vad | `src/models/registry.rs` 的 `enum EngineType`（**`as_str()` 在 `:45`，`parse()` 在 `:29`**） | ✅ **本刀落这里** |
 | ② 模型枚举（SupportedModel） | 「neuron 能服务的那几枚具体模型」—— 一模型一变体 | `src/models/supported.rs`（44+ 变体） | ❌ 不动（**没有可服务的音乐模型之前不许加变体** —— 加了就是「目录里明明有的能力」） |
 | ③ 能力目录（CapabilityCatalog / ModelCapabilities） | 「这枚模型的输入输出模态、api_style、上下文长度」 | `src/capabilities/catalog.rs`、`src/capabilities/model_caps.rs` | ❌ 不动（②空了，③自然空） |
 
@@ -441,7 +441,7 @@ neuron 里「模型类型」这句话指向**三个不同的层**，本刀要落
 | 字段 | 类型 | 必填 | 默认 | 口径 |
 |---|---|---|---|---|
 | `model` | string | ⭕ | 端脑/客户端点名 | **点名必须点名**（沿用 neuron's 既有契约：点名不存在的模型 ⇒ 404，不拿别的顶） |
-| `mode` | `"song"` | `"instrumental"` | ⭕ | `"song"` | **两半能力**：song＝人声＋歌词；instrumental＝纯器乐。⚠️ **默认 `song`** —— 用户要的是「歌曲」 |
+| `mode` | `"song"` \| `"instrumental"` | ⭕ | `"song"` | **两半能力**：song＝人声＋歌词；instrumental＝纯器乐。⚠️ **默认 `song`** —— 用户要的是「歌曲」 |
 | `prompt` | string | **✅（instrumental 必填）** | — | 风格/情绪/乐器描述。⚠️ **ACE-Step 的官方 `descriptions` 是逗号标签而非整句** ⇒ ⇒ 本规范要求**标签式**（见 §3.4） |
 | `lyrics` | string | ⭕ | — | 歌词正文 ＋ 段落结构标签。⚠️ **给了 lyrics 而 mode=instrumental ⇒ ⇒ 400**（不许静默丢弃用户的歌词） |
 | `style` | string | ⭕ | — | neuron's 扩展字段：**风格标签的独立入口**（与 `prompt` 分开，便于客户端把「风格」与「内容描述」分开传） |
@@ -452,7 +452,7 @@ neuron 里「模型类型」这句话指向**三个不同的层**，本刀要落
 | `steps` | integer | ⭕ | 引擎默认 | 采样步数（扩散族） |
 | `guidance_scale` | number | ⭕ | 引擎默认 | CFG 尺度（1.0 ＝ 关负分支） |
 | `negative_prompt` | string | ⭕ | — | 负向提示 |
-| `response_format` | `"wav"` | `"mp3"` | `"flac"` | ⭕ | `"wav"` | ⚠️ 与 imagegen 的口径**不同**：imagegen 只允许 `b64_json`（因为它出图不回字节流）；音乐**出的是音频字节** ⇒ ⇒ 允许容器选择 |
+| `response_format` | `"wav"` \| `"mp3"` \| `"flac"` | ⭕ | `"wav"` | ⚠️ 与 imagegen 的口径**不同**：imagegen 只允许 `b64_json`（因为它出图不回字节流）；音乐**出的是音频字节** ⇒ ⇒ 允许容器选择 |
 | `stream` | boolean | ⭕ | false | **分块回放**（§5.2） |
 | `lyrics_timestamps` | boolean | ⭕ | false | 是否要求**逐词/逐行时间戳**（对应 LRC，§4.2）⇒ ⇒ ⚠️ 首选候选**未测到**能出 ⇒ ⇒ 默认 false，服务端在能力表里如实说 |
 
@@ -467,17 +467,17 @@ neuron 里「模型类型」这句话指向**三个不同的层**，本刀要落
 | `duration_seconds` | number | **实际时长**（不是请求值） |
 | `size_bytes` | integer | 音频字节数 |
 | `seed` | integer | 实际用的种子 |
-| `bpm` | number | null | **实际测得**的 BPM。⚠️ 首选候选**未测到**能出 ⇒ ⇒ 默认 null，**不许**编一个 |
-| `key` | string | null | 实际调性（同上） |
+| `bpm` | number | **默认 null** —— **实际测得**的 BPM。⚠️ 首选候选**未测到**能出 ⇒ ⇒ 默认 null，**不许**编一个 |
+| `key` | string | **默认 null** —— 实际调性（同上） |
 | `structure` | array | **段落结构**（见下） |
-| `lyrics` | string | null | 回显本次用的歌词 |
-| `lyrics_timestamps` | array | null | LRC 风格时间戳（§4.2） |
+| `lyrics` | string | **默认 null** —— 回显本次用的歌词 |
+| `lyrics_timestamps` | array | **默认 null** —— LRC 风格时间戳（§4.2） |
 | `generation_params` | object | **实际生效的**生成参数原样回显（steps／guidance_scale／negative_prompt／duration 等） |
 | `model` | string | 服务的模型 id（**回声，但有 404 契约承重**，沿用端脑「点名必须点名」的承重逻辑） |
-| `weights_hash` | string | null | **权重 sha256**（§2.3 ❸） |
+| `weights_hash` | string | **默认 null** —— **权重 sha256**（§2.3 ❸） |
 | `engine_impl` | string | 执行后端（`candle`／`tract`／…） |
 | `duration_truncated` | boolean | 本次是否因超上限被截断（§5.3） |
-| `requested_duration_seconds` | number | null | 用户要的那一档时长（截断时才非 null） |
+| `requested_duration_seconds` | number | **默认 null** —— 用户要的那一档时长（截断时才非 null） |
 | `capabilities` | object | **这枚引擎到底支持什么**（§3.5） |
 
 **`structure[]` 每一项**：
@@ -924,4 +924,5 @@ job 形状：`job_id` ＋ 轮询，而不是另造一套）。
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1 | 2026-12-11 | 首版。冻结：端点 `POST /v1/audio/music`、请求/产物字段表、JSON schema、歌词格式、错误与失败模式、版本策略、MIDI/LRC 对应（预留不实现）。 |
-| v1.1 | 2026-12-11 | 追加 **MiniMax Music 3.0** 第一手复核（§1.2c ＋ 结论表两行）—— **能商用但背 4 条义务**、**62.6 GiB**、**官方明文 requires CUDA**、**在线 API 对新装不可用** ⇒ ⇒ **桌面 GPU 档的强备选，不进端侧那一格**。新增 **§2.6**：「全局默认模型」的现状三族（A 族编译期常量／B 族 chronos2 env／C 族九档无默认）＋ **音乐这一档的默认绑定规则（未指定 ⇒ 全局默认；全局没配 ⇒ 显式失败 404 `no_music_model_configured`）** ＋ **14 条最小改动落点（文件 ＋ 行号）**。修掉 §1.2b 的重复段落。 |
+| v1.1 | 2026-12-11 | 追加 **MiniMax Music 3.0** 第一手复核（§1.2c ＋ §1.1／§1.3 两张结论表**各加一行**）—— **能商用但背 4 条义务**、**62.6 GiB**、**官方明文 requires CUDA**、**在线 API 对新装不可用** ⇒ ⇒ **桌面 GPU 档的强备选，不进端侧那一格**。新增 **§2.6**：「全局默认模型」的现状三族（A 族编译期常量／B 族 chronos2 env／C 族九档无默认）＋ **音乐这一档的默认绑定规则（未指定 ⇒ 全局默认；全局没配 ⇒ 显式失败 404 `no_music_model_configured`）** ＋ **14 条最小改动落点（文件 ＋ 行号）**。修掉 §1.2b 的重复段落。 |
+| v1.2 | 2026-12-11 | **文档级修复三处**（补核复核后）：❶ **模板占位符残留 ＋ 反引号未闭合** —— 端脑文档 §3.2 ❸ 那行的模板占位符（花括号包裹的 Bt）与缺配对的那只收尾反引号；❷ **两张契约表的列数与表头不符** —— 请求表 2 行（`mode`／`response_format`）与产物表 6 行（`bpm`／`key`／`lyrics`／`lyrics_timestamps`／`weights_hash`／`requested_duration_seconds`）的裸 `\|` 把单元格拆开 ⇒ ⇒ 类型列的竖线**转义**、产物表的「默认 null」**并入口径列**（表头仍三列）⇒ ⇒ 逐行列数已与表头一致；❸ **§1.1／§1.3 两张结论表里 MiniMax 那行被空行隔在表外** ⇒ ⇒ 已移进表内（`---` 前补回空行）＋ 本记录原先的「结论表两行」措辞改成「§1.1／§1.3 两张结论表**各加一行**」（与渲染一致）。⚠️ 顺带修掉端脑文档 **§1.3／§1.6／§3.1 三张表 21 处行号锚点只写了收尾反引号**（渲染少一截／跨段配对）＋ 3 处行号（`model_slots.rs` 锚点 `:90-129`→`:91-129`、`cache.rs` 锚点 `:139-149`→`:138-149`、`tools/mod.rs` `:109-135`→`:109-127`）＋ 规范 §2.1 表里两处裸奔行号（`:45`／`:29` → 包进代码跨度）。**判据**：两份文档跑「表格块结构 ＋ 逐格反引号配平 ＋ 行号裸奔」三合一校验，**各 0 处**。 |
