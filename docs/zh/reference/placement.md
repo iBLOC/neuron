@@ -18,6 +18,66 @@ neuron 的 candle 腿装载 checkpoint 时会把每个张量**一次性物化**�
 在手机上这就是「能跑」与「跑不了」的分界：一台 12 GB 的手机装不下 20 GB 的
 checkpoint，无论那个模型家族在纸面上看起来多小。
 
+## 各后端怎么取权重（对着本提交复核过）
+
+下面每一行都对着**本提交**（分支 `feat/placement-20261211`）复核过，写的是权重
+**真正被拿到手**的文件＋行号。「一次性？」那一列问的是：装载完之后整份 checkpoint
+是不是就**常驻 RAM** 了；「能按需读？」问的是：**neuron 自己**有没有按字节区间读的
+通路。
+
+| 后端／族 | 权重从哪来 | 一次性？ | 能按需读？ |
+|---|---|---|---|
+| **LLM · candle** | `src/llm/candle_runtime.rs:910` 收目录里的 `*.safetensors`，`:932` 交给 `candle_compat::from_mmaped_safetensors`，`:940`／`:955`／`:960` 建模型 | **是** | **不能** |
+| **LLM · llama.cpp** | `src/llm/llamacpp_runtime.rs:1470`／`:1520` 选 `.gguf`；`:210` 设 `n_gpu_layers`；`:237` `LlamaModel::load_from_file` | 是（llama.cpp 内部） | **不能** —— `src/` 里从不设 `use_mmap`／`use_mlock` |
+| **LLM · MNN** | `src/llm/mnn_runtime.rs:154` 解析目录；`:230` `Llm::create`；`:240` `set_config`（必须先于 `:257` 的 `llm.load()`） | **部分** —— 图整读；权重池是**装载期按 op 切片**读 | **执行期不能** |
+| **LLM · mistral.rs** | `src/llm/mistralrs_runtime.rs:92` `ModelBuilder::new(&prepared).with_logging()` | 是（mistral.rs 内部） | 不能 |
+| **LLM · LiteRT** | `src/llm/litert_runtime.rs:84` `LitManager::new()`、`:90` `pull()`、`:104`／`:139` `run_completion` | 是（LiteRT 内部） | 不能 |
+| **Embedding · candle** | `src/embedding/candle.rs:211` | 是 | 不能 |
+| **Embedding · Gemma2** | `src/embedding/gemma2/runtime.rs:255`、`src/embedding/gemma2/text_model.rs:926` | 是 | 不能 |
+| **Rerank · BGE** | `src/rerank/candle.rs:125` | 是 | 不能 |
+| **Rerank · mxbai** | `src/rerank/mxbai.rs:238` | 是 | 不能 |
+| **Rerank · jina** | `src/rerank/jina.rs:126` `candle::safetensors::load` —— 整个文件读进 map，再改键名 | 是（外加一份全量 map 拷贝） | 不能 |
+| **ASR · Whisper** | `src/asr/whisper.rs:175-197` | 是 | 不能 |
+| **ASR · SenseVoice（tract）** | `src/asr/sensevoice.rs:268` `std::fs::read` 读 `.onnx` | 是 | 不能 |
+| **ASR · sherpa-onnx** | `src/asr/sherpa.rs:53-62` 选 `model.onnx`／`model.int8.onnx`；`:75` 配置、`:90` `OfflineRecognizer::create` | 是（onnxruntime 内部） | 不能 |
+| **TTS · VoxCPM2／VoxCPM（burn）** | `src/tts/voxcpm2.rs:356`／`:361` → `src/tts/voxcpm_burn/weights.rs:190`／`:196` `PytorchStore::from_file`；safetensors 那条臂在 `:168` | 是 | 不能 |
+| **TTS · Ming-3.0（burn）** | `src/tts/ming3/runtime.rs:125-126` → `src/tts/ming3/weights.rs:88` | 是 | 不能 |
+| **OCR · ONNX Runtime** | `src/ocr/ort_session.rs:42` `commit_from_file`；另有 `src/ocr/layout.rs:83`、`src/ocr/table.rs:48` | 是 | 不能 |
+| **OCR · Paddle** | `src/ocr/paddle_runtime.rs:684-690` `std::fs::read` | 是 | 不能 |
+| **Vision · ONNX Runtime** | `src/vision/ort_runtime.rs:248` `build_session(&onnx_path)` —— `tract` feature 开着时走 `tract` 档的 `TractSession::new`，否则走 onnxruntime；接缝在 `:59` 的 `OrtSessionRunner` trait | 是 | 不能 |
+| **Vision · YOLOv8（candle）** | `src/vision/yolov8_arch.rs:389` `candle::safetensors::load` —— 整个 checkpoint 进 map，再进 `VarMap` | 是 | 不能 |
+| **ImageGen · MOSS-Image** | `src/imagegen/moss_image/mod.rs:345-348`（文本塔）、`:377`（transformer）、`:398`（VAE）；分片由 `src/imagegen/moss_image/config.rs:285` 从 `*.safetensors.index.json` 解析 | 是 | 不能 —— 它是**唯一**已经在解析分片索引的一族，但那是一张**文件清单**，不是字节区间计划 |
+| **Chronos2 · candle** | `src/chronos2/candle_runtime.rs:147-163` | 是 | 不能 |
+| **Chronos2 · bolt** | `src/chronos2/bolt.rs:447-460` | 是 | 不能 |
+| **Mage-VL** | `src/mage_vl/model.rs:268`／`:272`（两份 map）、视觉塔 `src/mage_vl/vision.rs:497`、门控 `src/mage_vl/gate.rs:252` | 是 | 不能 |
+| **Decision · tract** | `src/decision/tract_session.rs:194`（找 `.onnx`）、`:363` `model_for_path` | 是 | 不能 |
+| **VAD · sherpa** | `src/vad/sherpa.rs:36-44`（`silero_vad.onnx`）、`:113-131` 配置 → `VoiceActivityDetector::create` | 是 | 不能 |
+| **Speaker · CAM++**（tract） | `src/spk/campplus.rs:204-207` `tract_onnx::onnx().model_for_path` | 是 | 不能 |
+| **Face · YuNet** | `src/face/mod.rs:275` `std::fs::read` | 是 | 不能 |
+
+这张表底下压着两条根事实：
+
+1. **整个 `src/` 里 `use_mmap`／`use_mlock`／`madvise`／`readahead` 零命中**
+   —— 唯一的 `prefetch` 命中就是这一刀自己的 `src/placement/` ⇒ ⇒ 今天 neuron
+   没有任何一个后端**自己**有按字节区间读的通路。
+2. **candle 腿的 mmap 是惰性*映射*，不是惰性物化。** candle 的
+   `SimpleBackend::get` 每次被问到就把那个张量物化出来
+   （`candle-nn/src/var_builder.rs:501-510` → `candle-core/src/safetensors.rs:497-499`
+   → `:209-223`，那里是**拷贝**）⇒ ⇒ 不管文件有没有被 mmap，整份 checkpoint 最后
+   都是常驻的 —— F32 下还是文件大小的两倍。
+
+### 这一刀为什么只落在 candle 腿
+
+- candle 是**唯一**权重是「带头的扁平 safetensors 文件」的一族 ⇒ ⇒ 字节区间索引
+  可以在**运行期**推出来，**不改任何磁盘格式**（这一刀的 `index.rs`）。
+- 也是**唯一**能「一层一层物化」而不必改运行时装载契约的一族：candle 的
+  `VarBuilder`／`SimpleBackend` 接缝正是按张量按需读该插进去的地方，而
+  `src/placement/qwen2.rs` 自己搭层栈，不再让 candle 一次性把整个模型建出来。
+- llama.cpp 那条腿要把分页策略搬**进** llama.cpp（neuron 没法寻址 GGUF 的字节
+  区间）；MNN 那条腿要改**权重文件格式**（按层拆文件）；ONNX／burn 两条腿把文件
+  交给了第三方运行时，内存归它管。
+- 手机上要紧的那条腿是 MNN —— 而 MNN 源码说它执行期流不了（见下面手机那一节）。
+
 ## 从 Magnitude 抄了什么、没抄什么
 
 Magnitude（Apache-2.0）把权重切块，热的留显存、温的留内存、冷的留 NVMe，
@@ -132,12 +192,24 @@ candle-transformers Qwen2 的 logits 逐元素差 ＋ 贪心 token 是否逐个�
 ## 读数（实测）
 
 宿主：Windows，AMD Ryzen 5 5600X（6 核 12 线程），15.9 GB RAM，NVMe SSD。
-模型：**qwen2.5-0.5b**（0.49 B 参数，BF16，`model.safetensors` 942.3 MiB），
-物化成 **F32** —— 与产品腿默认 dtype 一致。
+模型：**qwen2.5-0.5b**（0.49 B 参数，磁盘上 BF16，`model.safetensors` 942.3 MiB），
+物化成 **F32** —— 与产品腿默认 dtype 一致。提示词 `"The capital of France is"`
+（5 个 token），生成 12 个 token。
 
-**与上游 candle-transformers Qwen2 的对照**（同一份权重、同一 dtype、同样的
-位置偏移）：logits 逐元素最大差 **0.0**，贪心 token 序列 5 步逐个相同 ⇒ ⇒
-这一刀**没改数学**。
+### 原始读数在哪
+
+下面每个数字都取自**已提交的证据文件**，没有一处是从控制台日志手抄的：
+
+| 证据文件 | 读路径 | 宿主真盘顺序读（无缓冲） |
+|---|---|---|
+| `docs/benchmarks/placement/20261211-host-candle/run-cached-s1.json` | 页缓存 | 1181 MiB/s |
+| `docs/benchmarks/placement/20261211-host-candle/run-cached-s2.json` | 页缓存 | 1421 MiB/s |
+| `docs/benchmarks/placement/20261211-host-candle/run-direct-s1.json` | 无缓冲（`FILE_FLAG_NO_BUFFERING`） | 1389 MiB/s |
+| `docs/benchmarks/placement/20261211-host-candle/run-direct-s2.json` | 无缓冲（`FILE_FLAG_NO_BUFFERING`） | 1428 MiB/s |
+
+它们放在 `docs/benchmarks/placement/` 而不是 `docs/benchmarks/data/`：站点装载器
+只 glob `benchmarks/data/*/index.json` 与 `data/*/*/run.json`，而那棵树是 Android
+**真机快照**树，形状完全不同。
 
 两条读路径，字节量完全一样：
 
@@ -145,33 +217,89 @@ candle-transformers Qwen2 的 logits 逐元素差 ＋ 贪心 token 是否逐个�
 - *直读档* —— `FILE_FLAG_NO_BUFFERING`，**绕开页缓存** ⇒ ⇒ 这一档才与手机的
   UFS 口径可比。
 
-宿主真盘顺序读（无缓冲）：**1093–1356 MiB/s**（两次采样）。
+**与上游 candle-transformers Qwen2 的对照**（同一份权重、同一 dtype、同样的位置
+偏移）：logits 逐元素最大差 **0.0**，贪心 token 序列 5 步逐个相同 —— **四次跑
+全是这样** ⇒ ⇒ 这一刀**没改数学**。
 
-| 驻留预算 | 常驻 | 每 token 按需读 | 装载后 RSS | 首 token | tok/s（页缓存） | tok/s（直读） | 降级 |
-|---|---|---|---|---|---|---|---|
-| 不限 | 942.3 MiB | 0 | 1933 MB | 134–921 ms | 2.8–9.7 | 6.0–9.7 | — |
-| 1024 MB | 942.3 MiB | 0 | 1934 MB | 126–974 ms | 3.2 | 4.4 | — |
-| 512 MB | 487.2 MiB | 455.1 MiB | 1025 MB | 621–3186 ms | 0.64–1.79 | 0.61–1.47 | — |
-| 320 MB | 316.5 MiB | 625.7 MiB | 683 MB | 837–3046 ms | 0.44–1.41 | 0.43–1.03 | — |
-| 272 MB | 259.7 MiB | 682.6 MiB | 569 MB | 795–4125 ms | 0.41–1.32 | 0.36–1.00 | — |
-| 128 MB | 113.8 MiB | 828.5 MiB | 245–277 MB | 1348–7502 ms | 0.21–0.72 | 0.23–0.34 | 热块也按需读 |
+### 1. 策略层定了什么（四次跑逐字相同）
 
-读法：
+checkpoint 切成 26 块：词嵌入（259.66 MiB）＋ 末层 norm ＋ 24 层各 28.44 MiB。
 
-- **取舍是真的、且单调**：预算每少 1 MiB，就有一块每 token 都要从文件系统
-  回来一趟；吞吐跟着掉，而「每 token 按需读」那一列与策略算出来的完全一致
-  （512 MB 预算 ⇒ 455.1 MiB/token）。
-- **两条读路径几乎没差别**（512 MB 档：0.64 vs 0.61 tok/s）⇒ ⇒ 在本机上
-  流式的代价**不是盘**，而是**每 token 重新物化**（455 MiB 的 BF16→F32
-  转换＋拷贝）。预取把读盘藏进了计算背后，转换却留在关键路径上。
+| 驻留预算 | 常驻 | 每 token 按需读 | 整轮读盘字节 | 预取命中／未命中 | 降级 |
+|---|---|---|---|---|---|
+| 不限 | 942.3 MiB | 0.0 MiB | 942.3 MiB | 0 / 26 | — |
+| 1024 MB | 942.3 MiB | 0.0 MiB | 942.3 MiB | 0 / 26 | — |
+| 512 MB | 487.2 MiB | 455.1 MiB | 6403.4 MiB | 208 / 10 | — |
+| 320 MB | 316.5 MiB | 625.7 MiB | 8451.3 MiB | 286 / 4 | — |
+| 272 MB | 259.7 MiB | 682.6 MiB | 9133.9 MiB | 299 / 15 | — |
+| 128 MB | 113.8 MiB | 828.5 MiB | 14260.0 MiB | 260 / 31 | 热块也按需读 |
+
+「整轮读盘字节」正是策略算出来的那笔：`初次装载 ＋ 每 token 按需读 × token 数`
+—— 512 MB 档：942.3 ＋ 455.1 × 12 = 6403.4 MiB。
+
+### 2. 时序（每条读路径两个样本）
+
+| 驻留预算 | 首 token 页缓存（样本1／2） | tok/s 页缓存（样本1／2） | 首 token 直读（样本1／2） | tok/s 直读（样本1／2） |
+|---|---|---|---|---|
+| 不限 | 162 ms / 163 ms | 7.91 / 7.16 | 224 ms / 239 ms | 5.38 / 5.15 |
+| 1024 MB | 183 ms / 194 ms | 6.29 / 5.94 | 284 ms / 318 ms | 5.85 / 5.41 |
+| 512 MB | 1076 ms / 944 ms | 0.94 / 1.05 | 888 ms / 1038 ms | 1.09 / 1.05 |
+| 320 MB | 1295 ms / 1292 ms | 0.75 / 0.81 | 1287 ms / 1164 ms | 0.71 / 0.92 |
+| 272 MB | 1771 ms / 1172 ms | 0.65 / 0.66 | 1580 ms / 1397 ms | 0.80 / 0.68 |
+| 128 MB | 2625 ms / 2754 ms | 0.54 / 0.45 | 2004 ms / 3679 ms | 0.47 / 0.39 |
+
+### 3. 内存 —— 两个点 ＋ 采样序列
+
+探针在**每一档预算**下采 **14 次** RSS（装载后、prefill 后、以及 12 个 decode 步
+各一次）；完整序列在每份证据文件的 `rss_series_bytes` 数组里。它**不是**一条平滑
+的曲线，而且**不只往上走**。
+
+| 驻留预算 | 装载后 RSS（页缓存样本1／2、直读样本1／2） | 峰值 RSS（同序） | 14 个采样点的最小–最大 | 采样点数 |
+|---|---|---|---|---|
+| 不限 | 1897.4 / 1933.0 / 1900.9 / 1901.2 MB | 1903.4 / 1935.4 / 1904.2 / 1903.5 MB | 1897.4–1935.4 MB | 14 |
+| 1024 MB | 1901.7 / 1933.9 / 1902.5 / 1902.4 MB | 1904.0 / 1936.7 / 1904.2 / 1904.4 MB | 1901.7–1936.7 MB | 14 |
+| 512 MB | 991.4 / 1024.0 / 991.7 / 991.0 MB | 993.6 / 1026.2 / 993.7 / 993.2 MB | 899.9–1026.2 MB | 14 |
+| 320 MB | 645.7 / 646.3 / 650.3 / 647.7 MB | 652.4 / 651.6 / 652.6 / 653.0 MB | 645.7–653.0 MB | 14 |
+| 272 MB | 534.6 / 535.3 / 532.5 / 534.9 MB | 538.2 / 538.9 / 538.6 / 538.5 MB | 532.5–538.9 MB | 14 |
+| 128 MB | 244.5 / 244.3 / 244.5 / 244.9 MB | 246.9 / 247.2 / 247.5 / 236.7 MB | 146.4–247.5 MB | 14 |
+
+在 512 MB 与 128 MB 两档，序列会**跌破装载后的值**（两个最小值 899.9 MB 与
+146.4 MB）⇒ ⇒ 按需读的块在解码途中又被释放了，所以常驻内存**不是**一个只增不减
+的棘轮。可比的是「装载后」与「峰值」这两个点；序列给出的是两者之间的形状。
+
+### 读法
+
+- **取舍是真的、量级也大，但**不是**单调。** 预算就是策略花掉的那笔：512 MB 档
+  每 token 要流一半 checkpoint，吞吐从「全常驻」的约 5–8 tok/s 掉到约 1 tok/s；
+  128 MB 档是约 0.4–0.5 tok/s。**但相邻档之间的差别落在噪声带里** —— 直读档的
+  320 MB 行（0.71 / 0.92）与 272 MB 行（0.80 / 0.68）在两个样本上互有高低
+  ⇒ ⇒ 说「单调」是数据不支持的说法。
+- **噪声带是量出来的，因为有两行量的是同一件事。** 1024 MB 的预算已经装得下
+  整份 942.3 MiB checkpoint ⇒ ⇒ `不限` 与 `1024 MB` 两行跑的是**同一份计划**：
+  它们之间的散布（页缓存 7.91 / 7.16 与 6.29 / 5.94；直读 5.38 / 5.15 与
+  5.85 / 5.41）**就是**宿主自身的run-to-run 噪声，约 ±10 %。
+- **两条读路径几乎没差别**（512 MB 档：页缓存 0.94 / 1.05 对直读 1.09 / 1.05）
+  ⇒ ⇒ 在本机上流式的代价**不是盘**，而是**每 token 重新物化**（455 MiB 的
+  BF16→F32 转换＋拷贝）。预取把读盘藏进了计算背后，转换却留在关键路径上。
+  同样的字节量在直读档每轮要真的读约 40 GB（外加对照那一遍约 4.7 GB），在页缓存
+  档则由内存兜底。
 - **预算记的是 checkpoint 字节**，而常驻 RAM 在 F32 的 candle 腿上约是它的
-  **两倍**（实测：常驻 487.2 MiB ⇒ RSS 1025 MB）⇒ ⇒ 手机的 MNN／llama.cpp
+  **两倍**（实测：常驻 487.2 MiB ⇒ RSS 约 1024 MB）⇒ ⇒ 手机的 MNN／llama.cpp
   腿保持原生量化 dtype，倍率约等于 1。
-- **宿主有噪声**：同一档两次跑出 0.61 与 1.46 tok/s ⇒ ⇒ 上面给的是**区间**。
+- **宿主真盘带宽本身就在波动**（四次跑 1181–1428 MiB/s）⇒ ⇒ 直读那一列是
+  悲观的那一列，但它也不是下限。
 - **BF16 在这个 candle CPU 构建上跑不动**（本族）：第一次前向就报
   `unexpected dtype, expected: F32, got: BF16` ⇒ ⇒ 实跑用 F32（与产品腿
   默认一致）⇒ ⇒ 手机上**不能**靠 candle 腿把权重占用砍半。
 
+### 怎么重跑
+
+```bash
+cargo run --release --features candle --example placement_probe -- \
+  --model qwen2.5-0.5b --tokens 12 --budgets unlimited,1024,512,320,272,128 \
+  --report docs/benchmarks/placement/20261211-host-candle/run-cached-s1.json
+# 加 --direct 就是无缓冲那条路
+```
 ## 手机答案（三星 Z Fold 5）
 
 机型：**SM-F946U**（SM8550／骁龙 8 Gen 2，Android 15，arm64-v8a）—— 本仓

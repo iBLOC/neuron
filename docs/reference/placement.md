@@ -21,6 +21,76 @@ On a phone that is the difference between "serves" and "does not serve": a
 12 GB phone cannot hold a 20 GB checkpoint, no matter how small the model
 family looks on paper.
 
+## How each backend loads its weights
+
+Surveyed **against this commit** (branch `feat/placement-20261211`); every
+row names the file and the line where the weights are actually obtained.
+The "one go?" column asks whether the whole checkpoint ends up resident in
+RAM at load time; the "on-demand read?" column asks whether *neuron* has a
+byte-range read path of its own.
+
+| backend / family | where the weights come from | one go? | on-demand read? |
+|---|---|---|---|
+| **LLM · candle** | `src/llm/candle_runtime.rs:910` collects the directory's `*.safetensors`, `:932` hands them to `candle_compat::from_mmaped_safetensors`, `:940`/ `:955`/ `:960` build the model | **yes** | **no** |
+| **LLM · llama.cpp** | `src/llm/llamacpp_runtime.rs:1470`/ `:1520` pick the `.gguf`; `:210` sets `n_gpu_layers`; `:237` `LlamaModel::load_from_file` | yes (inside llama.cpp) | **no** — `use_mmap`/`use_mlock` are never set in `src/` |
+| **LLM · MNN** | `src/llm/mnn_runtime.rs:154` resolves the dir; `:230` `Llm::create`; `:240` `set_config` (must precede `:257` `llm.load()`) | **partly** — the graph is read whole; the weight pool is sliced **per op at load time** | **no at runtime** |
+| **LLM · mistral.rs** | `src/llm/mistralrs_runtime.rs:92` `ModelBuilder::new(&prepared).with_logging()` | yes (inside mistral.rs) | no |
+| **LLM · LiteRT** | `src/llm/litert_runtime.rs:84` `LitManager::new()`, `:90` `pull()`, `:104`/ `:139` `run_completion` | yes (inside LiteRT) | no |
+| **Embedding · candle** | `src/embedding/candle.rs:211` | yes | no |
+| **Embedding · Gemma2** | `src/embedding/gemma2/runtime.rs:255`, `src/embedding/gemma2/text_model.rs:926` | yes | no |
+| **Rerank · BGE** | `src/rerank/candle.rs:125` | yes | no |
+| **Rerank · mxbai** | `src/rerank/mxbai.rs:238` | yes | no |
+| **Rerank · jina** | `src/rerank/jina.rs:126` `candle::safetensors::load` — the whole file into a map, then the keys are remapped | yes (plus a full map copy) | no |
+| **ASR · Whisper** | `src/asr/whisper.rs:175-197` | yes | no |
+| **ASR · SenseVoice (tract)** | `src/asr/sensevoice.rs:268` `std::fs::read` of the `.onnx` | yes | no |
+| **ASR · sherpa-onnx** | `src/asr/sherpa.rs:53-62` picks `model.onnx` / `model.int8.onnx`; `:75` config, `:90` `OfflineRecognizer::create` | yes (inside onnxruntime) | no |
+| **TTS · VoxCPM2 / VoxCPM (burn)** | `src/tts/voxcpm2.rs:356`/ `:361` → `src/tts/voxcpm_burn/weights.rs:190`/ `:196` `PytorchStore::from_file`; the safetensors arm at `:168` | yes | no |
+| **TTS · Ming-3.0 (burn)** | `src/tts/ming3/runtime.rs:125-126` → `src/tts/ming3/weights.rs:88` | yes | no |
+| **OCR · ONNX Runtime** | `src/ocr/ort_session.rs:42` `commit_from_file`; also `src/ocr/layout.rs:83`, `src/ocr/table.rs:48` | yes | no |
+| **OCR · Paddle** | `src/ocr/paddle_runtime.rs:684-690` `std::fs::read` | yes | no |
+| **Vision · ONNX Runtime** | `src/vision/ort_runtime.rs:248` `build_session(&onnx_path)` — dispatches to the `tract` backend's `TractSession::new` when the `tract` feature is on, to onnxruntime otherwise; the seam is the `OrtSessionRunner` trait at `:59` | yes | no |
+| **Vision · YOLOv8 (candle)** | `src/vision/yolov8_arch.rs:389` `candle::safetensors::load` — the whole checkpoint into a map, then into a `VarMap` | yes | no |
+| **ImageGen · MOSS-Image** | `src/imagegen/moss_image/mod.rs:345-348` (text encoder), `:377` (transformer), `:398` (VAE); shards resolved by `src/imagegen/moss_image/config.rs:285` from the `*.safetensors.index.json` | yes | no — this is the only family that already resolves a **shard index**, but it is a *file list*, not a byte-range plan |
+| **Chronos2 · candle** | `src/chronos2/candle_runtime.rs:147-163` | yes | no |
+| **Chronos2 · bolt** | `src/chronos2/bolt.rs:447-460` | yes | no |
+| **Mage-VL** | `src/mage_vl/model.rs:268`/ `:272` (two maps), vision tower `src/mage_vl/vision.rs:497`, gate `src/mage_vl/gate.rs:252` | yes | no |
+| **Decision · tract** | `src/decision/tract_session.rs:194` (find the `.onnx`), `:363` `model_for_path` | yes | no |
+| **VAD · sherpa** | `src/vad/sherpa.rs:36-44` (`silero_vad.onnx`), `:113-131` config → `VoiceActivityDetector::create` | yes | no |
+| **Speaker · CAM++** (tract) | `src/spk/campplus.rs:204-207` `tract_onnx::onnx().model_for_path` | yes | no |
+| **Face · YuNet** | `src/face/mod.rs:275` `std::fs::read` | yes | no |
+
+Two root facts sit behind the table:
+
+1. **In the whole of `src/`, `use_mmap` / `use_mlock` / `madvise` /
+   `readahead` have zero hits** — the only `prefetch` hits are this cut's
+   own `src/placement/`. ⇒ ⇒ no backend in neuron has a byte-range read
+   path of its own today.
+2. **The candle leg's mmap is a lazy *mapping*, not lazy materialisation.**
+   candle's `SimpleBackend::get` materialises each tensor as it is asked
+   for (`candle-nn/src/var_builder.rs:501-510` → `candle-core/src/safetensors.rs:497-499`
+   → `:209-223`, which copies the bytes). ⇒ ⇒ the checkpoint ends up fully
+   resident whether or not the file was mmapped — and in F32 it is twice the
+   file size.
+
+### Why this cut landed only on the candle leg
+
+- The candle leg is the only one whose weights are a **flat safetensors file
+  with a header** ⇒ ⇒ a byte-range index can be derived from it **at
+  runtime**, without changing a single on-disk format (this cut's
+  `index.rs`).
+- It is the only leg where the per-layer tensors can be **materialised one
+  layer at a time** without renegotiating the runtime's loading contract:
+  candle's `VarBuilder`/`SimpleBackend` seam is exactly where a
+  per-tensor on-demand read can be inserted, and `src/placement/qwen2.rs`
+  builds its own layer stack instead of asking candle to build the whole
+  model.
+- The llama.cpp leg would have to move the paging policy **into** llama.cpp
+  (neuron cannot address GGUF byte ranges), the MNN leg would have to change
+  the **weight file format** (per-layer files), and the ONNX / burn legs hand
+  the file to a third-party runtime that owns the memory.
+- On the phone the leg that matters is MNN — and the MNN sources say it
+  cannot stream at runtime (see the phone section below).
+
 ## What was copied from Magnitude, and what was not
 
 Magnitude (Apache-2.0) splits weights into blocks, keeps hot blocks in VRAM,
@@ -151,55 +221,130 @@ Add `--direct` to bypass the OS page cache (see the readings below).
 
 ## Readings (measured)
 
-Host: Windows, AMD Ryzen 5 5600X (6 cores / 12 threads), 15.9 GB RAM, NVMe
-SSD. Model: **qwen2.5-0.5b** (0.49 B parameters, BF16, `model.safetensors`
+Host: Windows, AMD Ryzen 5 5600X (6 cores / 12 threads), 15.9 GB RAM, NVMe SSD.
+Model: **qwen2.5-0.5b** (0.49 B parameters, BF16 on disk, `model.safetensors`
 942.3 MiB), materialized in **F32** — the product leg's default dtype.
+Prompt `"The capital of France is"` (5 tokens), 12 generated tokens.
 
-**Parity against the upstream candle-transformers Qwen2 model** (same
-weights, same dtype, same position offsets): max element-wise |Δlogit| =
-**0.0**, greedy token sequence identical across 5 steps. The layered
-runtime does not change the maths.
+### Where the raw readings live
+
+Every number below is copied from a committed evidence file — nothing here is
+transcribed from a console log:
+
+| evidence file | read path | host disk, unbuffered sequential |
+|---|---|---|
+| `docs/benchmarks/placement/20261211-host-candle/run-cached-s1.json` | page cache | 1181 MiB/s |
+| `docs/benchmarks/placement/20261211-host-candle/run-cached-s2.json` | page cache | 1421 MiB/s |
+| `docs/benchmarks/placement/20261211-host-candle/run-direct-s1.json` | unbuffered (`FILE_FLAG_NO_BUFFERING`) | 1389 MiB/s |
+| `docs/benchmarks/placement/20261211-host-candle/run-direct-s2.json` | unbuffered (`FILE_FLAG_NO_BUFFERING`) | 1428 MiB/s |
+
+They sit under `docs/benchmarks/placement/`, **not** `docs/benchmarks/data/`:
+the site loader globs `benchmarks/data/*/index.json` and `data/*/*/run.json`,
+and that tree is the Android **device snapshot** tree — a different shape.
 
 Two read paths, identical byte volumes:
 
-- *cached* — ordinary file reads; the OS page cache serves them (the
-  942 MiB checkpoint fits in this host's 15.9 GB RAM).
-- *direct* — `FILE_FLAG_NO_BUFFERING`, i.e. the page cache is bypassed.
-  This is the column that is comparable to a phone's UFS.
+- *cached* — ordinary file reads; the OS page cache serves them (the 942 MiB
+  checkpoint fits in this host's 15.9 GB RAM).
+- *direct* — `FILE_FLAG_NO_BUFFERING`, i.e. the page cache is bypassed. This
+  is the column comparable to a phone's UFS.
 
-Host disk sequential read, no buffering: **1093–1356 MiB/s** (two samples).
+**Parity against the upstream candle-transformers Qwen2 model** (same weights,
+same dtype, same position offsets): max element-wise |Δlogit| = **0.0** and
+the greedy token sequence identical across 5 steps — in **all four** runs.
+The layered runtime does not change the maths.
 
-| residency budget | resident | streamed / token | RSS after load | TTFT | tok/s (cached) | tok/s (direct) | degradation |
-|---|---|---|---|---|---|---|---|
-| unlimited | 942.3 MiB | 0 | 1933 MB | 134–921 ms | 2.8–9.7 | 6.0–9.7 | — |
-| 1024 MB | 942.3 MiB | 0 | 1934 MB | 126–974 ms | 3.2 | 4.4 | — |
-| 512 MB | 487.2 MiB | 455.1 MiB | 1025 MB | 621–3186 ms | 0.64–1.79 | 0.61–1.47 | — |
-| 320 MB | 316.5 MiB | 625.7 MiB | 683 MB | 837–3046 ms | 0.44–1.41 | 0.43–1.03 | — |
-| 272 MB | 259.7 MiB | 682.6 MiB | 569 MB | 795–4125 ms | 0.41–1.32 | 0.36–1.00 | — |
-| 128 MB | 113.8 MiB | 828.5 MiB | 245–277 MB | 1348–7502 ms | 0.21–0.72 | 0.23–0.34 | hot blocks streamed |
+### 1. What the policy decided (byte-identical in every run)
 
-How to read these:
+The checkpoint splits into 26 blocks: the embedding (259.66 MiB), the final
+norm, and 24 layers of 28.44 MiB each.
 
-- **The trade-off is real and monotone.** Every MiB taken out of the
-  residency budget is a block that has to come back from the file system on
-  every token; throughput falls with it, and the streamed-bytes column is
-  exactly what the policy predicted (455.1 MiB/token at a 512 MB budget).
-- **The two read paths barely differ** (0.64 vs 0.61 tok/s at 512 MB)
-  ⇒ ⇒ on this host the streaming cost is **not** the disk: it is
-  **re-materializing the tensors on every token** (455 MiB of BF16→F32
-  conversion plus copy per token). The prefetch hides the disk read behind
-  the compute; the conversion stays on the critical path.
+| residency budget | resident | streamed / token | bytes read (whole run) | prefetch hit / miss | degradation |
+|---|---|---|---|---|---|
+| unlimited | 942.3 MiB | 0.0 MiB | 942.3 MiB | 0 / 26 | — |
+| 1024 MB | 942.3 MiB | 0.0 MiB | 942.3 MiB | 0 / 26 | — |
+| 512 MB | 487.2 MiB | 455.1 MiB | 6403.4 MiB | 208 / 10 | — |
+| 320 MB | 316.5 MiB | 625.7 MiB | 8451.3 MiB | 286 / 4 | — |
+| 272 MB | 259.7 MiB | 682.6 MiB | 9133.9 MiB | 299 / 15 | — |
+| 128 MB | 113.8 MiB | 828.5 MiB | 14260.0 MiB | 260 / 31 | hot blocks streamed too |
+
+`bytes read` is what the policy predicts: `initial load + streamed per token
+× tokens` — at a 512 MB budget, 942.3 + 455.1 × 12 = 6403.4 MiB.
+
+### 2. Timing (two samples per read path)
+
+| residency budget | TTFT cached (s1 / s2) | tok/s cached (s1 / s2) | TTFT direct (s1 / s2) | tok/s direct (s1 / s2) |
+|---|---|---|---|---|
+| unlimited | 162 ms / 163 ms | 7.91 / 7.16 | 224 ms / 239 ms | 5.38 / 5.15 |
+| 1024 MB | 183 ms / 194 ms | 6.29 / 5.94 | 284 ms / 318 ms | 5.85 / 5.41 |
+| 512 MB | 1076 ms / 944 ms | 0.94 / 1.05 | 888 ms / 1038 ms | 1.09 / 1.05 |
+| 320 MB | 1295 ms / 1292 ms | 0.75 / 0.81 | 1287 ms / 1164 ms | 0.71 / 0.92 |
+| 272 MB | 1771 ms / 1172 ms | 0.65 / 0.66 | 1580 ms / 1397 ms | 0.80 / 0.68 |
+| 128 MB | 2625 ms / 2754 ms | 0.54 / 0.45 | 2004 ms / 3679 ms | 0.47 / 0.39 |
+
+### 3. Memory — two points plus the sample sequence
+
+The probe samples RSS **14 times per budget row** (after load, after prefill,
+and after each of the 12 decode steps); the full sequence sits in the
+`rss_series_bytes` array of each evidence file. It is **not** a smooth curve,
+and it does not only go up.
+
+| residency budget | RSS after load (cached s1/s2, direct s1/s2) | peak RSS (same order) | min–max over the 14 samples | samples |
+|---|---|---|---|---|
+| unlimited | 1897.4 / 1933.0 / 1900.9 / 1901.2 MB | 1903.4 / 1935.4 / 1904.2 / 1903.5 MB | 1897.4–1935.4 MB | 14 |
+| 1024 MB | 1901.7 / 1933.9 / 1902.5 / 1902.4 MB | 1904.0 / 1936.7 / 1904.2 / 1904.4 MB | 1901.7–1936.7 MB | 14 |
+| 512 MB | 991.4 / 1024.0 / 991.7 / 991.0 MB | 993.6 / 1026.2 / 993.7 / 993.2 MB | 899.9–1026.2 MB | 14 |
+| 320 MB | 645.7 / 646.3 / 650.3 / 647.7 MB | 652.4 / 651.6 / 652.6 / 653.0 MB | 645.7–653.0 MB | 14 |
+| 272 MB | 534.6 / 535.3 / 532.5 / 534.9 MB | 538.2 / 538.9 / 538.6 / 538.5 MB | 532.5–538.9 MB | 14 |
+| 128 MB | 244.5 / 244.3 / 244.5 / 244.9 MB | 246.9 / 247.2 / 247.5 / 236.7 MB | 146.4–247.5 MB | 14 |
+
+At the 512 MB and 128 MB budgets the sequence **dips below the after-load
+value** (the 899.9 MB and 146.4 MB minima) ⇒ ⇒ streamed blocks are released
+again during decoding, so resident memory is not a one-way ratchet. The
+"after load" and "peak" points are the two comparable numbers; the sequence
+is what shows the shape between them.
+
+### How to read these
+
+- **The trade-off is real and large-scale, but not monotone.** The budget is
+  what the policy spends: at a 512 MB budget half the checkpoint is streamed
+  on every token and throughput falls from ~5–8 tok/s (everything resident)
+  to ~1 tok/s; at 128 MB it is ~0.4–0.5 tok/s. **Between adjacent budgets the
+  differences sit inside the noise band** — the direct path's 320 MB row
+  (0.71 / 0.92) and 272 MB row (0.80 / 0.68) swap places between the two
+  samples ⇒ ⇒ "monotone" would be a claim the data does not support.
+- **The noise band is measurable, because two rows measure the same thing.**
+  A 1024 MB budget already holds the whole 942.3 MiB checkpoint, so the
+  `unlimited` and `1024 MB` rows run the **same** plan: their spread
+  (7.91 / 7.16 and 6.29 / 5.94 cached; 5.38 / 5.15 and 5.85 / 5.41 direct)
+  *is* the host's run-to-run noise, ≈ ±10 %.
+- **The two read paths barely differ** (512 MB budget: 0.94 / 1.05 cached vs
+  1.09 / 1.05 direct) ⇒ ⇒ on this host the streaming cost is **not** the
+  disk: it is **re-materializing the tensors on every token** (455 MiB of
+  BF16→F32 conversion plus copy per token). The prefetcher hides the disk
+  read behind the compute; the conversion stays on the critical path. The
+  same byte counts cost ~40 GB of real reads per direct run (plus ~4.7 GB for
+  the parity pass) and are served from RAM in the cached run.
 - **The budget is counted in checkpoint bytes**, while resident RAM is ~2×
-  that on the F32 candle leg (measured: 487.2 MiB resident ⇒ 1025 MB RSS)
-  ⇒ ⇒ on a phone the MNN / llama.cpp legs keep their native quantized
-  dtype, and the ratio stays near 1.
-- **Host noise**: the same configuration measured 0.61 tok/s and 1.46 tok/s
-  on two runs ⇒ ⇒ the ranges above are the honest spread.
-- **BF16 does not run on this candle CPU build** for this family — the
-  first forward fails with `unexpected dtype, expected: F32, got: BF16`
-  ⇒ ⇒ the sweep runs in F32 (the product's default), and the phone cannot
-  use the candle leg to halve its weight footprint.
+  that on the F32 candle leg (measured: 487.2 MiB resident ⇒ ~1024 MB RSS)
+  ⇒ ⇒ on a phone the MNN / llama.cpp legs keep their native quantized dtype,
+  and the ratio stays near 1.
+- **The host disk bandwidth itself varies** (1181–1428 MiB/s across the four
+  runs) ⇒ ⇒ the direct column is the pessimistic one, but it is not a floor
+  either.
+- **BF16 does not run on this candle CPU build** for this family — the first
+  forward fails with `unexpected dtype, expected: F32, got: BF16` ⇒ ⇒ the
+  sweep runs in F32 (the product default), and the phone cannot use the
+  candle leg to halve its weight footprint.
 
+### Regenerating
+
+```bash
+cargo run --release --features candle --example placement_probe -- \
+  --model qwen2.5-0.5b --tokens 12 --budgets unlimited,1024,512,320,272,128 \
+  --report docs/benchmarks/placement/20261211-host-candle/run-cached-s1.json
+# add --direct for the unbuffered path
+```
 ## The phone answer (Samsung Z Fold 5)
 
 Device: **SM-F946U** (SM8550 / Snapdragon 8 Gen 2, Android 15, arm64-v8a) —

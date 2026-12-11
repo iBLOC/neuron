@@ -259,7 +259,7 @@ name = "moe_cpu_moe_probe"
 required-features = ["llamacpp"]
 
 # 【分层居住】——第一刀的实跑探针：把权重按块分、按预算居住、其余按需读。
-# → → 它给出三份读数：首 token 延迟、tok/s、进程内存曲线、读盘字节。
+# → → 它给出三份读数：首 token 延迟、tok/s、进程内存采样序列、读盘字节。
 [[example]]
 name = "placement_probe"
 required-features = ["candle"]

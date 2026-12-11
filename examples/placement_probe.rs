@@ -8,7 +8,7 @@
 //! 1. **对照**：同一份权重、同一 dtype ⇒ 上游 candle qwen2（产品腿用的那一份）与
 //!    本刀分层流式的 logits 逐元素最大差 ＋ 贪心 token 序列一致 ⇒ ⇒ 这一刀没改数学。
 //! 2. **首 token 延迟 / tok/s**：每个驻留预算一档。
-//! 3. **进程内存曲线**：RSS 采样（装载后、prefill 后、每个 decode 步后）。
+//! 3. **进程内存采样序列**：每档 14 个 RSS 采样点（装载后、prefill 后、每个 decode 步后）。
 //! 4. **读盘字节数**：这一刀向文件系统请求的字节数（**不是**物理盘 I/O 计数 ⇒ ⇒
 //!    手机 UFS 上的同类数字属于推断）。
 //!
@@ -206,6 +206,8 @@ struct Row {
     prefetch_hits: u64,
     prefetch_misses: u64,
     direct: bool,
+    /// RSS 采样序列（字节）：[装载后, prefill 后, 每个 decode 步后]。
+    rss_series: Vec<u64>,
 }
 
 fn sweep(dir: &Path, prompt_ids: &[u32], args: &Args) -> Vec<Row> {
@@ -250,6 +252,9 @@ fn sweep(dir: &Path, prompt_ids: &[u32], args: &Args) -> Vec<Row> {
             .to_scalar::<u32>()
             .unwrap();
         let mut rss_peak = rss_bytes();
+        // RSS 逐点采样（装载后 → prefill 后 → 每个 decode 步后）⇒ ⇒ 文档里那
+        // 一栏是**真的采样序列**，不是「峰值减初值」猜出来的。
+        let mut rss_series: Vec<u64> = vec![rss_load, rss_peak];
 
         // decode
         let t2 = Instant::now();
@@ -269,6 +274,7 @@ fn sweep(dir: &Path, prompt_ids: &[u32], args: &Args) -> Vec<Row> {
             if r > rss_peak {
                 rss_peak = r;
             }
+            rss_series.push(r);
         }
         let decode_s = t2.elapsed().as_secs_f64();
         let stats = model.stats();
@@ -288,6 +294,7 @@ fn sweep(dir: &Path, prompt_ids: &[u32], args: &Args) -> Vec<Row> {
             prefetch_hits: stats.prefetch_hits,
             prefetch_misses: stats.prefetch_misses,
             direct: direct_ok,
+            rss_series,
         });
     }
     rows
@@ -377,7 +384,9 @@ fn main() {
         }
     };
     println!("== prompt {prompt:?} -> {} tokens", prompt_ids.len());
-    match bench_disk_read(&index.path) {
+    // 宿主真盘顺序读带宽 ⇒ ⇒ **也落进报告 JSON**（文档里每个数字都要有仓内文件背书）。
+    let host_disk_mib_s = bench_disk_read(&index.path);
+    match host_disk_mib_s {
         Some(mb_s) => println!("== host disk sequential read (no buffering): {mb_s:.0} MiB/s"),
         None => println!("== host disk sequential read (no buffering): not measurable on this host"),
     }
@@ -436,6 +445,7 @@ fn main() {
                     "prefetch_hits": r.prefetch_hits,
                     "prefetch_misses": r.prefetch_misses,
                     "direct": r.direct,
+                    "rss_series_bytes": r.rss_series,
                 })
             })
             .collect();
@@ -447,6 +457,9 @@ fn main() {
             "prompt_tokens": prompt_ids.len(),
             "parity_max_abs_logit_diff": diff,
             "parity_tokens_identical": same,
+            "host_disk_read_mib_s": host_disk_mib_s,
+            "block_count": blocks.blocks.len(),
+            "block_total_bytes": blocks.total_bytes(),
             "rows": rows_json,
         });
         if let Err(e) = std::fs::write(path, serde_json::to_string_pretty(&doc).unwrap()) {
