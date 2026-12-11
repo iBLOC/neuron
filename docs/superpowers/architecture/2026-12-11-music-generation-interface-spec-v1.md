@@ -342,13 +342,13 @@ neuron 里「模型类型」这句话指向**三个不同的层**，本刀要落
 | **C 族**：**没有默认** | TTS／ASR／RERANK／EMBEDDING／VISION／OCR／IMAGEGEN／VAD／DECISION **九档** | — | — | 只有 `NEURON_<CAP>_RUNTIME`（选引擎）＋ `NEURON_<CAP>_MODEL_PATH`（权重路径）⇒ ⇒ **模型 id 必须显式给** |
 
 ⚠️ **三个容易被当成「全局默认」的别的东西**：
-· **运行时面没有「默认」概念** —— `src/server/state.rs:1422` 的 `list_models()` 里
+· **运行时面没有「默认」概念** —— `src/server/state.rs:1419` 的 `list_models()` 里
   **每一档的 `is_default` 都是 `None`**（LLM／TTS／RERANK／EMBEDDING／DECISION／OCR／VISION／
   FORECAST／VAD／IMAGEGEN 逐个核对）⇒ ⇒ 「注册进来的模型」与「默认的那一枚」在运行时**是两件事**；
 · **模型根 ≠ 默认模型** —— `src/config.rs:98` `default_model_dir()`／`:109` `resolved_model_dir()`／
   `:147` `model_roots()` 解的是「权重从哪个根找」（`NEURON_MODEL_DIRS` 多根 → `NEURON_MODEL_DIR`
   → `NEURON_MODELS_DIR` → 默认档），**与「用哪一枚模型」无关**；
-· **env 读取面** —— `src/config.rs:462` `env_var_result(suffix)` ＝ 读 `NEURON_<SUFFIX>`，
+· **env 读取面** —— `src/config.rs:506` `env_var_result(suffix)` ＝ 读 `NEURON_<SUFFIX>`（⚠️ **`:463` 那个是 `env_var`**，返回 `Option` 不是 `Result` ⇒ ⇒ 两个函数名只有一字之差，别指错），
   未设则回落改名前缀 `NEURE_<SUFFIX>`（并打警告）。
 
 **⇒ 结论（现状，一句话）**：neuron 今天的「全局默认」是**目录面的一次性提示**
@@ -401,20 +401,20 @@ neuron 里「模型类型」这句话指向**三个不同的层**，本刀要落
 
 | # | 落点 | 现状 | 改法 | 属于 |
 |---|---|---|---|---|
-| 1 | `src/models/registry.rs:11-26` | `enum EngineType` 十一档 | 加 `Music` 变体（`#[serde(rename_all = "lowercase")]` ⇒ 序列化名 `music`） | 类型轴 |
+| 1 | `src/models/registry.rs:11-26` | `enum EngineType` **十档**（llm／tts／asr／rerank／embedding／vision／decision／ocr／imagegen／vad） | 加 `Music` 变体（`#[serde(rename_all = "lowercase")]` ⇒ 序列化名 `music`） | 类型轴 |
 | 2 | `src/models/registry.rs:29-44` | `EngineType::parse` | 加 `"music"` 一臂（可顺带认 `"music-gen"`／`"music_gen"`，但**规范词只有 `music`**） | 类型轴 |
-| 3 | `src/models/registry.rs:46-58` | `EngineType::as_str` | 加 `Self::Music => "music"` | 类型轴 |
-| 4 | `src/models/registry.rs:104-120` | `Registry::list()` 的引擎遍历数组 | 加 `EngineType::Music` | 类型轴 |
+| 3 | `src/models/registry.rs:45-58` | `EngineType::as_str`（函数头 `:45`，`match` 首臂 `:47`） | 加 `Self::Music => "music"` | 类型轴 |
+| 4 | `src/models/registry.rs:112-121` | `Registry::list()` 的引擎遍历数组（函数头 `:105`，遍历数组 `:112` 起） | 加 `EngineType::Music` | 类型轴 |
 | 5 | `src/models/source.rs:98-119` | `preferred_weight_extensions()` 的**穷举 match** | 加 `EngineType::Music` 那一臂（与 Llm 同组 `["safetensors"]`）⇒ ⇒ **不加编不过** | 类型轴（**必改**） |
 | 6 | `src/models/source.rs:208+` | `required_files_for_model()` | ⚠️ 若选中候选的权重**混合格式**（MiniMax 有 `.pth` ＋ safetensors；DiffRhythm 只有 `.pt`）⇒ ⇒ 要在这里**点名**要哪几个文件 ⇒ ⇒ 否则扩展名口径会**漏掉大件**（既有的 VITS 那一格同形） | 权重下载 |
 | 7 | **新** `src/music/registry.rs` | — | `MusicRuntimeRegistry`（照 `src/imagegen/registry.rs` 同形：注册表 ＋ `resources` 配额 ＋ **`default_id: Option<String>`**） | 音乐档 |
 | 8 | **新** `src/music/mod.rs` | — | `default_model_id()` —— **唯一真源的读面**（读注册表那一份 `default_id`；**不直读 env**）＋ `MusicImpl::parse` | 音乐档 |
 | 9 | `src/server/state.rs:1570+` | `register_model` 按 capability 字符串分派（末位 `_ =>` 报未知能力） | 加 `"music"` 臂 ⇒ ⇒ `music_registry_lock` ＋ `MusicImpl::parse(&engine)` | 音乐档 |
-| 10 | `src/server/state.rs:1422+` | `list_models()` 各档 `is_default: None` | 加 music 档；**该档的 `is_default` 取注册表那一份 `default_id`**（⇒ ⇒ 唯一真源在此露出来） | 音乐档 |
-| 11 | **新** `src/music/handler.rs` ＋ `src/server/mod.rs:89-126` 的路由表 | 现有路由：`/v1/audio/speech`、`/v1/audio/speech/stream`、`/v1/audio/transcriptions`、`/v1/audio/vad`、`/v1/audio/speaker-embeddings`、`/v1/images/generations`… | 加 `POST /v1/audio/music`（⚠️ **不撞** SGLang-Omni 的 `/v1/audio/speech`，也不撞 neuron 的 TTS 那条） | 端点 |
+| 10 | `src/server/state.rs:1419+` | `list_models()` 各档 `is_default: None` | 加 music 档；**该档的 `is_default` 取注册表那一份 `default_id`**（⇒ ⇒ 唯一真源在此露出来） | 音乐档 |
+| 11 | **新** `src/music/handler.rs` ＋ `src/server/mod.rs:92-98` 的**音频路由那一段** | 现有路由（音频那一族逐条）：`:92` `/v1/audio/speech`、`:93` `/v1/audio/speech/stream`、`:94` `/v1/audio/transcriptions`、`:97` `/v1/audio/vad`、`:98` `/v1/audio/speaker-embeddings`（`/v1/images/generations` 在 `:105` 那一段）⇒ ⇒ 音乐那条**紧挨 `/v1/audio/*` 那一族**放 | 加 `POST /v1/audio/music`（⚠️ **不撞** SGLang-Omni 的 `/v1/audio/speech`，也不撞 neuron 的 TTS 那条） | 端点 |
 | 12 | `src/server/handlers.rs` | `SpeechRequest`／`ImagesGenerationsRequest` 形状 | 加 `MusicRequest`／`MusicResponse`（字段表见 §3.2／§3.3） | 端点 |
-| 13 | `src/capabilities/api_style.rs:14-30` | `ApiStyle` 的六款 helper（chat／audio／embeddings／rerank／vision／images ＋ anthropic） | 加一款 `openai_music()`（**不叫 `audio`** —— `openai_audio` 已被 TTS 占了） | 能力目录 |
-| 14 | `src/config.rs:462` | `env_var_result(suffix)` ＝ `NEURON_<SUFFIX>` | **不用改** —— `NEURON_MUSIC_DEFAULT_MODEL` 直接走这一个读取面 | 环境 |
+| 13 | `src/capabilities/api_style.rs:14-31` | `ApiStyle` 的**六款** helper（`:14` chat／`:17` audio／`:20` embeddings／`:23` rerank／`:26` vision／`:29` images）；⚠️ `anthropic_messages()` 在 **`:32-34`**（**不在** 14-31 那一段） | 加一款 `openai_music()`（**不叫 `audio`** —— `openai_audio` 已被 TTS 占了） | 能力目录 |
+| 14 | `src/config.rs:506` | `env_var_result(suffix)` ＝ `NEURON_<SUFFIX>`（⚠️ `:463` 那个是 `env_var`，返回 `Option`） | **不用改** —— `NEURON_MUSIC_DEFAULT_MODEL` 直接走这一个读取面 | 环境 |
 
 ⚠️ **§2.1 裁决的两层本刀仍不动**：`src/models/supported.rs`（模型枚举）
 与 `src/capabilities/catalog.rs`（能力目录）**不加音乐条目** ⇒ ⇒
@@ -886,6 +886,15 @@ job 形状：`job_id` ＋ 轮询，而不是另造一套）。
 · 本刀**只新增文档** ⇒ ⇒ 「判据级」读数＝**本文件自检**（字段表与 JSON schema
 逐项对账、示例逐字段对 schema、每条候选结论都有来源 URL）；
 · **未跑 cargo test** ⇒ ⇒ 不写「N passed / 0 failed」这种读数（那是编造）。
+· **台账那一格（落笔前后读数）**：本刀的台账条目**在端脑账本**（`telencephalon/AGENTS.md`），
+  编号 **U+3B63（㭣）**，**本刀新取**（不是沿用上一刀；条目自记了一次换号 U+3AEA→U+3B63）。
+  ⚠️ **neuron 这一侧不落圈码条目** —— 理由：neuron 的 `AGENTS.md` 是
+  `**Status:** READ-ONLY contributor reference.` 开头的**散文式**文档，**不是台账条目体裁**
+  （官方条目头形状是 `**Updated**: <日期> (<符号> **`，见父仓 `scripts/lib/ledger-entries.mjs`
+  的 `ENTRY_HEADER_RE`，两种标题形状都认：`**Updated**:` 与 `**Updated:**`）⇒ ⇒ 本仓这份文件
+  **切不出任何条目**（连 `**Updated` 这个前缀都没有）⇒ ⇒ 往里塞一个圈码字符只会变成
+  「不是条目的正文」⇒ ⇒ **破坏判据的可判性** ⇒ ⇒ 「几本互不相同」这一格由
+  **本刀只占一枚号**满足（不是每仓各占一枚）⇒ ⇒ 落笔前后读数、命令与退出码见端脑账本那一条的 ⑤ 段。
 · **§2.6 的读数是「源码逐字级」**：每个落点都带**文件 ＋ 行号**，行号取自本工作树的 HEAD
   ⇒ ⇒ **判据级**（人可逐条复核）⇒ ⇒ 但同样**不是编译级**：本刀不改任何产品代码。
 · **§1.2c（MiniMax）的读数是「一手逐字级」**：LICENSE **7373 B** 与 README **11697 B**
