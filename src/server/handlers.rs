@@ -685,6 +685,106 @@ pub fn images_request_to_params(
     Ok((model, params))
 }
 
+// ---------------------------------------------------------------------------
+// Music generation (ACE-Step)
+// ---------------------------------------------------------------------------
+
+pub use crate::music::handler::{MusicDatum, MusicRequest, MusicResponse};
+
+/// POST /v1/audio/music —— 《音乐生成接口与数据结构规范 v1》§3.1
+///
+/// ⚠️ 失败**可分辨**：没配全局默认（no_music_model_configured）与
+/// 点名的那一枚不在盘上（music_model_not_available）是**两种不同的 404**
+/// ⇒ 回包带 code／hint／tried，不许只回一个状态码。
+pub async fn music(
+    State(state): State<ServerState>,
+    Json(payload): Json<MusicRequest>,
+) -> Result<Response, ServerError> {
+    let seed = payload.seed.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() ^ (d.subsec_nanos() as u64))
+            .unwrap_or(42)
+    });
+    let params = crate::music::handler::music_request_to_params(&payload, seed)
+        .map_err(ServerError::BadRequest)?;
+
+    // §2.6.2 的四级绑定：❶ 点名 ❷ 全局默认 ❸ 显式失败 ❹ 不在盘上
+    let model_id = {
+        let reg = state.music_registry_lock.lock().await;
+        match reg.resolve_model_id(payload.model.as_deref()) {
+            Ok(id) => id,
+            Err(e) => {
+                let err = crate::music::handler::MusicError::from(e);
+                let body = serde_json::json!({
+                    "error": {
+                        "type": "music_model_error",
+                        "message": err.message,
+                        "code": err.code,
+                        "hint": err.hint,
+                        "tried": err.tried,
+                    }
+                });
+                return Ok((StatusCode::NOT_FOUND, axum::Json(body)).into_response());
+            }
+        }
+    };
+
+    let rt = {
+        let reg = state.music_registry_lock.lock().await;
+        reg.runtime_for(&model_id).await.map_err(|e| {
+            ServerError::NotFound(format!("music model {model_id} is not available: {e}"))
+        })?
+    };
+
+    let result = rt
+        .generate(&params)
+        .await
+        .map_err(|e| ServerError::Internal(format!("music generation: {e}")))?;
+
+    let datum = MusicDatum {
+        b64_audio: crate::embedding::base64_encode(&result.audio),
+        format: result.format.clone(),
+        sample_rate: result.sample_rate,
+        channels: result.channels,
+        duration_seconds: result.duration_seconds,
+        size_bytes: result.audio.len(),
+        seed: result.seed,
+        // ⚠️ 首选候选未测到能出 BPM／调性 ⇒ 如实回 null，不许编
+        bpm: None,
+        key: None,
+        // ⚠️ 段落结构未测到 ⇒ v1 默认空数组（不许按时长均分伪造）
+        structure: Vec::new(),
+        lyrics: result.lyrics.clone(),
+        lyrics_timestamps: None,
+        generation_params: crate::music::handler::MusicGenerationParams {
+            mode: params.mode.clone(),
+            prompt: params.prompt.clone(),
+            style: params.style.clone(),
+            negative_prompt: params.negative_prompt.clone(),
+            duration_seconds: params.duration_seconds,
+            steps: params.steps,
+            guidance_scale: params.guidance_scale,
+            response_format: params.response_format.clone(),
+            seed: result.seed,
+        },
+        model: result.model.clone(),
+        weights_hash: None,
+        engine_impl: result.engine_impl.clone(),
+        duration_truncated: result.duration_truncated,
+        requested_duration_seconds: result.requested_duration_seconds,
+        capabilities: result.capabilities.clone(),
+    };
+    Ok((
+        StatusCode::OK,
+        axum::Json(MusicResponse {
+            created: chrono::Utc::now().timestamp(),
+            data: vec![datum],
+        }),
+    )
+        .into_response())
+}
+
 pub async fn images_generations(
     State(state): State<ServerState>,
     Json(payload): Json<ImagesGenerationsRequest>,

@@ -1,0 +1,15262 @@
+# lyric_bpe.txt —— ACE-Step 歌词 BPE 数据（由上游官方 vocab.json 转写）
+# 来源: C:/t/acestep-probe/src/repo/acestep/models/lyrics_utils/vocab.json
+# 来源 sha256: c2a66ea48c478c0bb9acb5497144b926acdeaa37128faa799508d40f2b9cc558
+# 生成脚本: scripts/gen-acestep-lyric-data.py（可复现）
+#
+# 行格式:
+#   [VOCAB]   <id>\t<token>        token 已转义（\t \n \r \\ \xNN）
+#   [MERGES]  <rank>\t<a>\t<b>     merge 的排名 = 行内 rank（0 起，贪心用）
+#   [ADDED]   <id>\t<token>        added_tokens（tokenizers 库的 added vocabulary）
+#
+# 说明: tokenizers 库格式的 vocab.json 里 merges 是空格分隔字符串（"t h"），
+#       这里拆成两列；本仓 Rust 侧手写 BPE，不引入 tokenizers crate。
+#
+[VOCAB]
+0	[STOP]
+1	[UNK]
+2	[SPACE]
+3	!
+4	'
+5	(
+6	)
+7	,
+8	-
+9	.
+10	/
+11	:
+12	;
+13	?
+14	a
+15	b
+16	c
+17	d
+18	e
+19	f
+20	g
+21	h
+22	i
+23	j
+24	k
+25	l
+26	m
+27	n
+28	o
+29	p
+30	q
+31	r
+32	s
+33	t
+34	u
+35	v
+36	w
+37	x
+38	y
+39	z
+40	th
+41	in
+42	the
+43	an
+44	er
+45	ou
+46	re
+47	on
+48	at
+49	ed
+50	en
+51	to
+52	ing
+53	and
+54	is
+55	as
+56	al
+57	or
+58	of
+59	ar
+60	it
+61	es
+62	he
+63	st
+64	le
+65	om
+66	se
+67	be
+68	ad
+69	ow
+70	ly
+71	ch
+72	wh
+73	that
+74	you
+75	li
+76	ve
+77	ac
+78	ti
+79	ld
+80	me
+81	was
+82	gh
+83	id
+84	ll
+85	wi
+86	ent
+87	for
+88	ay
+89	ro
+90	ver
+91	ic
+92	her
+93	ke
+94	his
+95	no
+96	ut
+97	un
+98	ir
+99	lo
+100	we
+101	ri
+102	ha
+103	with
+104	ght
+105	out
+106	im
+107	ion
+108	all
+109	ab
+110	one
+111	ne
+112	ge
+113	ould
+114	ter
+115	mo
+116	had
+117	ce
+118	she
+119	go
+120	sh
+121	ur
+122	am
+123	so
+124	pe
+125	my
+126	de
+127	are
+128	but
+129	ome
+130	fr
+131	ther
+132	fe
+133	su
+134	do
+135	con
+136	te
+137	ain
+138	ere
+139	po
+140	if
+141	they
+142	us
+143	ag
+144	tr
+145	now
+146	oun
+147	this
+148	have
+149	not
+150	sa
+151	il
+152	up
+153	thing
+154	from
+155	ap
+156	him
+157	ack
+158	ation
+159	ant
+160	our
+161	op
+162	like
+163	ust
+164	ess
+165	bo
+166	ok
+167	ul
+168	ind
+169	ex
+170	com
+171	some
+172	there
+173	ers
+174	co
+175	res
+176	man
+177	ard
+178	pl
+179	wor
+180	way
+181	tion
+182	fo
+183	ca
+184	were
+185	by
+186	ate
+187	pro
+188	ted
+189	ound
+190	own
+191	would
+192	ts
+193	what
+194	qu
+195	ally
+196	ight
+197	ck
+198	gr
+199	when
+200	ven
+201	can
+202	ough
+203	ine
+204	end
+205	per
+206	ous
+207	od
+208	ide
+209	know
+210	ty
+211	very
+212	si
+213	ak
+214	who
+215	about
+216	ill
+217	them
+218	est
+219	red
+220	ye
+221	could
+222	ong
+223	your
+224	their
+225	em
+226	just
+227	other
+228	into
+229	any
+230	whi
+231	um
+232	tw
+233	ast
+234	der
+235	did
+236	ie
+237	been
+238	ace
+239	ink
+240	ity
+241	back
+242	ting
+243	br
+244	more
+245	ake
+246	pp
+247	then
+248	sp
+249	el
+250	use
+251	bl
+252	said
+253	over
+254	get
+255	ß
+256	ä
+257	ö
+258	ü
+259	[en]
+260	[de]
+261	[START]
+262	[fr]
+263	œ
+264	ï
+265	ê
+266	â
+267	[ru]
+268	ÿ
+269	è
+270	à
+271	ë
+272	ù
+273	î
+274	ç
+275	æ
+276	ô
+277	û
+278	á
+279	é
+280	í
+281	ó
+282	ú
+283	ñ
+284	[es]
+285	[it]
+286	[pt]
+287	ń
+288	ś
+289	ę
+290	ą
+291	ż
+292	ć
+293	[cs]
+294	[pl]
+295	[tr]
+296	ã
+297	[nl]
+298	ş
+299	ğ
+300	ı
+301	ò
+302	ì
+303	¿
+304	…
+305	i̇
+306	õ
+307	"
+308	´
+309	ø
+310	č
+311	ō
+312	š
+313	ž
+314	̇
+315	ei
+316	ich
+317	ein
+318	au
+319	sch
+320	und
+321	die
+322	da
+323	den
+324	gen
+325	zu
+326	hr
+327	ten
+328	mi
+329	sie
+330	das
+331	eine
+332	icht
+333	ber
+334	ach
+335	auf
+336	lich
+337	nicht
+338	mm
+339	ben
+340	war
+341	mit
+342	sich
+343	ig
+344	aus
+345	ist
+346	wie
+347	och
+348	ung
+349	ann
+350	ür
+351	hn
+352	ihr
+353	sen
+354	tz
+355	dem
+356	eit
+357	hat
+358	wir
+359	von
+360	wei
+361	ier
+362	ra
+363	einen
+364	vor
+365	als
+366	wo
+367	rei
+368	ste
+369	lie
+370	auch
+371	du
+372	des
+373	ko
+374	über
+375	bei
+376	hen
+377	hm
+378	lei
+379	aber
+380	wen
+381	hl
+382	ger
+383	nach
+384	ft
+385	imm
+386	je
+387	schen
+388	wer
+389	ser
+390	än
+391	sein
+392	ol
+393	cht
+394	für
+395	kl
+396	ff
+397	einem
+398	nen
+399	ja
+400	noch
+401	hatte
+402	pf
+403	hin
+404	di
+405	chen
+406	rü
+407	iel
+408	sel
+409	dass
+410	ihn
+411	mir
+412	schl
+413	ön
+414	gan
+415	gt
+416	einer
+417	sten
+418	mich
+419	wenn
+420	ell
+421	gte
+422	mal
+423	gel
+424	ken
+425	nur
+426	mmen
+427	fü
+428	ern
+429	ör
+430	unter
+431	ander
+432	dur
+433	uch
+434	ta
+435	men
+436	mach
+437	doch
+438	durch
+439	os
+440	gl
+441	hal
+442	ihre
+443	wä
+444	immer
+445	ihm
+446	kann
+447	ort
+448	dann
+449	lan
+450	tzt
+451	oder
+452	hren
+453	et
+454	kön
+455	ick
+456	fa
+457	wieder
+458	daß
+459	mein
+460	fen
+461	ganz
+462	diese
+463	ster
+464	dar
+465	wa
+466	ges
+467	na
+468	fl
+469	igen
+470	sche
+471	ungen
+472	mehr
+473	ßen
+474	ot
+475	kon
+476	gew
+477	haben
+478	geh
+479	ät
+480	sind
+481	dr
+482	wel
+483	uns
+484	vo
+485	ma
+486	ute
+487	schon
+488	bes
+489	gesch
+490	bt
+491	che
+492	son
+493	ob
+494	la
+495	rück
+496	seine
+497	kr
+498	fre
+499	eil
+500	zum
+501	hier
+502	kt
+503	ige
+504	spr
+505	leben
+506	bst
+507	zeit
+508	gro
+509	denn
+510	ho
+511	scha
+512	bar
+513	alle
+514	gegen
+515	wür
+516	mü
+517	ze
+518	werden
+519	jetzt
+520	kommen
+521	nie
+522	sei
+523	heit
+524	soll
+525	glei
+526	meine
+527	woll
+528	ner
+529	habe
+530	wur
+531	lichen
+532	assen
+533	nte
+534	sehen
+535	wird
+536	bis
+537	gar
+538	ien
+539	mus
+540	uß
+541	är
+542	stell
+543	keit
+544	zwei
+545	selbst
+546	sta
+547	pa
+548	sagte
+549	tet
+550	kam
+551	ssen
+552	viel
+553	ug
+554	zen
+555	hei
+556	mann
+557	will
+558	geb
+559	waren
+560	ück
+561	äch
+562	mer
+563	ru
+564	hau
+565	eigen
+566	ang
+567	weg
+568	blick
+569	fra
+570	alles
+571	ka
+572	augen
+573	fin
+574	liche
+575	unser
+576	dern
+577	herr
+578	nun
+579	vie
+580	chte
+581	wohl
+582	fall
+583	ht
+584	ün
+585	etwas
+586	stand
+587	äu
+588	mö
+589	tel
+590	rie
+591	dich
+592	dies
+593	hand
+594	bin
+595	ffen
+596	nichts
+597	dan
+598	hne
+599	ihnen
+600	esen
+601	dieser
+602	frau
+603	art
+604	dir
+605	isch
+606	erst
+607	gleich
+608	komm
+609	hör
+610	ße
+611	dig
+612	sehr
+613	zei
+614	sam
+615	aum
+616	hät
+617	ingen
+618	gut
+619	mut
+620	cken
+621	konnte
+622	stimm
+623	zur
+624	itz
+625	weil
+626	würde
+627	fä
+628	können
+629	keine
+630	fer
+631	ischen
+632	voll
+633	eines
+634	setz
+635	zie
+636	del
+637	tete
+638	seiner
+639	ieren
+640	gest
+641	zurück
+642	wurde
+643	schn
+644	pr
+645	ließ
+646	tra
+647	mä
+648	gend
+649	fol
+650	ik
+651	schla
+652	schaft
+653	ater
+654	weiß
+655	seinen
+656	lassen
+657	lu
+658	unden
+659	teil
+660	neu
+661	iert
+662	menschen
+663	hmen
+664	str
+665	gi
+666	sah
+667	ihren
+668	eln
+669	weiter
+670	gehen
+671	iger
+672	macht
+673	tag
+674	also
+675	halten
+676	nis
+677	acht
+678	geben
+679	og
+680	nat
+681	mar
+682	det
+683	ohne
+684	haus
+685	tro
+686	ange
+687	lau
+688	spiel
+689	tre
+690	schr
+691	inn
+692	los
+693	machen
+694	hätte
+695	beg
+696	wirk
+697	alt
+698	glich
+699	tes
+700	richt
+701	freund
+702	ihrer
+703	fel
+704	bel
+705	sol
+706	einmal
+707	eben
+708	hol
+709	hän
+710	tern
+711	hö
+712	schw
+713	recht
+714	wahr
+715	seinem
+716	stehen
+717	hlen
+718	ins
+719	ging
+720	wollte
+721	wissen
+722	ungs
+723	ald
+724	ass
+725	jahr
+726	mor
+727	welt
+728	under
+729	zusa
+730	kopf
+731	lang
+732	hinter
+733	atz
+734	stra
+735	angen
+736	ank
+737	ade
+738	glau
+739	fach
+740	hatten
+741	fort
+742	eicht
+743	iff
+744	ler
+745	mei
+746	diesem
+747	kein
+748	frei
+749	führ
+750	vom
+751	β
+752	ai
+753	ait
+754	que
+755	les
+756	av
+757	ais
+758	oi
+759	eu
+760	lle
+761	par
+762	ans
+763	ment
+764	ét
+765	une
+766	pas
+767	qui
+768	elle
+769	dé
+770	pour
+771	dans
+772	ré
+773	tou
+774	vous
+775	vi
+776	ouv
+777	mon
+778	sur
+779	ci
+780	plu
+781	ère
+782	mais
+783	ois
+784	plus
+785	ée
+786	aient
+787	mp
+788	lui
+789	ave
+790	était
+791	ses
+792	tout
+793	oir
+794	avait
+795	és
+796	mes
+797	nous
+798	eux
+799	bi
+800	ons
+801	pu
+802	ces
+803	tu
+804	leur
+805	don
+806	eur
+807	ette
+808	aire
+809	avec
+810	dit
+811	té
+812	ille
+813	comme
+814	cr
+815	ux
+816	ès
+817	aux
+818	jour
+819	ils
+820	bien
+821	cou
+822	quel
+823	peu
+824	cette
+825	cu
+826	mê
+827	fait
+828	gu
+829	être
+830	ité
+831	ens
+832	ni
+833	lé
+834	dis
+835	ble
+836	né
+837	puis
+838	même
+839	ques
+840	fi
+841	age
+842	moi
+843	ence
+844	ont
+845	main
+846	ors
+847	aut
+848	ance
+849	mé
+850	sans
+851	sé
+852	lon
+853	hom
+854	car
+855	able
+856	cher
+857	deux
+858	enf
+859	où
+860	ph
+861	ure
+862	temp
+863	pos
+864	rent
+865	pé
+866	faire
+867	pi
+868	tres
+869	ça
+870	endre
+871	bon
+872	sou
+873	int
+874	pré
+875	sent
+876	tant
+877	cer
+878	là
+879	lais
+880	près
+881	bre
+882	cour
+883	pet
+884	comp
+885	lait
+886	trouv
+887	entre
+888	sont
+889	dev
+890	nu
+891	temps
+892	dou
+893	rait
+894	bou
+895	quand
+896	jours
+897	avoir
+898	été
+899	ale
+900	pre
+901	fois
+902	orte
+903	vé
+904	non
+905	tous
+906	jus
+907	coup
+908	homme
+909	ête
+910	aussi
+911	urs
+912	seu
+913	ord
+914	min
+915	gé
+916	core
+917	va
+918	vre
+919	encore
+920	sem
+921	ite
+922	autre
+923	pris
+924	peut
+925	ue
+926	ante
+927	gn
+928	rép
+929	hu
+930	sion
+931	votre
+932	dire
+933	ez
+934	fem
+935	leurs
+936	met
+937	cri
+938	mis
+939	tour
+940	rai
+941	jam
+942	regar
+943	rien
+944	vers
+945	suis
+946	pouv
+947	vis
+948	grand
+949	ants
+950	cor
+951	rer
+952	cé
+953	tent
+954	pres
+955	vou
+956	alors
+957	sieur
+958	aine
+959	quoi
+960	fon
+961	endant
+962	arri
+963	eure
+964	après
+965	donc
+966	itu
+967	lè
+968	sait
+969	toi
+970	cha
+971	ail
+972	asse
+973	imp
+974	voy
+975	conn
+976	pla
+977	petit
+978	avant
+979	nom
+980	tin
+981	dont
+982	sous
+983	emp
+984	person
+985	elles
+986	beau
+987	parti
+988	cho
+989	prit
+990	toujours
+991	rais
+992	jamais
+993	trav
+994	tions
+995	très
+996	voi
+997	ren
+998	yeux
+999	voir
+1000	premi
+1001	gne
+1002	heure
+1003	rou
+1004	eff
+1005	notre
+1006	ments
+1007	ton
+1008	fais
+1009	cela
+1010	répon
+1011	cons
+1012	air
+1013	ôt
+1014	pendant
+1015	ici
+1016	toute
+1017	jet
+1018	port
+1019	étaient
+1020	pen
+1021	hé
+1022	autres
+1023	père
+1024	oc
+1025	quelques
+1026	ique
+1027	lis
+1028	femme
+1029	jou
+1030	teur
+1031	monde
+1032	nes
+1033	dre
+1034	aff
+1035	rap
+1036	part
+1037	lement
+1038	cla
+1039	fut
+1040	quelque
+1041	prendre
+1042	rê
+1043	aille
+1044	sais
+1045	ches
+1046	let
+1047	char
+1048	ères
+1049	ents
+1050	moins
+1051	eau
+1052	aî
+1053	jeu
+1054	heur
+1055	ées
+1056	tri
+1057	point
+1058	mom
+1059	vent
+1060	nouv
+1061	gran
+1062	trois
+1063	sant
+1064	toutes
+1065	contre
+1066	èrent
+1067	chez
+1068	avez
+1069	ût
+1070	att
+1071	pau
+1072	porte
+1073	ouver
+1074	lit
+1075	prés
+1076	chose
+1077	vit
+1078	monsieur
+1079	hab
+1080	tête
+1081	ju
+1082	tement
+1083	ction
+1084	vrai
+1085	lar
+1086	cet
+1087	regard
+1088	lant
+1089	som
+1090	moment
+1091	illes
+1092	ple
+1093	ps
+1094	mère
+1095	cl
+1096	sour
+1097	ys
+1098	trop
+1099	enne
+1100	jusqu
+1101	avaient
+1102	avais
+1103	jeune
+1104	depuis
+1105	personne
+1106	fit
+1107	cert
+1108	jo
+1109	oui
+1110	rest
+1111	semb
+1112	cap
+1113	mat
+1114	mu
+1115	long
+1116	fran
+1117	faut
+1118	iti
+1119	bli
+1120	chev
+1121	pri
+1122	ente
+1123	ainsi
+1124	cham
+1125	lors
+1126	cas
+1127	ili
+1128	bé
+1129	nos
+1130	sui
+1131	rit
+1132	cro
+1133	gue
+1134	ía
+1135	por
+1136	las
+1137	ón
+1138	una
+1139	aba
+1140	dos
+1141	era
+1142	mb
+1143	para
+1144	ás
+1145	mos
+1146	ando
+1147	como
+1148	más
+1149	ción
+1150	tan
+1151	dad
+1152	ado
+1153	fu
+1154	cia
+1155	mente
+1156	sus
+1157	tar
+1158	za
+1159	ba
+1160	pero
+1161	sin
+1162	lla
+1163	án
+1164	ia
+1165	ran
+1166	ga
+1167	yo
+1168	tos
+1169	cos
+1170	ya
+1171	ones
+1172	había
+1173	hi
+1174	esta
+1175	mas
+1176	tor
+1177	aban
+1178	dor
+1179	ían
+1180	tas
+1181	én
+1182	endo
+1183	aque
+1184	ero
+1185	io
+1186	qué
+1187	cab
+1188	tal
+1189	señ
+1190	ora
+1191	todo
+1192	sal
+1193	cuando
+1194	gun
+1195	bu
+1196	ras
+1197	esto
+1198	pare
+1199	él
+1200	tras
+1201	jos
+1202	mien
+1203	pue
+1204	cre
+1205	pon
+1206	día
+1207	tros
+1208	sab
+1209	sobre
+1210	ese
+1211	mbre
+1212	eron
+1213	añ
+1214	ido
+1215	porque
+1216	ella
+1217	cen
+1218	muy
+1219	cal
+1220	este
+1221	has
+1222	có
+1223	gra
+1224	ros
+1225	aquel
+1226	dijo
+1227	cía
+1228	zo
+1229	ciones
+1230	mbi
+1231	elo
+1232	tó
+1233	ina
+1234	todos
+1235	tien
+1236	estaba
+1237	deci
+1238	cio
+1239	ño
+1240	lor
+1241	nues
+1242	medi
+1243	len
+1244	vida
+1245	ali
+1246	pues
+1247	ales
+1248	vol
+1249	mí
+1250	rar
+1251	cion
+1252	hasta
+1253	señor
+1254	cono
+1255	ah
+1256	dios
+1257	esa
+1258	ún
+1259	var
+1260	san
+1261	gui
+1262	otros
+1263	tado
+1264	buen
+1265	ña
+1266	tiemp
+1267	hacer
+1268	jer
+1269	vu
+1270	ana
+1271	así
+1272	antes
+1273	vez
+1274	miento
+1275	jar
+1276	lab
+1277	casa
+1278	eso
+1279	ego
+1280	dió
+1281	está
+1282	encia
+1283	eli
+1284	ías
+1285	tiempo
+1286	zar
+1287	van
+1288	mun
+1289	erta
+1290	tambi
+1291	sí
+1292	aun
+1293	mismo
+1294	entes
+1295	mano
+1296	ele
+1297	nada
+1298	segu
+1299	mej
+1300	erra
+1301	tir
+1302	uno
+1303	donde
+1304	toda
+1305	desde
+1306	también
+1307	cuer
+1308	hombre
+1309	otro
+1310	lib
+1311	trar
+1312	cual
+1313	hay
+1314	cada
+1315	taba
+1316	mento
+1317	tenía
+1318	quer
+1319	eran
+1320	siemp
+1321	siempre
+1322	erto
+1323	quí
+1324	gos
+1325	pués
+1326	ellos
+1327	después
+1328	nue
+1329	llo
+1330	inter
+1331	cómo
+1332	ahora
+1333	uste
+1334	traba
+1335	lado
+1336	ino
+1337	poco
+1338	erte
+1339	mujer
+1340	quier
+1341	algun
+1342	fue
+1343	ojos
+1344	enton
+1345	vos
+1346	esper
+1347	much
+1348	otra
+1349	az
+1350	eza
+1351	aquí
+1352	cias
+1353	gua
+1354	mucho
+1355	decir
+1356	esti
+1357	idad
+1358	algo
+1359	ocu
+1360	entonces
+1361	dido
+1362	entos
+1363	gri
+1364	dado
+1365	ios
+1366	dose
+1367	usted
+1368	quien
+1369	ami
+1370	unto
+1371	mejor
+1372	bas
+1373	solo
+1374	pregun
+1375	tur
+1376	alg
+1377	todas
+1378	parte
+1379	emb
+1380	cto
+1381	mundo
+1382	tiene
+1383	tante
+1384	palab
+1385	tran
+1386	aquella
+1387	cios
+1388	aunque
+1389	cuen
+1390	tener
+1391	fun
+1392	respon
+1393	allí
+1394	xi
+1395	han
+1396	pens
+1397	contra
+1398	tura
+1399	val
+1400	dio
+1401	tanto
+1402	camin
+1403	mó
+1404	esp
+1405	ada
+1406	ío
+1407	hacia
+1408	dej
+1409	estar
+1410	ión
+1411	gas
+1412	vas
+1413	noche
+1414	ér
+1415	años
+1416	padre
+1417	gus
+1418	ár
+1419	sino
+1420	manos
+1421	cido
+1422	estu
+1423	hubi
+1424	vir
+1425	bri
+1426	raz
+1427	chi
+1428	puede
+1429	menos
+1430	habi
+1431	homb
+1432	neces
+1433	may
+1434	eros
+1435	ría
+1436	hecho
+1437	escu
+1438	lti
+1439	ándo
+1440	bus
+1441	cosas
+1442	tú
+1443	espa
+1444	reci
+1445	ctor
+1446	prim
+1447	dia
+1448	dese
+1449	mientras
+1450	hor
+1451	fuer
+1452	ida
+1453	posi
+1454	lante
+1455	ano
+1456	estas
+1457	pli
+1458	luego
+1459	sión
+1460	cin
+1461	tierra
+1462	guar
+1463	cado
+1464	encon
+1465	pren
+1466	mayor
+1467	fal
+1468	ð
+1469	ħ
+1470	ň
+1471	ə
+1472	θ
+1473	’
+1474	“
+1475	”
+1476	zi
+1477	gli
+1478	tto
+1479	ono
+1480	nel
+1481	tti
+1482	della
+1483	zione
+1484	tta
+1485	tà
+1486	uo
+1487	come
+1488	alla
+1489	oni
+1490	ggi
+1491	ssi
+1492	più
+1493	ini
+1494	bb
+1495	sto
+1496	sono
+1497	eri
+1498	sse
+1499	sc
+1500	sul
+1501	vano
+1502	sti
+1503	suo
+1504	cchi
+1505	zza
+1506	anche
+1507	tte
+1508	sci
+1509	col
+1510	sso
+1511	ssa
+1512	dei
+1513	aveva
+1514	zz
+1515	amo
+1516	gno
+1517	sua
+1518	ria
+1519	sì
+1520	ché
+1521	dal
+1522	ona
+1523	spe
+1524	gni
+1525	tt
+1526	delle
+1527	questo
+1528	nella
+1529	dere
+1530	anno
+1531	dell
+1532	uni
+1533	bbe
+1534	anti
+1535	ene
+1536	gio
+1537	uto
+1538	qual
+1539	glia
+1540	quando
+1541	tutto
+1542	glio
+1543	zioni
+1544	cam
+1545	esso
+1546	ss
+1547	mol
+1548	loro
+1549	perché
+1550	cosa
+1551	due
+1552	poi
+1553	sco
+1554	cco
+1555	gna
+1556	tem
+1557	prima
+1558	così
+1559	essere
+1560	ani
+1561	bra
+1562	rio
+1563	anco
+1564	cui
+1565	spi
+1566	via
+1567	gior
+1568	bile
+1569	ggio
+1570	mai
+1571	tare
+1572	indi
+1573	rebbe
+1574	senza
+1575	zio
+1576	tutti
+1577	stato
+1578	zia
+1579	dalla
+1580	mia
+1581	vita
+1582	quella
+1583	qua
+1584	dove
+1585	allo
+1586	sempre
+1587	zzo
+1588	sia
+1589	dopo
+1590	porta
+1591	ccia
+1592	erano
+1593	anni
+1594	chia
+1595	enza
+1596	propri
+1597	anda
+1598	cca
+1599	occhi
+1600	questa
+1601	ffi
+1602	ron
+1603	mio
+1604	ris
+1605	ogni
+1606	rin
+1607	far
+1608	menti
+1609	ancora
+1610	fatto
+1611	mani
+1612	senti
+1613	pra
+1614	tempo
+1615	essi
+1616	bbi
+1617	lare
+1618	pers
+1619	sor
+1620	anza
+1621	pie
+1622	verso
+1623	altro
+1624	tato
+1625	cato
+1626	ato
+1627	volta
+1628	cc
+1629	fare
+1630	ciò
+1631	bili
+1632	nuo
+1633	quello
+1634	colo
+1635	ppo
+1636	trova
+1637	ore
+1638	rono
+1639	molto
+1640	almente
+1641	sca
+1642	vole
+1643	tali
+1644	sulla
+1645	sce
+1646	meno
+1647	anto
+1648	pun
+1649	stu
+1650	capi
+1651	giu
+1652	mini
+1653	pia
+1654	lavo
+1655	vero
+1656	rsi
+1657	altri
+1658	scia
+1659	suoi
+1660	glie
+1661	sotto
+1662	bene
+1663	scri
+1664	tale
+1665	degli
+1666	alc
+1667	uomo
+1668	pel
+1669	pote
+1670	essa
+1671	scu
+1672	signo
+1673	stro
+1674	uti
+1675	sione
+1676	gre
+1677	fini
+1678	lun
+1679	esi
+1680	passa
+1681	rà
+1682	mentre
+1683	hanno
+1684	usci
+1685	gia
+1686	già
+1687	mina
+1688	tica
+1689	giorno
+1690	esse
+1691	modo
+1692	spa
+1693	proprio
+1694	ori
+1695	contro
+1696	stru
+1697	diven
+1698	disse
+1699	rato
+1700	noi
+1701	vere
+1702	può
+1703	dice
+1704	cci
+1705	secon
+1706	ccio
+1707	qualche
+1708	tutta
+1709	gg
+1710	mondo
+1711	forma
+1712	mma
+1713	pensa
+1714	deva
+1715	fosse
+1716	sopra
+1717	tamente
+1718	ness
+1719	quanto
+1720	raga
+1721	unque
+1722	care
+1723	stre
+1724	grande
+1725	picco
+1726	guarda
+1727	nell
+1728	possi
+1729	presen
+1730	rò
+1731	paro
+1732	tua
+1733	vin
+1734	ane
+1735	stesso
+1736	dav
+1737	nei
+1738	nelle
+1739	ghi
+1740	pio
+1741	lato
+1742	sid
+1743	fine
+1744	fuo
+1745	quasi
+1746	ulti
+1747	ito
+1748	sue
+1749	fil
+1750	allora
+1751	veni
+1752	tano
+1753	ello
+1754	ão
+1755	não
+1756	uma
+1757	ela
+1758	lh
+1759	ção
+1760	cê
+1761	inha
+1762	você
+1763	ec
+1764	dade
+1765	ao
+1766	ram
+1767	vel
+1768	ém
+1769	pode
+1770	estava
+1771	isso
+1772	mui
+1773	faz
+1774	ões
+1775	pes
+1776	ix
+1777	sim
+1778	olh
+1779	isa
+1780	ên
+1781	tinha
+1782	meu
+1783	são
+1784	minha
+1785	muito
+1786	foi
+1787	bem
+1788	diz
+1789	parec
+1790	ço
+1791	pesso
+1792	pois
+1793	mesmo
+1794	ções
+1795	seus
+1796	até
+1797	ência
+1798	lhe
+1799	tiv
+1800	mã
+1801	só
+1802	tão
+1803	tudo
+1804	então
+1805	inda
+1806	bal
+1807	indo
+1808	ndo
+1809	já
+1810	vam
+1811	eito
+1812	depois
+1813	mel
+1814	lha
+1815	ainda
+1816	fazer
+1817	pou
+1818	pergun
+1819	deix
+1820	tamb
+1821	ala
+1822	pelo
+1823	também
+1824	fica
+1825	prec
+1826	eles
+1827	havia
+1828	lá
+1829	nas
+1830	gem
+1831	mem
+1832	ós
+1833	deu
+1834	eiro
+1835	..
+1836	assim
+1837	ior
+1838	har
+1839	aqui
+1840	cul
+1841	sar
+1842	outra
+1843	olhos
+1844	ima
+1845	mim
+1846	ago
+1847	pessoas
+1848	eram
+1849	eira
+1850	pela
+1851	coisa
+1852	mão
+1853	conh
+1854	agora
+1855	iam
+1856	há
+1857	suas
+1858	guém
+1859	cabe
+1860	nem
+1861	ível
+1862	consegu
+1863	trabal
+1864	lev
+1865	lem
+1866	vai
+1867	tei
+1868	pró
+1869	quem
+1870	onde
+1871	cabeça
+1872	nunca
+1873	mentos
+1874	hum
+1875	dele
+1876	verdade
+1877	tá
+1878	hos
+1879	algum
+1880	dizer
+1881	penas
+1882	nós
+1883	enquanto
+1884	outro
+1885	lho
+1886	melhor
+1887	primei
+1888	iu
+1889	apenas
+1890	estou
+1891	conte
+1892	homem
+1893	dois
+1894	ças
+1895	pouco
+1896	senhor
+1897	tando
+1898	espera
+1899	pai
+1900	rios
+1901	baix
+1902	ase
+1903	isas
+1904	hora
+1905	ficar
+1906	seja
+1907	ân
+1908	clar
+1909	inc
+1910	fos
+1911	ouvi
+1912	vem
+1913	tava
+1914	ário
+1915	sos
+1916	inho
+1917	rando
+1918	ês
+1919	coisas
+1920	aconte
+1921	lher
+1922	anos
+1923	talvez
+1924	estão
+1925	liv
+1926	outros
+1927	qualquer
+1928	gou
+1929	lí
+1930	tivesse
+1931	rado
+1932	precisa
+1933	mãe
+1934	dela
+1935	entra
+1936	maior
+1937	noite
+1938	tiva
+1939	pala
+1940	ração
+1941	deus
+1942	sas
+1943	inte
+1944	fei
+1945	palav
+1946	trás
+1947	cidade
+1948	lugar
+1949	vezes
+1950	encontra
+1951	tru
+1952	eci
+1953	ın
+1954	bir
+1955	yor
+1956	ek
+1957	dı
+1958	ey
+1959	tı
+1960	mı
+1961	iz
+1962	ır
+1963	gö
+1964	sı
+1965	bil
+1966	lı
+1967	üz
+1968	iç
+1969	iy
+1970	ım
+1971	uz
+1972	cak
+1973	iş
+1974	ını
+1975	iyor
+1976	baş
+1977	dü
+1978	değ
+1979	kar
+1980	ev
+1981	öy
+1982	bun
+1983	yap
+1984	sun
+1985	gör
+1986	yı
+1987	ki
+1988	ara
+1989	alı
+1990	onu
+1991	çı
+1992	şey
+1993	sın
+1994	kı
+1995	kad
+1996	ağ
+1997	değil
+1998	ük
+1999	çok
+2000	şı
+2001	ül
+2002	için
+2003	eye
+2004	oldu
+2005	mış
+2006	kal
+2007	mek
+2008	öyle
+2009	yordu
+2010	yüz
+2011	miş
+2012	mak
+2013	ola
+2014	yan
+2015	cek
+2016	yorum
+2017	bak
+2018	üm
+2019	ları
+2020	oğ
+2021	kadar
+2022	arı
+2023	ında
+2024	gün
+2025	yok
+2026	yer
+2027	dım
+2028	daha
+2029	ına
+2030	dim
+2031	bilir
+2032	iki
+2033	siz
+2034	diğ
+2035	bü
+2036	düş
+2037	üç
+2038	unu
+2039	aman
+2040	fak
+2041	ede
+2042	sonra
+2043	hiç
+2044	aki
+2045	ğı
+2046	bul
+2047	maz
+2048	anla
+2049	bura
+2050	geç
+2051	maya
+2052	konu
+2053	din
+2054	tek
+2055	zaman
+2056	eler
+2057	öz
+2058	dır
+2059	gibi
+2060	şa
+2061	leri
+2062	kim
+2063	ku
+2064	fakat
+2065	yar
+2066	göz
+2067	cı
+2068	yorsun
+2069	bek
+2070	inde
+2071	pek
+2072	bunu
+2073	lik
+2074	iler
+2075	edi
+2076	öl
+2077	sür
+2078	sır
+2079	çık
+2080	sıl
+2081	alar
+2082	kes
+2083	yak
+2084	çek
+2085	yıl
+2086	ecek
+2087	ız
+2088	git
+2089	kap
+2090	ama
+2091	ıl
+2092	ların
+2093	biz
+2094	tır
+2095	oy
+2096	ancak
+2097	doğ
+2098	bana
+2099	şim
+2100	başla
+2101	lü
+2102	madı
+2103	beni
+2104	yük
+2105	lık
+2106	beş
+2107	nasıl
+2108	tık
+2109	tür
+2110	daki
+2111	ceğ
+2112	zı
+2113	iyi
+2114	dok
+2115	benim
+2116	cağ
+2117	yen
+2118	şu
+2119	mez
+2120	düşün
+2121	kendi
+2122	şimdi
+2123	yol
+2124	yu
+2125	iste
+2126	sek
+2127	mam
+2128	söyle
+2129	dik
+2130	kur
+2131	olduğ
+2132	sını
+2133	biliyor
+2134	kan
+2135	yal
+2136	meye
+2137	muş
+2138	kaç
+2139	iye
+2140	tü
+2141	ef
+2142	tım
+2143	evet
+2144	yet
+2145	burada
+2146	tim
+2147	biraz
+2148	kor
+2149	doğru
+2150	inin
+2151	kız
+2152	diye
+2153	dör
+2154	etti
+2155	onun
+2156	isti
+2157	ği
+2158	sana
+2159	üş
+2160	arka
+2161	hayır
+2162	karşı
+2163	ile
+2164	hak
+2165	ıyor
+2166	neden
+2167	sev
+2168	sız
+2169	çocu
+2170	çalı
+2171	olur
+2172	bır
+2173	gir
+2174	ise
+2175	ih
+2176	kır
+2177	dön
+2178	böyle
+2179	seni
+2180	!"
+2181	dört
+2182	söy
+2183	oş
+2184	musun
+2185	laş
+2186	ip
+2187	kay
+2188	hem
+2189	büyük
+2190	aç
+2191	bırak
+2192	misin
+2193	söz
+2194	değiş
+2195	ünü
+2196	gül
+2197	kö
+2198	karı
+2199	tamam
+2200	olu
+2201	yeni
+2202	lam
+2203	mıştı
+2204	yaş
+2205	iniz
+2206	kadın
+2207	bunun
+2208	mey
+2209	altı
+2210	yi
+2211	inden
+2212	senin
+2213	yat
+2214	top
+2215	isi
+2216	dün
+2217	hiçbir
+2218	yon
+2219	dın
+2220	tün
+2221	başka
+2222	hep
+2223	irmi
+2224	devam
+2225	olacak
+2226	artık
+2227	durum
+2228	imiz
+2229	üzel
+2230	lerini
+2231	sağ
+2232	gerek
+2233	yirmi
+2234	şek
+2235	bağ
+2236	lara
+2237	yür
+2238	ması
+2239	katı
+2240	dedi
+2241	gü
+2242	sorun
+2243	üne
+2244	mız
+2245	yapı
+2246	mil
+2247	ğını
+2248	tara
+2249	vardı
+2250	konuş
+2251	arak
+2252	larak
+2253	çocuk
+2254	bütün
+2255	ley
+2256	dür
+2257	güzel
+2258	ayı
+2259	yapa
+2260	nı
+2261	ayr
+2262	öne
+2263	yordum
+2264	ban
+2265	i̇ş
+2266	dum
+2267	yorlar
+2268	larını
+2269	çıkar
+2270	zan
+2271	seç
+2272	liyor
+2273	tak
+2274	şık
+2275	tekrar
+2276	aş
+2277	eş
+2278	mişti
+2279	kin
+2280	imi
+2281	eğ
+2282	gidi
+2283	leş
+2284	başladı
+2285	gide
+2286	otur
+2287	dde
+2288	ından
+2289	üzer
+2290	ının
+2291	nız
+2292	uy
+2293	yedi
+2294	kat
+2295	olarak
+2296	ladı
+2297	yalnız
+2298	bah
+2299	iyet
+2300	sak
+2301	açık
+2302	sında
+2303	...
+2304	insan
+2305	aynı
+2306	eder
+2307	istan
+2308	uzun
+2309	geri
+2310	erek
+2311	olan
+2312	gerçek
+2313	alan
+2314	dış
+2315	alık
+2316	fark
+2317	üst
+2318	sade
+2319	kiş
+2320	ldı
+2321	zor
+2322	etir
+2323	herkes
+2324	ömer
+2325	unda
+2326	haf
+2327	buna
+2328	ydı
+2329	peki
+2330	adam
+2331	haz
+2332	sına
+2333	kapı
+2334	görüş
+2335	sadece
+2336	aldı
+2337	geldi
+2338	rz
+2339	sz
+2340	cz
+2341	ię
+2342	dz
+2343	ał
+2344	się
+2345	rze
+2346	że
+2347	wy
+2348	rzy
+2349	ła
+2350	ło
+2351	ny
+2352	dzie
+2353	dzi
+2354	czy
+2355	cie
+2356	prze
+2357	dy
+2358	kie
+2359	ry
+2360	ją
+2361	ów
+2362	przy
+2363	mie
+2364	szy
+2365	cze
+2366	bie
+2367	cy
+2368	nia
+2369	ści
+2370	sze
+2371	jest
+2372	ży
+2373	ną
+2374	któ
+2375	ała
+2376	mnie
+2377	ły
+2378	cza
+2379	jak
+2380	roz
+2381	ró
+2382	zna
+2383	łu
+2384	ść
+2385	wia
+2386	wszy
+2387	spo
+2388	gdy
+2389	wał
+2390	wię
+2391	łem
+2392	ję
+2393	sk
+2394	rę
+2395	dob
+2396	już
+2397	bę
+2398	ałem
+2399	sza
+2400	pod
+2401	dla
+2402	pan
+2403	nę
+2404	może
+2405	śli
+2406	ało
+2407	lko
+2408	nych
+2409	powie
+2410	cię
+2411	tylko
+2412	naj
+2413	tego
+2414	ski
+2415	nego
+2416	wszyst
+2417	szcze
+2418	jed
+2419	jej
+2420	two
+2421	ąd
+2422	śmy
+2423	czę
+2424	wać
+2425	jego
+2426	ża
+2427	sy
+2428	praw
+2429	tym
+2430	który
+2431	ały
+2432	trze
+2433	niej
+2434	nym
+2435	gło
+2436	jąc
+2437	mówi
+2438	ska
+2439	nej
+2440	słu
+2441	wła
+2442	będzie
+2443	dę
+2444	pó
+2445	bez
+2446	nic
+2447	pła
+2448	ście
+2449	są
+2450	trzy
+2451	kiem
+2452	był
+2453	mog
+2454	robi
+2455	tam
+2456	mię
+2457	zy
+2458	pew
+2459	myś
+2460	przed
+2461	sko
+2462	które
+2463	lę
+2464	wsze
+2465	ąc
+2466	było
+2467	sobie
+2468	py
+2469	cią
+2470	jeszcze
+2471	tę
+2472	czas
+2473	szę
+2474	gł
+2475	kę
+2476	czu
+2477	przez
+2478	sło
+2479	wz
+2480	kto
+2481	ków
+2482	czo
+2483	liśmy
+2484	więc
+2485	rą
+2486	wó
+2487	rza
+2488	ności
+2489	wet
+2490	nął
+2491	śmie
+2492	nawet
+2493	musi
+2494	swo
+2495	tej
+2496	wą
+2497	wu
+2498	wią
+2499	niu
+2500	czą
+2501	dzo
+2502	skie
+2503	jeśli
+2504	czego
+2505	chy
+2506	dł
+2507	tych
+2508	bym
+2509	żo
+2510	eś
+2511	sią
+2512	kiedy
+2513	wró
+2514	dze
+2515	dro
+2516	rów
+2517	pani
+2518	kul
+2519	nad
+2520	chwi
+2521	nim
+2522	być
+2523	chodzi
+2524	nio
+2525	dobrze
+2526	teraz
+2527	wokul
+2528	coś
+2529	kł
+2530	pier
+2531	gdzie
+2532	dzy
+2533	pię
+2534	dź
+2535	ką
+2536	gó
+2537	zda
+2538	chce
+2539	stę
+2540	świa
+2541	wszystko
+2542	peł
+2543	wiem
+2544	wiel
+2545	każ
+2546	rzu
+2547	sły
+2548	jedna
+2549	myśl
+2550	mój
+2551	jestem
+2552	óż
+2553	miej
+2554	moż
+2555	kła
+2556	resz
+2557	dłu
+2558	stwo
+2559	nię
+2560	masz
+2561	żeby
+2562	niem
+2563	jakie
+2564	sty
+2565	nią
+2566	wej
+2567	oj
+2568	sła
+2569	ność
+2570	zło
+2571	szczę
+2572	lej
+2573	wego
+2574	cał
+2575	dział
+2576	kich
+2577	dza
+2578	dzię
+2579	oczy
+2580	zosta
+2581	czło
+2582	nam
+2583	kil
+2584	szu
+2585	wę
+2586	miał
+2587	strze
+2588	cej
+2589	ej
+2590	znaj
+2591	dać
+2592	miejs
+2593	kró
+2594	kry
+2595	bardzo
+2596	śnie
+2597	lą
+2598	gie
+2599	ciebie
+2600	dni
+2601	potrze
+2602	wokulski
+2603	uwa
+2604	umie
+2605	jednak
+2606	kra
+2607	wróci
+2608	człowie
+2609	czyć
+2610	była
+2611	żeli
+2612	mę
+2613	cę
+2614	zrobi
+2615	mogę
+2616	prowa
+2617	rem
+2618	niech
+2619	cznie
+2620	kro
+2621	tą
+2622	chci
+2623	bro
+2624	dzieć
+2625	szą
+2626	pad
+2627	trz
+2628	jem
+2629	tów
+2630	dru
+2631	taj
+2632	rzekł
+2633	niego
+2634	takie
+2635	wała
+2636	towa
+2637	kapła
+2638	widzi
+2639	podob
+2640	dzę
+2641	tał
+2642	stęp
+2643	bą
+2644	poko
+2645	wem
+2646	gę
+2647	aby
+2648	albo
+2649	spra
+2650	zno
+2651	smo
+2652	jesz
+2653	księ
+2654	jesteś
+2655	poz
+2656	nigdy
+2657	ksią
+2658	cóż
+2659	ws
+2660	pow
+2661	tka
+2662	świe
+2663	szka
+2664	samo
+2665	sł
+2666	rzę
+2667	nale
+2668	chcesz
+2669	nik
+2670	pę
+2671	chyba
+2672	ciąg
+2673	jący
+2674	woj
+2675	nasze
+2676	mniej
+2677	więcej
+2678	zwy
+2679	osta
+2680	waż
+2681	śmier
+2682	wier
+2683	dzą
+2684	zaś
+2685	gdyby
+2686	jaki
+2687	wol
+2688	win
+2689	dą
+2690	ścia
+2691	rozma
+2692	wal
+2693	panie
+2694	star
+2695	kaz
+2696	jeżeli
+2697	wra
+2698	koń
+2699	siebie
+2700	znowu
+2701	czem
+2702	stwa
+2703	isto
+2704	pół
+2705	dał
+2706	kobie
+2707	ałam
+2708	wych
+2709	cesa
+2710	nich
+2711	zawsze
+2712	dzić
+2713	też
+2714	lepie
+2715	proszę
+2716	kre
+2717	twa
+2718	łą
+2719	chu
+2720	cą
+2721	prz
+2722	łe
+2723	szedł
+2724	odpowie
+2725	myśli
+2726	świą
+2727	ź
+2728	ł
+2729	&
+2730	=
+2731	ă
+2732	đ
+2733	ţ
+2734	–
+2735	‘
+2736	ij
+2737	aa
+2738	een
+2739	het
+2740	aar
+2741	oor
+2742	ijn
+2743	dat
+2744	oe
+2745	ijk
+2746	aan
+2747	voor
+2748	iet
+2749	zijn
+2750	niet
+2751	oo
+2752	moet
+2753	heb
+2754	uit
+2755	wij
+2756	aat
+2757	lijk
+2758	sl
+2759	daar
+2760	deze
+2761	worden
+2762	moeten
+2763	onder
+2764	hebben
+2765	ook
+2766	ct
+2767	nog
+2768	aal
+2769	eer
+2770	bij
+2771	mijn
+2772	kom
+2773	atie
+2774	eft
+2775	kel
+2776	rij
+2777	heid
+2778	af
+2779	stel
+2780	maar
+2781	wee
+2782	heeft
+2783	waar
+2784	eren
+2785	wat
+2786	wil
+2787	aag
+2788	bet
+2789	hij
+2790	kun
+2791	uw
+2792	dt
+2793	door
+2794	tij
+2795	ond
+2796	geen
+2797	gev
+2798	veel
+2799	naar
+2800	aten
+2801	kunnen
+2802	echt
+2803	goe
+2804	twee
+2805	delijk
+2806	uur
+2807	toe
+2808	meer
+2809	onze
+2810	tijd
+2811	hoe
+2812	tot
+2813	zou
+2814	aak
+2815	amen
+2816	woor
+2817	wordt
+2818	gelijk
+2819	gaan
+2820	ker
+2821	eld
+2822	hou
+2823	zel
+2824	tegen
+2825	komen
+2826	werk
+2827	goed
+2828	zal
+2829	zij
+2830	slag
+2831	zien
+2832	echter
+2833	itie
+2834	tie
+2835	elijk
+2836	ische
+2837	belan
+2838	haar
+2839	vr
+2840	grijk
+2841	doen
+2842	land
+2843	belangrijk
+2844	open
+2845	ctie
+2846	zelf
+2847	mij
+2848	iteit
+2849	stem
+2850	mee
+2851	aren
+2852	dien
+2853	gaat
+2854	prob
+2855	moe
+2856	ullen
+2857	zich
+2858	daarom
+2859	orm
+2860	staat
+2861	zit
+2862	dui
+2863	dus
+2864	ds
+2865	verslag
+2866	kelijk
+2867	proble
+2868	schap
+2869	gd
+2870	hun
+2871	erd
+2872	zet
+2873	staan
+2874	maal
+2875	inder
+2876	eid
+2877	kken
+2878	ged
+2879	zullen
+2880	mensen
+2881	jaar
+2882	regel
+2883	ieder
+2884	volgen
+2885	geven
+2886	even
+2887	blij
+2888	ië
+2889	uwe
+2890	maken
+2891	oek
+2892	nieuwe
+2893	baar
+2894	andere
+2895	ruik
+2896	agen
+2897	ouw
+2898	willen
+2899	aakt
+2900	hoo
+2901	anden
+2902	lig
+2903	samen
+2904	zeer
+2905	duidelijk
+2906	antwoor
+2907	heel
+2908	punt
+2909	houden
+2910	vraag
+2911	gele
+2912	eens
+2913	besch
+2914	omen
+2915	erg
+2916	doel
+2917	dag
+2918	uren
+2919	ings
+2920	oren
+2921	delen
+2922	steun
+2923	innen
+2924	pol
+2925	oon
+2926	sn
+2927	zonder
+2928	nodig
+2929	alleen
+2930	mid
+2931	ragen
+2932	iets
+2933	versch
+2934	gebruik
+2935	rouw
+2936	stellen
+2937	menten
+2938	eerste
+2939	laat
+2940	groot
+2941	ood
+2942	toch
+2943	laten
+2944	aard
+2945	sle
+2946	deel
+2947	plaat
+2948	ree
+2949	betre
+2950	lid
+2951	uiten
+2952	racht
+2953	beleid
+2954	stie
+2955	staten
+2956	ggen
+2957	reken
+2958	alen
+2959	ming
+2960	mogelijk
+2961	grote
+2962	altijd
+2963	enkel
+2964	wik
+2965	politie
+2966	elk
+2967	handel
+2968	kwe
+2969	maat
+2970	elen
+2971	vrij
+2972	jes
+2973	aam
+2974	huis
+2975	weer
+2976	lidstaten
+2977	king
+2978	kle
+2979	bed
+2980	geval
+2981	wikkel
+2982	kwestie
+2983	stee
+2984	hel
+2985	komst
+2986	iden
+2987	eerd
+2988	tweede
+2989	probleem
+2990	ussen
+2991	snel
+2992	tig
+2993	ult
+2994	nemen
+2995	commis
+2996	verschil
+2997	zoek
+2998	krij
+2999	graag
+3000	denk
+3001	landen
+3002	reden
+3003	besl
+3004	oeg
+3005	beter
+3006	heden
+3007	mag
+3008	boven
+3009	cont
+3010	fd
+3011	hele
+3012	vier
+3013	gez
+3014	kw
+3015	aas
+3016	ontwikkel
+3017	drie
+3018	vaak
+3019	plaats
+3020	gang
+3021	ijf
+3022	natuur
+3023	tussen
+3024	bat
+3025	komt
+3026	wacht
+3027	aad
+3028	achter
+3029	gebie
+3030	verk
+3031	ligt
+3032	nieuw
+3033	vand
+3034	ý
+3035	ď
+3036	ě
+3037	ř
+3038	ť
+3039	ů
+3040	„
+3041	ní
+3042	ně
+3043	ře
+3044	ná
+3045	vě
+3046	vá
+3047	rá
+3048	vy
+3049	mě
+3050	ři
+3051	ří
+3052	že
+3053	jí
+3054	vý
+3055	ji
+3056	dě
+3057	če
+3058	tě
+3059	ky
+3060	še
+3061	ké
+3062	ší
+3063	pře
+3064	ví
+3065	ný
+3066	ži
+3067	má
+3068	cí
+3069	zá
+3070	ské
+3071	dá
+3072	byl
+3073	tí
+3074	pří
+3075	při
+3076	či
+3077	vní
+3078	ča
+3079	dí
+3080	dní
+3081	ká
+3082	nou
+3083	vět
+3084	pě
+3085	kou
+3086	ých
+3087	bě
+3088	prá
+3089	jako
+3090	ží
+3091	zí
+3092	jsou
+3093	jsem
+3094	lní
+3095	cké
+3096	vat
+3097	před
+3098	hla
+3099	stá
+3100	čí
+3101	ši
+3102	kla
+3103	ště
+3104	lou
+3105	mů
+3106	chá
+3107	pů
+3108	také
+3109	dů
+3110	nost
+3111	tře
+3112	sku
+3113	vše
+3114	tní
+3115	byla
+3116	ční
+3117	jeho
+3118	bý
+3119	vání
+3120	ných
+3121	tři
+3122	vz
+3123	stře
+3124	dva
+3125	hle
+3126	čá
+3127	nosti
+3128	vš
+3129	hra
+3130	jen
+3131	slo
+3132	však
+3133	kdy
+3134	bylo
+3135	bude
+3136	jší
+3137	vých
+3138	ním
+3139	sm
+3140	koli
+3141	rů
+3142	může
+3143	není
+3144	hod
+3145	bí
+3146	tý
+3147	stě
+3148	uje
+3149	sá
+3150	pět
+3151	krá
+3152	tom
+3153	ství
+3154	vně
+3155	sed
+3156	své
+3157	pí
+3158	musí
+3159	už
+3160	tím
+3161	jící
+3162	jedno
+3163	čas
+3164	čty
+3165	ský
+3166	evro
+3167	toho
+3168	hy
+3169	kter
+3170	rní
+3171	stí
+3172	svě
+3173	pak
+3174	všech
+3175	ků
+3176	ng
+3177	ád
+3178	chází
+3179	být
+3180	první
+3181	mno
+3182	ského
+3183	pá
+3184	nebo
+3185	kem
+3186	sla
+3187	ného
+3188	zde
+3189	další
+3190	řa
+3191	čtyři
+3192	hrá
+3193	druh
+3194	lně
+3195	vla
+3196	ských
+3197	ško
+3198	půso
+3199	proto
+3200	vů
+3201	ská
+3202	šest
+3203	dně
+3204	ještě
+3205	mezi
+3206	několi
+3207	již
+3208	čně
+3209	slu
+3210	zná
+3211	sedm
+3212	vlá
+3213	osm
+3214	byly
+3215	vám
+3216	cký
+3217	tech
+3218	ději
+3219	velmi
+3220	leži
+3221	vala
+3222	lý
+3223	tvo
+3224	spole
+3225	stup
+3226	mož
+3227	evrop
+3228	stal
+3229	jde
+3230	rodi
+3231	její
+3232	poli
+3233	devět
+3234	sme
+3235	až
+3236	této
+3237	tento
+3238	kaž
+3239	nula
+3240	bych
+3241	moc
+3242	stou
+3243	kdo
+3244	zd
+3245	praco
+3246	tomu
+3247	ným
+3248	živo
+3249	zem
+3250	násle
+3251	sky
+3252	jich
+3253	měl
+3254	děla
+3255	jsme
+3256	nice
+3257	stej
+3258	stní
+3259	náro
+3260	nit
+3261	později
+3262	tako
+3263	nce
+3264	čer
+3265	ším
+3266	něco
+3267	vál
+3268	řej
+3269	krát
+3270	ální
+3271	asi
+3272	které
+3273	stav
+3274	mají
+3275	mys
+3276	době
+3277	sně
+3278	zku
+3279	tů
+3280	chod
+3281	spě
+3282	jejich
+3283	součas
+3284	vali
+3285	kte
+3286	prů
+3287	zení
+3288	pat
+3289	potře
+3290	dnes
+3291	zemí
+3292	znam
+3293	mám
+3294	tedy
+3295	hlavní
+3296	použí
+3297	bní
+3298	vede
+3299	lep
+3300	jek
+3301	prav
+3302	politi
+3303	dne
+3304	čení
+3305	než
+3306	děl
+3307	čo
+3308	cích
+3309	sté
+3310	dlou
+3311	několik
+3312	vyu
+3313	ckých
+3314	nové
+3315	čin
+3316	dělá
+3317	ký
+3318	obla
+3319	podle
+3320	důleži
+3321	poku
+3322	kone
+3323	dý
+3324	dvě
+3325	žád
+3326	nout
+3327	tku
+3328	tvr
+3329	ckého
+3330	rov
+3331	tele
+3332	psa
+3333	svět
+3334	tivní
+3335	dosta
+3336	šel
+3337	druhé
+3338	skou
+3339	žo
+3340	jedná
+3341	význam
+3342	problé
+3343	publi
+3344	ván
+3345	odpo
+3346	podpo
+3347	dle
+3348	jaké
+3349	šení
+3350	vím
+3351	během
+3352	nachází
+3353	slou
+3354	pouze
+3355	otá
+3356	plo
+3357	tové
+3358	větši
+3359	komi
+3360	vají
+3361	tyto
+3362	zápa
+3363	změ
+3364	moh
+3365	více
+3366	společ
+3367	auto
+3368	proti
+3369	dět
+3370	cháze
+3371	žel
+3372	«
+3373	»
+3374	а
+3375	б
+3376	в
+3377	г
+3378	д
+3379	е
+3380	ж
+3381	з
+3382	и
+3383	й
+3384	к
+3385	л
+3386	м
+3387	н
+3388	о
+3389	п
+3390	р
+3391	с
+3392	т
+3393	у
+3394	ф
+3395	х
+3396	ц
+3397	ч
+3398	ш
+3399	щ
+3400	ъ
+3401	ы
+3402	ь
+3403	э
+3404	ю
+3405	я
+3406	ё
+3407	‑
+3408	−
+3409	ст
+3410	ен
+3411	но
+3412	на
+3413	пр
+3414	то
+3415	по
+3416	ра
+3417	го
+3418	ко
+3419	не
+3420	во
+3421	ва
+3422	ет
+3423	ер
+3424	ни
+3425	ел
+3426	ит
+3427	ны
+3428	за
+3429	ро
+3430	ени
+3431	ка
+3432	ли
+3433	ем
+3434	да
+3435	об
+3436	ла
+3437	до
+3438	ся
+3439	ть
+3440	от
+3441	ло
+3442	ль
+3443	ед
+3444	со
+3445	ми
+3446	ре
+3447	мо
+3448	ци
+3449	про
+3450	та
+3451	это
+3452	ки
+3453	ру
+3454	при
+3455	ти
+3456	се
+3457	ста
+3458	вы
+3459	мы
+3460	ви
+3461	бы
+3462	ма
+3463	ес
+3464	ля
+3465	сти
+3466	ле
+3467	что
+3468	ме
+3469	ри
+3470	ча
+3471	од
+3472	ей
+3473	ель
+3474	ения
+3475	га
+3476	ну
+3477	си
+3478	па
+3479	раз
+3480	бо
+3481	сто
+3482	су
+3483	са
+3484	ду
+3485	его
+3486	ест
+3487	ин
+3488	ить
+3489	из
+3490	же
+3491	му
+3492	пер
+3493	под
+3494	ение
+3495	сь
+3496	ку
+3497	пред
+3498	ного
+3499	ных
+3500	вер
+3501	те
+3502	ной
+3503	ции
+3504	де
+3505	ры
+3506	дел
+3507	лю
+3508	ве
+3509	он
+3510	мен
+3511	ги
+3512	ня
+3513	бу
+3514	пра
+3515	все
+3516	ется
+3517	сть
+3518	жа
+3519	дол
+3520	жи
+3521	бе
+3522	кон
+3523	сл
+3524	ши
+3525	ди
+3526	ств
+3527	ско
+3528	ные
+3529	чи
+3530	ют
+3531	дер
+3532	стра
+3533	ты
+3534	ход
+3535	щи
+3536	зо
+3537	зна
+3538	ности
+3539	чес
+3540	вля
+3541	вать
+3542	ор
+3543	пол
+3544	вет
+3545	так
+3546	ша
+3547	ту
+3548	сво
+3549	пре
+3550	она
+3551	итель
+3552	ный
+3553	сло
+3554	как
+3555	вл
+3556	ность
+3557	хо
+3558	мож
+3559	пе
+3560	для
+3561	ния
+3562	ное
+3563	рас
+3564	долж
+3565	дар
+3566	тель
+3567	ска
+3568	пу
+3569	ство
+3570	кото
+3571	раб
+3572	ее
+3573	род
+3574	эти
+3575	соб
+3576	ору
+3577	жен
+3578	ным
+3579	ити
+3580	ние
+3581	ком
+3582	дет
+3583	сту
+3584	гу
+3585	пи
+3586	меж
+3587	ению
+3588	тер
+3589	работ
+3590	воз
+3591	ция
+3592	кой
+3593	щест
+3594	гра
+3595	зи
+3596	ря
+3597	между
+3598	ства
+3599	вс
+3600	ело
+3601	ше
+3602	мер
+3603	ба
+3604	зы
+3605	лу
+3606	аль
+3607	дей
+3608	гла
+3609	народ
+3610	кти
+3611	предста
+3612	лся
+3613	явля
+3614	ски
+3615	нов
+3616	един
+3617	ров
+3618	ис
+3619	нима
+3620	рем
+3621	ходи
+3622	также
+3623	дру
+3624	ать
+3625	след
+3626	гово
+3627	ная
+3628	ющи
+3629	ень
+3630	которы
+3631	хот
+3632	ву
+3633	их
+3634	ему
+3635	чит
+3636	важ
+3637	орга
+3638	чески
+3639	ще
+3640	ке
+3641	ха
+3642	пос
+3643	том
+3644	боль
+3645	мне
+3646	пас
+3647	объ
+3648	прав
+3649	конф
+3650	слу
+3651	поддер
+3652	стви
+3653	наш
+3654	лько
+3655	стоя
+3656	ную
+3657	лем
+3658	енных
+3659	кра
+3660	ды
+3661	международ
+3662	гда
+3663	необ
+3664	госу
+3665	ству
+3666	ении
+3667	государ
+3668	кто
+3669	им
+3670	чест
+3671	рет
+3672	вопро
+3673	лен
+3674	ели
+3675	рова
+3676	ций
+3677	нам
+3678	этой
+3679	жения
+3680	необходи
+3681	меня
+3682	было
+3683	сили
+3684	фи
+3685	вя
+3686	шь
+3687	этого
+3688	они
+3689	органи
+3690	безо
+3691	проб
+3692	име
+3693	реш
+3694	би
+3695	безопас
+3696	ются
+3697	оста
+3698	енно
+3699	год
+3700	ела
+3701	представ
+3702	ться
+3703	слово
+3704	организа
+3705	должны
+3706	этом
+3707	бла
+3708	че
+3709	чу
+3710	благо
+3711	этому
+3712	врем
+3713	спе
+3714	ном
+3715	ений
+3716	спо
+3717	нас
+3718	нет
+3719	зу
+3720	вед
+3721	еще
+3722	сказа
+3723	сей
+3724	ерен
+3725	дан
+3726	сам
+3727	еля
+3728	ран
+3729	зыва
+3730	является
+3731	будет
+3732	ктив
+3733	тре
+3734	деле
+3735	мот
+3736	конферен
+3737	лась
+3738	час
+3739	сторо
+3740	кого
+3741	ез
+3742	ней
+3743	ос
+3744	лись
+3745	разору
+3746	пере
+3747	сси
+3748	ными
+3749	проц
+3750	голо
+3751	чело
+3752	боле
+3753	челове
+3754	сер
+3755	пл
+3756	чет
+3757	стран
+3758	пя
+3759	был
+3760	кла
+3761	тов
+3762	жд
+3763	дела
+3764	ера
+3765	уже
+3766	совет
+3767	ген
+3768	безопасности
+3769	ца
+3770	седа
+3771	поз
+3772	ответ
+3773	проблем
+3774	нако
+3775	тем
+3776	доста
+3777	пы
+3778	ща
+3779	вой
+3780	сущест
+3781	необходимо
+3782	быть
+3783	может
+3784	дем
+3785	чтобы
+3786	ек
+3787	чер
+3788	усили
+3789	рес
+3790	руд
+3791	единенных
+3792	доб
+3793	дости
+3794	ствен
+3795	ядер
+3796	годня
+3797	каза
+3798	сегодня
+3799	сейчас
+3800	только
+3801	вод
+3802	есь
+3803	много
+3804	буду
+3805	ев
+3806	есть
+3807	три
+3808	общест
+3809	явл
+3810	высту
+3811	ред
+3812	счит
+3813	сит
+3814	делега
+3815	лож
+3816	этот
+3817	фор
+3818	клю
+3819	возмож
+3820	вания
+3821	бли
+3822	или
+3823	вз
+3824	наций
+3825	ского
+3826	приня
+3827	пла
+3828	оч
+3829	иться
+3830	сте
+3831	наши
+3832	которые
+3833	ар
+3834	имеет
+3835	сот
+3836	знач
+3837	перь
+3838	следу
+3839	ены
+3840	таки
+3841	объединенных
+3842	стро
+3843	теперь
+3844	бле
+3845	благодар
+3846	разв
+3847	ан
+3848	жива
+3849	очень
+3850	ят
+3851	без
+3852	обес
+3853	гро
+3854	лось
+3855	сы
+3856	организации
+3857	член
+3858	того
+3859	ональ
+3860	жда
+3861	всех
+3862	свя
+3863	более
+3864	сов
+3865	когда
+3866	вот
+3867	кре
+3868	кры
+3869	поэтому
+3870	воль
+3871	ой
+3872	генера
+3873	чем
+3874	лы
+3875	полити
+3876	вен
+3877	конференции
+3878	процес
+3879	бя
+3880	ите
+3881	отно
+3882	развити
+3883	аф
+3884	ющ
+3885	вно
+3886	мир
+3887	нии
+3888	кая
+3889	ас
+3890	ительно
+3891	вто
+3892	ением
+3893	генераль
+3894	прот
+3895	всем
+3896	самбле
+3897	ассамбле
+3898	ом
+3899	зд
+3900	смот
+3901	реги
+3902	чего
+3903	однако
+3904	усилия
+3905	действи
+3906	чно
+3907	уча
+3908	образ
+3909	вос
+3910	эта
+3911	перего
+3912	говор
+3913	вам
+3914	моло
+3915	время
+3916	дь
+3917	хотел
+3918	гру
+3919	заявл
+3920	предоста
+3921	поль
+3922	нее
+3923	резо
+3924	перегово
+3925	резолю
+3926	крет
+3927	поддерж
+3928	обеспе
+3929	него
+3930	представит
+3931	наде
+3932	кри
+3933	чь
+3934	проек
+3935	лет
+3936	други
+3937	_
+3938	،
+3939	؛
+3940	؟
+3941	ء
+3942	آ
+3943	أ
+3944	ؤ
+3945	إ
+3946	ئ
+3947	ا
+3948	ب
+3949	ة
+3950	ت
+3951	ث
+3952	ج
+3953	ح
+3954	خ
+3955	د
+3956	ذ
+3957	ر
+3958	ز
+3959	س
+3960	ش
+3961	ص
+3962	ض
+3963	ط
+3964	ظ
+3965	ع
+3966	غ
+3967	ـ
+3968	ف
+3969	ق
+3970	ك
+3971	ل
+3972	م
+3973	ن
+3974	ه
+3975	و
+3976	ى
+3977	ي
+3978	ً
+3979	ٌ
+3980	ٍ
+3981	َ
+3982	ُ
+3983	ِ
+3984	ّ
+3985	ْ
+3986	ٰ
+3987	چ
+3988	ڨ
+3989	ک
+3990	ھ
+3991	ی
+3992	ۖ
+3993	ۗ
+3994	ۘ
+3995	ۚ
+3996	ۛ
+3997	—
+3998	☭
+3999	ﺃ
+4000	ﻻ
+4001	ال
+4002	َا
+4003	وَ
+4004	َّ
+4005	ِي
+4006	أَ
+4007	لَ
+4008	نَ
+4009	الْ
+4010	هُ
+4011	ُو
+4012	ما
+4013	نْ
+4014	من
+4015	عَ
+4016	نا
+4017	لا
+4018	مَ
+4019	تَ
+4020	فَ
+4021	أن
+4022	لي
+4023	مِ
+4024	ان
+4025	في
+4026	رَ
+4027	يَ
+4028	هِ
+4029	مْ
+4030	قَ
+4031	بِ
+4032	لى
+4033	ين
+4034	إِ
+4035	لِ
+4036	وا
+4037	كَ
+4038	ها
+4039	ًا
+4040	مُ
+4041	ون
+4042	الم
+4043	بَ
+4044	يا
+4045	ذا
+4046	سا
+4047	الل
+4048	مي
+4049	يْ
+4050	را
+4051	ري
+4052	لك
+4053	مَا
+4054	نَّ
+4055	لم
+4056	إن
+4057	ست
+4058	وم
+4059	َّا
+4060	لَا
+4061	هم
+4062	ِّ
+4063	كُ
+4064	كان
+4065	سَ
+4066	با
+4067	دي
+4068	حَ
+4069	عْ
+4070	بي
+4071	الأ
+4072	ول
+4073	فِي
+4074	رِ
+4075	دا
+4076	مِنْ
+4077	ُونَ
+4078	وْ
+4079	هَا
+4080	ُّ
+4081	الس
+4082	الَ
+4083	ني
+4084	لْ
+4085	تُ
+4086	هل
+4087	رة
+4088	دَ
+4089	سْ
+4090	تِ
+4091	نَا
+4092	رْ
+4093	اللَّ
+4094	سامي
+4095	كن
+4096	كل
+4097	هَ
+4098	عَلَ
+4099	على
+4100	مع
+4101	إلى
+4102	قد
+4103	الر
+4104	ُوا
+4105	ير
+4106	عن
+4107	يُ
+4108	نِ
+4109	بْ
+4110	الح
+4111	هُمْ
+4112	قا
+4113	ذه
+4114	الت
+4115	ِينَ
+4116	جَ
+4117	هذا
+4118	عد
+4119	الع
+4120	دْ
+4121	قَالَ
+4122	رُ
+4123	يم
+4124	ية
+4125	نُ
+4126	خَ
+4127	رب
+4128	الك
+4129	وَا
+4130	أنا
+4131	ةِ
+4132	الن
+4133	حد
+4134	عِ
+4135	تا
+4136	هو
+4137	فا
+4138	عا
+4139	الش
+4140	لُ
+4141	يت
+4142	ذَا
+4143	يع
+4144	الذ
+4145	حْ
+4146	الص
+4147	إِنَّ
+4148	جا
+4149	علي
+4150	كَا
+4151	بُ
+4152	تع
+4153	وق
+4154	مل
+4155	لَّ
+4156	يد
+4157	أخ
+4158	رف
+4159	تي
+4160	الِ
+4161	ّا
+4162	ذلك
+4163	أَنْ
+4164	سِ
+4165	توم
+4166	مر
+4167	مَنْ
+4168	بل
+4169	الق
+4170	الله
+4171	ِيَ
+4172	كم
+4173	ذَ
+4174	عل
+4175	حب
+4176	سي
+4177	عُ
+4178	الج
+4179	الد
+4180	شَ
+4181	تك
+4182	فْ
+4183	صَ
+4184	لل
+4185	دِ
+4186	بر
+4187	فِ
+4188	ته
+4189	أع
+4190	تْ
+4191	قْ
+4192	الْأَ
+4193	ئِ
+4194	عَنْ
+4195	ور
+4196	حا
+4197	الَّ
+4198	مت
+4199	فر
+4200	دُ
+4201	هنا
+4202	وَأَ
+4203	تب
+4204	ةُ
+4205	أي
+4206	سب
+4207	ريد
+4208	وج
+4209	كُمْ
+4210	حِ
+4211	كْ
+4212	در
+4213	َاء
+4214	هذه
+4215	الط
+4216	الْمُ
+4217	دة
+4218	قل
+4219	غَ
+4220	يوم
+4221	الَّذ
+4222	كر
+4223	تر
+4224	كِ
+4225	كي
+4226	عَلَى
+4227	رَب
+4228	عة
+4229	قُ
+4230	جْ
+4231	فض
+4232	لة
+4233	هْ
+4234	رَا
+4235	وَلَ
+4236	الْمَ
+4237	أَنَّ
+4238	يَا
+4239	أُ
+4240	شي
+4241	اللَّهُ
+4242	لَى
+4243	قِ
+4244	أت
+4245	عَلَيْ
+4246	اللَّهِ
+4247	الب
+4248	ضَ
+4249	ةً
+4250	قي
+4251	ار
+4252	بد
+4253	خْ
+4254	سْتَ
+4255	طَ
+4256	قَدْ
+4257	ذهب
+4258	أم
+4259	ماذا
+4260	وَإِ
+4261	ةٌ
+4262	ونَ
+4263	ليلى
+4264	ولا
+4265	حُ
+4266	هي
+4267	صل
+4268	الخ
+4269	ود
+4270	ليس
+4271	لدي
+4272	قال
+4273	كَانَ
+4274	مَّ
+4275	حي
+4276	تم
+4277	لن
+4278	وَلَا
+4279	بع
+4280	يمكن
+4281	سُ
+4282	ةَ
+4283	حت
+4284	رًا
+4285	كا
+4286	شا
+4287	هِمْ
+4288	لَهُ
+4289	زَ
+4290	داً
+4291	مس
+4292	كث
+4293	الْعَ
+4294	جِ
+4295	صْ
+4296	فَا
+4297	له
+4298	وي
+4299	عَا
+4300	هُوَ
+4301	بِي
+4302	بَا
+4303	أس
+4304	ثَ
+4305	لِي
+4306	رض
+4307	الرَّ
+4308	لِكَ
+4309	تَّ
+4310	فُ
+4311	قة
+4312	فعل
+4313	مِن
+4314	الآ
+4315	ثُ
+4316	سم
+4317	مَّا
+4318	بِهِ
+4319	تق
+4320	خر
+4321	لقد
+4322	خل
+4323	شر
+4324	أنت
+4325	لَّا
+4326	سن
+4327	السَّ
+4328	الذي
+4329	سَا
+4330	وما
+4331	زل
+4332	وب
+4333	أْ
+4334	إذا
+4335	رِي
+4336	حة
+4337	نِي
+4338	الْحَ
+4339	وَقَالَ
+4340	به
+4341	ةٍ
+4342	سأ
+4343	رٌ
+4344	بال
+4345	مة
+4346	شْ
+4347	وت
+4348	عند
+4349	فس
+4350	بَعْ
+4351	هر
+4352	قط
+4353	أح
+4354	إنه
+4355	وع
+4356	فت
+4357	غا
+4358	هناك
+4359	بت
+4360	مِنَ
+4361	سر
+4362	ذَلِكَ
+4363	رس
+4364	حدث
+4365	غْ
+4366	ِّي
+4367	الإ
+4368	وَيَ
+4369	جل
+4370	است
+4371	قِي
+4372	عب
+4373	وس
+4374	يش
+4375	الَّذِينَ
+4376	تاب
+4377	دِي
+4378	جب
+4379	كون
+4380	بن
+4381	الث
+4382	لَيْ
+4383	بعد
+4384	وَالْ
+4385	فَأَ
+4386	عم
+4387	هُم
+4388	تن
+4389	ذْ
+4390	أص
+4391	أين
+4392	رَبِّ
+4393	الذين
+4394	إِن
+4395	بين
+4396	جُ
+4397	عَلَيْهِ
+4398	حَا
+4399	لو
+4400	ستط
+4401	ظر
+4402	لَمْ
+4403	ءِ
+4404	كُل
+4405	طل
+4406	تَا
+4407	ضُ
+4408	كنت
+4409	لًا
+4410	مٌ
+4411	قبل
+4412	ــ
+4413	ذِ
+4414	قَوْ
+4415	صِ
+4416	مًا
+4417	كانت
+4418	صا
+4419	يق
+4420	الف
+4421	النا
+4422	مٍ
+4423	إِنْ
+4424	النَّ
+4425	جد
+4426	وَمَا
+4427	تت
+4428	بح
+4429	مكان
+4430	كيف
+4431	ّة
+4432	الا
+4433	جَا
+4434	أو
+4435	ساعد
+4436	ضِ
+4437	إلا
+4438	راً
+4439	قَا
+4440	رأ
+4441	عت
+4442	أحد
+4443	هد
+4444	ضا
+4445	طر
+4446	أق
+4447	ماء
+4448	دَّ
+4449	البا
+4450	مُو
+4451	أَوْ
+4452	طا
+4453	قُو
+4454	خِ
+4455	تل
+4456	ستطيع
+4457	دَا
+4458	النَّا
+4459	إلَى
+4460	وَتَ
+4461	هَذَا
+4462	بة
+4463	عليك
+4464	جر
+4465	المن
+4466	زا
+4467	رٍ
+4468	دع
+4469	ًّا
+4470	سة
+4471	ثُمَّ
+4472	شيء
+4473	الغ
+4474	تح
+4475	رُونَ
+4476	اليوم
+4477	مِي
+4478	نُوا
+4479	أر
+4480	تُمْ
+4481	عر
+4482	يف
+4483	أب
+4484	دًا
+4485	صَا
+4486	التَّ
+4487	أريد
+4488	الز
+4489	يَوْ
+4490	إلي
+4491	جي
+4492	يَعْ
+4493	فضل
+4494	الإن
+4495	أنه
+4496	1
+4497	2
+4498	3
+4499	4
+4500	5
+4501	·
+4502	×
+4503	̃
+4504	̌
+4505	ε
+4506	λ
+4507	μ
+4508	•
+4509	‧
+4510	─
+4511	□
+4512	、
+4513	。
+4514	〈
+4515	〉
+4516	《
+4517	》
+4518	「
+4519	」
+4520	『
+4521	』
+4522	ア
+4523	オ
+4524	カ
+4525	チ
+4526	ド
+4527	ベ
+4528	ャ
+4529	ヤ
+4530	ン
+4531	・
+4532	ー
+4533	ㄟ
+4534	！
+4535	（
+4536	）
+4537	，
+4538	－
+4539	／
+4540	：
+4541	；
+4542	？
+4543	ｐ
+4544	i4
+4545	zh
+4546	i2
+4547	ng1
+4548	u4
+4549	i1
+4550	ng2
+4551	u3
+4552	de5
+4553	e4
+4554	i3
+4555	ng4
+4556	an4
+4557	shi4
+4558	an2
+4559	u2
+4560	u1
+4561	ng3
+4562	a1
+4563	an1
+4564	e2
+4565	a4
+4566	ei4
+4567	ong1
+4568	ai4
+4569	ao4
+4570	ang1
+4571	an3
+4572	wei4
+4573	uo2
+4574	n1
+4575	en2
+4576	ao3
+4577	e1
+4578	qi
+4579	eng2
+4580	zho
+4581	ang3
+4582	ang4
+4583	ang2
+4584	uo4
+4585	ge4
+4586	yi1
+4587	guo2
+4588	a3
+4589	he2
+4590	e3
+4591	yi2
+4592	di4
+4593	zhong1
+4594	bu4
+4595	ai2
+4596	n2
+4597	zai4
+4598	shi2
+4599	eng1
+4600	ren2
+4601	ong2
+4602	xian4
+4603	xu
+4604	n4
+4605	li4
+4606	en4
+4607	yu2
+4608	ei2
+4609	yi2ge4
+4610	ou4
+4611	ei3
+4612	ui4
+4613	a2
+4614	you3
+4615	ao1
+4616	da4
+4617	cheng2
+4618	en1
+4619	eng4
+4620	yi4
+4621	si1
+4622	zhi4
+4623	jia1
+4624	yuan2
+4625	ta1
+4626	de5yi2ge4
+4627	ke1
+4628	shu3
+4629	xi1
+4630	ji2
+4631	ao2
+4632	ou3
+4633	ong4
+4634	xia4
+4635	ai1
+4636	gong1
+4637	zhi1
+4638	en3
+4639	wei2
+4640	xue2
+4641	qu1
+4642	zhou1
+4643	er3
+4644	ming2
+4645	zhong3
+4646	li3
+4647	wu4
+4648	yi3
+4649	uo1
+4650	e5
+4651	ji4
+4652	xing2
+4653	jian4
+4654	hua4
+4655	yu3
+4656	uo3
+4657	ji1
+4658	ai3
+4659	zuo4
+4660	hou4
+4661	hui4
+4662	ei1
+4663	nian2
+4664	qi2
+4665	dao4
+4666	sheng1
+4667	de2
+4668	dai4
+4669	uan2
+4670	zhe4
+4671	zheng4
+4672	ben3
+4673	shang4
+4674	zhu3
+4675	bei4
+4676	ye4
+4677	chu1
+4678	zhan4
+4679	le5
+4680	lai2
+4681	shi3
+4682	nan2
+4683	ren4
+4684	you2
+4685	ke4
+4686	ba1
+4687	fu4
+4688	dui4
+4689	ya4
+4690	mei3
+4691	zi4
+4692	xin1
+4693	jing1
+4694	zhu
+4695	n3
+4696	yong4
+4697	mu4
+4698	jiao4
+4699	ye3
+4700	jin4
+4701	bian4
+4702	lu4
+4703	qi1
+4704	she4
+4705	xiang1
+4706	ong3
+4707	shu4
+4708	dong4
+4709	suo3
+4710	guan1
+4711	san1
+4712	te4
+4713	duo1
+4714	fu2
+4715	min2
+4716	la1
+4717	zhi2
+4718	zhen4
+4719	ou1
+4720	wu3
+4721	ma3
+4722	i5
+4723	zi5
+4724	ju4
+4725	er4
+4726	yao4
+4727	xia4de5yi2ge4
+4728	si4
+4729	tu2
+4730	shan1
+4731	zui4
+4732	yin1
+4733	er2
+4734	tong2
+4735	dong1
+4736	yu4
+4737	yan2
+4738	qian2
+4739	shu3xia4de5yi2ge4
+4740	jun1
+4741	ke3
+4742	wen2
+4743	fa3
+4744	luo2
+4745	zhu4
+4746	xi4
+4747	kou3
+4748	bei3
+4749	jian1
+4750	fa1
+4751	dian4
+4752	jiang1
+4753	wei4yu2
+4754	xiang4
+4755	zhi3
+4756	eng3
+4757	fang1
+4758	lan2
+4759	shu
+4760	ri4
+4761	lian2
+4762	shou3
+4763	qiu2
+4764	jin1
+4765	huo4
+4766	shu3xia4de5yi2ge4zhong3
+4767	fen1
+4768	nei4
+4769	gai1
+4770	mei3guo2
+4771	un2
+4772	ge2
+4773	bao3
+4774	qing1
+4775	gao1
+4776	tai2
+4777	xiao3
+4778	jie2
+4779	tian1
+4780	chang2
+4781	quan2
+4782	lie4
+4783	hai3
+4784	fei1
+4785	ti3
+4786	jue2
+4787	ou2
+4788	ci3
+4789	zu2
+4790	ni2
+4791	biao3
+4792	zhong1guo2
+4793	du4
+4794	yue4
+4795	xing4
+4796	sheng4
+4797	che1
+4798	dan1
+4799	jie1
+4800	lin2
+4801	ping2
+4802	fu3
+4803	gu3
+4804	jie4
+4805	v3
+4806	sheng3
+4807	na4
+4808	yuan4
+4809	zhang3
+4810	guan3
+4811	dao3
+4812	zu3
+4813	ding4
+4814	dian3
+4815	ceng2
+4816	ren2kou3
+4817	tai4
+4818	tong1
+4819	guo4
+4820	neng2
+4821	chang3
+4822	hua2
+4823	liu2
+4824	ying1
+4825	xiao4
+4826	ci4
+4827	bian4hua4
+4828	liang3
+4829	gong4
+4830	zhong4
+4831	de5yi1
+4832	se4
+4833	kai1
+4834	wang2
+4835	jiu4
+4836	shi1
+4837	shou4
+4838	mei2
+4839	feng1
+4840	ze2
+4841	tu2shi4
+4842	ti2
+4843	qi4
+4844	jiu3
+4845	shen1
+4846	zhe3
+4847	ren2kou3bian4hua4
+4848	ren2kou3bian4hua4tu2shi4
+4849	di4qu1
+4850	yang2
+4851	men5
+4852	long2
+4853	bing4
+4854	chan3
+4855	zhu1
+4856	wei3
+4857	wai4
+4858	xing1
+4859	bo1
+4860	bi3
+4861	tang2
+4862	hua1
+4863	bo2
+4864	shui3
+4865	shu1
+4866	dou1
+4867	sai4
+4868	chao2
+4869	bi4
+4870	ling2
+4871	lei4
+4872	da4xue2
+4873	fen4
+4874	shu3de5
+4875	mu3
+4876	jiao1
+4877	dang1
+4878	cheng1
+4879	tong3
+4880	nv3
+4881	qi3
+4882	yan3
+4883	mian4
+4884	luo4
+4885	jing4
+4886	ge1
+4887	ru4
+4888	dan4
+4889	ri4ben3
+4890	pu3
+4891	yun4
+4892	huang2
+4893	wo3
+4894	lv
+4895	hai2
+4896	shi4yi1
+4897	xie1
+4898	ying3
+4899	wu2
+4900	shen2
+4901	wang3
+4902	guang3
+4903	liu4
+4904	su4
+4905	shi4zhen4
+4906	can1
+4907	cao3
+4908	xia2
+4909	ka3
+4910	da2
+4911	hu4
+4912	ban4
+4913	dang3
+4914	hu2
+4915	zong3
+4916	deng3
+4917	de5yi2ge4shi4zhen4
+4918	chuan2
+4919	mo4
+4920	zhang1
+4921	ban1
+4922	mo2
+4923	cha2
+4924	ce4
+4925	zhu3yao4
+4926	tou2
+4927	ju2
+4928	shi4wei4yu2
+4929	sa4
+4930	un1
+4931	ke3yi3
+4932	du1
+4933	han4
+4934	liang4
+4935	sha1
+4936	jia3
+4937	zi1
+4938	lv4
+4939	fu1
+4940	xian1
+4941	xu4
+4942	guang1
+4943	meng2
+4944	bao4
+4945	you4
+4946	rong2
+4947	zhi1yi1
+4948	wei1
+4949	mao2
+4950	guo2jia1
+4951	cong2
+4952	gou4
+4953	tie3
+4954	zhen1
+4955	du2
+4956	bian1
+4957	ci2
+4958	qu3
+4959	fan4
+4960	xiang3
+4961	men2
+4962	ju1
+4963	hong2
+4964	zi3
+4965	ta1men5
+4966	ji3
+4967	zong1
+4968	zhou1de5yi2ge4shi4zhen4
+4969	tuan2
+4970	jing3
+4971	gong1si1
+4972	xie4
+4973	li2
+4974	li4shi3
+4975	bao1
+4976	gang3
+4977	gui1
+4978	zheng1
+4979	zhi2wu4
+4980	ta1de5
+4981	pin3
+4982	zhuan1
+4983	chong2
+4984	shi3yong4
+4985	wa3
+4986	shuo1
+4987	chuan1
+4988	lei2
+4989	wan1
+4990	huo2
+4991	su1
+4992	zao3
+4993	gai3
+4994	qu4
+4995	gu4
+4996	xi2
+4997	hang2
+4998	ying4
+4999	cun1
+5000	gen1
+5001	ying2
+5002	ting2
+5003	cheng2shi4
+5004	jiang3
+5005	ling3
+5006	lun2
+5007	bu4fen4
+5008	deng1
+5009	xuan3
+5010	dong4wu4
+5011	de2guo2
+5012	xian3
+5013	fan3
+5014	zhe5
+5015	han2
+5016	hao4
+5017	mi4
+5018	ran2
+5019	qin1
+5020	tiao2
+5021	zhan3
+5022	[ar]
+5023	[zh-cn]
+5024	¡
+5025	é
+5026	shi
+5027	tsu
+5028	teki
+5029	nai
+5030	aru
+5031	uu
+5032	kai
+5033	shite
+5034	mono
+5035	koto
+5036	kara
+5037	shita
+5038	suru
+5039	masu
+5040	tai
+5041	ware
+5042	shin
+5043	oku
+5044	yuu
+5045	iru
+5046	jiko
+5047	desu
+5048	rare
+5049	shou
+5050	sha
+5051	sekai
+5052	kyou
+5053	mashita
+5054	nara
+5055	kei
+5056	ita
+5057	ari
+5058	itsu
+5059	kono
+5060	naka
+5061	chou
+5062	sore
+5063	naru
+5064	gaku
+5065	reba
+5066	hito
+5067	sai
+5068	nan
+5069	dai
+5070	tsuku
+5071	shiki
+5072	sare
+5073	naku
+5074	jun
+5075	kaku
+5076	zai
+5077	wata
+5078	shuu
+5079	ii
+5080	kare
+5081	shii
+5082	made
+5083	sho
+5084	kereba
+5085	shika
+5086	ichi
+5087	deki
+5088	nin
+5089	wareware
+5090	nakereba
+5091	oite
+5092	yaku
+5093	mujun
+5094	yoku
+5095	butsu
+5096	omo
+5097	gae
+5098	naranai
+5099	tachi
+5100	chuu
+5101	kangae
+5102	toki
+5103	koro
+5104	mujunteki
+5105	naga
+5106	jin
+5107	shima
+5108	iku
+5109	imasu
+5110	hon
+5111	kae
+5112	kore
+5113	kita
+5114	datta
+5115	jitsu
+5116	mae
+5117	toku
+5118	douitsu
+5119	ritsu
+5120	kyuu
+5121	hyou
+5122	rareta
+5123	keisei
+5124	kkan
+5125	rareru
+5126	mou
+5127	doko
+5128	ryou
+5129	dake
+5130	nakatta
+5131	soko
+5132	tabe
+5133	hana
+5134	fuku
+5135	yasu
+5136	wataku
+5137	yama
+5138	kyo
+5139	genzai
+5140	boku
+5141	ata
+5142	kawa
+5143	masen
+5144	juu
+5145	natte
+5146	watakushi
+5147	yotte
+5148	hai
+5149	jishin
+5150	rete
+5151	oka
+5152	kagaku
+5153	natta
+5154	karu
+5155	nari
+5156	mata
+5157	kuru
+5158	gai
+5159	kari
+5160	shakai
+5161	koui
+5162	yori
+5163	setsu
+5164	reru
+5165	tokoro
+5166	jutsu
+5167	saku
+5168	ttai
+5169	ningen
+5170	tame
+5171	kankyou
+5172	ooku
+5173	watashi
+5174	tsukuru
+5175	sugi
+5176	jibun
+5177	shitsu
+5178	keru
+5179	kishi
+5180	shikashi
+5181	moto
+5182	mari
+5183	itte
+5184	deshita
+5185	nde
+5186	arimasu
+5187	koe
+5188	zettai
+5189	kkanteki
+5190	rekishi
+5191	dekiru
+5192	tsuka
+5193	itta
+5194	kobutsu
+5195	miru
+5196	shoku
+5197	shimasu
+5198	gijutsu
+5199	gyou
+5200	joushiki
+5201	atta
+5202	hodo
+5203	koko
+5204	tsukurareta
+5205	zoku
+5206	hitei
+5207	koku
+5208	rekishiteki
+5209	kete
+5210	kako
+5211	nagara
+5212	kakaru
+5213	shutai
+5214	haji
+5215	taku
+5216	douitsuteki
+5217	mete
+5218	tsuu
+5219	sarete
+5220	genjitsu
+5221	bai
+5222	nawa
+5223	jikan
+5224	waru
+5225	rt
+5226	atsu
+5227	soku
+5228	kouiteki
+5229	kata
+5230	tetsu
+5231	gawa
+5232	kedo
+5233	reta
+5234	sayou
+5235	tteru
+5236	tori
+5237	kimi
+5238	mura
+5239	sareru
+5240	machi
+5241	kya
+5242	osa
+5243	konna
+5244	aku
+5245	sareta
+5246	ipp
+5247	shiku
+5248	uchi
+5249	hitotsu
+5250	hatara
+5251	tachiba
+5252	shiro
+5253	katachi
+5254	tomo
+5255	ete
+5256	meru
+5257	nichi
+5258	dare
+5259	katta
+5260	eru
+5261	suki
+5262	ooki
+5263	maru
+5264	moku
+5265	oko
+5266	kangaerareru
+5267	oto
+5268	tanni
+5269	tada
+5270	taiteki
+5271	motte
+5272	kinou
+5273	shinai
+5274	kki
+5275	tari
+5276	ranai
+5277	kkou
+5278	mirai
+5279	ppon
+5280	goto
+5281	hitsu
+5282	teru
+5283	mochi
+5284	katsu
+5285	nyuu
+5286	zuka
+5287	tsuite
+5288	nomi
+5289	sugu
+5290	kuda
+5291	tetsugaku
+5292	ika
+5293	ronri
+5294	oki
+5295	nippon
+5296	shimashita
+5297	chishiki
+5298	chokkanteki
+5299	suko
+5300	kuu
+5301	arou
+5302	katte
+5303	kuri
+5304	inai
+5305	hyougen
+5306	ishiki
+5307	doku
+5308	atte
+5309	atara
+5310	wari
+5311	kao
+5312	seisan
+5313	hanashi
+5314	kake
+5315	naji
+5316	sunawa
+5317	sunawachi
+5318	ugo
+5319	suu
+5320	bara
+5321	hiro
+5322	iwa
+5323	betsu
+5324	yoi
+5325	seru
+5326	shiteru
+5327	rarete
+5328	toshi
+5329	seki
+5330	tairitsu
+5331	wakara
+5332	tokyo
+5333	kka
+5334	kyoku
+5335	iro
+5336	mite
+5337	saki
+5338	kanji
+5339	mita
+5340	sube
+5341	ryoku
+5342	matta
+5343	kudasai
+5344	omoi
+5345	wareru
+5346	hitsuyou
+5347	kashi
+5348	renai
+5349	kankei
+5350	gatte
+5351	ochi
+5352	motsu
+5353	sonzai
+5354	taishite
+5355	ame
+5356	seimei
+5357	kano
+5358	giri
+5359	kangaeru
+5360	yue
+5361	asa
+5362	onaji
+5363	yoru
+5364	niku
+5365	osaka
+5366	sukoshi
+5367	tama
+5368	kanojo
+5369	kite
+5370	mondai
+5371	amari
+5372	eki
+5373	kojin
+5374	haya
+5375	dete
+5376	atarashii
+5377	awa
+5378	gakkou
+5379	tsuzu
+5380	shukan
+5381	imashita
+5382	atae
+5383	darou
+5384	hataraku
+5385	gata
+5386	dachi
+5387	matsu
+5388	arimasen
+5389	seibutsu
+5390	mitsu
+5391	heya
+5392	yasui
+5393	deni
+5394	noko
+5395	haha
+5396	domo
+5397	kami
+5398	sudeni
+5399	nao
+5400	raku
+5401	ike
+5402	meta
+5403	kodomo
+5404	soshite
+5405	game
+5406	bakari
+5407	tote
+5408	hatsu
+5409	mise
+5410	mokuteki
+5411	dakara
+5412	[ja]
+5413	ő
+5414	ű
+5415	そ
+5416	な
+5417	ん
+5418	포
+5419	�
+5420	gy
+5421	eg
+5422	cs
+5423	ál
+5424	egy
+5425	át
+5426	ott
+5427	ett
+5428	meg
+5429	hogy
+5430	ég
+5431	ól
+5432	nek
+5433	volt
+5434	ág
+5435	nk
+5436	ék
+5437	ít
+5438	ák
+5439	ud
+5440	szer
+5441	mind
+5442	oz
+5443	ép
+5444	ért
+5445	mond
+5446	szt
+5447	nak
+5448	ől
+5449	csak
+5450	oly
+5451	áll
+5452	ány
+5453	mint
+5454	már
+5455	ött
+5456	nagy
+5457	ész
+5458	azt
+5459	elő
+5460	tud
+5461	ény
+5462	áz
+5463	még
+5464	köz
+5465	ely
+5466	ség
+5467	hoz
+5468	uk
+5469	kez
+5470	ám
+5471	aj
+5472	unk
+5473	vagy
+5474	szem
+5475	ember
+5476	fog
+5477	mert
+5478	ös
+5479	ság
+5480	leg
+5481	ünk
+5482	hát
+5483	ony
+5484	ezt
+5485	minden
+5486	ült
+5487	jó
+5488	kis
+5489	áj
+5490	úgy
+5491	most
+5492	ír
+5493	itt
+5494	elt
+5495	mondta
+5496	kell
+5497	ált
+5498	érd
+5499	tö
+5500	vár
+5501	lát
+5502	ők
+5503	vet
+5504	után
+5505	két
+5506	nap
+5507	ív
+5508	ály
+5509	vég
+5510	ök
+5511	dul
+5512	néz
+5513	ában
+5514	kül
+5515	akkor
+5516	szél
+5517	új
+5518	olyan
+5519	ked
+5520	hely
+5521	tör
+5522	ból
+5523	elm
+5524	ára
+5525	ló
+5526	volna
+5527	lehet
+5528	ebb
+5529	sok
+5530	olt
+5531	eket
+5532	bor
+5533	fej
+5534	gond
+5535	akar
+5536	fél
+5537	úl
+5538	otta
+5539	valami
+5540	jel
+5541	éd
+5542	arc
+5543	hall
+5544	föl
+5545	ába
+5546	olg
+5547	kir
+5548	old
+5549	kérd
+5550	jár
+5551	úr
+5552	zs
+5553	élet
+5554	ját
+5555	ov
+5556	éz
+5557	vil
+5558	őr
+5559	ög
+5560	lesz
+5561	koz
+5562	ább
+5563	király
+5564	eng
+5565	igaz
+5566	haj
+5567	kod
+5568	ról
+5569	több
+5570	szó
+5571	ében
+5572	öt
+5573	nyi
+5574	szól
+5575	gondol
+5576	egész
+5577	így
+5578	ős
+5579	obb
+5580	osan
+5581	ből
+5582	abb
+5583	őt
+5584	nál
+5585	kép
+5586	aztán
+5587	tart
+5588	beszél
+5589	előtt
+5590	aszt
+5591	maj
+5592	kör
+5593	hang
+5594	íz
+5595	incs
+5596	év
+5597	ód
+5598	ók
+5599	hozz
+5600	okat
+5601	nagyon
+5602	ház
+5603	ped
+5604	ezte
+5605	etlen
+5606	neki
+5607	majd
+5608	szony
+5609	ának
+5610	felé
+5611	egyszer
+5612	adt
+5613	gyer
+5614	amikor
+5615	foly
+5616	szak
+5617	őd
+5618	hú
+5619	ász
+5620	amely
+5621	ére
+5622	ilyen
+5623	oda
+5624	ják
+5625	tár
+5626	ával
+5627	lak
+5628	gyan
+5629	ély
+5630	út
+5631	kezd
+5632	mell
+5633	mikor
+5634	hez
+5635	való
+5636	szeret
+5637	rend
+5638	vissza
+5639	fő
+5640	asszony
+5641	ről
+5642	pedig
+5643	szép
+5644	ták
+5645	öv
+5646	világ
+5647	maga
+5648	szik
+5649	éj
+5650	ént
+5651	jött
+5652	szí
+5653	gat
+5654	ettem
+5655	hány
+5656	ást
+5657	ahol
+5658	őket
+5659	hár
+5660	nő
+5661	csi
+5662	talál
+5663	elte
+5664	látt
+5665	tört
+5666	hagy
+5667	esz
+5668	nél
+5669	kut
+5670	lány
+5671	amit
+5672	ső
+5673	ellen
+5674	magát
+5675	ugyan
+5676	külön
+5677	asz
+5678	mindig
+5679	lép
+5680	talán
+5681	szor
+5682	illan
+5683	nincs
+5684	vagyok
+5685	telen
+5686	ismer
+5687	isten
+5688	ított
+5689	jobb
+5690	ves
+5691	dult
+5692	juk
+5693	szen
+5694	öm
+5695	lett
+5696	egyik
+5697	bár
+5698	szi
+5699	szív
+5700	azon
+5701	eszt
+5702	föld
+5703	kuty
+5704	pillan
+5705	fér
+5706	től
+5707	tű
+5708	ébe
+5709	tött
+5710	barát
+5711	íg
+5712	ahogy
+5713	eh
+5714	ep
+5715	jelent
+5716	tat
+5717	szeg
+5718	mintha
+5719	egyen
+5720	szab
+5721	bizony
+5722	jon
+5723	öreg
+5724	dolg
+5725	csap
+5726	tiszt
+5727	állt
+5728	ancs
+5729	idő
+5730	ügy
+5731	miért
+5732	ót
+5733	csin
+5734	ének
+5735	vér
+5736	jól
+5737	alatt
+5738	mely
+5739	semmi
+5740	nyug
+5741	vág
+5742	követ
+5743	össze
+5744	mad
+5745	acs
+5746	fiú
+5747	másik
+5748	jön
+5749	szám
+5750	rész
+5751	kér
+5752	ével
+5753	[hu]
+5754	%
+5755	0
+5756	6
+5757	7
+5758	8
+5759	9
+5760	A
+5761	B
+5762	C
+5763	D
+5764	E
+5765	F
+5766	G
+5767	H
+5768	I
+5769	J
+5770	K
+5771	L
+5772	M
+5773	N
+5774	O
+5775	P
+5776	Q
+5777	R
+5778	S
+5779	T
+5780	U
+5781	V
+5782	W
+5783	X
+5784	Y
+5785	Z
+5786	Ł
+5787	α
+5788	ς
+5789	♥
+5790	か
+5791	ズ
+5792	因
+5793	国
+5794	怎
+5795	抱
+5796	推
+5797	有
+5798	樣
+5799	為
+5800	群
+5801	麼
+5802	eo
+5803	eul
+5804	eun
+5805	eon
+5806	ae
+5807	yeon
+5808	yeo
+5809	ui
+5810	hae
+5811	geo
+5812	neun
+5813	ssda
+5814	seo
+5815	eong
+5816	kk
+5817	jeo
+5818	deul
+5819	eum
+5820	yeong
+5821	geos
+5822	hag
+5823	aneun
+5824	iss
+5825	dae
+5826	eob
+5827	eol
+5828	geu
+5829	jeong
+5830	sae
+5831	doe
+5832	geul
+5833	eulo
+5834	bn
+5835	sang
+5836	bnida
+5837	haneun
+5838	jeog
+5839	saeng
+5840	ineun
+5841	anh
+5842	salam
+5843	eom
+5844	nae
+5845	gwa
+5846	yeol
+5847	eseo
+5848	myeon
+5849	ttae
+5850	hw
+5851	eobs
+5852	jang
+5853	gw
+5854	ileul
+5855	yeog
+5856	jeon
+5857	sig
+5858	jag
+5859	hago
+5860	deun
+5861	seong
+5862	gag
+5863	ham
+5864	dang
+5865	leul
+5866	sil
+5867	dong
+5868	handa
+5869	eossda
+5870	aeg
+5871	seon
+5872	haessda
+5873	issda
+5874	ege
+5875	mul
+5876	jung
+5877	jig
+5878	issneun
+5879	geun
+5880	seubnida
+5881	won
+5882	daneun
+5883	eoh
+5884	deo
+5885	gam
+5886	jal
+5887	haeng
+5888	yang
+5889	bang
+5890	jae
+5891	saenggag
+5892	hage
+5893	sog
+5894	eoss
+5895	jasin
+5896	jil
+5897	eog
+5898	gyeong
+5899	gong
+5900	deon
+5901	haess
+5902	eung
+5903	joh
+5904	nal
+5905	myeong
+5906	eona
+5907	igo
+5908	gyeol
+5909	yag
+5910	gwan
+5911	uli
+5912	yong
+5913	lyeo
+5914	jog
+5915	eohge
+5916	bog
+5917	tong
+5918	manh
+5919	jeol
+5920	geol
+5921	aga
+5922	naneun
+5923	uneun
+5924	cheol
+5925	dol
+5926	bad
+5927	hamyeon
+5928	yeossda
+5929	ibnida
+5930	gye
+5931	eos
+5932	hwal
+5933	salamdeul
+5934	jiman
+5935	dangsin
+5936	jib
+5937	ttaemun
+5938	ib
+5939	eneun
+5940	eug
+5941	jeom
+5942	geuleon
+5943	hwa
+5944	assda
+5945	beob
+5946	bae
+5947	yeoss
+5948	chin
+5949	chaeg
+5950	geon
+5951	naega
+5952	iga
+5953	sigan
+5954	gil
+5955	hyeon
+5956	lyeog
+5957	gug
+5958	pyeon
+5959	wae
+5960	jul
+5961	seul
+5962	deung
+5963	hajiman
+5964	eumyeon
+5965	pil
+5966	nyeon
+5967	tae
+5968	pyo
+5969	jineun
+5970	beon
+5971	hada
+5972	seol
+5973	sip
+5974	daleun
+5975	salm
+5976	gyo
+5977	cheon
+5978	hagi
+5979	cheoleom
+5980	gal
+5981	ila
+5982	kkaji
+5983	anhneun
+5984	habnida
+5985	tteon
+5986	haeseo
+5987	doenda
+5988	ttal
+5989	ilo
+5990	seub
+5991	byeon
+5992	myeo
+5993	beol
+5994	jeung
+5995	chim
+5996	hwang
+5997	euneun
+5998	jong
+5999	boda
+6000	nol
+6001	neom
+6002	buteo
+6003	jigeum
+6004	eobsda
+6005	daelo
+6006	yul
+6007	pyeong
+6008	seoneun
+6009	salang
+6010	seut
+6011	heom
+6012	hyang
+6013	gwang
+6014	eobsneun
+6015	hwag
+6016	gess
+6017	jagi
+6018	ileon
+6019	wihae
+6020	daehan
+6021	gaji
+6022	meog
+6023	jyeo
+6024	chaj
+6025	byeong
+6026	eod
+6027	gyeo
+6028	eoji
+6029	gul
+6030	modeun
+6031	insaeng
+6032	geulae
+6033	sasil
+6034	sib
+6035	chal
+6036	ilago
+6037	geum
+6038	doeneun
+6039	bol
+6040	gajang
+6041	geuligo
+6042	hyeong
+6043	haengbog
+6044	chul
+6045	chae
+6046	mang
+6047	dam
+6048	choe
+6049	sijag
+6050	cheong
+6051	ilaneun
+6052	ulineun
+6053	aen
+6054	kke
+6055	munje
+6056	teu
+6057	geuneun
+6058	bge
+6059	cheo
+6060	baeg
+6061	jug
+6062	sangdae
+6063	geugeos
+6064	dog
+6065	eus
+6066	jab
+6067	hyeo
+6068	tteohge
+6069	chil
+6070	swi
+6071	jileul
+6072	chang
+6073	ganeun
+6074	iji
+6075	dago
+6076	yohan
+6077	teug
+6078	ppun
+6079	aleul
+6080	haengdong
+6081	sesang
+6082	edo
+6083	mandeul
+6084	amyeon
+6085	kkae
+6086	bag
+6087	ideul
+6088	pum
+6089	meol
+6090	neul
+6091	hamkke
+6092	chung
+6093	dab
+6094	yug
+6095	sag
+6096	gwangye
+6097	ileohge
+6098	balo
+6099	neunde
+6100	hamyeo
+6101	geuleoh
+6102	anila
+6103	bangbeob
+6104	dasi
+6105	byeol
+6106	gyeon
+6107	gamjeong
+6108	oneul
+6109	janeun
+6110	yeom
+6111	lago
+6112	igi
+6113	hwan
+6114	teul
+6115	eoseo
+6116	sik
+6117	jaga
+6118	geuleom
+6119	geuleona
+6120	jeongdo
+6121	gyeog
+6122	geuleohge
+6123	geudeul
+6124	eut
+6125	imyeon
+6126	jjae
+6127	keun
+6128	isang
+6129	malhaessda
+6130	euge
+6131	nop
+6132	ingan
+6133	bomyeon
+6134	taeg
+6135	dwi
+6136	saneun
+6137	wan
+6138	anhgo
+6139	nugu
+6140	sung
+6141	damyeon
+6142	adeul
+6143	peul
+6144	ttala
+6145	geosdo
+6146	aji
+6147	meon
+6148	eumyeo
+6149	dolog
+6150	neung
+6151	modu
+6152	[ko]
+6153	\x14
+6154	\x16
+6155	$
+6156	*
+6157	|
+6158	°
+6159	º
+6160	ँ
+6161	ं
+6162	ः
+6163	अ
+6164	आ
+6165	इ
+6166	ई
+6167	उ
+6168	ऊ
+6169	ऋ
+6170	ऎ
+6171	ए
+6172	ऐ
+6173	ऑ
+6174	ऒ
+6175	ओ
+6176	औ
+6177	क
+6178	ख
+6179	ग
+6180	घ
+6181	ङ
+6182	च
+6183	छ
+6184	ज
+6185	झ
+6186	ञ
+6187	ट
+6188	ठ
+6189	ड
+6190	ढ
+6191	ण
+6192	त
+6193	थ
+6194	द
+6195	ध
+6196	न
+6197	ऩ
+6198	प
+6199	फ
+6200	ब
+6201	भ
+6202	म
+6203	य
+6204	र
+6205	ऱ
+6206	ल
+6207	ळ
+6208	व
+6209	श
+6210	ष
+6211	स
+6212	ह
+6213	़
+6214	ा
+6215	ि
+6216	ी
+6217	ु
+6218	ू
+6219	ृ
+6220	ॄ
+6221	ॅ
+6222	ॆ
+6223	े
+6224	ै
+6225	ॉ
+6226	ॊ
+6227	ो
+6228	ौ
+6229	्
+6230	ॐ
+6231	ॖ
+6232	क़
+6233	ख़
+6234	ग़
+6235	ज़
+6236	ड़
+6237	ढ़
+6238	फ़
+6239	य़
+6240	ॠ
+6241	।
+6242	॥
+6243	०
+6244	१
+6245	२
+6246	३
+6247	४
+6248	५
+6249	६
+6250	७
+6251	८
+6252	९
+6253	॰
+6254	ॲ
+6255	​
+6256	‌
+6257	‍
+6258	‎
+6259	₹
+6260	के
+6261	है
+6262	ें
+6263	्र
+6264	ार
+6265	ने
+6266	या
+6267	में
+6268	से
+6269	की
+6270	का
+6271	ों
+6272	ता
+6273	कर
+6274	स्
+6275	कि
+6276	को
+6277	र्
+6278	ना
+6279	क्
+6280	ही
+6281	और
+6282	पर
+6283	ते
+6284	हो
+6285	प्र
+6286	ान
+6287	्य
+6288	ला
+6289	वा
+6290	ले
+6291	सा
+6292	हैं
+6293	लि
+6294	जा
+6295	हा
+6296	भी
+6297	वि
+6298	इस
+6299	ती
+6300	न्
+6301	रा
+6302	मा
+6303	दे
+6304	दि
+6305	बा
+6306	ति
+6307	था
+6308	नि
+6309	कार
+6310	एक
+6311	हीं
+6312	हु
+6313	ंग
+6314	ैं
+6315	नी
+6316	सी
+6317	अप
+6318	त्
+6319	नहीं
+6320	री
+6321	मे
+6322	मु
+6323	ित
+6324	तो
+6325	पा
+6326	ली
+6327	लिए
+6328	गा
+6329	ल्
+6330	रह
+6331	रे
+6332	क्ष
+6333	मैं
+6334	सम
+6335	उस
+6336	जि
+6337	त्र
+6338	मि
+6339	चा
+6340	ोग
+6341	सं
+6342	द्
+6343	सि
+6344	आप
+6345	तु
+6346	दा
+6347	कु
+6348	यों
+6349	वे
+6350	जी
+6351	्या
+6352	उन
+6353	िक
+6354	ये
+6355	भा
+6356	्ट
+6357	हम
+6358	स्ट
+6359	शा
+6360	ड़
+6361	ंद
+6362	खा
+6363	म्
+6364	श्
+6365	यह
+6366	सक
+6367	पू
+6368	किया
+6369	अपने
+6370	रू
+6371	सु
+6372	मी
+6373	हि
+6374	जो
+6375	थे
+6376	रि
+6377	दी
+6378	थी
+6379	गी
+6380	लोग
+6381	गया
+6382	तर
+6383	न्ह
+6384	च्
+6385	वार
+6386	बी
+6387	प्
+6388	दो
+6389	टी
+6390	शि
+6391	करने
+6392	गे
+6393	ैसे
+6394	इन
+6395	ंड
+6396	साथ
+6397	पु
+6398	बे
+6399	बार
+6400	वी
+6401	अन
+6402	हर
+6403	उन्ह
+6404	होता
+6405	जब
+6406	कुछ
+6407	मान
+6408	क्र
+6409	बि
+6410	पह
+6411	फि
+6412	सर
+6413	ारी
+6414	रो
+6415	दू
+6416	कहा
+6417	तक
+6418	शन
+6419	ब्
+6420	स्थ
+6421	वह
+6422	बाद
+6423	ओं
+6424	गु
+6425	ज्
+6426	्रे
+6427	गर
+6428	रहे
+6429	वर्
+6430	हू
+6431	ार्
+6432	पी
+6433	बहु
+6434	मुझ
+6435	्रा
+6436	दिया
+6437	सब
+6438	करते
+6439	अपनी
+6440	बहुत
+6441	कह
+6442	टे
+6443	हुए
+6444	किसी
+6445	रहा
+6446	ष्ट
+6447	ज़
+6448	बना
+6449	सो
+6450	डि
+6451	कोई
+6452	व्य
+6453	बात
+6454	रु
+6455	वो
+6456	मुझे
+6457	द्ध
+6458	चार
+6459	मेरे
+6460	वर
+6461	्री
+6462	जाता
+6463	नों
+6464	प्रा
+6465	देख
+6466	टा
+6467	क्या
+6468	अध
+6469	लग
+6470	लो
+6471	पि
+6472	यु
+6473	चे
+6474	जिस
+6475	ंत
+6476	ानी
+6477	पै
+6478	जन
+6479	ारे
+6480	ची
+6481	मिल
+6482	दु
+6483	देश
+6484	च्छ
+6485	ष्
+6486	सू
+6487	खे
+6488	चु
+6489	िया
+6490	लगा
+6491	बु
+6492	उनके
+6493	ज्ञ
+6494	क्षा
+6495	तरह
+6496	्यादा
+6497	वाले
+6498	पूर्
+6499	मैंने
+6500	काम
+6501	रूप
+6502	होती
+6503	उप
+6504	जान
+6505	प्रकार
+6506	भार
+6507	मन
+6508	हुआ
+6509	टर
+6510	हूँ
+6511	परि
+6512	पास
+6513	अनु
+6514	राज
+6515	लोगों
+6516	अब
+6517	समझ
+6518	डी
+6519	मौ
+6520	शु
+6521	चि
+6522	पे
+6523	कृ
+6524	सकते
+6525	मह
+6526	योग
+6527	दर्
+6528	उसे
+6529	ंध
+6530	डा
+6531	जाए
+6532	बो
+6533	ूल
+6534	मो
+6535	ोंने
+6536	ंस
+6537	तुम
+6538	पहले
+6539	बता
+6540	तथा
+6541	यो
+6542	गई
+6543	उत्
+6544	सकता
+6545	कम
+6546	ज्यादा
+6547	रख
+6548	समय
+6549	ारा
+6550	अगर
+6551	स्त
+6552	चल
+6553	फिर
+6554	वारा
+6555	करना
+6556	शी
+6557	गए
+6558	बन
+6559	ौर
+6560	होने
+6561	चाह
+6562	खु
+6563	हाँ
+6564	उन्हें
+6565	उन्होंने
+6566	छो
+6567	म्ह
+6568	प्रति
+6569	निक
+6570	वन
+6571	्यू
+6572	रही
+6573	तुम्ह
+6574	जैसे
+6575	ियों
+6576	क्यों
+6577	लों
+6578	फ़
+6579	ंत्र
+6580	होते
+6581	क्ति
+6582	त्य
+6583	कर्
+6584	कई
+6585	वं
+6586	किन
+6587	पो
+6588	कारण
+6589	ड़ी
+6590	भि
+6591	इसके
+6592	बर
+6593	उसके
+6594	द्वारा
+6595	शे
+6596	कॉ
+6597	दिन
+6598	न्न
+6599	ड़ा
+6600	स्व
+6601	निर्
+6602	मुख
+6603	लिया
+6604	टि
+6605	ज्ञान
+6606	क्त
+6607	द्र
+6608	ग्
+6609	क्स
+6610	मै
+6611	गो
+6612	जे
+6613	ट्र
+6614	मार
+6615	त्व
+6616	धार
+6617	भाव
+6618	करता
+6619	खि
+6620	कं
+6621	चाहि
+6622	यर
+6623	प्त
+6624	कों
+6625	ंच
+6626	जु
+6627	मत
+6628	अच्छ
+6629	हुई
+6630	कभी
+6631	लेकिन
+6632	भू
+6633	अपना
+6634	दूस
+6635	चाहिए
+6636	यू
+6637	घर
+6638	सबसे
+6639	मेरी
+6640	नाम
+6641	ढ़
+6642	ंट
+6643	ेंगे
+6644	बै
+6645	फा
+6646	एवं
+6647	यी
+6648	ग्र
+6649	क्षे
+6650	आज
+6651	आपको
+6652	भाग
+6653	ठा
+6654	कै
+6655	भारत
+6656	उनकी
+6657	पहु
+6658	सभी
+6659	धा
+6660	णा
+6661	सान
+6662	होगा
+6663	तब
+6664	संग
+6665	पर्
+6666	अव
+6667	तना
+6668	गि
+6669	यन
+6670	स्था
+6671	चित
+6672	ट्
+6673	छा
+6674	जाने
+6675	क्षेत्र
+6676	वाली
+6677	पूर्ण
+6678	समा
+6679	कारी
+6680	[hi]
+[MERGES]
+0	t	h
+1	i	n
+2	th	e
+3	a	n
+4	e	r
+5	o	u
+6	r	e
+7	o	n
+8	a	t
+9	e	d
+10	e	n
+11	t	o
+12	in	g
+13	an	d
+14	i	s
+15	a	s
+16	a	l
+17	o	r
+18	o	f
+19	a	r
+20	i	t
+21	e	s
+22	h	e
+23	s	t
+24	l	e
+25	o	m
+26	s	e
+27	b	e
+28	a	d
+29	o	w
+30	l	y
+31	c	h
+32	w	h
+33	th	at
+34	y	ou
+35	l	i
+36	v	e
+37	a	c
+38	t	i
+39	l	d
+40	m	e
+41	w	as
+42	g	h
+43	i	d
+44	l	l
+45	w	i
+46	en	t
+47	f	or
+48	a	y
+49	r	o
+50	v	er
+51	i	c
+52	h	er
+53	k	e
+54	h	is
+55	n	o
+56	u	t
+57	u	n
+58	i	r
+59	l	o
+60	w	e
+61	r	i
+62	h	a
+63	wi	th
+64	gh	t
+65	ou	t
+66	i	m
+67	i	on
+68	al	l
+69	a	b
+70	on	e
+71	n	e
+72	g	e
+73	ou	ld
+74	t	er
+75	m	o
+76	h	ad
+77	c	e
+78	s	he
+79	g	o
+80	s	h
+81	u	r
+82	a	m
+83	s	o
+84	p	e
+85	m	y
+86	d	e
+87	a	re
+88	b	ut
+89	om	e
+90	f	r
+91	the	r
+92	f	e
+93	s	u
+94	d	o
+95	c	on
+96	t	e
+97	a	in
+98	er	e
+99	p	o
+100	i	f
+101	the	y
+102	u	s
+103	a	g
+104	t	r
+105	n	ow
+106	ou	n
+107	th	is
+108	ha	ve
+109	no	t
+110	s	a
+111	i	l
+112	u	p
+113	th	ing
+114	fr	om
+115	a	p
+116	h	im
+117	ac	k
+118	at	ion
+119	an	t
+120	ou	r
+121	o	p
+122	li	ke
+123	u	st
+124	es	s
+125	b	o
+126	o	k
+127	u	l
+128	in	d
+129	e	x
+130	c	om
+131	s	ome
+132	the	re
+133	er	s
+134	c	o
+135	re	s
+136	m	an
+137	ar	d
+138	p	l
+139	w	or
+140	w	ay
+141	ti	on
+142	f	o
+143	c	a
+144	w	ere
+145	b	y
+146	at	e
+147	p	ro
+148	t	ed
+149	oun	d
+150	ow	n
+151	w	ould
+152	t	s
+153	wh	at
+154	q	u
+155	al	ly
+156	i	ght
+157	c	k
+158	g	r
+159	wh	en
+160	v	en
+161	c	an
+162	ou	gh
+163	in	e
+164	en	d
+165	p	er
+166	ou	s
+167	o	d
+168	id	e
+169	k	now
+170	t	y
+171	ver	y
+172	s	i
+173	a	k
+174	wh	o
+175	ab	out
+176	i	ll
+177	the	m
+178	es	t
+179	re	d
+180	y	e
+181	c	ould
+182	on	g
+183	you	r
+184	the	ir
+185	e	m
+186	j	ust
+187	o	ther
+188	in	to
+189	an	y
+190	wh	i
+191	u	m
+192	t	w
+193	as	t
+194	d	er
+195	d	id
+196	i	e
+197	be	en
+198	ac	e
+199	in	k
+200	it	y
+201	b	ack
+202	t	ing
+203	b	r
+204	mo	re
+205	a	ke
+206	p	p
+207	the	n
+208	s	p
+209	e	l
+210	u	se
+211	b	l
+212	sa	id
+213	o	ver
+214	ge	t
+215	e	n
+216	e	r
+217	c	h
+218	e	i
+219	i	e
+220	u	n
+221	i	ch
+222	ei	n
+223	s	t
+224	a	n
+225	t	e
+226	g	e
+227	a	u
+228	i	n
+229	s	ch
+230	d	er
+231	un	d
+232	d	ie
+233	d	a
+234	e	s
+235	a	l
+236	d	en
+237	a	r
+238	g	en
+239	z	u
+240	d	e
+241	h	r
+242	o	n
+243	t	en
+244	e	l
+245	o	r
+246	m	i
+247	s	ie
+248	da	s
+249	a	t
+250	b	e
+251	ein	e
+252	ich	t
+253	b	er
+254	l	e
+255	a	ch
+256	v	er
+257	s	e
+258	au	f
+259	w	i
+260	s	o
+261	t	er
+262	l	ich
+263	c	k
+264	u	r
+265	n	icht
+266	m	m
+267	b	en
+268	a	s
+269	w	ar
+270	r	e
+271	mi	t
+272	s	ich
+273	i	g
+274	l	l
+275	au	s
+276	i	st
+277	w	ie
+278	o	ch
+279	un	g
+280	an	n
+281	ü	r
+282	h	n
+283	i	hr
+284	s	a
+285	s	en
+286	t	z
+287	de	m
+288	ei	t
+289	u	m
+290	h	at
+291	wi	r
+292	v	on
+293	h	a
+294	s	p
+295	w	ei
+296	i	er
+297	r	o
+298	h	er
+299	r	a
+300	ein	en
+301	n	e
+302	v	or
+303	al	s
+304	an	d
+305	al	l
+306	w	as
+307	w	o
+308	r	ei
+309	st	e
+310	l	ie
+311	au	ch
+312	d	u
+313	d	es
+314	k	o
+315	ü	ber
+316	a	m
+317	b	ei
+318	h	en
+319	h	m
+320	l	ei
+321	a	ber
+322	w	en
+323	h	l
+324	g	er
+325	i	m
+326	u	t
+327	n	ach
+328	h	e
+329	i	s
+330	b	r
+331	f	t
+332	en	t
+333	i	mm
+334	j	e
+335	sch	en
+336	w	er
+337	s	er
+338	a	b
+339	ä	n
+340	m	e
+341	s	ein
+342	i	t
+343	o	l
+344	ch	t
+345	f	ür
+346	k	l
+347	f	f
+348	eine	m
+349	n	en
+350	w	e
+351	j	a
+352	u	s
+353	n	och
+354	hat	te
+355	t	r
+356	p	f
+357	h	in
+358	d	i
+359	ch	en
+360	b	l
+361	m	an
+362	r	ü
+363	ie	l
+364	s	el
+365	das	s
+366	i	hn
+367	mi	r
+368	sch	l
+369	ö	n
+370	g	an
+371	g	t
+372	ein	er
+373	st	en
+374	m	ich
+375	wen	n
+376	el	l
+377	g	te
+378	in	d
+379	m	al
+380	ge	l
+381	k	en
+382	n	ur
+383	mm	en
+384	f	ü
+385	er	n
+386	ö	r
+387	un	ter
+388	f	r
+389	an	der
+390	g	r
+391	i	l
+392	d	ur
+393	u	ch
+394	f	e
+395	t	a
+396	m	en
+397	m	ach
+398	d	och
+399	t	i
+400	dur	ch
+401	o	s
+402	g	l
+403	h	al
+404	ihr	e
+405	w	ä
+406	imm	er
+407	i	hm
+408	k	ann
+409	or	t
+410	d	ann
+411	l	an
+412	tz	t
+413	o	der
+414	hr	en
+415	e	t
+416	k	ön
+417	i	ck
+418	f	a
+419	in	g
+420	i	r
+421	wie	der
+422	da	ß
+423	m	ein
+424	f	en
+425	gan	z
+426	die	se
+427	st	er
+428	da	r
+429	w	a
+430	ge	s
+431	n	a
+432	f	l
+433	i	gen
+434	sch	e
+435	un	gen
+436	me	hr
+437	ß	en
+438	o	t
+439	k	on
+440	ge	w
+441	ha	ben
+442	ge	h
+443	ä	t
+444	s	ind
+445	d	r
+446	w	el
+447	un	s
+448	v	o
+449	m	a
+450	u	te
+451	sch	on
+452	b	es
+453	ge	sch
+454	b	t
+455	ch	e
+456	s	on
+457	o	b
+458	l	a
+459	p	p
+460	rü	ck
+461	s	eine
+462	k	r
+463	f	re
+464	ei	l
+465	zu	m
+466	u	l
+467	h	ier
+468	k	t
+469	i	ge
+470	sp	r
+471	k	e
+472	le	ben
+473	b	st
+474	z	eit
+475	i	on
+476	g	ro
+477	den	n
+478	h	o
+479	sch	a
+480	b	ar
+481	al	le
+482	ge	gen
+483	w	ür
+484	m	ü
+485	z	e
+486	wer	den
+487	je	tzt
+488	ko	mmen
+489	n	ie
+490	s	ei
+491	h	eit
+492	so	ll
+493	g	lei
+494	m	eine
+495	wo	ll
+496	n	er
+497	ha	be
+498	w	ur
+499	lich	en
+500	p	er
+501	as	sen
+502	n	te
+503	se	hen
+504	wir	d
+505	b	is
+506	g	ar
+507	i	en
+508	m	us
+509	u	ß
+510	ä	r
+511	st	ell
+512	k	eit
+513	z	wei
+514	sel	bst
+515	st	a
+516	p	a
+517	sa	gte
+518	te	t
+519	k	am
+520	s	sen
+521	v	iel
+522	u	g
+523	z	en
+524	h	ei
+525	m	ann
+526	wi	ll
+527	ge	b
+528	war	en
+529	ü	ck
+530	ä	ch
+531	m	er
+532	r	u
+533	w	or
+534	h	au
+535	ei	gen
+536	an	g
+537	we	g
+538	bl	ick
+539	f	ra
+540	all	es
+541	k	a
+542	au	gen
+543	f	in
+544	lich	e
+545	t	o
+546	un	ser
+547	der	n
+548	her	r
+549	n	un
+550	v	ie
+551	ch	te
+552	wo	hl
+553	f	all
+554	h	t
+555	ü	n
+556	et	was
+557	st	and
+558	en	d
+559	ä	u
+560	e	m
+561	m	ö
+562	te	l
+563	r	ie
+564	d	ich
+565	die	s
+566	h	and
+567	b	in
+568	ff	en
+569	nicht	s
+570	d	an
+571	p	l
+572	hn	e
+573	ihn	en
+574	es	en
+575	die	ser
+576	fr	au
+577	an	t
+578	ar	t
+579	di	r
+580	i	sch
+581	er	st
+582	glei	ch
+583	ko	mm
+584	h	ör
+585	ß	e
+586	d	ig
+587	se	hr
+588	z	ei
+589	sa	m
+590	au	m
+591	h	ät
+592	in	gen
+593	g	ut
+594	b	o
+595	m	ut
+596	ck	en
+597	kon	nte
+598	st	imm
+599	p	ro
+600	zu	r
+601	i	tz
+602	wei	l
+603	wür	de
+604	f	ä
+605	kön	nen
+606	k	eine
+607	f	er
+608	i	schen
+609	vo	ll
+610	ein	es
+611	se	tz
+612	z	ie
+613	de	l
+614	te	te
+615	sein	er
+616	ier	en
+617	ge	st
+618	zu	rück
+619	wur	de
+620	sch	n
+621	p	r
+622	lie	ß
+623	t	ra
+624	m	ä
+625	gen	d
+626	f	ol
+627	i	k
+628	schl	a
+629	scha	ft
+630	at	er
+631	wei	ß
+632	s	einen
+633	l	assen
+634	l	u
+635	und	en
+636	t	eil
+637	ne	u
+638	ier	t
+639	men	schen
+640	hm	en
+641	st	r
+642	g	i
+643	sa	h
+644	ihr	en
+645	el	n
+646	wei	ter
+647	ge	hen
+648	ig	er
+649	mach	t
+650	ta	g
+651	al	so
+652	hal	ten
+653	n	is
+654	ach	t
+655	ge	ben
+656	f	or
+657	o	g
+658	n	at
+659	m	ar
+660	de	t
+661	o	hne
+662	h	aus
+663	t	ro
+664	an	ge
+665	l	au
+666	sp	iel
+667	t	re
+668	sch	r
+669	in	n
+670	s	u
+671	l	os
+672	mach	en
+673	hät	te
+674	be	g
+675	wir	k
+676	al	t
+677	g	lich
+678	te	s
+679	r	icht
+680	fre	und
+681	m	o
+682	ihr	er
+683	f	el
+684	b	el
+685	so	l
+686	ein	mal
+687	e	ben
+688	h	ol
+689	h	än
+690	q	u
+691	ter	n
+692	h	ö
+693	sch	w
+694	re	cht
+695	wa	hr
+696	s	einem
+697	ste	hen
+698	hl	en
+699	in	s
+700	g	ing
+701	woll	te
+702	wi	ssen
+703	ung	s
+704	al	d
+705	as	s
+706	ja	hr
+707	m	or
+708	wel	t
+709	un	der
+710	zu	sa
+711	at	ion
+712	ko	pf
+713	lan	g
+714	hin	ter
+715	at	z
+716	st	ra
+717	an	gen
+718	an	k
+719	a	de
+720	gl	au
+721	f	ach
+722	hat	ten
+723	l	o
+724	f	ort
+725	ei	cht
+726	i	ff
+727	l	er
+728	m	ei
+729	diese	m
+730	k	ein
+731	f	rei
+732	fü	hr
+733	vo	m
+734	e	s
+735	e	n
+736	a	i
+737	o	u
+738	o	n
+739	l	e
+740	d	e
+741	r	e
+742	q	u
+743	a	n
+744	e	r
+745	en	t
+746	e	t
+747	l	a
+748	n	e
+749	i	l
+750	a	r
+751	i	s
+752	ai	t
+753	t	e
+754	a	u
+755	i	n
+756	qu	e
+757	i	t
+758	u	r
+759	s	e
+760	l	es
+761	c	h
+762	c	e
+763	m	e
+764	o	r
+765	ou	r
+766	a	s
+767	p	r
+768	a	v
+769	o	m
+770	ai	s
+771	u	n
+772	an	t
+773	ou	s
+774	t	r
+775	t	i
+776	l	u
+777	o	i
+778	e	u
+779	l	le
+780	s	i
+781	p	ar
+782	d	es
+783	an	s
+784	m	ent
+785	é	t
+786	es	t
+787	j	e
+788	u	ne
+789	a	l
+790	p	as
+791	t	re
+792	qu	i
+793	d	u
+794	r	i
+795	c	on
+796	s	on
+797	c	om
+798	e	lle
+799	d	é
+800	p	our
+801	d	ans
+802	l	i
+803	s	a
+804	r	é
+805	t	ou
+806	v	ous
+807	d	i
+808	v	i
+809	a	g
+810	a	m
+811	a	t
+812	ou	v
+813	a	p
+814	ti	on
+815	m	on
+816	s	ur
+817	c	i
+818	o	s
+819	p	lu
+820	s	u
+821	en	d
+822	a	b
+823	è	re
+824	ai	n
+825	m	ais
+826	o	is
+827	r	es
+828	plu	s
+829	é	e
+830	ai	ent
+831	m	p
+832	ch	e
+833	lu	i
+834	av	e
+835	ét	ait
+836	m	a
+837	s	es
+838	tou	t
+839	i	r
+840	v	o
+841	a	c
+842	s	er
+843	an	d
+844	f	f
+845	oi	r
+846	g	r
+847	av	ait
+848	é	s
+849	m	es
+850	n	ous
+851	eu	x
+852	b	i
+853	t	er
+854	c	o
+855	on	s
+856	p	u
+857	c	es
+858	g	e
+859	t	u
+860	le	ur
+861	pr	o
+862	d	on
+863	e	ur
+864	et	te
+865	ai	re
+866	ave	c
+867	d	it
+868	t	é
+869	i	e
+870	u	s
+871	il	le
+872	p	er
+873	com	me
+874	c	r
+875	or	t
+876	m	i
+877	e	x
+878	u	x
+879	v	er
+880	m	o
+881	è	s
+882	v	e
+883	au	x
+884	r	a
+885	j	our
+886	il	s
+887	bi	en
+888	c	ou
+889	p	e
+890	que	l
+891	p	eu
+892	c	ette
+893	t	es
+894	p	o
+895	in	s
+896	c	u
+897	m	ê
+898	s	o
+899	f	ait
+900	g	u
+901	m	ar
+902	ê	tre
+903	l	o
+904	it	é
+905	f	r
+906	a	tion
+907	en	s
+908	b	r
+909	n	i
+910	l	é
+911	d	is
+912	b	le
+913	m	an
+914	n	é
+915	pu	is
+916	mê	me
+917	qu	es
+918	f	i
+919	e	l
+920	ag	e
+921	g	ar
+922	m	oi
+923	en	ce
+924	on	t
+925	m	ain
+926	or	s
+927	au	t
+928	an	ce
+929	v	en
+930	m	é
+931	s	ans
+932	e	m
+933	s	é
+934	l	on
+935	h	om
+936	r	o
+937	u	t
+938	c	ar
+939	ab	le
+940	i	m
+941	de	r
+942	ch	er
+943	n	o
+944	vi	e
+945	au	s
+946	b	e
+947	de	ux
+948	en	f
+949	o	ù
+950	t	en
+951	p	h
+952	u	re
+953	te	mp
+954	p	os
+955	r	ent
+956	p	é
+957	f	aire
+958	p	i
+959	tr	es
+960	ç	a
+961	an	g
+962	end	re
+963	f	or
+964	p	a
+965	b	on
+966	s	ou
+967	in	t
+968	pr	é
+969	s	ent
+970	t	ant
+971	n	er
+972	c	er
+973	l	à
+974	l	ais
+975	pr	ès
+976	b	re
+977	c	our
+978	p	et
+979	i	on
+980	i	ne
+981	com	p
+982	l	ait
+983	tr	ouv
+984	t	a
+985	ent	re
+986	son	t
+987	de	v
+988	n	u
+989	temp	s
+990	d	ou
+991	r	ait
+992	b	ou
+993	qu	and
+994	jour	s
+995	l	an
+996	er	s
+997	av	oir
+998	ét	é
+999	a	le
+1000	p	re
+1001	f	ois
+1002	or	te
+1003	v	é
+1004	m	er
+1005	n	on
+1006	t	ous
+1007	j	us
+1008	cou	p
+1009	t	s
+1010	hom	me
+1011	ê	te
+1012	a	d
+1013	aus	si
+1014	ur	s
+1015	se	u
+1016	or	d
+1017	o	b
+1018	m	in
+1019	g	é
+1020	co	re
+1021	v	a
+1022	v	re
+1023	en	core
+1024	se	m
+1025	i	te
+1026	au	tre
+1027	pr	is
+1028	peu	t
+1029	u	e
+1030	an	te
+1031	m	al
+1032	g	n
+1033	ré	p
+1034	h	u
+1035	si	on
+1036	vo	tre
+1037	di	re
+1038	e	z
+1039	f	em
+1040	leur	s
+1041	m	et
+1042	f	in
+1043	c	ri
+1044	m	is
+1045	t	our
+1046	r	ai
+1047	j	am
+1048	re	gar
+1049	ri	en
+1050	ver	s
+1051	su	is
+1052	p	ouv
+1053	o	p
+1054	v	is
+1055	gr	and
+1056	ant	s
+1057	c	or
+1058	re	r
+1059	ar	d
+1060	c	é
+1061	t	ent
+1062	pr	es
+1063	v	ou
+1064	f	a
+1065	al	ors
+1066	si	eur
+1067	ai	ne
+1068	le	r
+1069	qu	oi
+1070	f	on
+1071	end	ant
+1072	ar	ri
+1073	eu	re
+1074	a	près
+1075	don	c
+1076	it	u
+1077	l	è
+1078	s	ait
+1079	t	oi
+1080	ch	a
+1081	ai	l
+1082	as	se
+1083	i	mp
+1084	vo	y
+1085	con	n
+1086	p	la
+1087	pet	it
+1088	av	ant
+1089	n	om
+1090	t	in
+1091	don	t
+1092	d	a
+1093	s	ous
+1094	e	mp
+1095	per	son
+1096	el	les
+1097	be	au
+1098	par	ti
+1099	ch	o
+1100	pr	it
+1101	tou	jours
+1102	m	en
+1103	r	ais
+1104	jam	ais
+1105	tr	av
+1106	tion	s
+1107	tr	ès
+1108	v	oi
+1109	r	en
+1110	y	eux
+1111	f	er
+1112	v	oir
+1113	pre	mi
+1114	c	a
+1115	g	ne
+1116	h	eure
+1117	r	ou
+1118	e	ff
+1119	no	tre
+1120	ment	s
+1121	t	on
+1122	f	ais
+1123	ce	la
+1124	i	er
+1125	rép	on
+1126	con	s
+1127	ai	r
+1128	ô	t
+1129	p	endant
+1130	i	ci
+1131	tou	te
+1132	j	et
+1133	p	ort
+1134	ét	aient
+1135	p	en
+1136	h	é
+1137	au	tres
+1138	p	ère
+1139	o	c
+1140	quel	ques
+1141	i	que
+1142	l	is
+1143	fem	me
+1144	j	ou
+1145	te	ur
+1146	mon	de
+1147	u	se
+1148	n	es
+1149	d	re
+1150	a	ff
+1151	r	ap
+1152	par	t
+1153	le	ment
+1154	c	la
+1155	f	ut
+1156	quel	que
+1157	pr	endre
+1158	r	ê
+1159	ai	lle
+1160	s	ais
+1161	ch	es
+1162	le	t
+1163	ch	ar
+1164	è	res
+1165	ent	s
+1166	b	er
+1167	g	er
+1168	mo	ins
+1169	e	au
+1170	a	î
+1171	j	eu
+1172	h	eur
+1173	é	es
+1174	tr	i
+1175	po	int
+1176	m	om
+1177	v	ent
+1178	n	ouv
+1179	gr	an
+1180	tr	ois
+1181	s	ant
+1182	tout	es
+1183	con	tre
+1184	è	rent
+1185	che	z
+1186	ave	z
+1187	û	t
+1188	a	lle
+1189	at	t
+1190	p	au
+1191	p	orte
+1192	ouv	er
+1193	b	ar
+1194	l	it
+1195	f	ort
+1196	o	t
+1197	as	s
+1198	pr	és
+1199	cho	se
+1200	v	it
+1201	mon	sieur
+1202	h	ab
+1203	t	ête
+1204	j	u
+1205	te	ment
+1206	c	tion
+1207	v	rai
+1208	la	r
+1209	c	et
+1210	regar	d
+1211	l	ant
+1212	de	m
+1213	s	om
+1214	mom	ent
+1215	il	les
+1216	p	le
+1217	p	s
+1218	b	es
+1219	m	ère
+1220	c	l
+1221	s	our
+1222	y	s
+1223	tr	op
+1224	en	ne
+1225	jus	qu
+1226	av	aient
+1227	av	ais
+1228	jeu	ne
+1229	de	puis
+1230	person	ne
+1231	f	it
+1232	cer	t
+1233	j	o
+1234	g	es
+1235	ou	i
+1236	r	est
+1237	sem	b
+1238	c	ap
+1239	m	at
+1240	m	u
+1241	lon	g
+1242	fr	an
+1243	f	aut
+1244	it	i
+1245	b	li
+1246	che	v
+1247	pr	i
+1248	ent	e
+1249	ain	si
+1250	ch	am
+1251	l	ors
+1252	c	as
+1253	d	o
+1254	il	i
+1255	b	é
+1256	n	os
+1257	an	ge
+1258	su	i
+1259	r	it
+1260	cr	o
+1261	gu	e
+1262	d	e
+1263	e	n
+1264	e	s
+1265	o	s
+1266	l	a
+1267	e	r
+1268	q	u
+1269	a	r
+1270	a	n
+1271	o	n
+1272	qu	e
+1273	a	s
+1274	o	r
+1275	e	l
+1276	d	o
+1277	a	l
+1278	c	i
+1279	u	n
+1280	r	e
+1281	a	b
+1282	i	n
+1283	t	e
+1284	t	o
+1285	s	e
+1286	d	i
+1287	t	r
+1288	d	a
+1289	c	on
+1290	t	a
+1291	s	u
+1292	m	i
+1293	c	o
+1294	t	i
+1295	l	e
+1296	l	os
+1297	n	o
+1298	l	o
+1299	í	a
+1300	c	u
+1301	c	a
+1302	s	i
+1303	v	i
+1304	m	e
+1305	p	or
+1306	m	o
+1307	p	ar
+1308	r	a
+1309	r	i
+1310	la	s
+1311	c	h
+1312	r	o
+1313	m	a
+1314	p	er
+1315	ó	n
+1316	m	en
+1317	de	s
+1318	un	a
+1319	m	p
+1320	s	o
+1321	ab	a
+1322	p	u
+1323	d	os
+1324	t	u
+1325	g	u
+1326	er	a
+1327	de	l
+1328	h	a
+1329	m	u
+1330	l	i
+1331	en	t
+1332	m	b
+1333	h	ab
+1334	es	t
+1335	g	o
+1336	p	a
+1337	r	es
+1338	par	a
+1339	p	o
+1340	á	s
+1341	m	os
+1342	tr	a
+1343	t	en
+1344	an	do
+1345	p	i
+1346	qu	i
+1347	b	i
+1348	m	an
+1349	co	mo
+1350	v	e
+1351	m	ás
+1352	j	o
+1353	ci	ón
+1354	i	s
+1355	t	an
+1356	v	o
+1357	da	d
+1358	c	e
+1359	a	do
+1360	v	er
+1361	f	u
+1362	ci	a
+1363	c	er
+1364	p	e
+1365	c	as
+1366	c	ar
+1367	men	te
+1368	n	i
+1369	su	s
+1370	t	ar
+1371	n	a
+1372	f	i
+1373	t	er
+1374	z	a
+1375	p	ro
+1376	tr	o
+1377	s	a
+1378	l	u
+1379	b	a
+1380	per	o
+1381	s	er
+1382	c	es
+1383	d	as
+1384	d	u
+1385	s	in
+1386	e	mp
+1387	m	ar
+1388	l	la
+1389	e	x
+1390	á	n
+1391	c	or
+1392	i	a
+1393	v	a
+1394	r	an
+1395	ch	o
+1396	g	a
+1397	y	o
+1398	t	os
+1399	c	os
+1400	mi	s
+1401	l	es
+1402	t	es
+1403	v	en
+1404	h	o
+1405	y	a
+1406	en	te
+1407	on	es
+1408	hab	ía
+1409	n	u
+1410	u	s
+1411	p	as
+1412	h	i
+1413	n	os
+1414	es	ta
+1415	la	n
+1416	m	as
+1417	t	or
+1418	l	le
+1419	h	e
+1420	s	on
+1421	b	re
+1422	p	re
+1423	ab	an
+1424	d	or
+1425	í	an
+1426	i	r
+1427	t	as
+1428	é	n
+1429	r	u
+1430	en	do
+1431	a	que
+1432	er	o
+1433	i	o
+1434	qu	é
+1435	m	in
+1436	c	ab
+1437	j	a
+1438	de	r
+1439	t	al
+1440	é	s
+1441	se	ñ
+1442	or	a
+1443	to	do
+1444	la	r
+1445	d	on
+1446	g	ar
+1447	s	al
+1448	p	r
+1449	cu	ando
+1450	j	e
+1451	h	u
+1452	g	un
+1453	b	u
+1454	g	i
+1455	d	ar
+1456	n	e
+1457	r	as
+1458	de	n
+1459	es	to
+1460	par	e
+1461	p	en
+1462	é	l
+1463	tr	as
+1464	c	an
+1465	b	o
+1466	j	os
+1467	mi	en
+1468	pu	e
+1469	c	re
+1470	co	mp
+1471	p	on
+1472	d	ía
+1473	tr	os
+1474	s	ab
+1475	so	bre
+1476	es	e
+1477	mb	re
+1478	er	on
+1479	a	ñ
+1480	m	or
+1481	f	or
+1482	i	do
+1483	por	que
+1484	el	la
+1485	p	ri
+1486	g	ran
+1487	f	a
+1488	c	en
+1489	di	s
+1490	c	ri
+1491	mu	y
+1492	ch	a
+1493	c	al
+1494	es	te
+1495	h	as
+1496	c	ó
+1497	g	ra
+1498	r	os
+1499	p	os
+1500	o	b
+1501	al	l
+1502	aque	l
+1503	j	u
+1504	p	res
+1505	m	er
+1506	di	jo
+1507	c	ía
+1508	ent	re
+1509	z	o
+1510	ci	ones
+1511	bi	en
+1512	mb	i
+1513	el	o
+1514	t	ó
+1515	in	a
+1516	to	dos
+1517	g	en
+1518	ti	en
+1519	est	aba
+1520	de	ci
+1521	ci	o
+1522	h	er
+1523	ñ	o
+1524	l	or
+1525	nu	es
+1526	me	di
+1527	l	en
+1528	vi	da
+1529	f	e
+1530	al	i
+1531	m	on
+1532	c	la
+1533	d	re
+1534	pu	es
+1535	al	es
+1536	vo	l
+1537	m	í
+1538	r	ar
+1539	b	le
+1540	ci	on
+1541	has	ta
+1542	señ	or
+1543	con	o
+1544	a	h
+1545	di	os
+1546	s	en
+1547	es	a
+1548	ú	n
+1549	v	ar
+1550	s	an
+1551	gu	i
+1552	a	c
+1553	o	tros
+1554	ta	do
+1555	bu	en
+1556	ñ	a
+1557	ti	emp
+1558	ha	cer
+1559	j	er
+1560	f	er
+1561	v	u
+1562	f	in
+1563	an	a
+1564	as	í
+1565	an	tes
+1566	t	in
+1567	ve	z
+1568	mien	to
+1569	j	ar
+1570	la	b
+1571	ch	e
+1572	cas	a
+1573	d	r
+1574	es	o
+1575	e	go
+1576	di	ó
+1577	an	te
+1578	est	á
+1579	m	al
+1580	en	cia
+1581	el	i
+1582	í	as
+1583	tiemp	o
+1584	z	ar
+1585	v	an
+1586	m	un
+1587	er	ta
+1588	ta	mbi
+1589	s	í
+1590	b	ar
+1591	a	un
+1592	al	e
+1593	mis	mo
+1594	ent	es
+1595	vi	s
+1596	man	o
+1597	el	e
+1598	na	da
+1599	se	gu
+1600	me	j
+1601	er	ra
+1602	ab	le
+1603	b	e
+1604	ti	r
+1605	un	o
+1606	don	de
+1607	to	da
+1608	des	de
+1609	r	en
+1610	tambi	én
+1611	cu	er
+1612	per	son
+1613	ho	mbre
+1614	o	tro
+1615	li	b
+1616	tr	ar
+1617	cu	al
+1618	ha	y
+1619	a	u
+1620	ca	da
+1621	t	aba
+1622	i	mp
+1623	men	to
+1624	ten	ía
+1625	qu	er
+1626	er	an
+1627	si	emp
+1628	siemp	re
+1629	er	to
+1630	qu	í
+1631	g	os
+1632	pu	és
+1633	el	los
+1634	des	pués
+1635	nu	e
+1636	g	an
+1637	l	lo
+1638	in	ter
+1639	có	mo
+1640	tr	i
+1641	ah	ora
+1642	us	te
+1643	tr	aba
+1644	la	do
+1645	in	o
+1646	po	co
+1647	er	te
+1648	mu	jer
+1649	i	m
+1650	qui	er
+1651	al	gun
+1652	fu	e
+1653	o	jos
+1654	ent	on
+1655	v	os
+1656	es	per
+1657	mu	ch
+1658	o	tra
+1659	a	z
+1660	a	d
+1661	in	g
+1662	e	za
+1663	a	quí
+1664	ci	as
+1665	gu	a
+1666	mu	cho
+1667	deci	r
+1668	es	ti
+1669	i	dad
+1670	al	go
+1671	e	z
+1672	o	cu
+1673	enton	ces
+1674	di	do
+1675	ent	os
+1676	g	ri
+1677	da	do
+1678	i	os
+1679	so	l
+1680	dos	e
+1681	uste	d
+1682	qui	en
+1683	a	mi
+1684	un	to
+1685	f	r
+1686	mi	r
+1687	mej	or
+1688	b	as
+1689	so	lo
+1690	pre	gun
+1691	tu	r
+1692	al	g
+1693	p	la
+1694	to	das
+1695	par	te
+1696	e	mb
+1697	c	to
+1698	mun	do
+1699	tien	e
+1700	tan	te
+1701	pa	lab
+1702	tr	an
+1703	aque	lla
+1704	ci	os
+1705	aun	que
+1706	a	y
+1707	cu	en
+1708	ten	er
+1709	f	un
+1710	res	pon
+1711	all	í
+1712	x	i
+1713	h	an
+1714	pen	s
+1715	con	tra
+1716	tu	ra
+1717	v	al
+1718	di	o
+1719	tr	es
+1720	t	re
+1721	tan	to
+1722	ca	min
+1723	m	ó
+1724	es	p
+1725	a	da
+1726	í	o
+1727	in	s
+1728	ha	cia
+1729	de	j
+1730	est	ar
+1731	i	ón
+1732	g	as
+1733	b	er
+1734	v	as
+1735	no	che
+1736	é	r
+1737	añ	os
+1738	pa	dre
+1739	gu	s
+1740	á	r
+1741	sin	o
+1742	man	os
+1743	ci	do
+1744	es	tu
+1745	a	de
+1746	hu	bi
+1747	vi	r
+1748	b	ri
+1749	ra	z
+1750	ch	i
+1751	pue	de
+1752	men	os
+1753	hab	i
+1754	ho	mb
+1755	ne	ces
+1756	ma	y
+1757	er	os
+1758	r	ía
+1759	he	cho
+1760	es	cu
+1761	l	ti
+1762	án	do
+1763	b	us
+1764	cos	as
+1765	t	ú
+1766	es	pa
+1767	re	ci
+1768	c	tor
+1769	pri	m
+1770	di	a
+1771	de	se
+1772	mien	tras
+1773	h	or
+1774	fu	er
+1775	i	da
+1776	pos	i
+1777	lan	te
+1778	t	on
+1779	an	o
+1780	est	as
+1781	p	li
+1782	ch	ar
+1783	lu	ego
+1784	si	ón
+1785	ci	n
+1786	ti	erra
+1787	m	es
+1788	gu	ar
+1789	ca	do
+1790	en	con
+1791	pr	en
+1792	may	or
+1793	f	al
+1794	e	r
+1795	o	n
+1796	a	n
+1797	t	o
+1798	d	i
+1799	r	e
+1800	l	a
+1801	i	n
+1802	e	n
+1803	a	l
+1804	t	a
+1805	c	h
+1806	e	l
+1807	r	i
+1808	c	o
+1809	t	i
+1810	t	e
+1811	s	i
+1812	r	a
+1813	u	n
+1814	l	e
+1815	l	i
+1816	ch	e
+1817	r	o
+1818	c	i
+1819	c	a
+1820	s	e
+1821	q	u
+1822	m	a
+1823	p	o
+1824	s	o
+1825	i	l
+1826	d	o
+1827	e	s
+1828	v	a
+1829	p	er
+1830	l	o
+1831	c	on
+1832	d	el
+1833	p	a
+1834	m	o
+1835	s	a
+1836	p	i
+1837	d	a
+1838	m	i
+1839	g	i
+1840	s	u
+1841	d	e
+1842	v	i
+1843	z	i
+1844	m	e
+1845	g	li
+1846	n	o
+1847	m	en
+1848	v	o
+1849	t	u
+1850	n	on
+1851	v	e
+1852	t	to
+1853	s	t
+1854	on	e
+1855	an	o
+1856	ch	i
+1857	er	a
+1858	er	e
+1859	f	a
+1860	c	e
+1861	z	a
+1862	un	a
+1863	b	i
+1864	p	re
+1865	s	ta
+1866	o	r
+1867	a	r
+1868	f	i
+1869	on	o
+1870	t	ra
+1871	n	a
+1872	n	el
+1873	n	e
+1874	p	ro
+1875	t	ro
+1876	al	e
+1877	v	er
+1878	n	i
+1879	c	u
+1880	t	ti
+1881	men	te
+1882	del	la
+1883	t	er
+1884	zi	one
+1885	g	u
+1886	p	e
+1887	t	ta
+1888	an	do
+1889	t	à
+1890	al	i
+1891	u	o
+1892	qu	el
+1893	co	m
+1894	s	en
+1895	co	me
+1896	b	a
+1897	al	la
+1898	p	ri
+1899	d	u
+1900	qu	es
+1901	l	u
+1902	on	i
+1903	g	gi
+1904	pa	r
+1905	s	si
+1906	v	en
+1907	in	a
+1908	g	a
+1909	pi	ù
+1910	ci	a
+1911	i	m
+1912	co	r
+1913	m	an
+1914	in	o
+1915	in	i
+1916	t	en
+1917	r	an
+1918	b	b
+1919	g	o
+1920	s	to
+1921	t	re
+1922	a	ve
+1923	a	v
+1924	s	ono
+1925	er	i
+1926	a	c
+1927	s	se
+1928	er	o
+1929	h	a
+1930	s	c
+1931	su	l
+1932	f	or
+1933	v	ano
+1934	po	r
+1935	s	ti
+1936	su	o
+1937	c	chi
+1938	t	an
+1939	z	za
+1940	an	che
+1941	p	u
+1942	i	o
+1943	t	te
+1944	vo	l
+1945	es	s
+1946	s	ci
+1947	co	l
+1948	r	u
+1949	p	en
+1950	f	u
+1951	al	l
+1952	s	so
+1953	s	te
+1954	se	m
+1955	s	sa
+1956	d	en
+1957	a	d
+1958	t	ri
+1959	de	i
+1960	in	e
+1961	ave	va
+1962	men	to
+1963	z	z
+1964	a	mo
+1965	g	no
+1966	f	o
+1967	un	o
+1968	su	a
+1969	g	en
+1970	ri	a
+1971	g	e
+1972	st	ra
+1973	s	ì
+1974	c	er
+1975	ch	é
+1976	b	u
+1977	a	p
+1978	c	en
+1979	d	al
+1980	on	a
+1981	s	pe
+1982	g	ni
+1983	b	o
+1984	t	t
+1985	del	le
+1986	ques	to
+1987	nel	la
+1988	f	f
+1989	d	ere
+1990	an	no
+1991	del	l
+1992	un	i
+1993	bb	e
+1994	an	ti
+1995	g	ra
+1996	s	p
+1997	en	e
+1998	gi	o
+1999	u	to
+2000	qu	al
+2001	gli	a
+2002	qu	ando
+2003	tu	tto
+2004	c	an
+2005	gli	o
+2006	zi	oni
+2007	ca	m
+2008	h	o
+2009	es	so
+2010	s	s
+2011	mo	l
+2012	a	t
+2013	lo	ro
+2014	per	ché
+2015	co	sa
+2016	du	e
+2017	po	i
+2018	ca	r
+2019	s	co
+2020	ci	o
+2021	to	r
+2022	c	co
+2023	c	re
+2024	a	m
+2025	g	na
+2026	te	m
+2027	pri	ma
+2028	lu	i
+2029	co	sì
+2030	qu	e
+2031	gu	ar
+2032	ess	ere
+2033	an	i
+2034	con	o
+2035	b	ra
+2036	al	le
+2037	m	on
+2038	ri	o
+2039	an	co
+2040	cu	i
+2041	s	pi
+2042	vi	a
+2043	g	ran
+2044	gi	or
+2045	a	i
+2046	bi	le
+2047	u	l
+2048	ggi	o
+2049	f	e
+2050	an	te
+2051	ma	i
+2052	ta	re
+2053	in	ter
+2054	in	di
+2055	re	bbe
+2056	sen	za
+2057	so	lo
+2058	zi	o
+2059	e	d
+2060	en	te
+2061	tu	tti
+2062	sta	to
+2063	zi	a
+2064	d	alla
+2065	tu	ra
+2066	mi	a
+2067	vi	ta
+2068	quel	la
+2069	qu	a
+2070	ma	r
+2071	do	ve
+2072	g	h
+2073	al	lo
+2074	sem	pre
+2075	zz	o
+2076	si	a
+2077	mo	r
+2078	do	po
+2079	por	ta
+2080	d	re
+2081	c	cia
+2082	er	ano
+2083	an	ni
+2084	di	o
+2085	chi	a
+2086	en	za
+2087	pro	pri
+2088	qu	i
+2089	m	u
+2090	m	b
+2091	an	da
+2092	c	ca
+2093	o	cchi
+2094	ques	ta
+2095	f	fi
+2096	le	i
+2097	par	te
+2098	d	on
+2099	r	on
+2100	mi	o
+2101	tan	to
+2102	ri	s
+2103	o	gni
+2104	di	s
+2105	r	in
+2106	fa	r
+2107	men	ti
+2108	t	el
+2109	anco	ra
+2110	f	ra
+2111	fa	tto
+2112	man	i
+2113	sen	ti
+2114	p	ra
+2115	tem	po
+2116	es	si
+2117	b	bi
+2118	f	in
+2119	a	re
+2120	la	re
+2121	per	s
+2122	f	on
+2123	b	el
+2124	so	r
+2125	d	er
+2126	pre	n
+2127	an	za
+2128	di	re
+2129	pi	e
+2130	o	ra
+2131	ver	so
+2132	se	gu
+2133	al	tro
+2134	ta	to
+2135	ca	to
+2136	a	to
+2137	vol	ta
+2138	c	c
+2139	fa	re
+2140	pa	re
+2141	ci	ò
+2142	li	b
+2143	bi	li
+2144	n	uo
+2145	s	er
+2146	quel	lo
+2147	co	lo
+2148	p	po
+2149	ca	sa
+2150	tro	va
+2151	o	re
+2152	f	er
+2153	r	ono
+2154	d	es
+2155	mol	to
+2156	al	mente
+2157	s	ca
+2158	vo	le
+2159	t	ali
+2160	sul	la
+2161	s	ce
+2162	men	o
+2163	an	to
+2164	p	un
+2165	s	tu
+2166	ca	pi
+2167	so	l
+2168	gi	u
+2169	m	ini
+2170	m	ano
+2171	z	e
+2172	pi	a
+2173	par	ti
+2174	s	al
+2175	la	vo
+2176	ver	o
+2177	r	si
+2178	al	tri
+2179	es	ti
+2180	s	cia
+2181	suo	i
+2182	gli	e
+2183	so	tto
+2184	b	ene
+2185	sc	ri
+2186	t	ale
+2187	de	gli
+2188	n	u
+2189	al	c
+2190	uo	mo
+2191	p	el
+2192	f	re
+2193	po	te
+2194	es	sa
+2195	s	cu
+2196	si	gno
+2197	el	e
+2198	st	ro
+2199	u	ti
+2200	di	a
+2201	si	one
+2202	g	re
+2203	f	ini
+2204	ar	ri
+2205	l	un
+2206	c	ri
+2207	e	si
+2208	pa	ssa
+2209	r	à
+2210	men	tre
+2211	an	d
+2212	h	anno
+2213	el	o
+2214	u	sci
+2215	gi	a
+2216	gi	à
+2217	di	e
+2218	m	ina
+2219	b	e
+2220	ti	ca
+2221	gior	no
+2222	t	in
+2223	es	se
+2224	mo	do
+2225	c	al
+2226	s	pa
+2227	propri	o
+2228	l	en
+2229	o	ri
+2230	con	tro
+2231	st	ru
+2232	di	ven
+2233	di	sse
+2234	ra	to
+2235	no	i
+2236	v	ere
+2237	pu	ò
+2238	di	ce
+2239	s	an
+2240	es	a
+2241	c	ci
+2242	se	con
+2243	re	n
+2244	c	cio
+2245	qual	che
+2246	tu	tta
+2247	g	g
+2248	mon	do
+2249	for	ma
+2250	p	li
+2251	m	ma
+2252	pen	sa
+2253	de	va
+2254	tu	r
+2255	fo	sse
+2256	so	pra
+2257	ta	mente
+2258	n	ess
+2259	qu	anto
+2260	ra	ga
+2261	un	que
+2262	ca	re
+2263	st	re
+2264	gran	de
+2265	pi	cco
+2266	guar	da
+2267	b	en
+2268	nel	l
+2269	a	ff
+2270	po	ssi
+2271	pre	sen
+2272	r	ò
+2273	pa	ro
+2274	tu	a
+2275	v	in
+2276	an	e
+2277	a	s
+2278	ste	sso
+2279	da	v
+2280	ne	i
+2281	nel	le
+2282	gh	i
+2283	pi	o
+2284	ta	r
+2285	an	a
+2286	la	to
+2287	si	d
+2288	f	ine
+2289	f	uo
+2290	m	er
+2291	z	o
+2292	qua	si
+2293	ul	ti
+2294	i	to
+2295	su	e
+2296	si	e
+2297	f	il
+2298	allo	ra
+2299	m	in
+2300	ven	i
+2301	t	ano
+2302	el	lo
+2303	d	e
+2304	r	a
+2305	e	s
+2306	d	o
+2307	e	n
+2308	q	u
+2309	c	o
+2310	a	s
+2311	o	s
+2312	e	r
+2313	a	r
+2314	s	e
+2315	qu	e
+2316	a	n
+2317	i	n
+2318	i	s
+2319	t	o
+2320	ã	o
+2321	t	e
+2322	d	a
+2323	m	a
+2324	e	l
+2325	t	a
+2326	o	r
+2327	i	a
+2328	r	e
+2329	e	m
+2330	a	l
+2331	co	m
+2332	p	a
+2333	o	u
+2334	c	a
+2335	u	m
+2336	r	o
+2337	v	a
+2338	t	i
+2339	s	o
+2340	m	en
+2341	n	ão
+2342	h	a
+2343	co	n
+2344	m	e
+2345	r	i
+2346	pa	ra
+2347	p	o
+2348	d	i
+2349	s	a
+2350	v	o
+2351	u	ma
+2352	c	i
+2353	n	a
+2354	p	or
+2355	n	o
+2356	g	u
+2357	s	u
+2358	h	o
+2359	an	do
+2360	t	ra
+2361	e	i
+2362	v	i
+2363	e	u
+2364	i	m
+2365	do	s
+2366	el	e
+2367	r	es
+2368	m	o
+2369	en	t
+2370	f	i
+2371	l	a
+2372	e	ra
+2373	l	e
+2374	de	s
+2375	el	a
+2376	men	te
+2377	l	h
+2378	p	er
+2379	l	i
+2380	ç	ão
+2381	m	as
+2382	t	er
+2383	m	u
+2384	es	t
+2385	v	e
+2386	g	o
+2387	l	o
+2388	u	s
+2389	ma	is
+2390	v	er
+2391	c	ê
+2392	in	ha
+2393	vo	cê
+2394	f	a
+2395	t	u
+2396	c	u
+2397	p	ar
+2398	com	o
+2399	p	ro
+2400	s	i
+2401	m	os
+2402	e	c
+2403	p	re
+2404	d	as
+2405	ç	a
+2406	es	ta
+2407	s	er
+2408	u	n
+2409	da	de
+2410	d	is
+2411	f	o
+2412	e	x
+2413	c	h
+2414	i	r
+2415	ra	n
+2416	t	ar
+2417	en	te
+2418	g	a
+2419	t	r
+2420	p	e
+2421	t	os
+2422	b	o
+2423	c	ia
+2424	p	en
+2425	c	ar
+2426	s	en
+2427	su	a
+2428	se	m
+2429	c	as
+2430	f	or
+2431	to	u
+2432	n	os
+2433	te	m
+2434	r	ia
+2435	m	es
+2436	se	u
+2437	co	r
+2438	o	n
+2439	a	o
+2440	p	os
+2441	ra	m
+2442	v	el
+2443	é	m
+2444	t	en
+2445	po	de
+2446	t	es
+2447	esta	va
+2448	c	e
+2449	b	a
+2450	qu	ando
+2451	m	i
+2452	qu	er
+2453	men	to
+2454	se	gu
+2455	t	as
+2456	is	so
+2457	mu	i
+2458	g	ar
+2459	t	ro
+2460	d	u
+2461	fa	z
+2462	õ	es
+2463	p	es
+2464	an	to
+2465	l	u
+2466	p	i
+2467	i	x
+2468	ve	z
+2469	s	im
+2470	j	a
+2471	p	r
+2472	m	in
+2473	b	e
+2474	ra	s
+2475	m	an
+2476	p	res
+2477	est	á
+2478	c	er
+2479	b	re
+2480	p	as
+2481	d	ia
+2482	m	b
+2483	dis	se
+2484	n	i
+2485	r	os
+2486	es	se
+2487	v	ia
+2488	o	lh
+2489	is	a
+2490	an	te
+2491	ê	n
+2492	z	a
+2493	qu	i
+2494	b	i
+2495	t	inha
+2496	me	u
+2497	s	ão
+2498	m	inha
+2499	a	c
+2500	ri	o
+2501	m	ar
+2502	a	t
+2503	p	el
+2504	mui	to
+2505	ta	l
+2506	to	r
+2507	fo	i
+2508	h	or
+2509	j	o
+2510	b	em
+2511	g	i
+2512	f	al
+2513	vo	l
+2514	po	n
+2515	di	z
+2516	l	ar
+2517	gu	n
+2518	m	or
+2519	r	u
+2520	par	ec
+2521	ç	o
+2522	do	r
+2523	pes	so
+2524	n	e
+2525	f	er
+2526	b	er
+2527	p	u
+2528	po	is
+2529	in	a
+2530	es	p
+2531	d	ar
+2532	en	do
+2533	de	n
+2534	so	bre
+2535	co	s
+2536	p	ri
+2537	al	i
+2538	mes	mo
+2539	ç	ões
+2540	g	ra
+2541	se	us
+2542	me	i
+2543	b	ra
+2544	vi	da
+2545	an	tes
+2546	b	ri
+2547	at	é
+2548	ên	cia
+2549	lh	e
+2550	ti	v
+2551	m	ã
+2552	al	g
+2553	qu	anto
+2554	s	ó
+2555	g	os
+2556	de	r
+2557	t	ão
+2558	tu	do
+2559	ent	ão
+2560	r	ou
+2561	es	s
+2562	in	da
+2563	b	al
+2564	in	do
+2565	ci	o
+2566	n	do
+2567	j	á
+2568	va	m
+2569	re	i
+2570	l	es
+2571	ei	to
+2572	v	is
+2573	tem	po
+2574	de	pois
+2575	c	ha
+2576	m	el
+2577	ch	e
+2578	l	ha
+2579	a	inda
+2580	faz	er
+2581	con	tra
+2582	p	ou
+2583	per	gun
+2584	de	ix
+2585	ta	mb
+2586	ra	r
+2587	al	a
+2588	v	en
+2589	t	in
+2590	pel	o
+2591	tamb	ém
+2592	fi	ca
+2593	pre	c
+2594	el	es
+2595	tra	n
+2596	ha	via
+2597	l	á
+2598	to	dos
+2599	j	u
+2600	qu	al
+2601	c	an
+2602	ta	do
+2603	cas	a
+2604	es	sa
+2605	n	as
+2606	g	em
+2607	m	em
+2608	se	i
+2609	na	da
+2610	sen	ti
+2611	c	ri
+2612	ó	s
+2613	de	u
+2614	ei	ro
+2615	.	.
+2616	f	un
+2617	as	sim
+2618	s	ou
+2619	ent	re
+2620	com	e
+2621	i	or
+2622	h	ar
+2623	f	e
+2624	por	que
+2625	s	or
+2626	f	in
+2627	ta	mente
+2628	a	qui
+2629	cu	l
+2630	t	ó
+2631	for	ma
+2632	s	ar
+2633	ou	tra
+2634	olh	os
+2635	i	ma
+2636	m	im
+2637	a	go
+2638	in	s
+2639	co	u
+2640	g	ran
+2641	v	al
+2642	pesso	as
+2643	era	m
+2644	ei	ra
+2645	a	que
+2646	com	p
+2647	de	i
+2648	p	ela
+2649	co	isa
+2650	m	ão
+2651	con	h
+2652	ca	da
+2653	ago	ra
+2654	ia	m
+2655	h	á
+2656	con	s
+2657	su	as
+2658	gu	ém
+2659	o	b
+2660	l	an
+2661	es	ti
+2662	á	s
+2663	la	do
+2664	in	ter
+2665	ca	be
+2666	por	ta
+2667	n	em
+2668	í	vel
+2669	r	is
+2670	j	e
+2671	n	un
+2672	sem	pre
+2673	con	segu
+2674	h	as
+2675	tra	bal
+2676	f	u
+2677	le	v
+2678	l	em
+2679	l	as
+2680	va	i
+2681	tr	os
+2682	t	ante
+2683	te	i
+2684	pr	ó
+2685	que	m
+2686	tu	ra
+2687	on	de
+2688	cabe	ça
+2689	nun	ca
+2690	men	tos
+2691	h	um
+2692	de	le
+2693	ver	dade
+2694	t	á
+2695	h	os
+2696	el	i
+2697	ent	es
+2698	m	er
+2699	alg	um
+2700	diz	er
+2701	s	in
+2702	pen	as
+2703	n	ós
+2704	en	quanto
+2705	ou	tro
+2706	l	ho
+2707	es	te
+2708	mel	hor
+2709	est	ar
+2710	g	an
+2711	b	ar
+2712	pri	mei
+2713	a	u
+2714	i	u
+2715	pen	sa
+2716	a	penas
+2717	p	ra
+2718	es	tou
+2719	con	te
+2720	res	pon
+2721	ho	mem
+2722	do	is
+2723	a	do
+2724	c	al
+2725	a	b
+2726	l	os
+2727	ç	as
+2728	pou	co
+2729	sen	hor
+2730	t	ando
+2731	esp	era
+2732	pa	i
+2733	ri	os
+2734	no	i
+2735	i	da
+2736	ba	ix
+2737	as	e
+2738	is	as
+2739	f	r
+2740	ho	ra
+2741	mu	ndo
+2742	pas	sa
+2743	fi	car
+2744	to	do
+2745	se	ja
+2746	al	mente
+2747	â	n
+2748	c	lar
+2749	a	d
+2750	in	c
+2751	f	os
+2752	lo	n
+2753	g	ri
+2754	ou	vi
+2755	v	em
+2756	g	e
+2757	ta	va
+2758	á	rio
+2759	mo	n
+2760	s	os
+2761	in	ho
+2762	ma	l
+2763	t	an
+2764	t	re
+2765	gran	de
+2766	ran	do
+2767	b	u
+2768	v	ou
+2769	ê	s
+2770	co	isas
+2771	a	conte
+2772	lh	er
+2773	g	en
+2774	ci	on
+2775	an	os
+2776	i	do
+2777	tal	vez
+2778	est	ão
+2779	li	v
+2780	sa	b
+2781	su	r
+2782	ou	tros
+2783	c	re
+2784	qual	quer
+2785	g	ou
+2786	t	ri
+2787	l	í
+2788	tiv	esse
+2789	ra	do
+2790	prec	isa
+2791	mã	e
+2792	su	s
+2793	t	anto
+2794	de	la
+2795	men	os
+2796	s	al
+2797	en	tra
+2798	p	é
+2799	ma	ior
+2800	noi	te
+2801	ti	va
+2802	p	ala
+2803	so	n
+2804	ra	ção
+2805	de	us
+2806	s	as
+2807	un	i
+2808	l	or
+2809	u	l
+2810	in	te
+2811	f	ei
+2812	an	o
+2813	par	ti
+2814	pala	v
+2815	tr	ás
+2816	par	te
+2817	b	el
+2818	ci	dade
+2819	lu	gar
+2820	v	os
+2821	vez	es
+2822	do	u
+2823	en	contra
+2824	tr	u
+2825	e	ci
+2826	a	r
+2827	e	r
+2828	a	n
+2829	e	n
+2830	i	n
+2831	i	r
+2832	o	r
+2833	d	e
+2834	a	k
+2835	ı	n
+2836	a	l
+2837	d	i
+2838	d	a
+2839	b	u
+2840	b	ir
+2841	y	or
+2842	i	l
+2843	e	k
+2844	y	a
+2845	m	a
+2846	l	a
+2847	e	l
+2848	u	n
+2849	k	a
+2850	l	ar
+2851	i	m
+2852	d	ı
+2853	e	t
+2854	o	n
+2855	d	u
+2856	o	l
+2857	e	y
+2858	t	ı
+2859	m	i
+2860	h	a
+2861	b	a
+2862	l	er
+2863	ü	n
+2864	m	ı
+2865	i	z
+2866	l	e
+2867	ı	r
+2868	m	e
+2869	i	s
+2870	n	e
+2871	o	k
+2872	t	a
+2873	s	a
+2874	u	m
+2875	r	a
+2876	g	ö
+2877	i	k
+2878	s	ı
+2879	d	en
+2880	e	s
+2881	b	il
+2882	t	i
+2883	l	ı
+2884	ü	z
+2885	i	ç
+2886	ü	r
+2887	g	i
+2888	u	r
+2889	t	e
+2890	b	en
+2891	d	an
+2892	i	y
+2893	ı	m
+2894	u	z
+2895	v	e
+2896	c	ak
+2897	a	y
+2898	c	e
+2899	i	ş
+2900	ın	ı
+2901	i	yor
+2902	ba	ş
+2903	d	ü
+2904	a	t
+2905	a	m
+2906	g	el
+2907	de	ğ
+2908	k	ar
+2909	i	̇
+2910	m	u
+2911	e	v
+2912	ö	y
+2913	bu	n
+2914	v	ar
+2915	ya	p
+2916	s	en
+2917	an	a
+2918	s	un
+2919	in	i
+2920	gö	r
+2921	y	ı
+2922	k	i
+2923	l	i
+2924	ar	a
+2925	al	ı
+2926	on	u
+2927	ç	ı
+2928	ş	ey
+2929	s	ın
+2930	k	ı
+2931	ka	d
+2932	s	e
+2933	t	an
+2934	a	ğ
+2935	değ	il
+2936	s	in
+2937	ü	k
+2938	a	z
+2939	ç	ok
+2940	s	on
+2941	ş	ı
+2942	b	i
+2943	ü	l
+2944	t	u
+2945	v	er
+2946	iç	in
+2947	g	e
+2948	k	en
+2949	ey	e
+2950	ol	du
+2951	mı	ş
+2952	y	e
+2953	k	al
+2954	m	ek
+2955	l	an
+2956	öy	le
+2957	yor	du
+2958	er	i
+2959	y	üz
+2960	mi	ş
+2961	b	e
+2962	m	ak
+2963	o	la
+2964	in	e
+2965	y	an
+2966	h	er
+2967	c	ek
+2968	yor	um
+2969	b	ak
+2970	ü	m
+2971	ö	n
+2972	lar	ı
+2973	o	ğ
+2974	d	er
+2975	kad	ar
+2976	h	al
+2977	ar	ı
+2978	s	t
+2979	s	an
+2980	ın	da
+2981	du	r
+2982	g	ün
+2983	v	a
+2984	y	ok
+2985	y	er
+2986	dı	m
+2987	k	o
+2988	da	ha
+2989	l	u
+2990	ın	a
+2991	di	m
+2992	e	m
+2993	bil	ir
+2994	ik	i
+2995	s	iz
+2996	s	i
+2997	n	a
+2998	di	ğ
+2999	s	u
+3000	b	ü
+3001	ha	y
+3002	s	or
+3003	dü	ş
+3004	ü	ç
+3005	un	u
+3006	ö	r
+3007	d	ir
+3008	m	ü
+3009	c	a
+3010	am	an
+3011	f	ak
+3012	a	da
+3013	e	de
+3014	son	ra
+3015	h	iç
+3016	ak	i
+3017	ğ	ı
+3018	bu	l
+3019	r	u
+3020	ma	z
+3021	an	la
+3022	bu	ra
+3023	ge	ç
+3024	ma	ya
+3025	l	en
+3026	k	onu
+3027	c	i
+3028	c	u
+3029	d	in
+3030	t	ek
+3031	z	aman
+3032	el	er
+3033	ö	z
+3034	dı	r
+3035	gi	bi
+3036	o	t
+3037	ş	a
+3038	g	er
+3039	ler	i
+3040	k	im
+3041	k	u
+3042	fak	at
+3043	y	ar
+3044	gö	z
+3045	c	ı
+3046	yor	sun
+3047	b	ek
+3048	in	de
+3049	r	o
+3050	p	ek
+3051	bun	u
+3052	l	ik
+3053	m	an
+3054	il	er
+3055	e	di
+3056	ö	l
+3057	s	ür
+3058	b	in
+3059	s	ır
+3060	çı	k
+3061	sı	l
+3062	al	ar
+3063	k	es
+3064	y	ak
+3065	ç	ek
+3066	yı	l
+3067	e	cek
+3068	ı	z
+3069	gi	t
+3070	ka	p
+3071	a	ma
+3072	ı	l
+3073	lar	ın
+3074	b	iz
+3075	tı	r
+3076	o	y
+3077	an	cak
+3078	d	oğ
+3079	ç	a
+3080	b	ana
+3081	ş	im
+3082	baş	la
+3083	l	ü
+3084	ma	dı
+3085	ben	i
+3086	t	ir
+3087	y	ük
+3088	lı	k
+3089	be	ş
+3090	b	el
+3091	b	er
+3092	m	er
+3093	na	sıl
+3094	tı	k
+3095	k	e
+3096	t	ür
+3097	a	v
+3098	.	.
+3099	d	aki
+3100	p	ar
+3101	t	er
+3102	ce	ğ
+3103	t	en
+3104	z	ı
+3105	iy	i
+3106	d	ok
+3107	ben	im
+3108	c	ağ
+3109	n	er
+3110	y	en
+3111	ş	u
+3112	me	z
+3113	düş	ün
+3114	ken	di
+3115	şim	di
+3116	y	ol
+3117	y	u
+3118	de	v
+3119	is	te
+3120	s	ek
+3121	ma	m
+3122	s	öyle
+3123	di	k
+3124	t	o
+3125	k	ur
+3126	oldu	ğ
+3127	s	ını
+3128	t	ar
+3129	bil	iyor
+3130	k	an
+3131	y	al
+3132	m	eye
+3133	mu	ş
+3134	f	a
+3135	ka	ç
+3136	bil	e
+3137	iy	e
+3138	t	ü
+3139	e	f
+3140	tı	m
+3141	ev	et
+3142	ç	o
+3143	y	et
+3144	g	en
+3145	bura	da
+3146	t	im
+3147	bir	az
+3148	es	i
+3149	k	or
+3150	doğ	ru
+3151	in	in
+3152	kı	z
+3153	di	ye
+3154	d	ör
+3155	et	ti
+3156	on	un
+3157	is	ti
+3158	ğ	i
+3159	h	e
+3160	s	ana
+3161	ü	ş
+3162	ar	ka
+3163	hay	ır
+3164	kar	şı
+3165	h	ar
+3166	il	e
+3167	h	ak
+3168	ı	yor
+3169	ne	den
+3170	s	ev
+3171	sı	z
+3172	ço	cu
+3173	me	m
+3174	ç	alı
+3175	ol	ur
+3176	b	ır
+3177	g	ir
+3178	is	e
+3179	i	h
+3180	c	an
+3181	k	ır
+3182	d	ön
+3183	b	öyle
+3184	sen	i
+3185	!	"
+3186	al	t
+3187	dör	t
+3188	s	öy
+3189	o	ş
+3190	mu	sun
+3191	la	ş
+3192	h	an
+3193	i	p
+3194	ka	y
+3195	h	em
+3196	bü	yük
+3197	a	ç
+3198	bır	ak
+3199	mi	sin
+3200	s	öz
+3201	u	l
+3202	değ	iş
+3203	ün	ü
+3204	g	ül
+3205	k	ö
+3206	kar	ı
+3207	ta	mam
+3208	ol	u
+3209	r	ar
+3210	yen	i
+3211	la	m
+3212	mış	tı
+3213	ya	ş
+3214	al	a
+3215	in	iz
+3216	kad	ın
+3217	bun	un
+3218	m	ey
+3219	al	tı
+3220	y	i
+3221	s	o
+3222	in	den
+3223	sen	in
+3224	ya	t
+3225	to	p
+3226	s	er
+3227	is	i
+3228	d	ün
+3229	s	es
+3230	hiç	bir
+3231	y	on
+3232	d	ın
+3233	t	ün
+3234	baş	ka
+3235	a	s
+3236	he	p
+3237	i	t
+3238	ir	mi
+3239	dev	am
+3240	ola	cak
+3241	ar	tık
+3242	r	e
+3243	dur	um
+3244	im	iz
+3245	üz	el
+3246	ler	ini
+3247	sa	ğ
+3248	p	ro
+3249	ger	ek
+3250	y	irmi
+3251	ş	ek
+3252	ba	ğ
+3253	me	di
+3254	lar	a
+3255	a	h
+3256	t	ur
+3257	y	ür
+3258	ma	sı
+3259	ka	tı
+3260	de	di
+3261	g	ü
+3262	sor	un
+3263	el	i
+3264	ün	e
+3265	mı	z
+3266	yap	ı
+3267	m	il
+3268	ğ	ını
+3269	t	ara
+3270	m	en
+3271	ha	t
+3272	var	dı
+3273	m	et
+3274	konu	ş
+3275	ar	ak
+3276	lar	ak
+3277	çocu	k
+3278	bü	tün
+3279	l	ey
+3280	d	ür
+3281	g	üzel
+3282	ay	ı
+3283	yap	a
+3284	n	ı
+3285	ay	r
+3286	ö	ne
+3287	yordu	m
+3288	b	an
+3289	i̇	ş
+3290	du	m
+3291	un	a
+3292	on	a
+3293	yor	lar
+3294	lar	ını
+3295	çı	kar
+3296	z	an
+3297	se	ç
+3298	l	iyor
+3299	t	ak
+3300	şı	k
+3301	tek	rar
+3302	a	ş
+3303	e	ş
+3304	miş	ti
+3305	f	ar
+3306	k	in
+3307	im	i
+3308	i	f
+3309	e	ğ
+3310	gi	di
+3311	le	ş
+3312	başla	dı
+3313	gi	de
+3314	ot	ur
+3315	d	de
+3316	ın	dan
+3317	üz	er
+3318	ın	ın
+3319	n	ız
+3320	u	y
+3321	ye	di
+3322	ka	t
+3323	o	larak
+3324	la	dı
+3325	yal	nız
+3326	ba	h
+3327	iy	et
+3328	m	al
+3329	s	ak
+3330	a	çık
+3331	sın	da
+3332	..	.
+3333	in	san
+3334	ay	nı
+3335	e	der
+3336	is	tan
+3337	uz	un
+3338	sa	h
+3339	d	o
+3340	g	eri
+3341	er	ek
+3342	ol	an
+3343	ger	çek
+3344	f	en
+3345	al	an
+3346	dı	ş
+3347	alı	k
+3348	far	k
+3349	ü	st
+3350	sa	de
+3351	r	i
+3352	k	iş
+3353	l	dı
+3354	z	or
+3355	et	ir
+3356	her	kes
+3357	s	al
+3358	ö	mer
+3359	s	el
+3360	un	da
+3361	ha	f
+3362	bun	a
+3363	y	dı
+3364	pek	i
+3365	ada	m
+3366	ha	z
+3367	sın	a
+3368	kap	ı
+3369	gör	üş
+3370	sade	ce
+3371	al	dı
+3372	gel	di
+3373	i	e
+3374	n	ie
+3375	n	a
+3376	r	z
+3377	s	z
+3378	c	z
+3379	p	o
+3380	s	t
+3381	c	h
+3382	i	ę
+3383	d	z
+3384	n	i
+3385	a	ł
+3386	r	a
+3387	j	e
+3388	r	o
+3389	d	o
+3390	s	ię
+3391	z	a
+3392	g	o
+3393	e	m
+3394	w	i
+3395	c	i
+3396	rz	e
+3397	k	o
+3398	l	e
+3399	l	i
+3400	w	a
+3401	t	o
+3402	k	a
+3403	m	i
+3404	ż	e
+3405	t	a
+3406	w	ie
+3407	b	y
+3408	m	o
+3409	w	y
+3410	rz	y
+3411	ł	a
+3412	j	a
+3413	n	o
+3414	ł	o
+3415	w	o
+3416	p	a
+3417	m	a
+3418	t	e
+3419	t	y
+3420	n	y
+3421	k	i
+3422	d	a
+3423	n	e
+3424	dz	ie
+3425	dz	i
+3426	cz	y
+3427	c	ie
+3428	m	y
+3429	p	rze
+3430	d	y
+3431	o	d
+3432	l	a
+3433	k	ie
+3434	r	y
+3435	st	a
+3436	j	ą
+3437	ó	w
+3438	c	e
+3439	p	rzy
+3440	c	o
+3441	k	u
+3442	m	ie
+3443	sz	y
+3444	cz	e
+3445	r	e
+3446	b	a
+3447	s	i
+3448	b	ie
+3449	m	u
+3450	w	e
+3451	c	y
+3452	ni	a
+3453	ś	ci
+3454	sz	e
+3455	je	st
+3456	k	t
+3457	s	a
+3458	b	o
+3459	t	u
+3460	ż	y
+3461	n	ą
+3462	b	i
+3463	r	u
+3464	a	le
+3465	kt	ó
+3466	p	ra
+3467	ał	a
+3468	m	nie
+3469	p	ie
+3470	ł	y
+3471	cz	a
+3472	ja	k
+3473	ro	z
+3474	r	ó
+3475	l	u
+3476	z	na
+3477	g	a
+3478	ra	z
+3479	ł	u
+3480	ta	k
+3481	j	u
+3482	p	i
+3483	ś	ć
+3484	s	o
+3485	wi	a
+3486	m	ó
+3487	ch	o
+3488	w	szy
+3489	p	e
+3490	s	po
+3491	c	a
+3492	g	dy
+3493	w	ał
+3494	w	ię
+3495	d	e
+3496	b	e
+3497	p	ro
+3498	ł	em
+3499	j	ę
+3500	s	k
+3501	z	e
+3502	l	o
+3503	g	i
+3504	r	ę
+3505	do	b
+3506	d	u
+3507	ju	ż
+3508	st	o
+3509	b	ę
+3510	ał	em
+3511	sz	a
+3512	m	e
+3513	po	d
+3514	d	la
+3515	pa	n
+3516	n	ę
+3517	z	o
+3518	mo	że
+3519	ś	li
+3520	s	ie
+3521	ał	o
+3522	t	em
+3523	l	ko
+3524	ny	ch
+3525	po	wie
+3526	c	ię
+3527	s	u
+3528	ty	lko
+3529	i	n
+3530	b	u
+3531	na	j
+3532	ch	a
+3533	te	go
+3534	p	u
+3535	s	ki
+3536	ne	go
+3537	wszy	st
+3538	sz	cze
+3539	je	d
+3540	je	j
+3541	t	wo
+3542	ą	d
+3543	ś	my
+3544	cz	ę
+3545	wa	ć
+3546	je	go
+3547	ż	a
+3548	i	m
+3549	s	y
+3550	pra	w
+3551	ty	m
+3552	któ	ry
+3553	ał	y
+3554	t	rze
+3555	nie	j
+3556	s	e
+3557	ny	m
+3558	i	ch
+3559	o	b
+3560	.	.
+3561	g	ło
+3562	ją	c
+3563	mó	wi
+3564	s	ka
+3565	o	n
+3566	ne	j
+3567	s	łu
+3568	w	ła
+3569	bę	dzie
+3570	d	ę
+3571	p	ó
+3572	be	z
+3573	ni	c
+3574	p	ła
+3575	ś	cie
+3576	mi	a
+3577	s	ą
+3578	t	rzy
+3579	kie	m
+3580	by	ł
+3581	mo	g
+3582	ro	bi
+3583	ta	m
+3584	c	u
+3585	te	n
+3586	m	ię
+3587	z	y
+3588	pe	w
+3589	ci	a
+3590	my	ś
+3591	prze	d
+3592	s	ko
+3593	n	u
+3594	któ	re
+3595	a	l
+3596	l	ę
+3597	w	sze
+3598	ą	c
+3599	by	ło
+3600	so	bie
+3601	p	y
+3602	ci	ą
+3603	ba	r
+3604	je	szcze
+3605	h	a
+3606	t	ę
+3607	b	ra
+3608	cza	s
+3609	sz	ę
+3610	g	ł
+3611	k	ę
+3612	ma	r
+3613	cz	u
+3614	prze	z
+3615	f	i
+3616	s	ło
+3617	w	z
+3618	k	to
+3619	k	ów
+3620	cz	o
+3621	li	śmy
+3622	st	ra
+3623	wię	c
+3624	r	ą
+3625	ma	m
+3626	w	ó
+3627	rz	a
+3628	g	ro
+3629	no	ści
+3630	f	a
+3631	we	t
+3632	ną	ł
+3633	ś	mie
+3634	na	wet
+3635	mu	si
+3636	s	wo
+3637	te	j
+3638	w	ą
+3639	w	u
+3640	wi	ą
+3641	ni	u
+3642	cz	ą
+3643	b	li
+3644	dz	o
+3645	s	kie
+3646	n	em
+3647	je	śli
+3648	cze	go
+3649	ch	y
+3650	d	ł
+3651	ty	ch
+3652	by	m
+3653	ż	o
+3654	e	ś
+3655	si	ą
+3656	kie	dy
+3657	na	s
+3658	w	ró
+3659	dz	e
+3660	d	ro
+3661	t	ra
+3662	r	ów
+3663	pa	ni
+3664	z	ie
+3665	ku	l
+3666	na	d
+3667	ch	wi
+3668	ni	m
+3669	t	ro
+3670	by	ć
+3671	cho	dzi
+3672	ni	o
+3673	dob	rze
+3674	te	raz
+3675	wo	kul
+3676	co	ś
+3677	k	ł
+3678	pie	r
+3679	h	e
+3680	g	dzie
+3681	dz	y
+3682	p	ię
+3683	d	ź
+3684	k	ą
+3685	g	ó
+3686	z	da
+3687	ch	ce
+3688	st	ę
+3689	o	r
+3690	ś	wia
+3691	wszyst	ko
+3692	st	ro
+3693	pe	ł
+3694	wie	m
+3695	wie	l
+3696	ka	ż
+3697	ki	m
+3698	rz	u
+3699	s	ły
+3700	jed	na
+3701	z	u
+3702	myś	l
+3703	mó	j
+3704	g	u
+3705	wa	r
+3706	jest	em
+3707	ó	ż
+3708	mie	j
+3709	mo	ż
+3710	k	ła
+3711	re	sz
+3712	d	łu
+3713	st	wo
+3714	n	ię
+3715	ma	sz
+3716	że	by
+3717	nie	m
+3718	ja	kie
+3719	st	y
+3720	ni	ą
+3721	we	j
+3722	o	j
+3723	g	ra
+3724	s	ła
+3725	no	ść
+3726	z	ło
+3727	sz	czę
+3728	..	.
+3729	r	i
+3730	le	j
+3731	we	go
+3732	c	ał
+3733	dzi	ał
+3734	ki	ch
+3735	dz	a
+3736	dz	ię
+3737	o	czy
+3738	zo	sta
+3739	cz	ło
+3740	na	m
+3741	ki	l
+3742	o	na
+3743	sz	u
+3744	w	ę
+3745	pa	r
+3746	mi	ał
+3747	st	rze
+3748	ce	j
+3749	e	j
+3750	zna	j
+3751	da	ć
+3752	miej	s
+3753	k	ró
+3754	k	ry
+3755	bar	dzo
+3756	si	a
+3757	z	i
+3758	ś	nie
+3759	l	ą
+3760	g	ie
+3761	cie	bie
+3762	d	ni
+3763	st	u
+3764	po	trze
+3765	wokul	ski
+3766	u	wa
+3767	u	mie
+3768	jedna	k
+3769	k	ra
+3770	wró	ci
+3771	czło	wie
+3772	czy	ć
+3773	by	ła
+3774	że	li
+3775	m	ę
+3776	c	ę
+3777	z	robi
+3778	mog	ę
+3779	pro	wa
+3780	r	em
+3781	nie	ch
+3782	cz	nie
+3783	k	ro
+3784	t	ą
+3785	ch	ci
+3786	b	ro
+3787	dzie	ć
+3788	sz	ą
+3789	pa	d
+3790	t	rz
+3791	t	ru
+3792	je	m
+3793	a	ni
+3794	t	ów
+3795	a	r
+3796	d	ru
+3797	ta	j
+3798	rze	kł
+3799	sa	m
+3800	st	e
+3801	nie	go
+3802	ta	kie
+3803	w	ała
+3804	to	wa
+3805	ka	pła
+3806	wi	dzi
+3807	po	dob
+3808	dz	ę
+3809	t	ał
+3810	stę	p
+3811	b	ą
+3812	po	ko
+3813	w	em
+3814	g	ę
+3815	a	by
+3816	g	e
+3817	al	bo
+3818	s	pra
+3819	z	no
+3820	de	n
+3821	s	mo
+3822	je	sz
+3823	k	się
+3824	jest	eś
+3825	po	z
+3826	ni	gdy
+3827	k	sią
+3828	c	óż
+3829	w	s
+3830	po	w
+3831	t	ka
+3832	ś	wie
+3833	sz	ka
+3834	sa	mo
+3835	s	ł
+3836	rz	ę
+3837	na	le
+3838	chce	sz
+3839	ni	k
+3840	p	ę
+3841	chy	ba
+3842	cią	g
+3843	ją	cy
+3844	wo	j
+3845	na	sze
+3846	mnie	j
+3847	wię	cej
+3848	z	wy
+3849	o	sta
+3850	f	e
+3851	wa	ż
+3852	h	o
+3853	se	r
+3854	śmie	r
+3855	wie	r
+3856	dz	ą
+3857	za	ś
+3858	gdy	by
+3859	ja	ki
+3860	wo	l
+3861	wi	n
+3862	d	ą
+3863	ści	a
+3864	roz	ma
+3865	wa	l
+3866	pa	nie
+3867	sta	r
+3868	ka	z
+3869	je	żeli
+3870	d	em
+3871	w	ra
+3872	ko	ń
+3873	sie	bie
+3874	zno	wu
+3875	p	ró
+3876	cz	em
+3877	st	wa
+3878	i	sto
+3879	pó	ł
+3880	d	ał
+3881	ko	bie
+3882	ała	m
+3883	wy	ch
+3884	ce	sa
+3885	ni	ch
+3886	za	wsze
+3887	dzi	ć
+3888	te	ż
+3889	le	pie
+3890	pro	szę
+3891	k	re
+3892	t	wa
+3893	o	t
+3894	ł	ą
+3895	ch	u
+3896	c	ą
+3897	p	rz
+3898	ł	e
+3899	sze	dł
+3900	od	powie
+3901	my	śli
+3902	ś	wią
+3903	e	n
+3904	e	r
+3905	d	e
+3906	a	n
+3907	e	t
+3908	i	j
+3909	i	n
+3910	e	l
+3911	a	a
+3912	s	t
+3913	o	r
+3914	g	e
+3915	i	s
+3916	a	t
+3917	i	e
+3918	c	h
+3919	o	n
+3920	e	en
+3921	h	et
+3922	i	t
+3923	v	er
+3924	aa	r
+3925	a	l
+3926	o	or
+3927	g	en
+3928	v	an
+3929	o	p
+3930	d	en
+3931	h	e
+3932	o	m
+3933	t	e
+3934	w	e
+3935	i	k
+3936	r	e
+3937	z	e
+3938	ij	n
+3939	d	at
+3940	b	e
+3941	d	er
+3942	in	g
+3943	o	e
+3944	ij	k
+3945	a	an
+3946	ch	t
+3947	v	oor
+3948	l	e
+3949	i	et
+3950	r	o
+3951	m	o
+3952	k	en
+3953	z	ijn
+3954	m	en
+3955	i	g
+3956	j	e
+3957	n	iet
+3958	a	r
+3959	o	o
+3960	i	d
+3961	u	n
+3962	i	l
+3963	s	ch
+3964	mo	et
+3965	st	e
+3966	u	r
+3967	o	l
+3968	he	b
+3969	u	it
+3970	g	el
+3971	w	ij
+3972	a	s
+3973	m	e
+3974	t	en
+3975	w	or
+3976	o	u
+3977	v	en
+3978	l	en
+3979	aa	t
+3980	d	it
+3981	m	et
+3982	r	a
+3983	b	en
+3984	s	p
+3985	o	ver
+3986	d	ie
+3987	n	o
+3988	w	er
+3989	l	ijk
+3990	f	t
+3991	s	l
+3992	an	d
+3993	v	e
+3994	t	er
+3995	i	er
+3996	i	en
+3997	t	o
+3998	d	aar
+3999	g	r
+4000	b	el
+4001	de	ze
+4002	d	u
+4003	a	g
+4004	k	an
+4005	wor	den
+4006	in	gen
+4007	moet	en
+4008	n	en
+4009	on	der
+4010	heb	ben
+4011	r	u
+4012	oo	k
+4013	s	en
+4014	c	t
+4015	k	t
+4016	no	g
+4017	aa	l
+4018	w	as
+4019	u	l
+4020	e	er
+4021	b	ij
+4022	m	ijn
+4023	p	ro
+4024	v	ol
+4025	d	o
+4026	k	om
+4027	at	ie
+4028	e	ft
+4029	k	el
+4030	al	s
+4031	r	ij
+4032	he	id
+4033	a	f
+4034	st	el
+4035	m	aar
+4036	a	p
+4037	we	e
+4038	a	d
+4039	he	eft
+4040	w	aar
+4041	i	cht
+4042	d	an
+4043	er	en
+4044	n	e
+4045	w	el
+4046	w	at
+4047	w	il
+4048	a	cht
+4049	aa	g
+4050	ge	b
+4051	c	on
+4052	z	o
+4053	k	e
+4054	b	et
+4055	h	ij
+4056	d	ig
+4057	k	un
+4058	u	w
+4059	d	t
+4060	d	oor
+4061	t	ij
+4062	a	m
+4063	an	g
+4064	on	d
+4065	er	s
+4066	is	ch
+4067	ge	en
+4068	i	ge
+4069	ge	v
+4070	ve	el
+4071	n	u
+4072	m	a
+4073	on	s
+4074	o	f
+4075	b	l
+4076	n	aar
+4077	g	ro
+4078	p	l
+4079	an	der
+4080	at	en
+4081	kun	nen
+4082	e	cht
+4083	h	ier
+4084	g	oe
+4085	an	t
+4086	u	s
+4087	t	wee
+4088	on	t
+4089	de	lijk
+4090	el	e
+4091	u	ur
+4092	al	le
+4093	t	oe
+4094	me	er
+4095	i	st
+4096	n	a
+4097	n	ie
+4098	on	ze
+4099	l	o
+4100	i	m
+4101	p	en
+4102	h	ad
+4103	tij	d
+4104	h	oe
+4105	to	t
+4106	z	ou
+4107	a	k
+4108	aa	k
+4109	a	men
+4110	d	r
+4111	w	oor
+4112	s	e
+4113	wor	dt
+4114	o	t
+4115	gel	ijk
+4116	g	aan
+4117	i	c
+4118	g	er
+4119	k	er
+4120	el	d
+4121	e	m
+4122	h	ou
+4123	de	l
+4124	z	en
+4125	z	el
+4126	te	gen
+4127	b	o
+4128	kom	en
+4129	c	om
+4130	i	gen
+4131	e	it
+4132	wer	k
+4133	goe	d
+4134	z	al
+4135	z	ij
+4136	sl	ag
+4137	e	s
+4138	z	ien
+4139	a	st
+4140	echt	er
+4141	it	ie
+4142	t	ie
+4143	el	ijk
+4144	m	is
+4145	isch	e
+4146	bel	an
+4147	h	aar
+4148	i	ch
+4149	b	er
+4150	h	an
+4151	v	r
+4152	al	e
+4153	c	i
+4154	gr	ijk
+4155	in	d
+4156	do	en
+4157	l	and
+4158	belan	grijk
+4159	p	un
+4160	op	en
+4161	ct	ie
+4162	zel	f
+4163	m	ij
+4164	it	eit
+4165	ste	m
+4166	me	e
+4167	ar	en
+4168	al	l
+4169	b	r
+4170	re	cht
+4171	d	ien
+4172	h	u
+4173	g	aat
+4174	pro	b
+4175	m	oe
+4176	p	er
+4177	a	u
+4178	ul	len
+4179	z	ich
+4180	daar	om
+4181	or	m
+4182	k	l
+4183	v	o
+4184	en	t
+4185	st	aat
+4186	z	it
+4187	du	i
+4188	n	at
+4189	du	s
+4190	d	s
+4191	ver	slag
+4192	kel	ijk
+4193	prob	le
+4194	w	et
+4195	ge	m
+4196	c	r
+4197	i	on
+4198	p	r
+4199	sch	ap
+4200	g	d
+4201	h	un
+4202	z	a
+4203	er	d
+4204	z	et
+4205	st	aan
+4206	st	r
+4207	m	aal
+4208	in	der
+4209	e	id
+4210	st	en
+4211	p	ar
+4212	k	ken
+4213	ge	d
+4214	z	ullen
+4215	re	s
+4216	men	sen
+4217	j	aar
+4218	re	gel
+4219	ie	der
+4220	vol	gen
+4221	ge	ven
+4222	e	ven
+4223	l	u
+4224	bl	ij
+4225	i	ë
+4226	k	o
+4227	u	we
+4228	m	an
+4229	ma	ken
+4230	l	ie
+4231	g	a
+4232	oe	k
+4233	nie	uwe
+4234	b	aar
+4235	h	o
+4236	h	er
+4237	in	ter
+4238	ander	e
+4239	ru	ik
+4240	s	u
+4241	a	gen
+4242	or	t
+4243	m	er
+4244	ou	w
+4245	st	er
+4246	wil	len
+4247	aa	kt
+4248	h	oo
+4249	an	den
+4250	f	f
+4251	l	ig
+4252	t	re
+4253	s	amen
+4254	ze	er
+4255	dui	delijk
+4256	ant	woor
+4257	he	el
+4258	men	t
+4259	pun	t
+4260	hou	den
+4261	we	g
+4262	vr	aag
+4263	gel	e
+4264	een	s
+4265	be	sch
+4266	om	en
+4267	er	g
+4268	do	el
+4269	d	ag
+4270	sp	e
+4271	ur	en
+4272	ing	s
+4273	or	en
+4274	l	ang
+4275	de	len
+4276	m	ar
+4277	ste	un
+4278	in	nen
+4279	p	ol
+4280	o	on
+4281	i	de
+4282	s	n
+4283	s	ie
+4284	r	icht
+4285	z	onder
+4286	no	dig
+4287	all	een
+4288	m	id
+4289	ra	gen
+4290	iet	s
+4291	ver	sch
+4292	geb	ruik
+4293	st	u
+4294	ro	uw
+4295	stel	len
+4296	be	g
+4297	men	ten
+4298	v	in
+4299	eer	ste
+4300	l	aat
+4301	gro	ot
+4302	oo	d
+4303	to	ch
+4304	l	aten
+4305	aar	d
+4306	s	le
+4307	de	el
+4308	st	and
+4309	pl	aat
+4310	re	e
+4311	bet	re
+4312	d	i
+4313	l	id
+4314	uit	en
+4315	ra	cht
+4316	bel	eid
+4317	g	et
+4318	ar	t
+4319	st	ie
+4320	st	aten
+4321	g	gen
+4322	re	ken
+4323	e	in
+4324	al	en
+4325	m	ing
+4326	mo	gelijk
+4327	gro	te
+4328	al	tijd
+4329	z	or
+4330	en	kel
+4331	w	ik
+4332	pol	itie
+4333	e	igen
+4334	el	k
+4335	han	del
+4336	g	t
+4337	k	we
+4338	m	aat
+4339	el	en
+4340	i	p
+4341	v	rij
+4342	s	om
+4343	je	s
+4344	aa	m
+4345	hu	is
+4346	v	al
+4347	we	er
+4348	lid	staten
+4349	k	ing
+4350	k	le
+4351	be	d
+4352	gev	al
+4353	stel	l
+4354	a	i
+4355	wik	kel
+4356	kwe	stie
+4357	t	al
+4358	ste	e
+4359	a	b
+4360	h	el
+4361	kom	st
+4362	p	as
+4363	s	s
+4364	it	u
+4365	i	den
+4366	eer	d
+4367	m	in
+4368	c	e
+4369	p	o
+4370	twee	de
+4371	proble	em
+4372	w	aren
+4373	us	sen
+4374	sn	el
+4375	t	ig
+4376	ge	w
+4377	j	u
+4378	ul	t
+4379	ne	men
+4380	com	mis
+4381	versch	il
+4382	k	on
+4383	z	oek
+4384	k	rij
+4385	gr	aag
+4386	den	k
+4387	l	anden
+4388	re	den
+4389	be	sl
+4390	oe	g
+4391	bet	er
+4392	he	den
+4393	m	ag
+4394	p	e
+4395	bo	ven
+4396	a	c
+4397	con	t
+4398	f	d
+4399	h	ele
+4400	k	r
+4401	v	ier
+4402	w	in
+4403	ge	z
+4404	k	w
+4405	m	il
+4406	v	or
+4407	he	m
+4408	ra	m
+4409	aa	s
+4410	ont	wikkel
+4411	dr	ie
+4412	v	aak
+4413	plaat	s
+4414	l	a
+4415	g	ang
+4416	ij	f
+4417	f	in
+4418	nat	uur
+4419	t	ussen
+4420	u	g
+4421	in	e
+4422	d	a
+4423	b	at
+4424	kom	t
+4425	w	acht
+4426	aa	d
+4427	u	t
+4428	é	n
+4429	acht	er
+4430	geb	ie
+4431	ver	k
+4432	lig	t
+4433	c	es
+4434	nie	uw
+4435	van	d
+4436	s	t
+4437	n	í
+4438	j	e
+4439	p	o
+4440	c	h
+4441	r	o
+4442	n	a
+4443	s	e
+4444	t	o
+4445	n	e
+4446	l	e
+4447	k	o
+4448	l	a
+4449	d	o
+4450	r	a
+4451	n	o
+4452	t	e
+4453	h	o
+4454	n	ě
+4455	v	a
+4456	l	i
+4457	l	o
+4458	ř	e
+4459	c	e
+4460	d	e
+4461	v	e
+4462	b	y
+4463	n	i
+4464	s	k
+4465	t	a
+4466	n	á
+4467	z	a
+4468	p	ro
+4469	v	o
+4470	v	ě
+4471	m	e
+4472	v	á
+4473	s	o
+4474	k	a
+4475	r	á
+4476	v	y
+4477	z	e
+4478	m	i
+4479	p	a
+4480	t	i
+4481	st	a
+4482	m	ě
+4483	n	é
+4484	ř	i
+4485	ř	í
+4486	m	o
+4487	ž	e
+4488	m	a
+4489	j	í
+4490	v	ý
+4491	j	i
+4492	d	ě
+4493	r	e
+4494	d	a
+4495	k	u
+4496	j	a
+4497	c	i
+4498	r	u
+4499	č	e
+4500	o	b
+4501	t	ě
+4502	m	u
+4503	k	y
+4504	d	i
+4505	š	e
+4506	k	é
+4507	š	í
+4508	t	u
+4509	v	i
+4510	p	ře
+4511	v	í
+4512	s	i
+4513	n	ý
+4514	o	d
+4515	so	u
+4516	v	é
+4517	n	y
+4518	r	i
+4519	d	y
+4520	b	u
+4521	b	o
+4522	t	y
+4523	l	á
+4524	l	u
+4525	n	u
+4526	ž	i
+4527	m	á
+4528	st	i
+4529	c	í
+4530	z	á
+4531	p	ra
+4532	sk	é
+4533	m	í
+4534	c	o
+4535	d	u
+4536	d	á
+4537	by	l
+4538	st	o
+4539	s	a
+4540	t	í
+4541	je	d
+4542	p	ří
+4543	p	ři
+4544	t	é
+4545	s	í
+4546	č	i
+4547	v	ní
+4548	č	a
+4549	d	í
+4550	z	i
+4551	st	u
+4552	p	e
+4553	b	a
+4554	d	ní
+4555	ro	z
+4556	va	l
+4557	l	í
+4558	s	po
+4559	k	á
+4560	b	e
+4561	p	i
+4562	no	u
+4563	ta	k
+4564	st	e
+4565	r	y
+4566	l	é
+4567	vě	t
+4568	se	m
+4569	p	ě
+4570	ko	n
+4571	ne	j
+4572	l	y
+4573	ko	u
+4574	ý	ch
+4575	b	ě
+4576	p	r
+4577	f	i
+4578	p	rá
+4579	a	le
+4580	ja	ko
+4581	po	d
+4582	ž	í
+4583	z	í
+4584	j	sou
+4585	j	sem
+4586	ch	o
+4587	l	ní
+4588	c	ké
+4589	t	á
+4590	m	y
+4591	a	k
+4592	h	u
+4593	va	t
+4594	pře	d
+4595	h	la
+4596	k	e
+4597	st	á
+4598	č	í
+4599	š	i
+4600	s	le
+4601	k	la
+4602	š	tě
+4603	lo	u
+4604	m	ů
+4605	z	na
+4606	ch	á
+4607	o	r
+4608	p	ů
+4609	h	a
+4610	b	i
+4611	ta	ké
+4612	d	ů
+4613	no	st
+4614	t	ře
+4615	te	r
+4616	p	u
+4617	i	n
+4618	v	r
+4619	ve	l
+4620	sk	u
+4621	v	še
+4622	t	ní
+4623	do	b
+4624	by	la
+4625	č	ní
+4626	ja	k
+4627	v	u
+4628	je	ho
+4629	b	ý
+4630	vá	ní
+4631	ný	ch
+4632	po	u
+4633	te	n
+4634	t	ři
+4635	v	z
+4636	st	ře
+4637	d	va
+4638	h	le
+4639	č	á
+4640	no	sti
+4641	c	k
+4642	v	š
+4643	vo	u
+4644	s	u
+4645	h	e
+4646	h	ra
+4647	je	n
+4648	s	y
+4649	da	l
+4650	po	z
+4651	s	lo
+4652	te	l
+4653	d	ru
+4654	de	n
+4655	vš	ak
+4656	g	i
+4657	k	dy
+4658	by	lo
+4659	bu	de
+4660	st	ra
+4661	j	ší
+4662	m	é
+4663	me	n
+4664	vý	ch
+4665	ní	m
+4666	s	m
+4667	ko	li
+4668	r	ů
+4669	t	ra
+4670	mů	že
+4671	ne	ní
+4672	ho	d
+4673	b	í
+4674	do	u
+4675	sk	a
+4676	t	ý
+4677	st	ě
+4678	u	je
+4679	s	á
+4680	pě	t
+4681	ne	s
+4682	k	rá
+4683	to	m
+4684	st	ví
+4685	v	ně
+4686	se	d
+4687	s	vé
+4688	p	í
+4689	z	o
+4690	mu	sí
+4691	u	ž
+4692	tí	m
+4693	jí	cí
+4694	jed	no
+4695	t	r
+4696	ča	s
+4697	e	v
+4698	č	ty
+4699	sk	ý
+4700	ni	c
+4701	ev	ro
+4702	to	ho
+4703	h	y
+4704	k	ter
+4705	r	ní
+4706	st	í
+4707	s	vě
+4708	pa	k
+4709	vše	ch
+4710	k	ů
+4711	n	g
+4712	á	d
+4713	chá	zí
+4714	a	ni
+4715	a	r
+4716	jed	na
+4717	bý	t
+4718	t	ro
+4719	k	ra
+4720	pr	vní
+4721	m	no
+4722	ské	ho
+4723	p	á
+4724	p	la
+4725	le	m
+4726	ne	bo
+4727	ke	m
+4728	st	ro
+4729	s	la
+4730	né	ho
+4731	z	de
+4732	dal	ší
+4733	ř	a
+4734	čty	ři
+4735	h	rá
+4736	dru	h
+4737	l	ně
+4738	v	la
+4739	sk	ých
+4740	š	ko
+4741	pů	so
+4742	pro	to
+4743	v	ů
+4744	sk	á
+4745	ve	n
+4746	še	st
+4747	d	ně
+4748	je	ště
+4749	me	zi
+4750	te	k
+4751	s	ko
+4752	ch	a
+4753	ně	koli
+4754	be	z
+4755	g	ra
+4756	ji	ž
+4757	č	ně
+4758	j	á
+4759	s	lu
+4760	z	ná
+4761	ve	r
+4762	sed	m
+4763	k	ro
+4764	ta	m
+4765	a	no
+4766	v	lá
+4767	o	sm
+4768	byl	y
+4769	vá	m
+4770	ck	ý
+4771	te	ch
+4772	dě	ji
+4773	vel	mi
+4774	le	ži
+4775	va	la
+4776	l	ý
+4777	t	vo
+4778	spo	le
+4779	ch	u
+4780	stu	p
+4781	mo	ž
+4782	evro	p
+4783	g	e
+4784	sta	l
+4785	j	de
+4786	ch	y
+4787	ro	di
+4788	je	jí
+4789	po	li
+4790	de	vět
+4791	s	me
+4792	a	ž
+4793	té	to
+4794	re	m
+4795	d	é
+4796	f	or
+4797	u	ni
+4798	f	o
+4799	ten	to
+4800	a	u
+4801	ka	ž
+4802	nu	la
+4803	na	d
+4804	by	ch
+4805	mo	c
+4806	sto	u
+4807	e	x
+4808	le	n
+4809	k	do
+4810	z	d
+4811	pra	co
+4812	to	mu
+4813	ný	m
+4814	ži	vo
+4815	ze	m
+4816	f	e
+4817	f	u
+4818	ná	sle
+4819	j	o
+4820	sk	y
+4821	ji	ch
+4822	h	á
+4823	mě	l
+4824	dě	la
+4825	j	sme
+4826	p	re
+4827	ni	ce
+4828	ste	j
+4829	ne	m
+4830	st	ní
+4831	he	m
+4832	ná	ro
+4833	z	u
+4834	b	li
+4835	ni	t
+4836	pa	r
+4837	a	l
+4838	poz	ději
+4839	ta	ko
+4840	n	ce
+4841	če	r
+4842	ší	m
+4843	ně	co
+4844	vá	l
+4845	ře	j
+4846	krá	t
+4847	á	lní
+4848	u	r
+4849	.	.
+4850	a	si
+4851	kter	é
+4852	sta	v
+4853	ma	jí
+4854	my	s
+4855	do	bě
+4856	s	ně
+4857	ce	n
+4858	z	y
+4859	z	ku
+4860	t	ů
+4861	ch	od
+4862	s	pě
+4863	je	jich
+4864	sou	čas
+4865	d	r
+4866	va	li
+4867	ri	e
+4868	k	te
+4869	pr	ů
+4870	ze	ní
+4871	pa	t
+4872	a	n
+4873	po	tře
+4874	de	m
+4875	d	nes
+4876	ze	mí
+4877	sa	mo
+4878	zna	m
+4879	b	ra
+4880	má	m
+4881	te	dy
+4882	g	o
+4883	hla	vní
+4884	pou	ží
+4885	b	ní
+4886	ve	de
+4887	le	p
+4888	je	k
+4889	pra	v
+4890	poli	ti
+4891	d	ne
+4892	je	m
+4893	le	t
+4894	če	ní
+4895	pro	b
+4896	ne	ž
+4897	dě	l
+4898	fi	l
+4899	č	o
+4900	cí	ch
+4901	st	é
+4902	d	lou
+4903	h	i
+4904	a	by
+4905	to	u
+4906	několi	k
+4907	d	la
+4908	vy	u
+4909	vi	t
+4910	ho	u
+4911	ck	ých
+4912	no	vé
+4913	či	n
+4914	st	y
+4915	dě	lá
+4916	k	ý
+4917	ob	la
+4918	pod	le
+4919	ra	n
+4920	dů	leži
+4921	ta	to
+4922	po	ku
+4923	ko	ne
+4924	d	ý
+4925	d	vě
+4926	ž	ád
+4927	nou	t
+4928	t	ku
+4929	t	vr
+4930	cké	ho
+4931	ro	v
+4932	r	é
+4933	te	le
+4934	p	sa
+4935	s	vět
+4936	ti	vní
+4937	do	sta
+4938	te	m
+4939	še	l
+4940	druh	é
+4941	s	kou
+4942	ž	o
+4943	jed	ná
+4944	vý	znam
+4945	prob	lé
+4946	pu	bli
+4947	vá	n
+4948	od	po
+4949	pod	po
+4950	d	le
+4951	ja	ké
+4952	še	ní
+4953	ví	m
+4954	bě	hem
+4955	na	chází
+4956	s	lou
+4957	pou	ze
+4958	o	tá
+4959	p	lo
+4960	to	vé
+4961	vět	ši
+4962	ko	mi
+4963	va	jí
+4964	ty	to
+4965	zá	pa
+4966	z	mě
+4967	mo	h
+4968	ví	ce
+4969	spole	č
+4970	au	to
+4971	pro	ti
+4972	st	ru
+4973	dě	t
+4974	chá	ze
+4975	že	l
+4976	с	т
+4977	е	н
+4978	н	о
+4979	н	а
+4980	п	р
+4981	т	о
+4982	п	о
+4983	р	а
+4984	г	о
+4985	к	о
+4986	н	е
+4987	в	о
+4988	в	а
+4989	е	т
+4990	е	р
+4991	н	и
+4992	е	л
+4993	и	т
+4994	н	ы
+4995	з	а
+4996	р	о
+4997	ен	и
+4998	к	а
+4999	л	и
+5000	е	м
+5001	д	а
+5002	о	б
+5003	л	а
+5004	д	о
+5005	с	я
+5006	т	ь
+5007	о	т
+5008	л	о
+5009	л	ь
+5010	е	д
+5011	с	о
+5012	м	и
+5013	р	е
+5014	м	о
+5015	ц	и
+5016	пр	о
+5017	т	а
+5018	э	то
+5019	к	и
+5020	р	у
+5021	пр	и
+5022	т	и
+5023	с	е
+5024	ст	а
+5025	в	ы
+5026	м	ы
+5027	в	и
+5028	б	ы
+5029	м	а
+5030	е	с
+5031	л	я
+5032	ст	и
+5033	л	е
+5034	ч	то
+5035	м	е
+5036	р	и
+5037	ч	а
+5038	о	д
+5039	е	й
+5040	ел	ь
+5041	ени	я
+5042	г	а
+5043	н	у
+5044	с	и
+5045	п	а
+5046	ра	з
+5047	б	о
+5048	ст	о
+5049	с	у
+5050	с	а
+5051	д	у
+5052	е	го
+5053	е	ст
+5054	и	н
+5055	ит	ь
+5056	и	з
+5057	ж	е
+5058	м	у
+5059	п	ер
+5060	по	д
+5061	ени	е
+5062	с	ь
+5063	к	у
+5064	пр	ед
+5065	но	го
+5066	ны	х
+5067	в	ер
+5068	т	е
+5069	но	й
+5070	ци	и
+5071	д	е
+5072	р	ы
+5073	д	ел
+5074	л	ю
+5075	в	е
+5076	о	н
+5077	м	ен
+5078	г	и
+5079	н	я
+5080	б	у
+5081	пр	а
+5082	в	се
+5083	ет	ся
+5084	ст	ь
+5085	ж	а
+5086	до	л
+5087	ж	и
+5088	б	е
+5089	ко	н
+5090	с	л
+5091	ш	и
+5092	д	и
+5093	ст	в
+5094	с	ко
+5095	ны	е
+5096	ч	и
+5097	ю	т
+5098	д	ер
+5099	ст	ра
+5100	т	ы
+5101	х	од
+5102	щ	и
+5103	з	о
+5104	з	на
+5105	но	сти
+5106	ч	ес
+5107	в	ля
+5108	ва	ть
+5109	о	р
+5110	по	л
+5111	в	ет
+5112	та	к
+5113	ш	а
+5114	т	у
+5115	с	во
+5116	пр	е
+5117	о	на
+5118	ит	ель
+5119	ны	й
+5120	с	ло
+5121	ка	к
+5122	в	л
+5123	но	сть
+5124	х	о
+5125	мо	ж
+5126	п	е
+5127	д	ля
+5128	ни	я
+5129	но	е
+5130	ра	с
+5131	дол	ж
+5132	да	р
+5133	т	ель
+5134	с	ка
+5135	п	у
+5136	ст	во
+5137	ко	то
+5138	ра	б
+5139	е	е
+5140	ро	д
+5141	э	ти
+5142	с	об
+5143	о	ру
+5144	ж	ен
+5145	ны	м
+5146	ит	и
+5147	ни	е
+5148	ко	м
+5149	д	ет
+5150	ст	у
+5151	г	у
+5152	п	и
+5153	ме	ж
+5154	ени	ю
+5155	т	ер
+5156	раб	от
+5157	во	з
+5158	ци	я
+5159	ко	й
+5160	щ	ест
+5161	г	ра
+5162	з	и
+5163	р	я
+5164	меж	ду
+5165	ст	ва
+5166	в	с
+5167	ел	о
+5168	ш	е
+5169	м	ер
+5170	б	а
+5171	з	ы
+5172	л	у
+5173	а	ль
+5174	д	ей
+5175	г	ла
+5176	на	род
+5177	к	ти
+5178	пред	ста
+5179	л	ся
+5180	я	вля
+5181	с	ки
+5182	но	в
+5183	ед	ин
+5184	ро	в
+5185	и	с
+5186	ни	ма
+5187	р	ем
+5188	ход	и
+5189	так	же
+5190	д	ру
+5191	а	ть
+5192	сл	ед
+5193	го	во
+5194	на	я
+5195	ю	щи
+5196	ен	ь
+5197	кото	ры
+5198	х	от
+5199	в	у
+5200	и	х
+5201	ем	у
+5202	ч	ит
+5203	ва	ж
+5204	ор	га
+5205	чес	ки
+5206	щ	е
+5207	к	е
+5208	х	а
+5209	по	с
+5210	то	м
+5211	бо	ль
+5212	м	не
+5213	па	с
+5214	об	ъ
+5215	пра	в
+5216	кон	ф
+5217	сл	у
+5218	под	дер
+5219	ст	ви
+5220	на	ш
+5221	ль	ко
+5222	сто	я
+5223	ну	ю
+5224	л	ем
+5225	ен	ных
+5226	к	ра
+5227	д	ы
+5228	между	народ
+5229	г	да
+5230	не	об
+5231	го	су
+5232	ств	у
+5233	ени	и
+5234	госу	дар
+5235	к	то
+5236	и	м
+5237	ч	ест
+5238	р	ет
+5239	во	про
+5240	л	ен
+5241	ел	и
+5242	ро	ва
+5243	ци	й
+5244	на	м
+5245	это	й
+5246	ж	ения
+5247	необ	ходи
+5248	мен	я
+5249	бы	ло
+5250	си	ли
+5251	ф	и
+5252	в	я
+5253	ш	ь
+5254	это	го
+5255	о	ни
+5256	орга	ни
+5257	бе	зо
+5258	пр	об
+5259	и	ме
+5260	ре	ш
+5261	б	и
+5262	безо	пас
+5263	ют	ся
+5264	о	ста
+5265	ен	но
+5266	го	д
+5267	ел	а
+5268	предста	в
+5269	ть	ся
+5270	сло	во
+5271	органи	за
+5272	долж	ны
+5273	это	м
+5274	б	ла
+5275	ч	е
+5276	ч	у
+5277	бла	го
+5278	это	му
+5279	в	рем
+5280	с	пе
+5281	но	м
+5282	ени	й
+5283	с	по
+5284	на	с
+5285	не	т
+5286	з	у
+5287	в	ед
+5288	е	ще
+5289	ска	за
+5290	се	й
+5291	ер	ен
+5292	да	н
+5293	са	м
+5294	ел	я
+5295	ра	н
+5296	зы	ва
+5297	явля	ется
+5298	бу	дет
+5299	кти	в
+5300	т	ре
+5301	дел	е
+5302	м	от
+5303	конф	ерен
+5304	ла	сь
+5305	ча	с
+5306	сто	ро
+5307	ко	го
+5308	е	з
+5309	не	й
+5310	о	с
+5311	ли	сь
+5312	раз	ору
+5313	пер	е
+5314	с	си
+5315	ны	ми
+5316	про	ц
+5317	го	ло
+5318	ч	ело
+5319	бо	ле
+5320	чело	ве
+5321	с	ер
+5322	п	л
+5323	ч	ет
+5324	стра	н
+5325	п	я
+5326	бы	л
+5327	к	ла
+5328	то	в
+5329	ж	д
+5330	дел	а
+5331	е	ра
+5332	у	же
+5333	со	вет
+5334	г	ен
+5335	безопас	ности
+5336	ц	а
+5337	се	да
+5338	по	з
+5339	от	вет
+5340	проб	лем
+5341	на	ко
+5342	т	ем
+5343	до	ста
+5344	п	ы
+5345	щ	а
+5346	во	й
+5347	су	щест
+5348	необходи	мо
+5349	бы	ть
+5350	мож	ет
+5351	д	ем
+5352	что	бы
+5353	е	к
+5354	ч	ер
+5355	у	сили
+5356	ре	с
+5357	ру	д
+5358	един	енных
+5359	д	об
+5360	до	сти
+5361	ств	ен
+5362	я	дер
+5363	год	ня
+5364	ка	за
+5365	се	годня
+5366	сей	час
+5367	то	лько
+5368	во	д
+5369	ес	ь
+5370	м	ного
+5371	бу	ду
+5372	е	в
+5373	ест	ь
+5374	т	ри
+5375	об	щест
+5376	.	.
+5377	я	вл
+5378	вы	сту
+5379	р	ед
+5380	с	чит
+5381	с	ит
+5382	деле	га
+5383	ло	ж
+5384	это	т
+5385	ф	ор
+5386	к	лю
+5387	воз	мож
+5388	ва	ния
+5389	б	ли
+5390	и	ли
+5391	в	з
+5392	на	ций
+5393	ско	го
+5394	при	ня
+5395	п	ла
+5396	о	ч
+5397	ить	ся
+5398	ст	е
+5399	на	ши
+5400	которы	е
+5401	а	р
+5402	име	ет
+5403	с	от
+5404	зна	ч
+5405	пер	ь
+5406	след	у
+5407	ен	ы
+5408	та	ки
+5409	объ	единенных
+5410	ст	ро
+5411	те	перь
+5412	б	ле
+5413	благо	дар
+5414	раз	в
+5415	а	н
+5416	жи	ва
+5417	оч	ень
+5418	я	т
+5419	бе	з
+5420	об	ес
+5421	г	ро
+5422	ло	сь
+5423	с	ы
+5424	организа	ции
+5425	ч	лен
+5426	то	го
+5427	она	ль
+5428	ж	да
+5429	все	х
+5430	с	вя
+5431	боле	е
+5432	со	в
+5433	ко	гда
+5434	во	т
+5435	к	ре
+5436	к	ры
+5437	по	этому
+5438	во	ль
+5439	о	й
+5440	ген	ера
+5441	ч	ем
+5442	л	ы
+5443	пол	ити
+5444	в	ен
+5445	конферен	ции
+5446	проц	ес
+5447	б	я
+5448	ит	е
+5449	от	но
+5450	разв	ити
+5451	а	ф
+5452	ю	щ
+5453	в	но
+5454	ми	р
+5455	ни	и
+5456	ка	я
+5457	а	с
+5458	итель	но
+5459	в	то
+5460	ени	ем
+5461	генера	ль
+5462	пр	от
+5463	вс	ем
+5464	сам	бле
+5465	ас	самбле
+5466	о	м
+5467	з	д
+5468	с	мот
+5469	ре	ги
+5470	ч	его
+5471	од	нако
+5472	усили	я
+5473	дей	стви
+5474	ч	но
+5475	у	ча
+5476	об	раз
+5477	во	с
+5478	э	та
+5479	пер	его
+5480	гово	р
+5481	ва	м
+5482	мо	ло
+5483	врем	я
+5484	д	ь
+5485	хот	ел
+5486	г	ру
+5487	за	явл
+5488	пре	доста
+5489	по	ль
+5490	не	е
+5491	ре	зо
+5492	перего	во
+5493	резо	лю
+5494	к	рет
+5495	поддер	ж
+5496	обес	пе
+5497	не	го
+5498	представ	ит
+5499	на	де
+5500	к	ри
+5501	ч	ь
+5502	про	ек
+5503	л	ет
+5504	дру	ги
+5505	ا	ل
+5506	َ	ا
+5507	و	َ
+5508	ّ	َ
+5509	ِ	ي
+5510	أ	َ
+5511	ل	َ
+5512	ن	َ
+5513	ال	ْ
+5514	ه	ُ
+5515	ُ	و
+5516	م	ا
+5517	ن	ْ
+5518	م	ن
+5519	ع	َ
+5520	ن	ا
+5521	ل	ا
+5522	م	َ
+5523	ت	َ
+5524	ف	َ
+5525	أ	ن
+5526	ل	ي
+5527	م	ِ
+5528	ا	ن
+5529	ف	ي
+5530	ر	َ
+5531	ي	َ
+5532	ه	ِ
+5533	م	ْ
+5534	ق	َ
+5535	ب	ِ
+5536	ل	ى
+5537	ي	ن
+5538	إ	ِ
+5539	ل	ِ
+5540	و	ا
+5541	ك	َ
+5542	ه	ا
+5543	ً	ا
+5544	م	ُ
+5545	و	ن
+5546	ال	م
+5547	ب	َ
+5548	ي	ا
+5549	ذ	ا
+5550	س	ا
+5551	ال	ل
+5552	م	ي
+5553	ي	ْ
+5554	ر	ا
+5555	ر	ي
+5556	ل	ك
+5557	م	َا
+5558	ن	َّ
+5559	ل	م
+5560	إ	ن
+5561	س	ت
+5562	و	م
+5563	ّ	َا
+5564	ل	َا
+5565	ه	م
+5566	ّ	ِ
+5567	ك	ُ
+5568	ك	ان
+5569	س	َ
+5570	ب	ا
+5571	د	ي
+5572	ح	َ
+5573	ع	ْ
+5574	ب	ي
+5575	ال	أ
+5576	و	ل
+5577	ف	ِي
+5578	ر	ِ
+5579	د	ا
+5580	مِ	نْ
+5581	ُو	نَ
+5582	و	ْ
+5583	ه	َا
+5584	ّ	ُ
+5585	ال	س
+5586	ال	َ
+5587	ن	ي
+5588	ل	ْ
+5589	ت	ُ
+5590	ه	ل
+5591	ر	ة
+5592	د	َ
+5593	س	ْ
+5594	ت	ِ
+5595	ن	َا
+5596	ر	ْ
+5597	الل	َّ
+5598	سا	مي
+5599	ك	ن
+5600	ك	ل
+5601	ه	َ
+5602	عَ	لَ
+5603	ع	لى
+5604	م	ع
+5605	إ	لى
+5606	ق	د
+5607	ال	ر
+5608	ُو	ا
+5609	ي	ر
+5610	ع	ن
+5611	ي	ُ
+5612	ن	ِ
+5613	ب	ْ
+5614	ال	ح
+5615	هُ	مْ
+5616	ق	ا
+5617	ذ	ه
+5618	ال	ت
+5619	ِي	نَ
+5620	ج	َ
+5621	ه	ذا
+5622	ع	د
+5623	ال	ع
+5624	د	ْ
+5625	قَ	الَ
+5626	ر	ُ
+5627	ي	م
+5628	ي	ة
+5629	ن	ُ
+5630	خ	َ
+5631	ر	ب
+5632	ال	ك
+5633	و	َا
+5634	أ	نا
+5635	ة	ِ
+5636	ال	ن
+5637	ح	د
+5638	ع	ِ
+5639	ت	ا
+5640	ه	و
+5641	ف	ا
+5642	ع	ا
+5643	ال	ش
+5644	ل	ُ
+5645	ي	ت
+5646	ذ	َا
+5647	ي	ع
+5648	ال	ذ
+5649	ح	ْ
+5650	ال	ص
+5651	إِ	نَّ
+5652	ج	ا
+5653	ع	لي
+5654	ك	َا
+5655	ب	ُ
+5656	ت	ع
+5657	و	ق
+5658	م	ل
+5659	ل	َّ
+5660	ي	د
+5661	أ	خ
+5662	ر	ف
+5663	ت	ي
+5664	ال	ِ
+5665	ّ	ا
+5666	ذ	لك
+5667	أَ	نْ
+5668	س	ِ
+5669	ت	وم
+5670	م	ر
+5671	مَ	نْ
+5672	ب	ل
+5673	ال	ق
+5674	الل	ه
+5675	ِي	َ
+5676	ك	م
+5677	ذ	َ
+5678	ع	ل
+5679	ح	ب
+5680	س	ي
+5681	ع	ُ
+5682	ال	ج
+5683	ال	د
+5684	ش	َ
+5685	ت	ك
+5686	ف	ْ
+5687	ص	َ
+5688	ل	ل
+5689	د	ِ
+5690	ب	ر
+5691	ف	ِ
+5692	ت	ه
+5693	أ	ع
+5694	ت	ْ
+5695	ق	ْ
+5696	الْ	أَ
+5697	ئ	ِ
+5698	عَ	نْ
+5699	و	ر
+5700	ح	ا
+5701	ال	َّ
+5702	م	ت
+5703	ف	ر
+5704	د	ُ
+5705	ه	نا
+5706	وَ	أَ
+5707	ت	ب
+5708	ة	ُ
+5709	أ	ي
+5710	س	ب
+5711	ري	د
+5712	و	ج
+5713	كُ	مْ
+5714	ح	ِ
+5715	ك	ْ
+5716	د	ر
+5717	َا	ء
+5718	ه	ذه
+5719	ال	ط
+5720	الْ	مُ
+5721	د	ة
+5722	ق	ل
+5723	غ	َ
+5724	ي	وم
+5725	الَّ	ذ
+5726	ك	ر
+5727	ت	ر
+5728	ك	ِ
+5729	ك	ي
+5730	عَلَ	ى
+5731	رَ	ب
+5732	ع	ة
+5733	ق	ُ
+5734	ج	ْ
+5735	ف	ض
+5736	ل	ة
+5737	ه	ْ
+5738	ر	َا
+5739	وَ	لَ
+5740	الْ	مَ
+5741	أَ	نَّ
+5742	ي	َا
+5743	أ	ُ
+5744	ش	ي
+5745	اللَّ	هُ
+5746	لَ	ى
+5747	ق	ِ
+5748	أ	ت
+5749	عَلَ	يْ
+5750	اللَّ	هِ
+5751	ال	ب
+5752	ض	َ
+5753	ة	ً
+5754	ق	ي
+5755	ا	ر
+5756	ب	د
+5757	خ	ْ
+5758	سْ	تَ
+5759	ط	َ
+5760	قَ	دْ
+5761	ذه	ب
+5762	أ	م
+5763	ما	ذا
+5764	وَ	إِ
+5765	ة	ٌ
+5766	و	نَ
+5767	لي	لى
+5768	و	لا
+5769	ح	ُ
+5770	ه	ي
+5771	ص	ل
+5772	ال	خ
+5773	و	د
+5774	لي	س
+5775	ل	دي
+5776	ق	ال
+5777	كَا	نَ
+5778	م	َّ
+5779	ح	ي
+5780	ت	م
+5781	ل	ن
+5782	وَ	لَا
+5783	ب	ع
+5784	يم	كن
+5785	س	ُ
+5786	ة	َ
+5787	ح	ت
+5788	ر	ًا
+5789	ك	ا
+5790	ش	ا
+5791	هِ	مْ
+5792	لَ	هُ
+5793	ز	َ
+5794	دا	ً
+5795	م	س
+5796	ك	ث
+5797	الْ	عَ
+5798	ج	ِ
+5799	ص	ْ
+5800	ف	َا
+5801	ل	ه
+5802	و	ي
+5803	ع	َا
+5804	هُ	وَ
+5805	ب	ِي
+5806	ب	َا
+5807	أ	س
+5808	ث	َ
+5809	ل	ِي
+5810	ر	ض
+5811	الر	َّ
+5812	لِ	كَ
+5813	ت	َّ
+5814	ف	ُ
+5815	ق	ة
+5816	ف	عل
+5817	مِ	ن
+5818	ال	آ
+5819	ث	ُ
+5820	س	م
+5821	م	َّا
+5822	بِ	هِ
+5823	ت	ق
+5824	خ	ر
+5825	ل	قد
+5826	خ	ل
+5827	ش	ر
+5828	أن	ت
+5829	ل	َّا
+5830	س	ن
+5831	الس	َّ
+5832	الذ	ي
+5833	س	َا
+5834	و	ما
+5835	ز	ل
+5836	و	ب
+5837	أ	ْ
+5838	إ	ذا
+5839	ر	ِي
+5840	ح	ة
+5841	ن	ِي
+5842	الْ	حَ
+5843	وَ	قَالَ
+5844	ب	ه
+5845	ة	ٍ
+5846	س	أ
+5847	ر	ٌ
+5848	ب	ال
+5849	م	ة
+5850	ش	ْ
+5851	و	ت
+5852	عن	د
+5853	ف	س
+5854	بَ	عْ
+5855	ه	ر
+5856	ق	ط
+5857	أ	ح
+5858	إن	ه
+5859	و	ع
+5860	ف	ت
+5861	غ	ا
+5862	هنا	ك
+5863	ب	ت
+5864	مِ	نَ
+5865	س	ر
+5866	ذَ	لِكَ
+5867	ر	س
+5868	حد	ث
+5869	غ	ْ
+5870	ّ	ِي
+5871	ال	إ
+5872	وَ	يَ
+5873	ج	ل
+5874	ا	ست
+5875	ق	ِي
+5876	ع	ب
+5877	و	س
+5878	ي	ش
+5879	الَّذ	ِينَ
+5880	تا	ب
+5881	د	ِي
+5882	ج	ب
+5883	ك	ون
+5884	ب	ن
+5885	ال	ث
+5886	لَ	يْ
+5887	ب	عد
+5888	وَ	الْ
+5889	فَ	أَ
+5890	ع	م
+5891	هُ	م
+5892	ت	ن
+5893	ذ	ْ
+5894	أ	ص
+5895	أ	ين
+5896	رَب	ِّ
+5897	الذ	ين
+5898	إِ	ن
+5899	ب	ين
+5900	ج	ُ
+5901	عَلَيْ	هِ
+5902	ح	َا
+5903	ل	و
+5904	ست	ط
+5905	ظ	ر
+5906	لَ	مْ
+5907	ء	ِ
+5908	كُ	ل
+5909	ط	ل
+5910	ت	َا
+5911	ض	ُ
+5912	كن	ت
+5913	ل	ًا
+5914	م	ٌ
+5915	ق	بل
+5916	ـ	ـ
+5917	ذ	ِ
+5918	قَ	وْ
+5919	ص	ِ
+5920	م	ًا
+5921	كان	ت
+5922	ص	ا
+5923	ي	ق
+5924	ال	ف
+5925	ال	نا
+5926	م	ٍ
+5927	إِ	نْ
+5928	ال	نَّ
+5929	ج	د
+5930	وَ	مَا
+5931	ت	ت
+5932	ب	ح
+5933	م	كان
+5934	كي	ف
+5935	ّ	ة
+5936	ال	ا
+5937	ج	َا
+5938	أ	و
+5939	سا	عد
+5940	ض	ِ
+5941	إ	لا
+5942	را	ً
+5943	ق	َا
+5944	ر	أ
+5945	ع	ت
+5946	أ	حد
+5947	ه	د
+5948	ض	ا
+5949	ط	ر
+5950	أ	ق
+5951	ما	ء
+5952	د	َّ
+5953	ال	با
+5954	م	ُو
+5955	أَ	وْ
+5956	ط	ا
+5957	ق	ُو
+5958	خ	ِ
+5959	ت	ل
+5960	ستط	يع
+5961	د	َا
+5962	الن	َّا
+5963	إ	لَى
+5964	وَ	تَ
+5965	هَ	ذَا
+5966	ب	ة
+5967	علي	ك
+5968	ج	ر
+5969	ال	من
+5970	ز	ا
+5971	ر	ٍ
+5972	د	ع
+5973	ّ	ًا
+5974	س	ة
+5975	ثُ	مَّ
+5976	شي	ء
+5977	ال	غ
+5978	ت	ح
+5979	ر	ُونَ
+5980	ال	يوم
+5981	م	ِي
+5982	ن	ُوا
+5983	أ	ر
+5984	تُ	مْ
+5985	ع	ر
+5986	ي	ف
+5987	أ	ب
+5988	د	ًا
+5989	ص	َا
+5990	الت	َّ
+5991	أ	ريد
+5992	ال	ز
+5993	يَ	وْ
+5994	إ	لي
+5995	ج	ي
+5996	يَ	عْ
+5997	فض	ل
+5998	ال	إن
+5999	أن	ه
+6000	n	g
+6001	i	4
+6002	a	n
+6003	s	h
+6004	z	h
+6005	i	2
+6006	ng	1
+6007	u	4
+6008	i	1
+6009	ng	2
+6010	d	e
+6011	j	i
+6012	a	o
+6013	x	i
+6014	u	3
+6015	de	5
+6016	e	4
+6017	i	3
+6018	ng	4
+6019	an	4
+6020	e	n
+6021	u	o
+6022	sh	i4
+6023	an	2
+6024	u	2
+6025	c	h
+6026	u	1
+6027	ng	3
+6028	a	1
+6029	an	1
+6030	e	2
+6031	a	4
+6032	e	i4
+6033	o	ng1
+6034	a	i4
+6035	ao	4
+6036	h	u
+6037	a	ng1
+6038	l	i
+6039	y	o
+6040	an	3
+6041	w	ei4
+6042	uo	2
+6043	n	1
+6044	en	2
+6045	ao	3
+6046	e	1
+6047	y	u
+6048	q	i
+6049	e	ng2
+6050	zh	o
+6051	a	ng3
+6052	a	ng4
+6053	a	ng2
+6054	uo	4
+6055	m	i
+6056	g	e4
+6057	y	i1
+6058	g	uo2
+6059	e	r
+6060	b	i
+6061	a	3
+6062	h	e2
+6063	e	3
+6064	y	i2
+6065	d	i4
+6066	zh	ong1
+6067	b	u4
+6068	g	u
+6069	a	i2
+6070	n	2
+6071	z	ai4
+6072	sh	i2
+6073	e	ng1
+6074	r	en2
+6075	o	ng2
+6076	xi	an4
+6077	y	i
+6078	x	u
+6079	n	4
+6080	l	i4
+6081	en	4
+6082	y	u2
+6083	e	i2
+6084	yi2	ge4
+6085	o	u4
+6086	e	i3
+6087	d	i
+6088	u	i4
+6089	a	2
+6090	yo	u3
+6091	ao	1
+6092	d	a4
+6093	ch	eng2
+6094	en	1
+6095	e	ng4
+6096	y	i4
+6097	s	i1
+6098	zh	i4
+6099	ji	a1
+6100	yu	an2
+6101	n	i
+6102	t	a1
+6103	de5	yi2ge4
+6104	k	e1
+6105	sh	u3
+6106	x	i1
+6107	j	i2
+6108	ao	2
+6109	t	i
+6110	o	u3
+6111	o	ng4
+6112	xi	a4
+6113	a	i1
+6114	g	ong1
+6115	zh	i1
+6116	en	3
+6117	w	ei2
+6118	j	u
+6119	xu	e2
+6120	q	u1
+6121	zho	u1
+6122	er	3
+6123	mi	ng2
+6124	zho	ng3
+6125	l	i3
+6126	w	u4
+6127	y	i3
+6128	uo	1
+6129	e	5
+6130	j	i4
+6131	xi	ng2
+6132	ji	an4
+6133	hu	a4
+6134	y	u3
+6135	uo	3
+6136	j	i1
+6137	a	i3
+6138	z	uo4
+6139	h	ou4
+6140	hu	i4
+6141	e	i1
+6142	ni	an2
+6143	q	i2
+6144	p	i
+6145	d	ao4
+6146	sh	eng1
+6147	de	2
+6148	d	ai4
+6149	u	an2
+6150	zh	e4
+6151	zh	eng4
+6152	b	en3
+6153	sh	ang4
+6154	zh	u3
+6155	b	ei4
+6156	y	e4
+6157	ch	u1
+6158	zh	an4
+6159	l	e5
+6160	l	ai2
+6161	sh	i3
+6162	n	an2
+6163	r	en4
+6164	yo	u2
+6165	k	e4
+6166	b	a1
+6167	f	u4
+6168	d	ui4
+6169	y	a4
+6170	m	ei3
+6171	z	i4
+6172	xi	n1
+6173	ji	ng1
+6174	zh	u
+6175	n	3
+6176	yo	ng4
+6177	m	u4
+6178	ji	ao4
+6179	y	e3
+6180	ji	n4
+6181	bi	an4
+6182	l	u4
+6183	q	i1
+6184	sh	e4
+6185	xi	ang1
+6186	o	ng3
+6187	sh	u4
+6188	d	ong4
+6189	s	uo3
+6190	gu	an1
+6191	s	an1
+6192	b	o
+6193	t	e4
+6194	d	uo1
+6195	f	u2
+6196	mi	n2
+6197	l	a1
+6198	zh	i2
+6199	zh	en4
+6200	o	u1
+6201	w	u3
+6202	m	a3
+6203	i	5
+6204	z	i5
+6205	j	u4
+6206	er	4
+6207	y	ao4
+6208	xia4	de5yi2ge4
+6209	s	i4
+6210	t	u2
+6211	sh	an1
+6212	z	ui4
+6213	ch	u
+6214	yi	n1
+6215	er	2
+6216	t	ong2
+6217	d	ong1
+6218	y	u4
+6219	y	an2
+6220	qi	an2
+6221	shu3	xia4de5yi2ge4
+6222	ju	n1
+6223	k	e3
+6224	w	en2
+6225	f	a3
+6226	l	uo2
+6227	zh	u4
+6228	x	i4
+6229	k	ou3
+6230	b	ei3
+6231	ji	an1
+6232	f	a1
+6233	di	an4
+6234	ji	ang1
+6235	wei4	yu2
+6236	xi	ang4
+6237	zh	i3
+6238	e	ng3
+6239	f	ang1
+6240	l	an2
+6241	sh	u
+6242	r	i4
+6243	li	an2
+6244	sh	ou3
+6245	m	o
+6246	qi	u2
+6247	ji	n1
+6248	h	uo4
+6249	shu3xia4de5yi2ge4	zhong3
+6250	f	en1
+6251	n	ei4
+6252	g	ai1
+6253	mei3	guo2
+6254	u	n2
+6255	g	e2
+6256	b	ao3
+6257	qi	ng1
+6258	g	ao1
+6259	t	ai2
+6260	d	u
+6261	xi	ao3
+6262	ji	e2
+6263	ti	an1
+6264	ch	ang2
+6265	q	uan2
+6266	li	e4
+6267	h	ai3
+6268	f	ei1
+6269	t	i3
+6270	ju	e2
+6271	o	u2
+6272	c	i3
+6273	z	u2
+6274	n	i2
+6275	bi	ao3
+6276	zhong1	guo2
+6277	d	u4
+6278	yu	e4
+6279	xi	ng4
+6280	sh	eng4
+6281	ch	e1
+6282	d	an1
+6283	ji	e1
+6284	li	n2
+6285	pi	ng2
+6286	f	u3
+6287	g	u3
+6288	ji	e4
+6289	w	o
+6290	v	3
+6291	sh	eng3
+6292	n	a4
+6293	yu	an4
+6294	zh	ang3
+6295	gu	an3
+6296	d	ao3
+6297	z	u3
+6298	di	ng4
+6299	di	an3
+6300	c	eng2
+6301	ren2	kou3
+6302	t	ai4
+6303	t	ong1
+6304	g	uo4
+6305	n	eng2
+6306	ch	ang3
+6307	hu	a2
+6308	li	u2
+6309	yi	ng1
+6310	xi	ao4
+6311	c	i4
+6312	bian4	hua4
+6313	li	ang3
+6314	g	ong4
+6315	zho	ng4
+6316	de5	yi1
+6317	s	e4
+6318	k	ai1
+6319	w	ang2
+6320	ji	u4
+6321	sh	i1
+6322	sh	ou4
+6323	m	ei2
+6324	k	u
+6325	s	u
+6326	f	eng1
+6327	z	e2
+6328	tu2	shi4
+6329	t	i2
+6330	q	i4
+6331	ji	u3
+6332	sh	en1
+6333	zh	e3
+6334	ren2kou3	bian4hua4
+6335	ren2kou3bian4hua4	tu2shi4
+6336	di4	qu1
+6337	y	ang2
+6338	m	en
+6339	men	5
+6340	l	ong2
+6341	bi	ng4
+6342	ch	an3
+6343	zh	u1
+6344	w	ei3
+6345	w	ai4
+6346	xi	ng1
+6347	bo	1
+6348	b	i3
+6349	t	ang2
+6350	hu	a1
+6351	bo	2
+6352	shu	i3
+6353	sh	u1
+6354	d	ou1
+6355	s	ai4
+6356	ch	ao2
+6357	b	i4
+6358	li	ng2
+6359	l	ei4
+6360	da4	xue2
+6361	f	en4
+6362	shu3	de5
+6363	m	u3
+6364	ji	ao1
+6365	d	ang1
+6366	ch	eng1
+6367	t	ong3
+6368	n	v3
+6369	q	i3
+6370	y	an3
+6371	mi	an4
+6372	l	uo4
+6373	ji	ng4
+6374	g	e1
+6375	r	u4
+6376	d	an4
+6377	ri4	ben3
+6378	p	u3
+6379	yu	n4
+6380	hu	ang2
+6381	wo	3
+6382	l	v
+6383	h	ai2
+6384	shi4	yi1
+6385	xi	e1
+6386	yi	ng3
+6387	w	u2
+6388	sh	en2
+6389	w	ang3
+6390	gu	ang3
+6391	li	u4
+6392	s	u4
+6393	shi4	zhen4
+6394	c	an1
+6395	c	ao3
+6396	xi	a2
+6397	k	a3
+6398	d	a2
+6399	h	u4
+6400	b	an4
+6401	d	ang3
+6402	h	u2
+6403	z	ong3
+6404	de	ng3
+6405	de5yi2ge4	shi4zhen4
+6406	ch	uan2
+6407	mo	4
+6408	zh	ang1
+6409	b	an1
+6410	mo	2
+6411	ch	a2
+6412	c	e4
+6413	zhu3	yao4
+6414	t	ou2
+6415	j	u2
+6416	shi4	wei4yu2
+6417	s	a4
+6418	u	n1
+6419	ke3	yi3
+6420	d	u1
+6421	h	an4
+6422	li	ang4
+6423	sh	a1
+6424	ji	a3
+6425	z	i1
+6426	lv	4
+6427	f	u1
+6428	xi	an1
+6429	x	u4
+6430	gu	ang1
+6431	m	eng2
+6432	b	ao4
+6433	yo	u4
+6434	r	ong2
+6435	zhi1	yi1
+6436	w	ei1
+6437	m	ao2
+6438	guo2	jia1
+6439	c	ong2
+6440	g	ou4
+6441	ti	e3
+6442	zh	en1
+6443	d	u2
+6444	bi	an1
+6445	c	i2
+6446	q	u3
+6447	f	an4
+6448	xi	ang3
+6449	m	en2
+6450	j	u1
+6451	h	ong2
+6452	z	i3
+6453	ta1	men5
+6454	ji	3
+6455	z	ong1
+6456	zhou1	de5yi2ge4shi4zhen4
+6457	t	uan2
+6458	ji	ng3
+6459	gong1	si1
+6460	xi	e4
+6461	l	i2
+6462	li4	shi3
+6463	b	ao1
+6464	g	ang3
+6465	gu	i1
+6466	zh	eng1
+6467	zhi2	wu4
+6468	ta1	de5
+6469	pi	n3
+6470	zhu	an1
+6471	ch	ong2
+6472	shi3	yong4
+6473	w	a3
+6474	sh	uo1
+6475	chu	an1
+6476	l	ei2
+6477	w	an1
+6478	h	uo2
+6479	q	u
+6480	s	u1
+6481	z	ao3
+6482	g	ai3
+6483	q	u4
+6484	g	u4
+6485	l	u
+6486	x	i2
+6487	h	ang2
+6488	yi	ng4
+6489	c	un1
+6490	g	en1
+6491	yi	ng2
+6492	ti	ng2
+6493	cheng2	shi4
+6494	ji	ang3
+6495	li	ng3
+6496	l	un2
+6497	bu4	fen4
+6498	de	ng1
+6499	xu	an3
+6500	dong4	wu4
+6501	de2	guo2
+6502	xi	an3
+6503	f	an3
+6504	zh	e5
+6505	h	an2
+6506	h	ao4
+6507	m	i4
+6508	r	an2
+6509	qi	n1
+6510	ti	ao2
+6511	zh	an3
+6512	h	i
+6513	k	a
+6514	n	o
+6515	t	e
+6516	s	u
+6517	s	hi
+6518	t	a
+6519	t	o
+6520	n	a
+6521	w	a
+6522	o	u
+6523	r	u
+6524	n	i
+6525	k	u
+6526	k	i
+6527	g	a
+6528	d	e
+6529	k	o
+6530	m	a
+6531	r	e
+6532	r	a
+6533	m	o
+6534	t	su
+6535	w	o
+6536	e	n
+6537	r	i
+6538	s	a
+6539	d	a
+6540	s	e
+6541	j	i
+6542	h	a
+6543	c	hi
+6544	k	e
+6545	te	ki
+6546	m	i
+6547	y	ou
+6548	s	h
+6549	s	o
+6550	y	o
+6551	y	a
+6552	na	i
+6553	t	te
+6554	a	ru
+6555	b	a
+6556	u	u
+6557	t	ta
+6558	ka	i
+6559	ka	n
+6560	shi	te
+6561	m	e
+6562	d	o
+6563	mo	no
+6564	se	i
+6565	r	o
+6566	ko	to
+6567	ka	ra
+6568	shi	ta
+6569	b	u
+6570	m	u
+6571	c	h
+6572	su	ru
+6573	k	ou
+6574	g	o
+6575	ma	su
+6576	ta	i
+6577	f	u
+6578	k	en
+6579	i	u
+6580	g	en
+6581	wa	re
+6582	shi	n
+6583	z	u
+6584	a	i
+6585	o	n
+6586	o	ku
+6587	g	i
+6588	d	ou
+6589	n	e
+6590	y	uu
+6591	i	ru
+6592	i	te
+6593	ji	ko
+6594	de	su
+6595	j	u
+6596	ra	re
+6597	sh	u
+6598	b	e
+6599	sh	ou
+6600	s	ha
+6601	se	kai
+6602	s	ou
+6603	k	you
+6604	ma	shita
+6605	s	en
+6606	na	ra
+6607	sa	n
+6608	ke	i
+6609	i	ta
+6610	a	ri
+6611	i	tsu
+6612	ko	no
+6613	j	ou
+6614	na	ka
+6615	ch	ou
+6616	so	re
+6617	g	u
+6618	na	ru
+6619	ga	ku
+6620	re	ba
+6621	g	e
+6622	h	o
+6623	i	n
+6624	hi	to
+6625	sa	i
+6626	na	n
+6627	da	i
+6628	tsu	ku
+6629	shi	ki
+6630	sa	re
+6631	na	ku
+6632	p	p
+6633	bu	n
+6634	ju	n
+6635	so	no
+6636	ka	ku
+6637	z	ai
+6638	b	i
+6639	to	u
+6640	wa	ta
+6641	sh	uu
+6642	i	i
+6643	te	i
+6644	ka	re
+6645	y	u
+6646	shi	i
+6647	ma	de
+6648	sh	o
+6649	a	n
+6650	ke	reba
+6651	shi	ka
+6652	i	chi
+6653	ha	n
+6654	de	ki
+6655	ni	n
+6656	ware	ware
+6657	na	kereba
+6658	o	ite
+6659	h	ou
+6660	ya	ku
+6661	ra	i
+6662	mu	jun
+6663	l	e
+6664	yo	ku
+6665	bu	tsu
+6666	o	o
+6667	ko	n
+6668	o	mo
+6669	ga	e
+6670	nara	nai
+6671	ta	chi
+6672	z	en
+6673	ch	uu
+6674	kan	gae
+6675	ta	ra
+6676	to	ki
+6677	ko	ro
+6678	mujun	teki
+6679	z	e
+6680	na	ga
+6681	ji	n
+6682	shi	ma
+6683	te	n
+6684	i	ki
+6685	i	ku
+6686	no	u
+6687	i	masu
+6688	r	ou
+6689	h	on
+6690	ka	e
+6691	t	to
+6692	ko	re
+6693	ta	n
+6694	ki	ta
+6695	i	s
+6696	da	tta
+6697	ji	tsu
+6698	ma	e
+6699	i	e
+6700	me	i
+6701	da	n
+6702	h	e
+6703	to	ku
+6704	dou	itsu
+6705	ri	tsu
+6706	k	yuu
+6707	h	you
+6708	rare	ta
+6709	kei	sei
+6710	k	kan
+6711	rare	ru
+6712	m	ou
+6713	do	ko
+6714	r	you
+6715	da	ke
+6716	naka	tta
+6717	so	ko
+6718	ta	be
+6719	e	r
+6720	ha	na
+6721	c	o
+6722	fu	ku
+6723	p	a
+6724	so	n
+6725	ya	su
+6726	ch	o
+6727	wata	ku
+6728	ya	ma
+6729	z	a
+6730	k	yo
+6731	gen	zai
+6732	b	oku
+6733	a	ta
+6734	j	a
+6735	ka	wa
+6736	ma	sen
+6737	j	uu
+6738	ro	n
+6739	b	o
+6740	na	tte
+6741	wataku	shi
+6742	yo	tte
+6743	ma	i
+6744	g	ou
+6745	ha	i
+6746	mo	n
+6747	ba	n
+6748	ji	shin
+6749	c	a
+6750	re	te
+6751	n	en
+6752	o	ka
+6753	ka	gaku
+6754	na	tta
+6755	p	o
+6756	ka	ru
+6757	na	ri
+6758	m	en
+6759	ma	ta
+6760	e	i
+6761	ku	ru
+6762	ga	i
+6763	ka	ri
+6764	sha	kai
+6765	kou	i
+6766	yo	ri
+6767	se	tsu
+6768	j	o
+6769	re	ru
+6770	to	koro
+6771	ju	tsu
+6772	i	on
+6773	sa	ku
+6774	tta	i
+6775	c	ha
+6776	nin	gen
+6777	n	u
+6778	c	e
+6779	ta	me
+6780	kan	kyou
+6781	de	n
+6782	o	oku
+6783	i	ma
+6784	wata	shi
+6785	tsuku	ru
+6786	su	gi
+6787	b	en
+6788	ji	bun
+6789	shi	tsu
+6790	ke	ru
+6791	ki	n
+6792	ki	shi
+6793	shika	shi
+6794	mo	to
+6795	ma	ri
+6796	i	tte
+6797	de	shita
+6798	n	de
+6799	ari	masu
+6800	te	r
+6801	z	ou
+6802	ko	e
+6803	ze	ttai
+6804	kkan	teki
+6805	h	en
+6806	re	kishi
+6807	deki	ru
+6808	tsu	ka
+6809	l	a
+6810	i	tta
+6811	o	i
+6812	ko	butsu
+6813	mi	ru
+6814	sh	oku
+6815	shi	masu
+6816	gi	jutsu
+6817	g	you
+6818	jou	shiki
+6819	a	tta
+6820	ho	do
+6821	ko	ko
+6822	tsuku	rareta
+6823	z	oku
+6824	hi	tei
+6825	ko	ku
+6826	rekishi	teki
+6827	ke	te
+6828	o	ri
+6829	i	mi
+6830	ka	ko
+6831	naga	ra
+6832	ka	karu
+6833	shu	tai
+6834	ha	ji
+6835	ma	n
+6836	ta	ku
+6837	ra	n
+6838	douitsu	teki
+6839	z	o
+6840	me	te
+6841	re	i
+6842	tsu	u
+6843	sare	te
+6844	gen	jitsu
+6845	p	e
+6846	s	t
+6847	ba	i
+6848	na	wa
+6849	ji	kan
+6850	wa	ru
+6851	r	t
+6852	a	tsu
+6853	so	ku
+6854	koui	teki
+6855	a	ra
+6856	u	ma
+6857	a	no
+6858	i	de
+6859	ka	ta
+6860	te	tsu
+6861	ga	wa
+6862	ke	do
+6863	re	ta
+6864	mi	n
+6865	sa	you
+6866	tte	ru
+6867	to	ri
+6868	p	u
+6869	ki	mi
+6870	b	ou
+6871	mu	ra
+6872	sare	ru
+6873	ma	chi
+6874	k	ya
+6875	o	sa
+6876	kon	na
+6877	a	ku
+6878	a	l
+6879	sare	ta
+6880	i	pp
+6881	shi	ku
+6882	u	chi
+6883	hito	tsu
+6884	ha	tara
+6885	tachi	ba
+6886	shi	ro
+6887	ka	tachi
+6888	to	mo
+6889	e	te
+6890	me	ru
+6891	ni	chi
+6892	da	re
+6893	ka	tta
+6894	e	ru
+6895	su	ki
+6896	a	ge
+6897	oo	ki
+6898	ma	ru
+6899	mo	ku
+6900	o	ko
+6901	kangae	rareru
+6902	o	to
+6903	tan	ni
+6904	ta	da
+6905	tai	teki
+6906	mo	tte
+6907	ki	nou
+6908	shi	nai
+6909	k	ki
+6910	u	e
+6911	ta	ri
+6912	l	i
+6913	ra	nai
+6914	k	kou
+6915	mi	rai
+6916	pp	on
+6917	go	to
+6918	hi	n
+6919	hi	tsu
+6920	te	ru
+6921	mo	chi
+6922	ka	tsu
+6923	re	n
+6924	n	yuu
+6925	su	i
+6926	zu	ka
+6927	tsu	ite
+6928	no	mi
+6929	su	gu
+6930	ku	da
+6931	tetsu	gaku
+6932	i	ka
+6933	ron	ri
+6934	o	ki
+6935	ni	ppon
+6936	p	er
+6937	shi	mashita
+6938	chi	shiki
+6939	cho	kkanteki
+6940	su	ko
+6941	t	ion
+6942	ku	u
+6943	a	na
+6944	a	rou
+6945	ka	tte
+6946	ku	ri
+6947	i	nai
+6948	hyou	gen
+6949	i	shiki
+6950	do	ku
+6951	a	tte
+6952	a	tara
+6953	to	n
+6954	wa	ri
+6955	ka	o
+6956	sei	san
+6957	hana	shi
+6958	s	i
+6959	ka	ke
+6960	na	ji
+6961	su	nawa
+6962	sunawa	chi
+6963	u	go
+6964	su	u
+6965	ba	ra
+6966	le	v
+6967	hi	ro
+6968	i	wa
+6969	be	tsu
+6970	yo	i
+6971	se	ru
+6972	shite	ru
+6973	rare	te
+6974	to	shi
+6975	se	ki
+6976	tai	ritsu
+6977	wa	kara
+6978	to	kyo
+6979	k	ka
+6980	k	yoku
+6981	u	n
+6982	i	ro
+6983	mi	te
+6984	sa	ki
+6985	kan	ji
+6986	mi	ta
+6987	su	be
+6988	r	yoku
+6989	ma	tta
+6990	kuda	sai
+6991	omo	i
+6992	ta	no
+6993	ware	ru
+6994	co	m
+6995	hitsu	you
+6996	ka	shi
+6997	re	nai
+6998	kan	kei
+6999	a	to
+7000	ga	tte
+7001	o	chi
+7002	mo	tsu
+7003	in	g
+7004	son	zai
+7005	l	l
+7006	o	re
+7007	tai	shite
+7008	a	me
+7009	sei	mei
+7010	ka	no
+7011	gi	ri
+7012	kangae	ru
+7013	yu	e
+7014	a	sa
+7015	o	naji
+7016	yo	ru
+7017	ni	ku
+7018	osa	ka
+7019	suko	shi
+7020	c	k
+7021	ta	ma
+7022	kano	jo
+7023	ki	te
+7024	mon	dai
+7025	a	mari
+7026	e	ki
+7027	ko	jin
+7028	ha	ya
+7029	i	t
+7030	de	te
+7031	atara	shii
+7032	a	wa
+7033	ga	kkou
+7034	tsu	zu
+7035	shu	kan
+7036	i	mashita
+7037	mi	na
+7038	ata	e
+7039	da	rou
+7040	hatara	ku
+7041	ga	ta
+7042	da	chi
+7043	ma	tsu
+7044	ari	masen
+7045	sei	butsu
+7046	mi	tsu
+7047	he	ya
+7048	yasu	i
+7049	d	i
+7050	de	ni
+7051	no	ko
+7052	ha	ha
+7053	do	mo
+7054	ka	mi
+7055	su	deni
+7056	na	o
+7057	ra	ku
+7058	i	ke
+7059	a	ki
+7060	me	ta
+7061	l	o
+7062	ko	domo
+7063	so	shite
+7064	ga	me
+7065	ba	kari
+7066	to	te
+7067	ha	tsu
+7068	mi	se
+7069	moku	teki
+7070	da	kara
+7071	s	z
+7072	e	l
+7073	g	y
+7074	e	n
+7075	t	t
+7076	e	m
+7077	a	n
+7078	a	k
+7079	e	r
+7080	a	z
+7081	a	l
+7082	e	t
+7083	o	l
+7084	e	g
+7085	e	k
+7086	m	i
+7087	o	n
+7088	é	s
+7089	c	s
+7090	a	t
+7091	á	r
+7092	h	o
+7093	e	z
+7094	á	l
+7095	i	s
+7096	á	n
+7097	o	r
+7098	a	r
+7099	e	gy
+7100	e	s
+7101	é	r
+7102	á	t
+7103	o	tt
+7104	e	tt
+7105	m	eg
+7106	t	a
+7107	o	k
+7108	o	s
+7109	ho	gy
+7110	n	em
+7111	é	g
+7112	n	y
+7113	k	i
+7114	é	l
+7115	h	a
+7116	á	s
+7117	ü	l
+7118	i	n
+7119	mi	n
+7120	n	a
+7121	e	d
+7122	o	m
+7123	i	k
+7124	k	ö
+7125	m	a
+7126	n	i
+7127	v	a
+7128	v	ol
+7129	é	t
+7130	b	b
+7131	f	el
+7132	i	g
+7133	l	e
+7134	r	a
+7135	é	n
+7136	t	e
+7137	d	e
+7138	a	d
+7139	ó	l
+7140	b	e
+7141	on	d
+7142	j	a
+7143	r	e
+7144	u	l
+7145	b	en
+7146	n	ek
+7147	u	t
+7148	vol	t
+7149	b	an
+7150	ö	r
+7151	o	g
+7152	a	p
+7153	o	d
+7154	á	g
+7155	n	k
+7156	é	k
+7157	v	al
+7158	k	or
+7159	a	m
+7160	i	l
+7161	í	t
+7162	á	k
+7163	b	a
+7164	u	d
+7165	sz	er
+7166	min	d
+7167	o	z
+7168	é	p
+7169	el	l
+7170	ér	t
+7171	m	ond
+7172	i	t
+7173	sz	t
+7174	n	ak
+7175	a	mi
+7176	n	e
+7177	ő	l
+7178	cs	ak
+7179	n	é
+7180	ma	g
+7181	ol	y
+7182	m	er
+7183	ál	l
+7184	án	y
+7185	ö	n
+7186	ö	l
+7187	min	t
+7188	m	ár
+7189	ö	tt
+7190	na	gy
+7191	é	sz
+7192	az	t
+7193	el	ő
+7194	t	ud
+7195	o	t
+7196	é	ny
+7197	á	z
+7198	m	ég
+7199	kö	z
+7200	el	y
+7201	s	ég
+7202	en	t
+7203	s	em
+7204	ta	m
+7205	h	et
+7206	h	al
+7207	f	i
+7208	a	s
+7209	v	an
+7210	ho	z
+7211	v	e
+7212	u	k
+7213	k	ez
+7214	á	m
+7215	v	el
+7216	b	er
+7217	a	j
+7218	u	nk
+7219	i	z
+7220	va	gy
+7221	m	os
+7222	sz	em
+7223	em	ber
+7224	f	og
+7225	mer	t
+7226	ü	k
+7227	l	en
+7228	ö	s
+7229	e	j
+7230	t	al
+7231	h	at
+7232	t	ak
+7233	h	i
+7234	m	ás
+7235	s	ág
+7236	ett	e
+7237	l	eg
+7238	ü	nk
+7239	h	át
+7240	sz	a
+7241	on	y
+7242	ez	t
+7243	mind	en
+7244	en	d
+7245	ül	t
+7246	h	an
+7247	j	ó
+7248	k	is
+7249	á	j
+7250	in	t
+7251	ú	gy
+7252	i	d
+7253	mos	t
+7254	ar	t
+7255	í	r
+7256	k	er
+7257	i	tt
+7258	a	tt
+7259	el	t
+7260	mond	ta
+7261	k	ell
+7262	l	á
+7263	ak	i
+7264	ál	t
+7265	ér	d
+7266	t	ö
+7267	l	an
+7268	v	ár
+7269	h	ol
+7270	t	el
+7271	l	át
+7272	ő	k
+7273	v	et
+7274	s	e
+7275	ut	án
+7276	k	ét
+7277	na	p
+7278	í	v
+7279	ál	y
+7280	v	ég
+7281	ö	k
+7282	i	r
+7283	d	ul
+7284	v	is
+7285	né	z
+7286	t	er
+7287	á	ban
+7288	k	ül
+7289	ak	kor
+7290	k	ap
+7291	sz	él
+7292	y	en
+7293	ú	j
+7294	i	m
+7295	oly	an
+7296	es	en
+7297	k	ed
+7298	h	ely
+7299	t	ör
+7300	b	ól
+7301	el	m
+7302	r	á
+7303	ár	a
+7304	r	ó
+7305	l	ó
+7306	vol	na
+7307	t	an
+7308	le	het
+7309	e	bb
+7310	t	en
+7311	t	ek
+7312	s	ok
+7313	k	al
+7314	f	or
+7315	u	g
+7316	ol	t
+7317	k	a
+7318	ek	et
+7319	b	or
+7320	f	ej
+7321	g	ond
+7322	a	g
+7323	ak	ar
+7324	f	él
+7325	ú	l
+7326	b	el
+7327	ott	a
+7328	mi	t
+7329	val	ami
+7330	j	el
+7331	é	d
+7332	ar	c
+7333	u	r
+7334	hal	l
+7335	t	i
+7336	f	öl
+7337	á	ba
+7338	ol	g
+7339	ki	r
+7340	ol	d
+7341	m	ar
+7342	k	érd
+7343	j	ár
+7344	ú	r
+7345	sz	e
+7346	z	s
+7347	él	et
+7348	j	át
+7349	o	v
+7350	u	s
+7351	é	z
+7352	v	il
+7353	v	er
+7354	ő	r
+7355	á	d
+7356	ö	g
+7357	le	sz
+7358	on	t
+7359	b	iz
+7360	k	oz
+7361	á	bb
+7362	kir	ály
+7363	es	t
+7364	a	b
+7365	en	g
+7366	ig	az
+7367	b	ar
+7368	ha	j
+7369	d	i
+7370	o	b
+7371	k	od
+7372	r	ól
+7373	v	ez
+7374	tö	bb
+7375	sz	ó
+7376	é	ben
+7377	ö	t
+7378	ny	i
+7379	t	á
+7380	sz	ól
+7381	gond	ol
+7382	eg	ész
+7383	í	gy
+7384	ő	s
+7385	o	bb
+7386	os	an
+7387	b	ől
+7388	a	bb
+7389	c	i
+7390	ő	t
+7391	n	ál
+7392	k	ép
+7393	azt	án
+7394	v	i
+7395	t	art
+7396	be	szél
+7397	m	en
+7398	elő	tt
+7399	a	szt
+7400	ma	j
+7401	kö	r
+7402	han	g
+7403	í	z
+7404	in	cs
+7405	a	i
+7406	é	v
+7407	ó	d
+7408	ó	k
+7409	hoz	z
+7410	t	em
+7411	ok	at
+7412	an	y
+7413	nagy	on
+7414	h	áz
+7415	p	er
+7416	p	ed
+7417	ez	te
+7418	et	len
+7419	nek	i
+7420	maj	d
+7421	sz	ony
+7422	án	ak
+7423	fel	é
+7424	egy	szer
+7425	j	e
+7426	ad	t
+7427	gy	er
+7428	ami	kor
+7429	f	oly
+7430	sz	ak
+7431	ő	d
+7432	h	ú
+7433	á	sz
+7434	am	ely
+7435	h	ar
+7436	ér	e
+7437	il	yen
+7438	od	a
+7439	j	ák
+7440	t	ár
+7441	á	val
+7442	l	ak
+7443	t	ó
+7444	m	ent
+7445	gy	an
+7446	él	y
+7447	ú	t
+7448	v	ar
+7449	kez	d
+7450	m	ell
+7451	mi	kor
+7452	h	ez
+7453	val	ó
+7454	k	o
+7455	m	es
+7456	szer	et
+7457	r	end
+7458	l	et
+7459	vis	sza
+7460	ig	en
+7461	f	ő
+7462	va	s
+7463	as	szony
+7464	r	ől
+7465	ped	ig
+7466	p	i
+7467	sz	ép
+7468	t	ák
+7469	ö	v
+7470	an	i
+7471	vil	ág
+7472	p	en
+7473	mag	a
+7474	t	et
+7475	sz	ik
+7476	é	j
+7477	én	t
+7478	j	ött
+7479	s	an
+7480	sz	í
+7481	i	de
+7482	g	at
+7483	ett	em
+7484	ul	t
+7485	h	ány
+7486	ás	t
+7487	a	hol
+7488	ők	et
+7489	h	ár
+7490	k	el
+7491	n	ő
+7492	cs	i
+7493	tal	ál
+7494	el	te
+7495	lá	tt
+7496	tör	t
+7497	ha	gy
+7498	e	sz
+7499	s	en
+7500	n	él
+7501	p	ar
+7502	v	ál
+7503	k	ut
+7504	l	ány
+7505	ami	t
+7506	s	ő
+7507	ell	en
+7508	mag	át
+7509	in	k
+7510	u	gyan
+7511	kül	ön
+7512	a	sz
+7513	mind	ig
+7514	l	ép
+7515	tal	án
+7516	u	n
+7517	sz	or
+7518	k	e
+7519	il	lan
+7520	n	incs
+7521	z	et
+7522	vagy	ok
+7523	tel	en
+7524	is	mer
+7525	s	or
+7526	is	ten
+7527	ít	ott
+7528	j	obb
+7529	v	es
+7530	dul	t
+7531	j	uk
+7532	sz	en
+7533	r	o
+7534	ö	m
+7535	l	ett
+7536	k	ar
+7537	egy	ik
+7538	b	ár
+7539	sz	i
+7540	sz	ív
+7541	az	on
+7542	e	szt
+7543	föl	d
+7544	kut	y
+7545	p	illan
+7546	f	ér
+7547	k	om
+7548	t	ől
+7549	t	ű
+7550	é	be
+7551	t	ött
+7552	bar	át
+7553	í	g
+7554	a	hogy
+7555	e	h
+7556	e	p
+7557	s	o
+7558	v	en
+7559	jel	ent
+7560	t	at
+7561	sz	eg
+7562	mint	ha
+7563	f	al
+7564	egy	en
+7565	mi	l
+7566	sza	b
+7567	r	i
+7568	é	m
+7569	biz	ony
+7570	j	on
+7571	ör	eg
+7572	d	olg
+7573	cs	ap
+7574	ti	szt
+7575	áll	t
+7576	an	cs
+7577	id	ő
+7578	k	at
+7579	ü	gy
+7580	mi	ért
+7581	ó	t
+7582	ü	r
+7583	cs	in
+7584	h	az
+7585	b	et
+7586	én	ek
+7587	v	ér
+7588	j	ól
+7589	al	att
+7590	m	ely
+7591	l	o
+7592	sem	mi
+7593	ny	ug
+7594	v	ág
+7595	kö	vet
+7596	ös	sze
+7597	ma	d
+7598	l	i
+7599	a	cs
+7600	fi	ú
+7601	kö	n
+7602	más	ik
+7603	j	ön
+7604	sz	ám
+7605	g	er
+7606	s	ó
+7607	r	ész
+7608	k	ér
+7609	z	el
+7610	é	vel
+7611	e	o
+7612	e	u
+7613	a	n
+7614	eu	l
+7615	eu	n
+7616	eo	n
+7617	a	e
+7618	d	a
+7619	a	l
+7620	s	s
+7621	i	n
+7622	i	l
+7623	a	g
+7624	an	g
+7625	y	eon
+7626	y	eo
+7627	d	o
+7628	c	h
+7629	n	g
+7630	j	i
+7631	h	an
+7632	g	a
+7633	g	o
+7634	u	i
+7635	h	ae
+7636	a	m
+7637	u	l
+7638	u	n
+7639	g	eo
+7640	s	i
+7641	n	eun
+7642	ss	da
+7643	s	eo
+7644	eon	g
+7645	y	o
+7646	i	da
+7647	t	t
+7648	k	k
+7649	j	eo
+7650	d	eul
+7651	w	a
+7652	eu	m
+7653	g	e
+7654	o	n
+7655	o	g
+7656	s	al
+7657	m	an
+7658	yeon	g
+7659	geo	s
+7660	h	ag
+7661	an	eun
+7662	j	a
+7663	g	i
+7664	s	u
+7665	i	ss
+7666	o	l
+7667	d	ae
+7668	eo	b
+7669	h	a
+7670	j	u
+7671	eo	l
+7672	g	eu
+7673	j	eong
+7674	s	ae
+7675	do	e
+7676	g	eul
+7677	s	eu
+7678	s	in
+7679	eul	o
+7680	b	n
+7681	s	ang
+7682	bn	ida
+7683	h	al
+7684	b	o
+7685	han	eun
+7686	m	al
+7687	i	m
+7688	m	o
+7689	b	u
+7690	jeo	g
+7691	sae	ng
+7692	in	eun
+7693	an	h
+7694	m	a
+7695	sal	am
+7696	j	o
+7697	s	a
+7698	eo	m
+7699	n	ae
+7700	w	i
+7701	l	o
+7702	g	wa
+7703	yeo	l
+7704	n	a
+7705	e	seo
+7706	y	e
+7707	m	yeon
+7708	tt	ae
+7709	h	w
+7710	j	e
+7711	eob	s
+7712	j	ang
+7713	g	u
+7714	g	w
+7715	il	eul
+7716	yeo	g
+7717	j	eon
+7718	si	g
+7719	j	ag
+7720	j	in
+7721	y	u
+7722	o	e
+7723	s	e
+7724	hag	o
+7725	d	eun
+7726	y	a
+7727	m	un
+7728	s	eong
+7729	g	ag
+7730	h	am
+7731	d	ang
+7732	b	a
+7733	l	eul
+7734	s	il
+7735	do	ng
+7736	kk	a
+7737	b	al
+7738	da	l
+7739	han	da
+7740	eo	ssda
+7741	ae	g
+7742	l	i
+7743	ha	ji
+7744	s	eon
+7745	o	ng
+7746	hae	ssda
+7747	d	e
+7748	i	ssda
+7749	e	ge
+7750	b	un
+7751	m	ul
+7752	ju	ng
+7753	ji	g
+7754	m	u
+7755	iss	neun
+7756	b	i
+7757	g	eun
+7758	seu	bnida
+7759	w	on
+7760	p	p
+7761	d	aneun
+7762	eo	h
+7763	d	eo
+7764	ga	m
+7765	j	al
+7766	hae	ng
+7767	ag	o
+7768	y	ang
+7769	b	ul
+7770	b	ang
+7771	u	m
+7772	s	o
+7773	h	i
+7774	j	ae
+7775	si	m
+7776	saeng	gag
+7777	hag	e
+7778	s	og
+7779	eo	ss
+7780	d	an
+7781	ja	sin
+7782	j	il
+7783	eo	g
+7784	g	yeong
+7785	doe	n
+7786	go	ng
+7787	m	i
+7788	ch	i
+7789	d	eu
+7790	d	eon
+7791	hae	ss
+7792	d	u
+7793	n	am
+7794	eun	g
+7795	jo	h
+7796	n	al
+7797	m	yeong
+7798	w	o
+7799	eon	a
+7800	i	go
+7801	g	yeol
+7802	y	ag
+7803	gw	an
+7804	ul	i
+7805	yo	ng
+7806	n	o
+7807	l	yeo
+7808	j	og
+7809	eoh	ge
+7810	ga	t
+7811	b	og
+7812	mo	s
+7813	t	ong
+7814	ch	a
+7815	man	h
+7816	jeo	l
+7817	geo	l
+7818	h	oe
+7819	ag	a
+7820	n	aneun
+7821	g	an
+7822	un	eun
+7823	ch	eol
+7824	ch	e
+7825	do	l
+7826	b	on
+7827	b	an
+7828	ba	d
+7829	ch	u
+7830	ham	yeon
+7831	yeo	ssda
+7832	i	bnida
+7833	g	ye
+7834	eo	s
+7835	hw	al
+7836	salam	deul
+7837	ji	man
+7838	dang	sin
+7839	ji	b
+7840	ttae	mun
+7841	m	ae
+7842	i	b
+7843	e	neun
+7844	eu	g
+7845	jeo	m
+7846	geul	eon
+7847	h	wa
+7848	a	ssda
+7849	b	eob
+7850	bu	t
+7851	b	ae
+7852	yeo	ss
+7853	ch	in
+7854	ch	aeg
+7855	g	eon
+7856	g	ae
+7857	nae	ga
+7858	i	ga
+7859	m	og
+7860	sig	an
+7861	g	il
+7862	h	yeon
+7863	l	yeog
+7864	gu	g
+7865	p	yeon
+7866	s	an
+7867	w	ae
+7868	j	ul
+7869	s	eul
+7870	deun	g
+7871	haji	man
+7872	eum	yeon
+7873	p	il
+7874	m	ol
+7875	n	eu
+7876	a	ss
+7877	n	yeon
+7878	t	ae
+7879	h	u
+7880	p	yo
+7881	s	ul
+7882	g	ang
+7883	j	ineun
+7884	b	eon
+7885	ha	da
+7886	seo	l
+7887	si	p
+7888	dal	eun
+7889	a	p
+7890	sal	m
+7891	g	yo
+7892	ch	eon
+7893	hag	i
+7894	in	a
+7895	cheol	eom
+7896	g	al
+7897	il	a
+7898	kka	ji
+7899	anh	neun
+7900	ha	bnida
+7901	tt	eon
+7902	n	u
+7903	hae	seo
+7904	doen	da
+7905	s	ol
+7906	tt	al
+7907	l	a
+7908	il	o
+7909	seu	b
+7910	b	yeon
+7911	m	yeo
+7912	b	eol
+7913	s	on
+7914	n	un
+7915	j	un
+7916	j	am
+7917	j	eung
+7918	tt	o
+7919	e	n
+7920	mo	m
+7921	h	o
+7922	ch	im
+7923	hw	ang
+7924	eun	eun
+7925	jo	ng
+7926	bo	da
+7927	n	ol
+7928	n	eom
+7929	but	eo
+7930	jig	eum
+7931	eobs	da
+7932	dae	lo
+7933	i	g
+7934	y	ul
+7935	p	yeong
+7936	seon	eun
+7937	sal	ang
+7938	seu	t
+7939	h	im
+7940	n	an
+7941	h	eom
+7942	h	yang
+7943	p	i
+7944	gw	ang
+7945	eobs	neun
+7946	hw	ag
+7947	ge	ss
+7948	jag	i
+7949	il	eon
+7950	wi	hae
+7951	dae	han
+7952	ga	ji
+7953	m	eog
+7954	j	yeo
+7955	cha	j
+7956	b	yeong
+7957	eo	d
+7958	g	yeo
+7959	do	n
+7960	eo	ji
+7961	g	ul
+7962	mo	deun
+7963	j	on
+7964	in	saeng
+7965	geul	ae
+7966	h	ang
+7967	sa	sil
+7968	si	b
+7969	ch	al
+7970	il	ago
+7971	doe	l
+7972	g	eum
+7973	doe	neun
+7974	b	ol
+7975	ga	jang
+7976	geul	igo
+7977	e	l
+7978	h	yeong
+7979	haeng	bog
+7980	ch	ul
+7981	h	on
+7982	ch	ae
+7983	s	am
+7984	m	ang
+7985	in	da
+7986	da	m
+7987	w	ol
+7988	ch	oe
+7989	d	ul
+7990	si	jag
+7991	ch	eong
+7992	il	aneun
+7993	ul	ineun
+7994	ae	n
+7995	kk	e
+7996	mun	je
+7997	a	do
+7998	t	eu
+7999	g	un
+8000	geun	eun
+8001	b	ge
+8002	ch	eo
+8003	b	aeg
+8004	ju	g
+8005	t	a
+8006	sang	dae
+8007	geu	geos
+8008	do	g
+8009	eu	s
+8010	deu	s
+8011	ja	b
+8012	h	yeo
+8013	tt	eohge
+8014	u	g
+8015	ma	j
+8016	ch	il
+8017	s	wi
+8018	j	ileul
+8019	ch	ang
+8020	g	aneun
+8021	m	ag
+8022	i	ji
+8023	da	go
+8024	m	in
+8025	yo	han
+8026	t	eug
+8027	pp	un
+8028	al	eul
+8029	haeng	dong
+8030	p	o
+8031	m	il
+8032	ch	am
+8033	se	sang
+8034	e	do
+8035	p	an
+8036	man	deul
+8037	am	yeon
+8038	a	b
+8039	kk	ae
+8040	b	ag
+8041	i	deul
+8042	p	um
+8043	m	eol
+8044	s	un
+8045	n	eul
+8046	ham	kke
+8047	chu	ng
+8048	da	b
+8049	yu	g
+8050	s	ag
+8051	gwang	ye
+8052	il	eohge
+8053	bal	o
+8054	neun	de
+8055	ham	yeo
+8056	go	s
+8057	geul	eoh
+8058	an	ila
+8059	bang	beob
+8060	da	si
+8061	b	yeol
+8062	g	yeon
+8063	gam	jeong
+8064	on	eul
+8065	j	aneun
+8066	yeo	m
+8067	l	ago
+8068	i	gi
+8069	hw	an
+8070	t	eul
+8071	eo	seo
+8072	si	k
+8073	ch	o
+8074	jag	a
+8075	geul	eom
+8076	geul	eona
+8077	jeong	do
+8078	g	yeog
+8079	geul	eohge
+8080	geu	deul
+8081	eu	t
+8082	im	yeon
+8083	j	jae
+8084	k	eun
+8085	i	sang
+8086	mal	haessda
+8087	eu	ge
+8088	no	p
+8089	in	gan
+8090	bo	myeon
+8091	t	aeg
+8092	seu	s
+8093	d	wi
+8094	s	aneun
+8095	w	an
+8096	anh	go
+8097	t	an
+8098	nu	gu
+8099	su	ng
+8100	da	myeon
+8101	a	deul
+8102	p	eul
+8103	ttal	a
+8104	d	i
+8105	geos	do
+8106	a	ji
+8107	m	eon
+8108	eum	yeo
+8109	dol	og
+8110	neun	g
+8111	mo	du
+8112	क	े
+8113	ह	ै
+8114	े	ं
+8115	्	र
+8116	ा	र
+8117	न	े
+8118	य	ा
+8119	म	ें
+8120	स	े
+8121	क	ी
+8122	क	ा
+8123	ो	ं
+8124	त	ा
+8125	क	र
+8126	स	्
+8127	क	ि
+8128	क	ो
+8129	र	्
+8130	न	ा
+8131	क	्
+8132	ह	ी
+8133	औ	र
+8134	प	र
+8135	त	े
+8136	ह	ो
+8137	प	्र
+8138	ा	न
+8139	्	य
+8140	ल	ा
+8141	व	ा
+8142	ल	े
+8143	स	ा
+8144	है	ं
+8145	ल	ि
+8146	ज	ा
+8147	ह	ा
+8148	भ	ी
+8149	व	ि
+8150	इ	स
+8151	त	ी
+8152	न	्
+8153	र	ा
+8154	म	ा
+8155	द	े
+8156	द	ि
+8157	ब	ा
+8158	त	ि
+8159	थ	ा
+8160	न	ि
+8161	क	ार
+8162	ए	क
+8163	ही	ं
+8164	ह	ु
+8165	ं	ग
+8166	ै	ं
+8167	न	ी
+8168	स	ी
+8169	अ	प
+8170	त	्
+8171	न	हीं
+8172	र	ी
+8173	म	े
+8174	म	ु
+8175	ि	त
+8176	त	ो
+8177	प	ा
+8178	ल	ी
+8179	लि	ए
+8180	ग	ा
+8181	ल	्
+8182	र	ह
+8183	र	े
+8184	क्	ष
+8185	म	ैं
+8186	स	म
+8187	उ	स
+8188	ज	ि
+8189	त	्र
+8190	म	ि
+8191	च	ा
+8192	ो	ग
+8193	स	ं
+8194	द	्
+8195	स	ि
+8196	आ	प
+8197	त	ु
+8198	द	ा
+8199	क	ु
+8200	य	ों
+8201	व	े
+8202	ज	ी
+8203	्	या
+8204	उ	न
+8205	ि	क
+8206	य	े
+8207	भ	ा
+8208	्	ट
+8209	ह	म
+8210	स्	ट
+8211	श	ा
+8212	ड	़
+8213	ं	द
+8214	ख	ा
+8215	म	्
+8216	श	्
+8217	य	ह
+8218	स	क
+8219	प	ू
+8220	कि	या
+8221	अप	ने
+8222	र	ू
+8223	स	ु
+8224	म	ी
+8225	ह	ि
+8226	ज	ो
+8227	थ	े
+8228	र	ि
+8229	द	ी
+8230	थ	ी
+8231	ग	ी
+8232	ल	ोग
+8233	ग	या
+8234	त	र
+8235	न्	ह
+8236	च	्
+8237	व	ार
+8238	ब	ी
+8239	प	्
+8240	द	ो
+8241	ट	ी
+8242	श	ि
+8243	कर	ने
+8244	ग	े
+8245	ै	से
+8246	इ	न
+8247	ं	ड
+8248	सा	थ
+8249	प	ु
+8250	ब	े
+8251	ब	ार
+8252	व	ी
+8253	अ	न
+8254	ह	र
+8255	उ	न्ह
+8256	हो	ता
+8257	ज	ब
+8258	कु	छ
+8259	म	ान
+8260	क	्र
+8261	ब	ि
+8262	प	ह
+8263	फ	ि
+8264	स	र
+8265	ार	ी
+8266	र	ो
+8267	द	ू
+8268	क	हा
+8269	त	क
+8270	श	न
+8271	ब	्
+8272	स्	थ
+8273	व	ह
+8274	बा	द
+8275	ओ	ं
+8276	ग	ु
+8277	ज	्
+8278	्र	े
+8279	ग	र
+8280	रह	े
+8281	व	र्
+8282	ह	ू
+8283	ार	्
+8284	प	ी
+8285	ब	हु
+8286	मु	झ
+8287	्र	ा
+8288	दि	या
+8289	स	ब
+8290	कर	ते
+8291	अप	नी
+8292	बहु	त
+8293	क	ह
+8294	ट	े
+8295	हु	ए
+8296	कि	सी
+8297	र	हा
+8298	ष	्ट
+8299	ज	़
+8300	ब	ना
+8301	स	ो
+8302	ड	ि
+8303	को	ई
+8304	व	्य
+8305	बा	त
+8306	र	ु
+8307	व	ो
+8308	मुझ	े
+8309	द्	ध
+8310	च	ार
+8311	मे	रे
+8312	व	र
+8313	्र	ी
+8314	जा	ता
+8315	न	ों
+8316	प्र	ा
+8317	दे	ख
+8318	ट	ा
+8319	क्	या
+8320	अ	ध
+8321	ल	ग
+8322	ल	ो
+8323	प	ि
+8324	य	ु
+8325	च	े
+8326	जि	स
+8327	ं	त
+8328	ान	ी
+8329	प	ै
+8330	ज	न
+8331	ार	े
+8332	च	ी
+8333	मि	ल
+8334	द	ु
+8335	दे	श
+8336	च्	छ
+8337	ष	्
+8338	स	ू
+8339	ख	े
+8340	च	ु
+8341	ि	या
+8342	ल	गा
+8343	ब	ु
+8344	उन	के
+8345	ज्	ञ
+8346	क्ष	ा
+8347	त	रह
+8348	्या	दा
+8349	वा	ले
+8350	पू	र्
+8351	मैं	ने
+8352	का	म
+8353	रू	प
+8354	हो	ती
+8355	उ	प
+8356	ज	ान
+8357	प्र	कार
+8358	भ	ार
+8359	म	न
+8360	हु	आ
+8361	ट	र
+8362	हू	ँ
+8363	पर	ि
+8364	पा	स
+8365	अन	ु
+8366	रा	ज
+8367	लोग	ों
+8368	अ	ब
+8369	सम	झ
+8370	ड	ी
+8371	म	ौ
+8372	श	ु
+8373	च	ि
+8374	प	े
+8375	क	ृ
+8376	सक	ते
+8377	म	ह
+8378	य	ोग
+8379	द	र्
+8380	उ	से
+8381	ं	ध
+8382	ड	ा
+8383	जा	ए
+8384	ब	ो
+8385	ू	ल
+8386	म	ो
+8387	ों	ने
+8388	ं	स
+8389	तु	म
+8390	पह	ले
+8391	ब	ता
+8392	त	था
+8393	य	ो
+8394	ग	ई
+8395	उ	त्
+8396	सक	ता
+8397	क	म
+8398	ज	्यादा
+8399	र	ख
+8400	सम	य
+8401	ार	ा
+8402	अ	गर
+8403	स्	त
+8404	च	ल
+8405	फि	र
+8406	वार	ा
+8407	कर	ना
+8408	श	ी
+8409	ग	ए
+8410	ब	न
+8411	ौ	र
+8412	हो	ने
+8413	चा	ह
+8414	ख	ु
+8415	हा	ँ
+8416	उन्ह	ें
+8417	उन्ह	ोंने
+8418	छ	ो
+8419	म्	ह
+8420	प्र	ति
+8421	नि	क
+8422	व	न
+8423	्य	ू
+8424	र	ही
+8425	तु	म्ह
+8426	ज	ैसे
+8427	ि	यों
+8428	क्	यों
+8429	ल	ों
+8430	फ	़
+8431	ं	त्र
+8432	हो	ते
+8433	क्	ति
+8434	त	्य
+8435	कर	्
+8436	क	ई
+8437	व	ं
+8438	कि	न
+8439	प	ो
+8440	कार	ण
+8441	ड़	ी
+8442	भ	ि
+8443	इस	के
+8444	ब	र
+8445	उस	के
+8446	द्	वारा
+8447	श	े
+8448	क	ॉ
+8449	दि	न
+8450	न्	न
+8451	ड़	ा
+8452	स्	व
+8453	नि	र्
+8454	मु	ख
+8455	लि	या
+8456	ट	ि
+8457	ज्ञ	ान
+8458	क्	त
+8459	द	्र
+8460	ग	्
+8461	क्	स
+8462	म	ै
+8463	ग	ो
+8464	ज	े
+8465	ट	्र
+8466	म	ार
+8467	त्	व
+8468	ध	ार
+8469	भा	व
+8470	कर	ता
+8471	ख	ि
+8472	क	ं
+8473	चा	हि
+8474	य	र
+8475	प्	त
+8476	क	ों
+8477	ं	च
+8478	ज	ु
+8479	म	त
+8480	अ	च्छ
+8481	हु	ई
+8482	क	भी
+8483	ले	किन
+8484	भ	ू
+8485	अप	ना
+8486	दू	स
+8487	चाहि	ए
+8488	य	ू
+8489	घ	र
+8490	सब	से
+8491	मे	री
+8492	ना	म
+8493	ढ	़
+8494	ं	ट
+8495	ें	गे
+8496	ब	ै
+8497	फ	ा
+8498	ए	वं
+8499	य	ी
+8500	ग	्र
+8501	क्ष	े
+8502	आ	ज
+8503	आप	को
+8504	भा	ग
+8505	ठ	ा
+8506	क	ै
+8507	भार	त
+8508	उन	की
+8509	प	हु
+8510	स	भी
+8511	ध	ा
+8512	ण	ा
+8513	स	ान
+8514	हो	गा
+8515	त	ब
+8516	स	ंग
+8517	प	र्
+8518	अ	व
+8519	त	ना
+8520	ग	ि
+8521	य	न
+8522	स्	था
+8523	च	ित
+8524	ट	्
+8525	छ	ा
+8526	जा	ने
+8527	क्षे	त्र
+8528	वा	ली
+8529	पूर्	ण
+8530	स	मा
+8531	कार	ी
+[ADDED]
+0	[STOP]
+1	[UNK]
+2	[SPACE]
+259	[en]
+260	[de]
+261	[START]
+262	[fr]
+284	[es]
+285	[it]
+286	[pt]
+294	[pl]
+295	[tr]
+267	[ru]
+293	[cs]
+297	[nl]
+5022	[ar]
+5023	[zh-cn]
+5412	[ja]
+5753	[hu]
+6152	[ko]
+6680	[hi]
+6681	[start]
+6682	[intro]
+6683	[verse]
+6684	[chorus]
+6685	[bridge]
+6686	[outro]
+6687	[end]
+6688	[inst]
+6689	[solo]
+6690	[hook]
+6691	[pre-chorus]
+6692	[break]

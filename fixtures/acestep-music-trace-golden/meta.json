@@ -1,0 +1,409 @@
+{
+  "_note": "官方 PyTorch 参照的逐步轨迹（F32，TF32 全关）",
+  "steps": [
+    {
+      "step": 0,
+      "timestep": 1000.0,
+      "sigma": 1.0,
+      "sigma_next": 0.9475425481796265,
+      "in_guidance_interval": false,
+      "guidance_scale": null,
+      "tensors": {
+        "latents_in": {
+          "file": "step0_latents_in.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_cond": {
+          "file": "step0_noise_pred_cond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_final": {
+          "file": "step0_noise_pred_final.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "latents_out": {
+          "file": "step0_latents_out.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        }
+      }
+    },
+    {
+      "step": 1,
+      "timestep": 947.5425415039062,
+      "sigma": 0.9475425481796265,
+      "sigma_next": 0.8827877640724182,
+      "in_guidance_interval": false,
+      "guidance_scale": null,
+      "tensors": {
+        "latents_in": {
+          "file": "step1_latents_in.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_cond": {
+          "file": "step1_noise_pred_cond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_final": {
+          "file": "step1_noise_pred_final.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "latents_out": {
+          "file": "step1_latents_out.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        }
+      }
+    },
+    {
+      "step": 2,
+      "timestep": 882.7877807617188,
+      "sigma": 0.8827877640724182,
+      "sigma_next": 0.8008373379707336,
+      "in_guidance_interval": true,
+      "guidance_scale": 15.0,
+      "tensors": {
+        "latents_in": {
+          "file": "step2_latents_in.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_cond": {
+          "file": "step2_noise_pred_cond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_uncond": {
+          "file": "step2_noise_pred_uncond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_final": {
+          "file": "step2_noise_pred_final.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "latents_out": {
+          "file": "step2_latents_out.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        }
+      }
+    },
+    {
+      "step": 3,
+      "timestep": 800.8373413085938,
+      "sigma": 0.8008373379707336,
+      "sigma_next": 0.6937931180000305,
+      "in_guidance_interval": true,
+      "guidance_scale": 15.0,
+      "tensors": {
+        "latents_in": {
+          "file": "step3_latents_in.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_cond": {
+          "file": "step3_noise_pred_cond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_uncond": {
+          "file": "step3_noise_pred_uncond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_final": {
+          "file": "step3_noise_pred_final.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "latents_out": {
+          "file": "step3_latents_out.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        }
+      }
+    },
+    {
+      "step": 4,
+      "timestep": 693.7930908203125,
+      "sigma": 0.6937931180000305,
+      "sigma_next": 0.5480455756187439,
+      "in_guidance_interval": true,
+      "guidance_scale": 15.0,
+      "tensors": {
+        "latents_in": {
+          "file": "step4_latents_in.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_cond": {
+          "file": "step4_noise_pred_cond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_uncond": {
+          "file": "step4_noise_pred_uncond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_final": {
+          "file": "step4_noise_pred_final.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "latents_out": {
+          "file": "step4_latents_out.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        }
+      }
+    },
+    {
+      "step": 5,
+      "timestep": 548.0455932617188,
+      "sigma": 0.5480455756187439,
+      "sigma_next": 0.33797216415405273,
+      "in_guidance_interval": true,
+      "guidance_scale": 15.0,
+      "tensors": {
+        "latents_in": {
+          "file": "step5_latents_in.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_cond": {
+          "file": "step5_noise_pred_cond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_uncond": {
+          "file": "step5_noise_pred_uncond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_final": {
+          "file": "step5_noise_pred_final.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "latents_out": {
+          "file": "step5_latents_out.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        }
+      }
+    },
+    {
+      "step": 6,
+      "timestep": 337.97216796875,
+      "sigma": 0.33797216415405273,
+      "sigma_next": 0.008928571827709675,
+      "in_guidance_interval": false,
+      "guidance_scale": null,
+      "tensors": {
+        "latents_in": {
+          "file": "step6_latents_in.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_cond": {
+          "file": "step6_noise_pred_cond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_final": {
+          "file": "step6_noise_pred_final.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "latents_out": {
+          "file": "step6_latents_out.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        }
+      }
+    },
+    {
+      "step": 7,
+      "timestep": 8.928571701049805,
+      "sigma": 0.008928571827709675,
+      "sigma_next": 0.0,
+      "in_guidance_interval": false,
+      "guidance_scale": null,
+      "tensors": {
+        "latents_in": {
+          "file": "step7_latents_in.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_cond": {
+          "file": "step7_noise_pred_cond.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "noise_pred_final": {
+          "file": "step7_noise_pred_final.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        },
+        "latents_out": {
+          "file": "step7_latents_out.f32",
+          "shape": [
+            1,
+            8,
+            16,
+            107
+          ]
+        }
+      }
+    }
+  ]
+}

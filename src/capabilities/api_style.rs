@@ -29,6 +29,12 @@ impl ApiStyle {
     pub fn openai_images() -> Self {
         Self("openai-images".into())
     }
+    /// 音乐生成那一档的样式名。
+    ///
+    /// ⚠️ **不叫 openai_audio** —— 那个名字已被 TTS 占了。
+    pub fn openai_music() -> Self {
+        Self("openai-music".into())
+    }
     pub fn anthropic_messages() -> Self {
         Self("anthropic-messages".into())
     }
@@ -59,6 +65,7 @@ mod tests {
         assert_eq!(ApiStyle::openai_embeddings().as_str(), "openai-embeddings");
         assert_eq!(ApiStyle::openai_rerank().as_str(), "openai-rerank");
         assert_eq!(ApiStyle::openai_images().as_str(), "openai-images");
+        assert_eq!(ApiStyle::openai_music().as_str(), "openai-music");
     }
 
     #[test]

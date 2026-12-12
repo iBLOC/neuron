@@ -17,6 +17,7 @@ pub mod face;
 pub mod imagegen;
 pub mod language;
 pub mod llm;
+pub mod music;
 #[cfg(feature = "candle")]
 pub mod mage_vl;
 pub mod metrics;
