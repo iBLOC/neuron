@@ -167,7 +167,12 @@ base64 = "0.22"
 # load-dynamic (host supplies onnxruntime.dll via ORT_DYLIB_PATH or PATH) —
 # the static download-binaries build links /MD CRT objects, which conflicts
 # with the /MT objects cc-based deps (esaxx_rs) emit on Windows (LNK2038).
-ort = { version = "=2.0.0-rc.13", optional = true, default-features = false, features = ["load-dynamic"] }
+# ⚠ 2026-12-13: 启用 ort 的 cuda/directml/openvino EP feature
+# ⇒ ⇒ 这三个 feature 在 ort-sys 里是空 feature（cuda = [] / directml = [] / openvino = []）
+# ⇒ ⇒ 不会拉进任何新包、也不需要 CUDA toolkit（只是开启 EP 注册的 FFI 调用）
+# ⇒ ⇒ 不是「新增第三方依赖」：包集合不变（新增 0 个包）。
+# ⇒ ⇒ 为什么要开：不开就没有 ep::CUDA / ep::DirectML / ep::OpenVINO 这些类型，# ⇒ ⇒ 一句话：今天换 dll 也没用（全仓 with_execution_providers 零命中）。
+ort = { version = "=2.0.0-rc.13", optional = true, default-features = false, features = ["load-dynamic", "cuda", "directml", "openvino"] }
 safetensors = { version = "0.4", optional = true }
 wide = { version = "0.7", optional = true }
 ndarray = { version = "0.16", optional = true }
