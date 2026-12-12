@@ -282,6 +282,12 @@ impl EmbeddingRuntime for EmbeddingGemma2Runtime {
     }
 
     async fn embed(&self, req: EmbeddingRequest) -> ChatResult<EmbeddingResponse> {
+        // ⚠️ **这一族不吃图**（纯文本塔）—— 拿到图文对 ⇒ ⇒ **响亮拒绝**。
+        if req.input.has_image() {
+            return Err(NeuronError::invalid_input(
+                "this embedding engine does not accept image input (gemma2 text tower: text only)",
+            ));
+        }
         let texts = req.texts();
         if texts.is_empty() || (texts.len() == 1 && texts[0].is_empty()) {
             return Err(NeuronError::invalid_input("input cannot be empty"));

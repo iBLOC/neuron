@@ -240,6 +240,13 @@ impl EmbeddingRuntime for MiniLmL6V2EmbeddingRuntime {
     }
 
     async fn embed(&self, req: EmbeddingRequest) -> ChatResult<EmbeddingResponse> {
+        // ⚠️ **这一族不吃图** —— 拿到图文对 ⇒ ⇒ **响亮拒绝**（不许悄悄只回一个
+        // 文本向量：调用方会以为图进去了，而图其实根本没参与）。
+        if req.input.has_image() {
+            return Err(NeuronError::invalid_input(
+                "this embedding engine does not accept image input (BERT family: text only)",
+            ));
+        }
         let texts = req.texts();
         if texts.is_empty() || (texts.len() == 1 && texts[0].is_empty()) {
             return Err(NeuronError::invalid_input("input cannot be empty"));

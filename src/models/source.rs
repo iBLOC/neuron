@@ -269,6 +269,16 @@ pub fn required_files_for_model(model_id: &str) -> Option<&'static [&'static str
             "Qwen3-ASR-0.6B-Q8_0.gguf",
             "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
         ]),
+        // ⚠️ **WeMM-Embedding-2B 的 GGUF 仓** —— **成对**（2026-12-13 刀）。
+        // ⚠️ 仓里躺着**两份主权重**（Q4_K_M 1,559,772,096 B ＋
+        // Q8_0 2,551,300,032 B）＋ **一份投影器**（f16 668,227,392 B）
+        // ⇒ ⇒ 白名单**只取 Q4_K_M 那一对** ⇒ ⇒ ≈ 2.08 GiB（不下 Q8_0 ⇒
+        // 省 1.99 GB）。
+        // ⚠️ **投影器与主权重必须同址** —— llama.cpp 的 mmproj 约定就是同目录。
+        "WeMM-Embedding-2B-GGUF" => Some(&[
+            "WeMM-Embedding-2B-Q4_K_M.gguf",
+            "mmproj-WeMM-Embedding-2B-f16.gguf",
+        ]),
         _ => None,
     }
 }

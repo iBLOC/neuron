@@ -90,19 +90,39 @@ impl EmbeddingRuntimeRegistry {
     }
 
     /// **从盘上目录推引擎与预算**（ASR 那条腿同形：从**盘上的事实**推，
-    /// 不猜）—— candle 两族都住在 `embedding/{id}/`：Gemma2 的
-    /// `config.json` 写着 gemma 家族 ⇒ 按 config.json 的内容分；预算沿用
-    /// **boot 注册的同一批数字**（MiniLM 200 MB / Gemma2 1.7 GB）。
-    #[cfg(feature = "candle")]
+    /// 不猜）—— 三个族都住在 `embedding/{id}/`：
+    ///
+    /// ① **GGUF 那一族（llama.cpp）**：目录里有 `*.gguf` ⇒ ⇒ GGUF
+    ///    ⇒ ⇒ 预算按**盘上字节**算（主权重 ＋ 投影器 ＋ 256 MB 余量）
+    ///    ⇒ ⇒ 「本机装不下」在**注册面**就暴露，而不是等推理时 OOM；
+    /// ② candle 两族：读 `config.json`，写着 gemma 家族 ⇒ Gemma2，
+    ///    其余 ⇒ Candle/MiniLM；预算沿用 **boot 注册的同一批数字**
+    ///    （MiniLM 200 MB / Gemma2 1.7 GB）。
     fn infer_embedding_registration(dir: &std::path::Path) -> Option<(EmbeddingImpl, u64)> {
         if !dir.is_dir() {
             return None;
         }
-        let config = std::fs::read_to_string(dir.join("config.json")).ok()?;
-        if config.to_lowercase().contains("gemma") {
-            Some((EmbeddingImpl::Gemma2, 1_700_000_000))
-        } else {
-            Some((EmbeddingImpl::Candle, 200_000_000))
+        #[cfg(feature = "llamacpp")]
+        {
+            if crate::embedding::gguf::discover_gguf_pair(dir).is_ok() {
+                return Some((
+                    EmbeddingImpl::Gguf,
+                    crate::embedding::gguf::estimate_memory_bytes(dir),
+                ));
+            }
+        }
+        #[cfg(feature = "candle")]
+        {
+            let config = std::fs::read_to_string(dir.join("config.json")).ok()?;
+            if config.to_lowercase().contains("gemma") {
+                Some((EmbeddingImpl::Gemma2, 1_700_000_000))
+            } else {
+                Some((EmbeddingImpl::Candle, 200_000_000))
+            }
+        }
+        #[cfg(not(feature = "candle"))]
+        {
+            None
         }
     }
 
@@ -111,7 +131,7 @@ impl EmbeddingRuntimeRegistry {
     /// ⇒ ⇒ 「模型明明在盘上」却像「没下载」。miss 路径上扫一次
     /// `model_dirs`，命中就**就地注册**再继续解析。
     fn try_register_downloaded(&self, model_id: &str) -> Result<(), String> {
-        #[cfg(feature = "candle")]
+        #[cfg(any(feature = "candle", feature = "llamacpp"))]
         {
             if self.is_registered(model_id) {
                 return Ok(());
@@ -128,22 +148,38 @@ impl EmbeddingRuntimeRegistry {
             }
             Err(format!("no downloaded embedding model for {model_id}"))
         }
-        #[cfg(not(feature = "candle"))]
+        #[cfg(not(any(feature = "candle", feature = "llamacpp")))]
         {
             let _ = model_id;
-            Err("candle feature not enabled".to_string())
+            Err("no embedding engine enabled (candle / llamacpp)".to_string())
         }
+    }
+
+    /// ⚠️ **族前缀归一** —— `embedding/<id>` ≡ `<id>`。
+    ///
+    /// ⚠️ **为什么有这一格**（2026-12-13 真机读数驱动）：`/v1/models` 里
+    /// embedding 行的 id 是**带前缀**的（`state.rs:1503` 拼的 `embedding/<id>`）
+    /// ⇒ ⇒ 客户端**照抄那一行**去调 `/v1/embeddings` 会被 404 拒掉
+    /// （真机逐字：`ModelNotRegistered: embedding/wemm-embedding-2b`）。
+    /// ⇒ ⇒ llm 那条腿早就有同款归一（`src/server/dispatch.rs:424` 的
+    /// `llm_bare_id`：`llm/<id>` ≡ `<id>`）⇒ ⇒ 这里**照着做**，
+    /// 不是新造规矩，是把族内口径补齐。
+    pub fn embedding_bare_id(requested: &str) -> &str {
+        requested.strip_prefix("embedding/").unwrap_or(requested)
     }
 
     pub async fn runtime_for(
         &self,
         model_id: &str,
     ) -> Result<Arc<dyn EmbeddingRuntime>, NeuronError> {
+        // ⚠️ **族前缀归一**（见 `embedding_bare_id`）—— 精确 id 优先，
+        // 剥掉 `embedding/` 前缀的那一份次之。
+        let bare_id = Self::embedding_bare_id(model_id);
         let entry = {
             let registered = self.registered.lock().unwrap();
             registered
                 .iter()
-                .find(|r| r.model_id == model_id)
+                .find(|r| r.model_id == model_id || r.model_id == bare_id)
                 .cloned()
         };
         // ⚠️⚠️ **没注册 ⇒ ⇒ 先试「盘上有 ⇒ 自动注册」**（LLM/ASR 两条腿
@@ -156,11 +192,11 @@ impl EmbeddingRuntimeRegistry {
         let entry = match entry {
             Some(e) => e,
             None => {
-                let lazy = self.try_register_downloaded(model_id).err();
+                let lazy = self.try_register_downloaded(bare_id).err();
                 let registered = self.registered.lock().unwrap();
                 registered
                     .iter()
-                    .find(|r| r.model_id == model_id)
+                    .find(|r| r.model_id == model_id || r.model_id == bare_id)
                     .cloned()
                     .ok_or_else(|| {
                         NeuronError::new(match lazy {
@@ -213,6 +249,23 @@ impl EmbeddingRuntimeRegistry {
                 .map_err(|e| {
                     NeuronError::new(format!("EmbeddingGemma2Runtime load failed: {e}"))
                 })?;
+                Arc::from(loaded)
+            }
+            // ⚠️ **GGUF 那一族（llama.cpp）** —— 加载面按 GGUF 解析（**不复用**
+            // `validate_embedding_model_dir` 那套 safetensors 校验：GGUF 目录
+            // 里根本没有 config.json / tokenizer.json）。
+            #[cfg(feature = "llamacpp")]
+            EmbeddingImpl::Gguf => {
+                let loaded: Box<dyn EmbeddingRuntime> =
+                    crate::embedding::gguf::GgufEmbeddingRuntime::load_with_roots(
+                        &entry.model_id,
+                        &entry.device,
+                        &self.config.model_dirs,
+                    )
+                    .await
+                    .map_err(|e| {
+                        NeuronError::new(format!("GgufEmbeddingRuntime load failed: {e}"))
+                    })?;
                 Arc::from(loaded)
             }
         };
@@ -369,6 +422,49 @@ mod tests {
             rt.name(),
             "unavailable",
             "默认 runtime 应当是 stub（真正的加载在请求路径上）"
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️ **族前缀归一**（2026-12-13 真机读数驱动）—— `/v1/models` 里的 id 带
+    /// `embedding/` 前缀 ⇒ ⇒ 客户端照抄那一行来调 `/v1/embeddings` 必须也能命中。
+    #[test]
+    fn test_embedding_bare_id_strips_family_prefix() {
+        assert_eq!(
+            EmbeddingRuntimeRegistry::embedding_bare_id("embedding/wemm-embedding-2b"),
+            "wemm-embedding-2b"
+        );
+        assert_eq!(
+            EmbeddingRuntimeRegistry::embedding_bare_id("wemm-embedding-2b"),
+            "wemm-embedding-2b"
+        );
+    }
+
+    /// ⚠️ **前缀形态也要能落到「盘上有 ⇒ 自动注册」那条路上** —— 否则
+    /// 客户端照抄 `/v1/models` 的 id 会得到一句「盘上没有」（真机 404 的原样）。
+    #[tokio::test]
+    async fn test_prefixed_id_reaches_lazy_registration() {
+        let tmp = std::env::temp_dir().join(format!("neuron-emb-pfx-{}", uuid::Uuid::new_v4()));
+        let dir = tmp.join("embedding").join("all-minilm-l6-v2");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), r#"{"model_type": "bert"}"#).unwrap();
+        let reg = EmbeddingRuntimeRegistry::with_dirs(vec![tmp.clone()]);
+
+        // 解析路径上「前缀形态」必须先被剥掉再去找盘上的目录 ⇒ ⇒
+        // 报错必须是「加载失败」，**不是**「没注册」。
+        // ⚠️ **不能写 `expect_err`** —— `Arc<dyn EmbeddingRuntime>` 没有
+        // `Debug` ⇒ ⇒ `Result::expect_err` 的 `T: Debug` 约束过不去。
+        let err = match reg.runtime_for("embedding/all-minilm-l6-v2").await {
+            Ok(_) => panic!("没有真权重 ⇒ 加载必然失败（这不是本测试要验的那一格）"),
+            Err(e) => e,
+        };
+        assert!(
+            !err.message.contains("ModelNotRegistered"),
+            "前缀形态不该被判成「没注册」: {err}"
+        );
+        assert!(
+            reg.is_registered("all-minilm-l6-v2"),
+            "剥前缀后应当已就地注册"
         );
         std::fs::remove_dir_all(&tmp).ok();
     }
