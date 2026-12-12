@@ -8,7 +8,7 @@
 //! construction), `benches/llm_speed.rs` (HTTP round-trip across
 //! non-neuron frameworks) and `benches/asr_speed.rs` (one cap, two
 //! engines, in-process), this bench is the **comprehensive matrix**:
-//! 8 capabilities × multiple engines per cap × available devices,
+//! 9 capabilities × multiple engines per cap × available devices,
 //! driven through neuron's own OpenAI-compatible HTTP surface so the
 //! numbers reflect what a real client sees.
 //!
@@ -58,7 +58,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use neuron_lib::bench::model_matrix::{
-    Capability, Device, asr_sample_multipart_part, default_rows, resolve_model_dir, sample_for,
+    Capability, Device, asr_sample_multipart_part, default_rows, pose_sample_multipart_part,
+    resolve_model_dir, sample_for,
 };
 use serde_json::Value;
 
@@ -153,6 +154,45 @@ impl Client {
             wall: elapsed,
             http_status: status.as_u16(),
             body_bytes: bytes,
+            peak_rss_bytes: peak,
+        })
+    }
+
+    /// `POST` one pose image (multipart, file upload) to
+    /// `/v1/pose/detect`. Same RSS / timing shape as `post_asr`; the
+    /// endpoint takes a `file` part, not JSON.
+    async fn post_pose(&self, model_id: &str) -> Result<HttpMeasurement, String> {
+        let url = self
+            .base
+            .join("/v1/pose/detect")
+            .map_err(|e| format!("join pose: {e}"))?;
+        let (bytes, filename) = pose_sample_multipart_part();
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(filename.to_string())
+            .mime_str("image/png")
+            .map_err(|e| format!("pose mime: {e}"))?;
+        let form = reqwest::multipart::Form::new()
+            .text("model", model_id.to_string())
+            .part("file", part);
+
+        let peak_before = MemorySnapshot::now();
+        let started = Instant::now();
+        let resp = self
+            .http
+            .post(url)
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|e| format!("send pose: {e}"))?;
+        let status = resp.status();
+        let body = resp.bytes().await.map_err(|e| format!("body pose: {e}"))?;
+        let elapsed = started.elapsed();
+        let peak_after = MemorySnapshot::now();
+        let peak = peak_after.peak_rss_bytes.max(peak_before.peak_rss_bytes);
+        Ok(HttpMeasurement {
+            wall: elapsed,
+            http_status: status.as_u16(),
+            body_bytes: body.len(),
             peak_rss_bytes: peak,
         })
     }
@@ -299,10 +339,11 @@ async fn measure_row<'a>(client: &Client, row: &'a ModelRow<'a>, knobs: &Knobs) 
 
 async fn send_once<'a>(client: &Client, row: &'a ModelRow<'a>) -> Result<HttpMeasurement, String> {
     let body = sample_for(row.cap, &row.model_id);
-    if row.cap == Capability::Asr {
-        client.post_asr(&row.model_id).await
-    } else {
-        client.post_json(row.cap.endpoint_path(), &body).await
+    match row.cap {
+        // Both file-upload caps build their own multipart body.
+        Capability::Asr => client.post_asr(&row.model_id).await,
+        Capability::Pose => client.post_pose(&row.model_id).await,
+        _ => client.post_json(row.cap.endpoint_path(), &body).await,
     }
 }
 

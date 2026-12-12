@@ -4,9 +4,10 @@ title: 骨骼提取 —— 模型取证与后端选型
 
 # 骨骼提取 —— 模型取证与后端选型
 
-> **状态：设计阶段。** 本文记录的是**取证与结论**，**不是已交付的行为**。
-> neuron 里还没有骨骼运行时、没有 HTTP 路由、没有权重目录 —— 实现是另
-> 一刀，从本文开始。
+> **状态：结论已落地（2026-12-12）。** 下文的取证与结论不变；既定首选
+> —— DWPose / RTMPose 全身 ONNX ＋ `ort` 后端 —— 已经在树里（`src/pose/`、
+> 两条 HTTP 路由、权重摆在 `<model_root>/pose/dwpose-wholebody/`）。权重
+> 到手之后在本机量到的读数写在 §7，仍未测到的也逐条写在那儿并注明原因。
 >
 > 本文每条结论要么**已核实**（附来源 URL，2026-12-11 取证），要么明确标
 > **未测到＋原因**。没有把推断写成读数。
@@ -327,4 +328,53 @@ DWPose/RTMPose 的 ONNX 图吐的是 **SimCC** 张量 —— 每个点一组热�
 - MediaPipe Android 示例：<https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/pose_landmarker/android>
 - MoveNet 第三方镜像（体积）：<https://huggingface.co/Xenova/movenet-singlepose-lightning>
 - Ultralytics 许可与 pose 文档：<https://github.com/ultralytics/ultralytics/blob/main/LICENSE>、<https://github.com/ultralytics/ultralytics/blob/main/docs/en/tasks/pose.md>
+
+## 7. 落地后的实测读数（2026-12-12）
+
+首选那条路（DWPose / RTMPose 全身 ONNX ＋ `ort`）已经落地。§1–§6 的取证与结论不变；这一节只写**本机量到的**与**仍未测到的**。
+
+### 7.1 权重
+
+| 文件 | 字节 | sha256 | 来源 |
+|---|---:|---|---|
+| `model.onnx`（`dw-ll_ucoco_384.onnx`） | 134,399,116 | `724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843` | `hf-mirror.com` 上的 `yzd-v/DWPose` |
+| `detector.onnx`（`yolox_l.onnx`） | 216,746,733 | （只进日志与 bench） | 同上 |
+
+许可：Apache-2.0（§2 已核）。落点：`~/.neuron/models/pose/dwpose-wholebody/`。
+
+### 7.2 本机读数（CPU ＋ `ort` ＋ onnxruntime 动态库）
+
+| 读数 | dev | release |
+|---|---:|---:|
+| `load_ms` | 25265.0 | 2486.5 |
+| `detect_ms` | 424.45 | 500.03 |
+| `pose_ms` | 89.18 | 89.91 |
+| `total_ms` | 704.67 | 594.5 |
+
+- 探针图 1000×667 JPEG，检出 1 人；键点 head 5 / body 12 / left_hand 21 / right_hand 21。
+- 与独立参考实现（rtmlib YOLOX 只取 person 类 ＋ rtmlib 仿射 ＋ mmpose SimCC 解码）逐点对拍：133 个点全部比对，`max_xy_dev` 1.113 px、`max_score_dev` 0.0034。
+- HTTP 面（release 的 `neuron_server` ＋ 真 curl）：`/v1/pose/detect` **200**（`load_ms` 2348.65 / `detect_ms` 449.07 / `pose_ms` 79.22 / `total_ms` 533.11）；`/v1/pose/video` 两帧 **200**（`total_ms` 1019.71）。明细见[规范 §15.4](./skeleton-data-spec-v1.md)。
+
+⚠️ 这些是**本机 CPU 的读数** —— 不是手机读数，也不是上游论文的读数。`load_ms` 在 dev profile 下是 25 s（未优化构建），release 下 2.5 s。
+
+### 7.3 口径实测（这四条都是量出来的，不是抄来的）
+
+| 口径 | 实测 | 结论 |
+|---|---|---|
+| 姿态图的通道序 | RGB 平均置信度 0.8345 vs BGR 0.4975 | 喂 **RGB** |
+| 检测图的通道序 | BGR 0.9667 vs RGB 0.9581 | 喂 **BGR** |
+| SimCC 分数 | 金标那一格的 min 与 mean 相差 > 1e-3 | 取 **min**（mmpose 口径） |
+| 检测器类别 | 参考实现按 rtmlib 口径不分类别时多出 1 个「人」：COCO 第 37 类 surfboard（person 分数 0.0） | **只取 person 类** |
+
+### 7.4 仍未测到 ＋ 原因
+
+| 项 | 原因 |
+|---|---|
+| Android（Z Fold 5）上的 `load_ms` / `total_ms` / p50 / p95 | 本机没有那台设备 |
+| 视频容器（MP4 / H.264）端到端 | 仓里没有视频解码依赖，而本刀不新增第三方依赖 ⇒ 只吃帧序列 |
+| GPU / CUDA 档 | 本刀只量了 CPU 档 |
+| `tract` / MNN / LiteRT 腿 | 只有 `ort` 一条腿落地 |
+| 多人同框的对拍 | 探针图只有 1 人；参考实现丢掉的非人框（surfboard）只证明「非人不许被当成骨骼」 |
+| 长序列与并发 | 本刀只跑了 2 帧的帧序列 |
+| 量化（int8 / fp16）导出 | 没有量化权重；`model.fp16.onnx` 的选择顺序有判据，但没有 fp16 权重可量 |
 - LiteRT 仓库与 Rust 绑定情况：<https://github.com/google-ai-edge/LiteRT>、<https://crates.io/crates/litert>

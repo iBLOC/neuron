@@ -18,6 +18,7 @@ mod capabilities;
 mod dispatch;
 mod error;
 mod handlers;
+mod pose_handlers;
 mod state;
 
 // In-process inference entry — embedding hosts (telencephalon →
@@ -105,6 +106,11 @@ pub fn routes() -> Router<ServerState> {
         .route("/v1/vision/classify", post(vision_classify))
         .route("/v1/vision/segment", post(vision_segment))
         .route("/v1/vision/pose", post(vision_pose))
+        // ⚠️ **骨骼提取（pose）** —— 独立能力族，输出《骨骼数据结构规范 v1》
+        // （neuron.skeleton/v1）：头 5 点 ＋ 体干 12 点 ＋ 双手各 21 点。
+        // 既有的 /v1/vision/pose 是同一件事的 COCO-17 那一面，原样保留。
+        .route("/v1/pose/detect", post(pose_handlers::pose_detect))
+        .route("/v1/pose/video", post(pose_handlers::pose_video))
         .route("/v1/ocr/recognize", post(ocr_recognize))
         .route("/v1/vision/lora/register", post(vision_lora_register))
         .route("/v1/vision/lora/list", get(vision_lora_list))

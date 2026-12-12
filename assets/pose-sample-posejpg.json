@@ -1,0 +1,800 @@
+{
+  "schema": "neuron.skeleton/v1",
+  "source": {
+    "model": "dwpose-wholebody",
+    "model_family": "dwpose",
+    "weights_sha256": "724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843",
+    "backend": "ort",
+    "device": "cpu",
+    "input_width": 288,
+    "input_height": 384,
+    "source_keypoint_count": 133,
+    "groups": {
+      "head": true,
+      "body": true,
+      "left_hand": true,
+      "right_hand": true,
+      "feet": true,
+      "face": true
+    },
+    "keypoint_indices": {
+      "head": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "body": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "feet": [
+        17,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "face": [
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90
+      ],
+      "left_hand": [
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111
+      ],
+      "right_hand": [
+        112,
+        113,
+        114,
+        115,
+        116,
+        117,
+        118,
+        119,
+        120,
+        121,
+        122,
+        123,
+        124,
+        125,
+        126,
+        127,
+        128,
+        129,
+        130,
+        131,
+        132
+      ]
+    },
+    "units": "2D only: this backend emits no world landmarks"
+  },
+  "image": {
+    "width": 1000,
+    "height": 667
+  },
+  "inference": {
+    "load_ms": 25265.0,
+    "total_ms": 704.67,
+    "detect_ms": 424.45,
+    "pose_ms": 89.18
+  },
+  "persons": [
+    {
+      "score": 0.8655,
+      "bbox": [
+        243.1,
+        238.41,
+        514.08,
+        403.48
+      ],
+      "head": {
+        "presence": true,
+        "points": [
+          {
+            "name": "nose",
+            "group": "head",
+            "index": 0,
+            "x": 458.865,
+            "y": 283.959,
+            "nx": 0.458865,
+            "ny": 0.425726,
+            "confidence": 0.8639
+          },
+          {
+            "name": "left_eye",
+            "group": "head",
+            "index": 1,
+            "x": 467.79,
+            "y": 275.034,
+            "nx": 0.46779,
+            "ny": 0.412345,
+            "confidence": 0.8814
+          },
+          {
+            "name": "right_eye",
+            "group": "head",
+            "index": 2,
+            "x": 458.865,
+            "y": 275.034,
+            "nx": 0.458865,
+            "ny": 0.412345,
+            "confidence": 0.8883
+          },
+          {
+            "name": "left_ear",
+            "group": "head",
+            "index": 3,
+            "x": 497.912,
+            "y": 278.381,
+            "nx": 0.497912,
+            "ny": 0.417363,
+            "confidence": 0.8645
+          },
+          {
+            "name": "right_ear",
+            "group": "head",
+            "index": 4,
+            "x": 467.79,
+            "y": 279.497,
+            "nx": 0.46779,
+            "ny": 0.419035,
+            "confidence": 0.7063
+          }
+        ]
+      },
+      "body": {
+        "presence": true,
+        "points": [
+          {
+            "name": "left_shoulder",
+            "group": "body",
+            "index": 0,
+            "x": 539.19,
+            "y": 321.891,
+            "nx": 0.53919,
+            "ny": 0.482595,
+            "confidence": 0.7493
+          },
+          {
+            "name": "right_shoulder",
+            "group": "body",
+            "index": 1,
+            "x": 454.402,
+            "y": 327.469,
+            "nx": 0.454402,
+            "ny": 0.490958,
+            "confidence": 0.8066
+          },
+          {
+            "name": "left_elbow",
+            "group": "body",
+            "index": 2,
+            "x": 622.863,
+            "y": 324.122,
+            "nx": 0.622863,
+            "ny": 0.48594,
+            "confidence": 0.8021
+          },
+          {
+            "name": "right_elbow",
+            "group": "body",
+            "index": 3,
+            "x": 376.308,
+            "y": 317.428,
+            "nx": 0.376308,
+            "ny": 0.475904,
+            "confidence": 0.7803
+          },
+          {
+            "name": "left_wrist",
+            "group": "body",
+            "index": 4,
+            "x": 697.61,
+            "y": 314.081,
+            "nx": 0.69761,
+            "ny": 0.470886,
+            "confidence": 0.8157
+          },
+          {
+            "name": "right_wrist",
+            "group": "body",
+            "index": 5,
+            "x": 300.445,
+            "y": 308.503,
+            "nx": 0.300445,
+            "ny": 0.462523,
+            "confidence": 0.7467
+          },
+          {
+            "name": "left_hip",
+            "group": "body",
+            "index": 6,
+            "x": 521.34,
+            "y": 466.923,
+            "nx": 0.52134,
+            "ny": 0.700034,
+            "confidence": 0.7709
+          },
+          {
+            "name": "right_hip",
+            "group": "body",
+            "index": 7,
+            "x": 462.212,
+            "y": 465.807,
+            "nx": 0.462212,
+            "ny": 0.698362,
+            "confidence": 0.8134
+          },
+          {
+            "name": "left_knee",
+            "group": "body",
+            "index": 8,
+            "x": 608.36,
+            "y": 548.364,
+            "nx": 0.60836,
+            "ny": 0.822135,
+            "confidence": 0.7909
+          },
+          {
+            "name": "right_knee",
+            "group": "body",
+            "index": 9,
+            "x": 353.995,
+            "y": 489.235,
+            "nx": 0.353995,
+            "ny": 0.733486,
+            "confidence": 0.9275
+          },
+          {
+            "name": "left_ankle",
+            "group": "body",
+            "index": 10,
+            "x": 705.42,
+            "y": 615.302,
+            "nx": 0.70542,
+            "ny": 0.922492,
+            "confidence": 0.8282
+          },
+          {
+            "name": "right_ankle",
+            "group": "body",
+            "index": 11,
+            "x": 346.186,
+            "y": 617.533,
+            "nx": 0.346186,
+            "ny": 0.925837,
+            "confidence": 0.9269
+          }
+        ]
+      },
+      "left_hand": {
+        "presence": true,
+        "points": [
+          {
+            "name": "wrist",
+            "group": "left_hand",
+            "index": 0,
+            "x": 702.073,
+            "y": 315.197,
+            "nx": 0.702073,
+            "ny": 0.472559,
+            "confidence": 0.862
+          },
+          {
+            "name": "thumb_cmc",
+            "group": "left_hand",
+            "index": 1,
+            "x": 709.882,
+            "y": 315.197,
+            "nx": 0.709882,
+            "ny": 0.472559,
+            "confidence": 0.8961
+          },
+          {
+            "name": "thumb_mcp",
+            "group": "left_hand",
+            "index": 2,
+            "x": 716.576,
+            "y": 314.081,
+            "nx": 0.716576,
+            "ny": 0.470886,
+            "confidence": 0.8548
+          },
+          {
+            "name": "thumb_ip",
+            "group": "left_hand",
+            "index": 3,
+            "x": 721.038,
+            "y": 314.081,
+            "nx": 0.721038,
+            "ny": 0.470886,
+            "confidence": 0.8613
+          },
+          {
+            "name": "thumb_tip",
+            "group": "left_hand",
+            "index": 4,
+            "x": 724.385,
+            "y": 312.966,
+            "nx": 0.724385,
+            "ny": 0.469214,
+            "confidence": 0.837
+          },
+          {
+            "name": "index_finger_mcp",
+            "group": "left_hand",
+            "index": 5,
+            "x": 728.848,
+            "y": 308.503,
+            "nx": 0.728848,
+            "ny": 0.462523,
+            "confidence": 0.9327
+          },
+          {
+            "name": "index_finger_pip",
+            "group": "left_hand",
+            "index": 6,
+            "x": 736.657,
+            "y": 308.503,
+            "nx": 0.736657,
+            "ny": 0.462523,
+            "confidence": 0.9388
+          },
+          {
+            "name": "index_finger_dip",
+            "group": "left_hand",
+            "index": 7,
+            "x": 743.351,
+            "y": 308.503,
+            "nx": 0.743351,
+            "ny": 0.462523,
+            "confidence": 0.928
+          },
+          {
+            "name": "index_finger_tip",
+            "group": "left_hand",
+            "index": 8,
+            "x": 748.929,
+            "y": 307.387,
+            "nx": 0.748929,
+            "ny": 0.460851,
+            "confidence": 0.9056
+          },
+          {
+            "name": "middle_finger_mcp",
+            "group": "left_hand",
+            "index": 9,
+            "x": 729.964,
+            "y": 310.734,
+            "nx": 0.729963,
+            "ny": 0.465869,
+            "confidence": 0.9391
+          },
+          {
+            "name": "middle_finger_pip",
+            "group": "left_hand",
+            "index": 10,
+            "x": 736.657,
+            "y": 309.619,
+            "nx": 0.736657,
+            "ny": 0.464196,
+            "confidence": 0.9358
+          },
+          {
+            "name": "middle_finger_dip",
+            "group": "left_hand",
+            "index": 11,
+            "x": 743.351,
+            "y": 309.619,
+            "nx": 0.743351,
+            "ny": 0.464196,
+            "confidence": 0.94
+          },
+          {
+            "name": "middle_finger_tip",
+            "group": "left_hand",
+            "index": 12,
+            "x": 748.929,
+            "y": 308.503,
+            "nx": 0.748929,
+            "ny": 0.462523,
+            "confidence": 0.8981
+          },
+          {
+            "name": "ring_finger_mcp",
+            "group": "left_hand",
+            "index": 13,
+            "x": 728.848,
+            "y": 312.966,
+            "nx": 0.728848,
+            "ny": 0.469214,
+            "confidence": 0.9276
+          },
+          {
+            "name": "ring_finger_pip",
+            "group": "left_hand",
+            "index": 14,
+            "x": 734.426,
+            "y": 311.85,
+            "nx": 0.734426,
+            "ny": 0.467541,
+            "confidence": 0.9223
+          },
+          {
+            "name": "ring_finger_dip",
+            "group": "left_hand",
+            "index": 15,
+            "x": 740.004,
+            "y": 311.85,
+            "nx": 0.740004,
+            "ny": 0.467541,
+            "confidence": 0.9149
+          },
+          {
+            "name": "ring_finger_tip",
+            "group": "left_hand",
+            "index": 16,
+            "x": 745.582,
+            "y": 310.734,
+            "nx": 0.745582,
+            "ny": 0.465869,
+            "confidence": 0.8731
+          },
+          {
+            "name": "pinky_finger_mcp",
+            "group": "left_hand",
+            "index": 17,
+            "x": 725.501,
+            "y": 315.197,
+            "nx": 0.725501,
+            "ny": 0.472559,
+            "confidence": 0.889
+          },
+          {
+            "name": "pinky_finger_pip",
+            "group": "left_hand",
+            "index": 18,
+            "x": 731.079,
+            "y": 314.081,
+            "nx": 0.731079,
+            "ny": 0.470886,
+            "confidence": 0.8916
+          },
+          {
+            "name": "pinky_finger_dip",
+            "group": "left_hand",
+            "index": 19,
+            "x": 734.426,
+            "y": 312.966,
+            "nx": 0.734426,
+            "ny": 0.469214,
+            "confidence": 0.8715
+          },
+          {
+            "name": "pinky_finger_tip",
+            "group": "left_hand",
+            "index": 20,
+            "x": 737.773,
+            "y": 312.966,
+            "nx": 0.737773,
+            "ny": 0.469214,
+            "confidence": 0.8402
+          }
+        ]
+      },
+      "right_hand": {
+        "presence": true,
+        "points": [
+          {
+            "name": "wrist",
+            "group": "right_hand",
+            "index": 0,
+            "x": 295.982,
+            "y": 308.503,
+            "nx": 0.295982,
+            "ny": 0.462523,
+            "confidence": 0.8263
+          },
+          {
+            "name": "thumb_cmc",
+            "group": "right_hand",
+            "index": 1,
+            "x": 288.173,
+            "y": 307.387,
+            "nx": 0.288173,
+            "ny": 0.460851,
+            "confidence": 0.8893
+          },
+          {
+            "name": "thumb_mcp",
+            "group": "right_hand",
+            "index": 2,
+            "x": 282.595,
+            "y": 306.272,
+            "nx": 0.282595,
+            "ny": 0.459178,
+            "confidence": 0.8674
+          },
+          {
+            "name": "thumb_ip",
+            "group": "right_hand",
+            "index": 3,
+            "x": 274.785,
+            "y": 305.156,
+            "nx": 0.274785,
+            "ny": 0.457505,
+            "confidence": 0.8032
+          },
+          {
+            "name": "thumb_tip",
+            "group": "right_hand",
+            "index": 4,
+            "x": 268.092,
+            "y": 305.156,
+            "nx": 0.268092,
+            "ny": 0.457505,
+            "confidence": 0.7938
+          },
+          {
+            "name": "index_finger_mcp",
+            "group": "right_hand",
+            "index": 5,
+            "x": 269.207,
+            "y": 302.925,
+            "nx": 0.269207,
+            "ny": 0.45416,
+            "confidence": 0.8391
+          },
+          {
+            "name": "index_finger_pip",
+            "group": "right_hand",
+            "index": 6,
+            "x": 261.398,
+            "y": 301.809,
+            "nx": 0.261398,
+            "ny": 0.452488,
+            "confidence": 0.874
+          },
+          {
+            "name": "index_finger_dip",
+            "group": "right_hand",
+            "index": 7,
+            "x": 253.588,
+            "y": 300.694,
+            "nx": 0.253588,
+            "ny": 0.450815,
+            "confidence": 0.8817
+          },
+          {
+            "name": "index_finger_tip",
+            "group": "right_hand",
+            "index": 8,
+            "x": 246.895,
+            "y": 299.578,
+            "nx": 0.246895,
+            "ny": 0.449142,
+            "confidence": 0.9112
+          },
+          {
+            "name": "middle_finger_mcp",
+            "group": "right_hand",
+            "index": 9,
+            "x": 268.092,
+            "y": 302.925,
+            "nx": 0.268092,
+            "ny": 0.45416,
+            "confidence": 0.8825
+          },
+          {
+            "name": "middle_finger_pip",
+            "group": "right_hand",
+            "index": 10,
+            "x": 260.282,
+            "y": 301.809,
+            "nx": 0.260282,
+            "ny": 0.452488,
+            "confidence": 0.904
+          },
+          {
+            "name": "middle_finger_dip",
+            "group": "right_hand",
+            "index": 11,
+            "x": 252.473,
+            "y": 299.578,
+            "nx": 0.252473,
+            "ny": 0.449142,
+            "confidence": 0.9052
+          },
+          {
+            "name": "middle_finger_tip",
+            "group": "right_hand",
+            "index": 12,
+            "x": 245.779,
+            "y": 299.578,
+            "nx": 0.245779,
+            "ny": 0.449142,
+            "confidence": 0.8891
+          },
+          {
+            "name": "ring_finger_mcp",
+            "group": "right_hand",
+            "index": 13,
+            "x": 268.092,
+            "y": 304.04,
+            "nx": 0.268092,
+            "ny": 0.455833,
+            "confidence": 0.871
+          },
+          {
+            "name": "ring_finger_pip",
+            "group": "right_hand",
+            "index": 14,
+            "x": 261.398,
+            "y": 302.925,
+            "nx": 0.261398,
+            "ny": 0.45416,
+            "confidence": 0.918
+          },
+          {
+            "name": "ring_finger_dip",
+            "group": "right_hand",
+            "index": 15,
+            "x": 254.704,
+            "y": 301.809,
+            "nx": 0.254704,
+            "ny": 0.452488,
+            "confidence": 0.9025
+          },
+          {
+            "name": "ring_finger_tip",
+            "group": "right_hand",
+            "index": 16,
+            "x": 248.01,
+            "y": 301.809,
+            "nx": 0.24801,
+            "ny": 0.452488,
+            "confidence": 0.8856
+          },
+          {
+            "name": "pinky_finger_mcp",
+            "group": "right_hand",
+            "index": 17,
+            "x": 270.323,
+            "y": 306.272,
+            "nx": 0.270323,
+            "ny": 0.459178,
+            "confidence": 0.8289
+          },
+          {
+            "name": "pinky_finger_pip",
+            "group": "right_hand",
+            "index": 18,
+            "x": 263.629,
+            "y": 305.156,
+            "nx": 0.263629,
+            "ny": 0.457505,
+            "confidence": 0.8562
+          },
+          {
+            "name": "pinky_finger_dip",
+            "group": "right_hand",
+            "index": 19,
+            "x": 259.167,
+            "y": 305.156,
+            "nx": 0.259167,
+            "ny": 0.457505,
+            "confidence": 0.8598
+          },
+          {
+            "name": "pinky_finger_tip",
+            "group": "right_hand",
+            "index": 20,
+            "x": 254.704,
+            "y": 305.156,
+            "nx": 0.254704,
+            "ny": 0.457505,
+            "confidence": 0.855
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -9,7 +9,7 @@
 //!
 //! * [`Capability`] -- every neuron capability that has at least one
 //!   loadable runtime (`Llm`, `Tts`, `Asr`, `Rerank`, `Embedding`,
-//!   `Vision`, `Chronos2`, `Decision`).
+//!   `Vision`, `Chronos2`, `Decision`, `Pose`).
 //! * [`Engine`] -- per-capability engine identifier (candle /
 //!   mistralrs / tract / sherpa / voxcpm / litert / ort).
 //! * [`Device`] -- `Cpu` / `Nvidia` / `Metal`; `available()` filters
@@ -46,6 +46,7 @@ pub enum Capability {
     Vision,
     Chronos2,
     Decision,
+    Pose,
 }
 
 impl Capability {
@@ -61,6 +62,7 @@ impl Capability {
             Capability::Vision => "/v1/vision/detect",
             Capability::Chronos2 => "/v1/forecast",
             Capability::Decision => "/v1/decisions",
+            Capability::Pose => "/v1/pose/detect",
         }
     }
 
@@ -75,6 +77,7 @@ impl Capability {
             Capability::Vision => "vision",
             Capability::Chronos2 => "chronos2",
             Capability::Decision => "decision",
+            Capability::Pose => "pose",
         }
     }
 
@@ -90,6 +93,7 @@ impl Capability {
             Capability::Vision => "NEURON_BENCH_VISION_DIR",
             Capability::Chronos2 => "NEURON_BENCH_CHRONOS2_DIR",
             Capability::Decision => "NEURON_BENCH_DECISION_DIR",
+            Capability::Pose => "NEURON_BENCH_POSE_DIR",
         }
     }
 
@@ -197,6 +201,11 @@ impl Capability {
             Capability::Decision => &[Engine {
                 id: "tract",
                 feature: "tract",
+            }],
+            // 骨骼提取只有一条引擎腿（ort 跑 DWPose / RTMPose 全身 ONNX）。
+            Capability::Pose => &[Engine {
+                id: "ort",
+                feature: "ort",
             }],
         }
     }
@@ -327,6 +336,7 @@ fn all_caps() -> Vec<Capability> {
         Capability::Vision,
         Capability::Chronos2,
         Capability::Decision,
+        Capability::Pose,
     ]
 }
 
@@ -358,6 +368,8 @@ fn model_ids_for(cap: Capability, engine_id: &str) -> &'static [&'static str] {
         (Capability::Vision, "tract") => &["yolov8n"],
         (Capability::Chronos2, _) => &["chronos2-t5-base"],
         (Capability::Decision, _) => &["laya"],
+        // 权重布局：`<model_root>/pose/dwpose-wholebody/{model,detector}.onnx`。
+        (Capability::Pose, _) => &["dwpose-wholebody"],
         _ => &[],
     }
 }
@@ -465,6 +477,9 @@ pub fn sample_for(cap: Capability, model_id: &str) -> Value {
         // ASR is multipart, not JSON; the bench driver builds it directly
         // from `asr_sample_multipart_part()` instead of calling here.
         Capability::Asr => json!({"_multipart": true, "model": model_id}),
+        // Pose is multipart too (one image per request); the driver uses
+        // `pose_sample_multipart_part()`.
+        Capability::Pose => json!({"_multipart": true, "model": model_id}),
     }
 }
 
@@ -501,6 +516,25 @@ pub fn asr_sample_multipart_part() -> (Vec<u8>, &'static str) {
         samples.extend_from_slice(&s.to_le_bytes());
     }
     (samples, "sine_1s.wav")
+}
+
+/// Produce a deterministic 320x320 RGB gradient PNG the bench posts as
+/// the multipart `file` field to `/v1/pose/detect`. The matrix grades
+/// latency, not accuracy, so the pixels only have to be a valid image of
+/// a plausible size; a gradient keeps the encoded bytes stable across
+/// runs.
+pub fn pose_sample_multipart_part() -> (Vec<u8>, &'static str) {
+    let side = 320u32;
+    let mut img = image::RgbImage::new(side, side);
+    for (x, y, px) in img.enumerate_pixels_mut() {
+        *px = image::Rgb([(x % 256) as u8, (y % 256) as u8, ((x + y) % 256) as u8]);
+    }
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut cursor = std::io::Cursor::new(&mut bytes);
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut cursor, image::ImageFormat::Png)
+        .expect("encode the pose sample png");
+    (bytes, "pose_sample_320.png")
 }
 
 #[cfg(test)]
@@ -565,5 +599,27 @@ mod tests {
         assert!(bytes.starts_with(b"RIFF"));
         // 44-byte header + 2 bytes per sample * 16000 samples = 32044 bytes
         assert_eq!(bytes.len(), 44 + 2 * 16_000);
+    }
+
+    #[test]
+    fn test_pose_sample_png_is_a_png() {
+        let (bytes, name) = pose_sample_multipart_part();
+        assert!(name.ends_with(".png"));
+        assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']));
+        assert!(bytes.len() > 1024, "320x320 渐变图不该这么小");
+    }
+
+    /// pose 那一行只在 `ort` feature 开着时出现，且只有一条引擎腿。
+    #[test]
+    fn test_pose_row_needs_the_ort_feature() {
+        let rows = default_rows();
+        let pose_row = rows.iter().find(|r| r.cap == Capability::Pose);
+        assert_eq!(pose_row.is_some(), cfg!(feature = "ort"));
+        if let Some(row) = pose_row {
+            assert_eq!(row.model_id, "dwpose-wholebody");
+            assert_eq!(row.engine.id, "ort");
+            assert_eq!(row.cap.endpoint_path(), "/v1/pose/detect");
+            assert!(row.runtime_env.is_none(), "pose 只有一条引擎腿");
+        }
     }
 }

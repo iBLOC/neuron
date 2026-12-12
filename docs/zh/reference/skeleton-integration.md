@@ -4,14 +4,15 @@ title: 骨骼提取 —— 落点设计
 
 # 骨骼提取 —— 落点设计
 
-> **状态：设计阶段。** 本文说骨骼能力**放哪**、**接口长什么样**。其中
-> **没有一项已实现**：没有模块、没有路由、没有注册条目、没有权重布局。
-> 配套文档是
+> **状态：已实现（2026-12-12）。** 下文的设计就是已落地的样子，与设计
+> 不一致的差值写在 §8：模块布局、两条路由、注册表与权重布局都在树里；
+> **视频容器解码器不在**（它要新增第三方依赖）⇒ ⇒ `POST /v1/pose/video`
+> 吃的是帧序列。配套文档是
 > [模型取证与后端选型](./skeleton-models.md) 与
 > [《骨骼数据结构规范 v1》](./skeleton-data-spec-v1.md)。
 >
 > **下文每一条「仓里已有」都指分支 `feat/skeleton-20261211`（基线
-> `bc3b5dc`）上已提交��代码。** 凡是依赖尚不存在的东西，本文都写明。
+> `bc3b5dc`）上已提交的代码。** 凡是依赖尚不存在的东西，本文都写明。
 
 ## 1. 能力族落位
 
@@ -348,3 +349,71 @@ bench 写进既有快照格式（`docs/benchmarks/data/android/<run>/`：`run.js
 | 判据 | 解码对拍：固定图片 → 关键点与参考实现容差内一致 | 不一致必须响亮失败 |
 | 设备 | Fold 5 上的 bench：`load_ms` / `detect_ms` / `pose_ms` / `total_ms`，p50 / p95 | 数字进 Android 快照；**跑之前不许有结论** |
 | 变异 | 把左右映射朝一个方向翻一次；对拍测试必须变红 | 证明这道尺有牙 |
+
+## 8. 落地实况与差值（2026-12-12）
+
+### 8.1 实际落地的样子
+
+| 项 | 实际 |
+|---|---|
+| 模块 | `src/pose/` 11 个文件：`mod.rs`、`keypoints.rs`、`schema.rs`、`runtime.rs`、`registry.rs`、`required.rs`、`preprocess.rs`、`simcc.rs`、`yolox.rs`、`sha256.rs`、`ort_runtime.rs`（最后一个在 `ort` feature 下） |
+| 路由 | `POST /v1/pose/detect`、`POST /v1/pose/video`（`src/server/pose_handlers.rs`） |
+| 注册表 | `PoseRuntimeRegistry` —— 登记面与加载面同吃 `pose_dir_status` 这一把尺；`ServerState` 里的两份 clone 共享登记与已加载缓存（Arc） |
+| 权重目录 | `<model_root>/pose/<model-id>/{model.onnx, detector.onnx?, config.json?, manifest.sha256?}`；选择顺序：config 指定 → `model.fp16.onnx` → `model.onnx` |
+| bench 行 | `src/bench/model_matrix.rs` 的 `Capability::Pose`（引擎 `ort`、端点 `/v1/pose/detect`、`NEURON_BENCH_POSE_DIR`）＋ `benches/model_matrix.rs` 里的 multipart 样本（320×320 渐变 PNG）。**没有改 `Cargo.toml`** |
+| 线格式 | 逐字是规范 v1；实现细节见[规范 §15](./skeleton-data-spec-v1.md) |
+
+### 8.2 与本设计的差值（逐条）
+
+| # | 设计写的 | 实际 | 为什么 |
+|---:|---|---|---|
+| 1 | 画布 256×192 | **288×384**（宽×高） | DWPose 全身权重 `dw-ll_ucoco_384.onnx` 的输入就是 384×288；256×192 是 RTMPose-m 的尺寸 |
+| 2 | 归一化作用在 **BGR** 上 | 姿态图喂 **RGB**，检测图喂 **BGR** | 实测：姿态图 RGB 平均置信度 0.8345 vs BGR 0.4975；检测图 BGR 0.9667 vs RGB 0.9581 |
+| 3 | SimCC 分数口径未写明 | 取 **min**(simcc_x, simcc_y) | mmpose 的真源口径；rtmlib 取均值是一条偏离项 |
+| 4 | 检测器出框 | **只取 person 类** | rtmlib 的 `det_mode="human"` 不分类别，会把非人框也交给姿态图；参考实现里那第二个「人」是 COCO 第 37 类 surfboard（person 分数 0.0） |
+| 5 | `model` 必填 | **可选**（不给就走已登记的那一枚） | 与其它能力族一致 |
+| 6 | 图片 PNG / JPEG / WebP | 只 **PNG / JPEG** | 仓里 `image` crate 只开了这两个 feature |
+| 7 | `confidence` 可传 | 只认 **0.3**，别的值 400 | 规范 §5 / §14 把阈值钉死（改它会改变数组里装的是什么 ⇒ 主版本） |
+| 8 | `include_world` 默认 false | 要 `true` 就 **400** | 2D 后端没有 world landmark，不许把「没有」说成「有」 |
+| 9 | 视频路由吃视频字节、`fps` 自动检测 | 吃**帧序列**（重复 `file`），`fps` 由调用方给（缺省 30） | 没有容器解码依赖；帧序列里没有可探的帧率 |
+| 10 | 未知模型（未写明状态码） | **400**（不是 404） | `model_not_registered` 与 `invalid_request_error` 一并映射到 BadRequest |
+| 11 | 进程内 dispatch（§2.2 的 `pose_dispatch`） | **未做** | 本刀只接了 HTTP 面 |
+| 12 | agent 工具注册（§2.3） | 不在本仓 | 设计本来就写明注册在脑侧 |
+| 13 | 三个 env（`NEURON_POSE_RUNTIME` / `NEURON_POSE_MODEL_PATH` / `NEURON_POSE_MODEL_ID`） | **一个都没用** | 只有一条引擎腿（ort）；模型从宿主交进来的 `config.model_dirs` 扫，id ＝ 目录名；bench 侧用 `NEURON_BENCH_POSE_DIR` |
+| 14 | `tract` 备选腿 | **未做** | |
+| 15 | `config.json` 带键点映射表 | `config.json` **全字段可选**，只放运行时参数（I/O 名、尺寸、split ratio、padding、检测阈值、mean / std）；键点映射不放 config | 映射表的唯一真源是 `keypoints.rs`；放进 config 就多一份会漂的表 |
+| 16 | `manifest.sha256` | **可选**：放了才逐件核对（存在 ＋ sha256） | 仓里没有 manifest 生成器，不能要求它存在 |
+| 17 | bench 引擎 `ort` / `tract` | 只有 `ort` | |
+| 18 | Android 基准机（Z Fold 5）读数 | **未测到** | 本机没有那台设备；bench 的 Android 快照里没有 pose 行 |
+
+### 8.3 权重（实测）
+
+| 文件 | 字节 | sha256 |
+|---|---:|---|
+| `model.onnx`（姿态图） | 134,399,116 | `724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843` |
+| `detector.onnx`（检测图） | 216,746,733 | 只进日志与 bench，不进线格式 |
+
+取自 `hf-mirror.com`（`yzd-v/DWPose`），2026-12-12，Apache-2.0。目录里**没有** `config.json` 与 `manifest.sha256` ⇒ 运行时走默认口径：288×384、split ratio 2.0、padding 1.25、检测阈值 0.5 / NMS 0.45、mean `[123.675, 116.28, 103.53]`、std `[58.395, 57.12, 57.375]`。
+
+### 8.4 读数
+
+dev / release / HTTP 三张表在[规范 §15.4](./skeleton-data-spec-v1.md)。这里只留一句结论：**图片与视频两条路由都按规范 v1 输出含头 5 点与双手各 21 点的骨骼**；全部读数是主机级，CI 没跑过。
+
+### 8.5 验证阶梯的实况
+
+| 级别 | 计划 | 实况 |
+|---|---|---|
+| 编译 | `cargo check --features ort`、`cargo test --lib` | `cargo check --offline --no-default-features --features ort --lib` EXIT=0（pose 模块零警告）；`cargo test --lib` 只在带 `candle` 的组合下能编（原因见规范 §15.5，与本刀无关） |
+| 判据 | schema 一致性 / 映射完整性 / 缺失点规则 / 解码对拍 | 全部落地：免权重档 6 条 + 模块单元 59 条（`pose::`） |
+| 判据 | 解码对拍：固定图片 → 与参考实现容差内一致 | 真权重档 1 条：133 点、`max_xy_dev` 1.113 px、`max_score_dev` 0.0034 |
+| 设备 | Fold 5 上的 bench | **未测到** —— 本机没有那台设备 |
+| 变异 | 把左右映射朝一个方向翻一次；对拍测试必须变红 | **已跑**，读数见下 |
+
+**变异读数**（两刀，都已复原）：
+
+| 变异 | 免权重档 | 真权重对拍 | 复原 |
+|---|---|---|---|
+| `keypoints.rs` 的 `source_range()` 左右手对调 | **红 2**（`missing_points_are_omitted_and_presence_says_why`、`source_block_is_self_describing_over_133_indices`） | **红 1**（断言「源索引 91 的组名」） | `keypoints.rs` sha256 `B2388926…D7F8A7C` 逐字一致 |
+| `simcc.rs` 的分数 min → mean | **恰好红 1**（`simcc_decode_matches_the_upstream_golden`） | （这一档不吃这一刀） | `simcc.rs` sha256 `3C5E692A…C82EDCC` 逐字一致 |
+
+⚠️ 一条**当场发现并补上**的缺口：第一回跑左右对调时，真权重对拍那一档**没红** —— 对拍按**源索引**取点，左右对调后坐标仍然逐点对得上，只有组名与「点落进哪个数组」会错。修法是给判据加一张**独立写死的 COCO-WholeBody 边界表**（`expected_group_name`），并在真权重档里逐点核组名；补完之后这一刀才咬得住。

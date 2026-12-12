@@ -4,10 +4,11 @@ title: Skeleton Extraction — Integration Design
 
 # Skeleton Extraction — Integration Design
 
-> **Status: design phase.** This page says **where** the skeleton capability
-> would live in neuron and **what shape** its interfaces would take. None of
-> it is implemented: no module, no route, no registry entry, no weight
-> layout. The companion documents are
+> **Status: implemented (2026-12-12).** The design below is what shipped,
+> with the deltas written up in §8: module layout, both routes, the registry
+> and the weight layout are in the tree; the **video container decoder is
+> not** (it would need a new third-party dependency), so `POST /v1/pose/video`
+> takes a frame sequence. The companion documents are
 > [the model survey & backend decision](./skeleton-models.md) and
 > [the Bone Data Structure Spec v1](./skeleton-data-spec-v1.md).
 >
@@ -377,3 +378,71 @@ decided separately.
 | Criterion | decode parity: fixed image → keypoints match the reference implementation within a tolerance | fails loudly on mismatch |
 | Device | bench on the Fold 5: `load_ms` / `detect_ms` / `pose_ms` / `total_ms`, p50 / p95 | numbers land in the Android snapshot; **no claim before this runs** |
 | Mutation | flip the left/right mapping in one direction; the parity test must go red | proves the test has teeth |
+
+## 8. What actually shipped, and the deltas (2026-12-12)
+
+### 8.1 What is in the tree
+
+| Item | Actual |
+|---|---|
+| Module | `src/pose/` with 11 files: `mod.rs`, `keypoints.rs`, `schema.rs`, `runtime.rs`, `registry.rs`, `required.rs`, `preprocess.rs`, `simcc.rs`, `yolox.rs`, `sha256.rs`, `ort_runtime.rs` (the last one behind the `ort` feature) |
+| Routes | `POST /v1/pose/detect`, `POST /v1/pose/video` (`src/server/pose_handlers.rs`) |
+| Registry | `PoseRuntimeRegistry` — the registration side and the loading side share the same `pose_dir_status` ruler; the two clones inside `ServerState` share both the registry and the loaded cache (Arc) |
+| Weight layout | `<model_root>/pose/<model-id>/{model.onnx, detector.onnx?, config.json?, manifest.sha256?}`; selection order: config-specified → `model.fp16.onnx` → `model.onnx` |
+| Bench row | `Capability::Pose` in `src/bench/model_matrix.rs` (engine `ort`, endpoint `/v1/pose/detect`, `NEURON_BENCH_POSE_DIR`) plus the multipart sample in `benches/model_matrix.rs` (a 320×320 gradient PNG). **`Cargo.toml` was not touched** |
+| Wire format | Byte-for-byte spec v1; see [spec §15](./skeleton-data-spec-v1.md) |
+
+### 8.2 Deltas from this design, one by one
+
+| # | Design says | Actual | Why |
+|---:|---|---|---|
+| 1 | Canvas 256×192 | **288×384** (width × height) | The DWPose whole-body weights `dw-ll_ucoco_384.onnx` take 384×288; 256×192 is the RTMPose-m size |
+| 2 | Normalisation applied to a **BGR** image | The pose graph is fed **RGB**, the detector **BGR** | Measured: pose graph mean confidence 0.8345 with RGB vs 0.4975 with BGR; detector 0.9667 with BGR vs 0.9581 with RGB |
+| 3 | SimCC score convention not stated | **min**(simcc_x, simcc_y) | MMPose's upstream convention; rtmlib's mean is a deviation |
+| 4 | Detector produces boxes | **Person class only** | rtmlib's `det_mode="human"` does not filter by class and hands non-person boxes to the pose graph; the reference implementation's second "person" was COCO class 37, a surfboard (person score 0.0) |
+| 5 | `model` required | **Optional** (falls back to the registered model) | Consistent with the other capability families |
+| 6 | Images PNG / JPEG / WebP | **PNG / JPEG only** | The repo's `image` crate only enables those two features |
+| 7 | `confidence` accepted | Only **0.3**; any other value is a 400 | Spec §5 / §14 pin the threshold (changing it changes what the arrays contain ⇒ a major version) |
+| 8 | `include_world` defaults to false | `true` is rejected with **400** | A 2D backend has no world landmarks; "none" must not be dressed up as "some" |
+| 9 | The video route takes video bytes, `fps` auto-detected | Takes a **frame sequence** (repeat `file`), `fps` comes from the caller (default 30) | No container-decoding dependency; a frame sequence has no frame rate to probe |
+| 10 | Unknown model (status code unstated) | **400** (not 404) | `model_not_registered` and `invalid_request_error` both map to BadRequest |
+| 11 | In-process dispatch (§2.2 `pose_dispatch`) | **not done** | This cut only wired the HTTP surface |
+| 12 | Agent tool registration (§2.3) | Not in this repo | The design already says it is registered on the brain side |
+| 13 | Three env vars (`NEURON_POSE_RUNTIME` / `NEURON_POSE_MODEL_PATH` / `NEURON_POSE_MODEL_ID`) | **None of them used** | There is only one engine leg (ort); models are scanned from the host-supplied `config.model_dirs` and the id is the directory name; the bench side uses `NEURON_BENCH_POSE_DIR` |
+| 14 | `tract` fallback leg | **not done** | |
+| 15 | `config.json` carries the keypoint mapping table | `config.json` is **entirely optional** and only holds runtime parameters (I/O names, sizes, split ratio, padding, detector thresholds, mean / std); the keypoint mapping is not in config | The mapping table's single source of truth is `keypoints.rs`; putting a second copy in config is a table that can drift |
+| 16 | `manifest.sha256` | **Optional**: verified item by item (existence + sha256) only when present | The repo has no manifest generator, so it cannot be required |
+| 17 | Bench engines `ort` / `tract` | `ort` only | |
+| 18 | Android baseline device (Z Fold 5) readings | **not measured** | That device is not available here; the bench's Android snapshot has no pose row |
+
+### 8.3 Weights (measured)
+
+| File | Bytes | sha256 |
+|---|---:|---|
+| `model.onnx` (pose graph) | 134,399,116 | `724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843` |
+| `detector.onnx` (detector graph) | 216,746,733 | Logged and benched only; never in the wire format |
+
+Fetched from `hf-mirror.com` (`yzd-v/DWPose`) on 2026-12-12, Apache-2.0. The directory has **no** `config.json` and **no** `manifest.sha256` ⇒ the runtime uses its defaults: 288×384, split ratio 2.0, padding 1.25, detector threshold 0.5 / NMS 0.45, mean `[123.675, 116.28, 103.53]`, std `[58.395, 57.12, 57.375]`.
+
+### 8.4 Readings
+
+The dev / release / HTTP tables are in [spec §15.4](./skeleton-data-spec-v1.md). One sentence here: **both the image route and the video route emit spec-v1 skeletons with 5 head points and 21 points per hand**; every reading is host-level and CI has never run it.
+
+### 8.5 The verification ladder, as actually run
+
+| Level | Plan | Actual |
+|---|---|---|
+| Compile | `cargo check --features ort`, `cargo test --lib` | `cargo check --offline --no-default-features --features ort --lib` EXIT=0 (zero warnings in the pose module); `cargo test --lib` only compiles in a build that also has `candle` (reason in spec §15.5, unrelated to this cut) |
+| Criterion | schema conformance / mapping completeness / missing-point rule / decode parity | All landed: 6 weight-free criteria + 59 module unit criteria (`pose::`) |
+| Criterion | decode parity: fixed image → keypoints match the reference within tolerance | Real-weights tier: 1 criterion, 133 points, `max_xy_dev` 1.113 px, `max_score_dev` 0.0034 |
+| Device | bench on the Fold 5 | **not measured** — that device is not available here |
+| Mutation | flip the left/right mapping in one direction; the parity test must go red | **Run**, readings below |
+
+**Mutation readings** (two cuts, both restored):
+
+| Mutation | Weight-free tier | Real-weights parity | Restore |
+|---|---|---|---|
+| Swap the left/right hand ranges in `keypoints.rs`'s `source_range()` | **2 red** (`missing_points_are_omitted_and_presence_says_why`, `source_block_is_self_describing_over_133_indices`) | **1 red** (assertion "group name of source index 91") | `keypoints.rs` sha256 `B2388926…D7F8A7C` byte-identical |
+| `simcc.rs` score min → mean | **exactly 1 red** (`simcc_decode_matches_the_upstream_golden`) | (this tier does not cover it) | `simcc.rs` sha256 `3C5E692A…C82EDCC` byte-identical |
+
+⚠️ A gap that was **found and closed during this cut**: the first time the left/right flip was run, the real-weights parity tier stayed **green** — the parity comparison looks points up by **source index**, so after a flip the coordinates still match point by point and only the group name (and which array a point lands in) is wrong. The fix was to give the criteria an **independently hard-coded COCO-WholeBody boundary table** (`expected_group_name`) and to check the group name for every compared point in the real-weights tier; only then does the mutation have teeth.

@@ -4,10 +4,12 @@ title: Skeleton Extraction — Model Survey & Backend Selection
 
 # Skeleton Extraction — Model Survey & Backend Selection
 
-> **Status: design phase.** This page records a **survey and a decision**, not
-> shipped behaviour. Nothing here is implemented in neuron yet: no skeleton
-> runtime, no HTTP route, no weight directory. The implementation cut is a
-> separate change that starts from this document.
+> **Status: decision implemented (2026-12-12).** The survey and the decision
+> below stand; the decided primary — DWPose / RTMPose whole-body ONNX on the
+> `ort` backend — is now in the tree (`src/pose/`, two HTTP routes, weights
+> under `<model_root>/pose/dwpose-wholebody/`). What was measured on this
+> machine once the weights had arrived is in §7, and everything still
+> unmeasured is listed there with its reason.
 >
 > Every claim below is either **verified** (with a source URL, fetched on
 > 2026-12-11) or explicitly marked **not measured** with the reason. Nothing
@@ -359,3 +361,52 @@ All URLs below were fetched on 2026-12-11 through `http://127.0.0.1:7898`.
 - MoveNet third-party mirror (sizes): <https://huggingface.co/Xenova/movenet-singlepose-lightning>
 - Ultralytics licence and pose docs: <https://github.com/ultralytics/ultralytics/blob/main/LICENSE>, <https://github.com/ultralytics/ultralytics/blob/main/docs/en/tasks/pose.md>
 - LiteRT repository and Rust-binding availability: <https://github.com/google-ai-edge/LiteRT>, <https://crates.io/crates/litert>
+
+## 7. Readings after the implementation landed (2026-12-12)
+
+The decided primary (DWPose / RTMPose whole-body ONNX on `ort`) is now in the tree. The survey and the conclusions in §1–§6 stand; this section only records what was **measured on this machine** and what is **still unmeasured**.
+
+### 7.1 Weights
+
+| File | Bytes | sha256 | Source |
+|---|---:|---|---|
+| `model.onnx` (`dw-ll_ucoco_384.onnx`) | 134,399,116 | `724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843` | `yzd-v/DWPose` on `hf-mirror.com` |
+| `detector.onnx` (`yolox_l.onnx`) | 216,746,733 | (logged and benched only) | same |
+
+Licence: Apache-2.0 (verified in §2). Location: `~/.neuron/models/pose/dwpose-wholebody/`.
+
+### 7.2 Readings on this machine (CPU + `ort` + the onnxruntime dynamic library)
+
+| Reading | dev | release |
+|---|---:|---:|
+| `load_ms` | 25265.0 | 2486.5 |
+| `detect_ms` | 424.45 | 500.03 |
+| `pose_ms` | 89.18 | 89.91 |
+| `total_ms` | 704.67 | 594.5 |
+
+- Probe image: 1000×667 JPEG, 1 person detected; keypoints head 5 / body 12 / left_hand 21 / right_hand 21.
+- Point-by-point parity against an independent reference (rtmlib YOLOX restricted to the person class + rtmlib affine + mmpose SimCC decode): all 133 points compared, `max_xy_dev` 1.113 px, `max_score_dev` 0.0034.
+- HTTP surface (release `neuron_server` + real curl): `/v1/pose/detect` **200** (`load_ms` 2348.65 / `detect_ms` 449.07 / `pose_ms` 79.22 / `total_ms` 533.11); `/v1/pose/video` with two frames **200** (`total_ms` 1019.71). Details in [spec §15.4](./skeleton-data-spec-v1.md).
+
+⚠️ These are **this machine's CPU readings** — not phone readings, and not the upstream paper's numbers. `load_ms` is 25 s under the dev profile (unoptimised build) and 2.5 s under release.
+
+### 7.3 Conventions measured, not copied
+
+| Convention | Measurement | Conclusion |
+|---|---|---|
+| Channel order for the pose graph | mean confidence 0.8345 with RGB vs 0.4975 with BGR | feed **RGB** |
+| Channel order for the detector | 0.9667 with BGR vs 0.9581 with RGB | feed **BGR** |
+| SimCC score | the golden's min and mean differ by more than 1e-3 | take **min** (MMPose's convention) |
+| Detector classes | with rtmlib's unfiltered convention the reference produced one extra "person": COCO class 37, a surfboard (person score 0.0) | **person class only** |
+
+### 7.4 Still not measured, with the reason
+
+| Item | Reason |
+|---|---|
+| `load_ms` / `total_ms` / p50 / p95 on Android (Z Fold 5) | That device is not available here |
+| End-to-end video containers (MP4 / H.264) | The repo has no video-decoding dependency and this cut adds no third-party dependency ⇒ frame sequences only |
+| GPU / CUDA | This cut measured the CPU leg only |
+| `tract` / MNN / LiteRT legs | Only the `ort` leg shipped |
+| Parity with several people in frame | The probe image has a single person; the non-person box the reference dropped (the surfboard) only proves that non-persons are not emitted as skeletons |
+| Long sequences and concurrency | This cut only ran a 2-frame sequence |
+| Quantised (int8 / fp16) exports | No quantised weights are available; the `model.fp16.onnx` selection order is pinned by a criterion, but there is no fp16 weight to measure |

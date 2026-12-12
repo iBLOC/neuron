@@ -2,11 +2,13 @@
 title: MediaPipe Holistic — Evaluation and Integration Plan
 ---
 
-> **Status: design phase.** This document evaluates MediaPipe Holistic as a
-> second candidate for neuron's skeleton-extraction capability and lays out
-> what an adoption would cost. **Nothing here is implemented**: the runtime
-> does not exist in neuron, no MediaPipe model has been executed, and no
-> latency number in this document was measured by neuron.
+> **Status: still an evaluation, not implemented** (the 2026-12-12
+> implementation cut did not touch this path). This document evaluates
+> MediaPipe Holistic as a second candidate for neuron's skeleton-extraction
+> capability and lays out what an adoption would cost. **Nothing here is
+> implemented**: the runtime does not exist in neuron, no MediaPipe model has
+> been executed by neuron, and no latency number in this document was measured
+> by neuron. The primary path did land — see the integration notes, §8.
 >
 > **The primary candidate is unchanged.** DWPose / RTMPose whole-body ONNX on
 > the `ort` backend remains the decided primary

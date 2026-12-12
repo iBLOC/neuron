@@ -43,6 +43,9 @@ pub struct ServerState {
     // ⚠️ **VAD 是独立一档**（2026-12-07）—— 端脑的能力词表里**已经有**
     // `vad` 这一档（路由 `/v1/audio/vad`）⇒ ⇒ 它是**补齐**不是新造。
     pub vad_registry: Arc<crate::vad::VadRuntimeRegistry>,
+    /// **骨骼提取**（pose）—— 与 vision 平级的独立能力族；登记面与加载面
+    /// 共用一把尺（`crate::pose::required`），盘上目录懒注册。
+    pub pose_registry: Arc<crate::pose::PoseRuntimeRegistry>,
 
     // -- Runtime registration locks (for dynamic model loading) --
     // These wrap the registries above to allow &mut self registration at runtime.
@@ -1261,6 +1264,9 @@ impl ServerState {
             catalog_config,
         ));
 
+        // ---- Pose registry (skeleton extraction) ------------------------
+        let pose_registry = Arc::new(crate::pose::PoseRuntimeRegistry::new(config_arc.clone()));
+
         let llm_registry_lock = Arc::new(Mutex::new(llm_registry.clone()));
         let tts_registry_lock = Arc::new(Mutex::new((*tts_registry).clone()));
         let asr_registry_lock = Arc::new(Mutex::new((*asr_registry).clone()));
@@ -1318,6 +1324,7 @@ impl ServerState {
             decision_registry: Arc::new(decision_registry),
             imagegen_registry,
             vad_registry,
+            pose_registry,
             vision_lora_registry,
             chronos2_registry,
             llm_registry_lock,

@@ -23,6 +23,7 @@ pub mod metrics;
 pub mod models;
 pub mod ocr;
 pub mod ort_pool;
+pub mod pose;
 pub mod rerank;
 pub mod scheduler;
 pub mod server;
@@ -74,6 +75,10 @@ pub use ocr::LayoutRegion;
 #[cfg(any(feature = "tract", feature = "ort"))]
 pub use ocr::PaddleOcrRuntime;
 pub use ocr::{OcrImpl, OcrRegistryKey, OcrRequest, OcrResponse, OcrRuntime, OcrRuntimeRegistry};
+pub use pose::{
+    GroupSelection, PoseImageRequest, PoseRuntime, PoseRuntimeRegistry, PoseVideoRequest,
+    SkeletonImageResponse, SkeletonVideoResponse,
+};
 
 #[cfg(feature = "candle")]
 pub use llm::CandleLlmRuntime;

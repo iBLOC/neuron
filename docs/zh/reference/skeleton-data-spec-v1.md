@@ -4,9 +4,14 @@ title: 骨骼数据结构规范 v1
 
 # 骨骼数据结构规范 v1
 
-> **状态：设计阶段。** 本文定死骨骼提取能力将要输出的**线格式**。产出它
-> 的运行时是另一切（[模型取证与后端选型](./skeleton-models.md)）；在那之
-> 前，本文描述的是一份契约，不是已交付的行为。
+> **状态：已实现（2026-12-12，分支 `feat/skeleton-20261211`）。** 产出这份
+> 线格式的运行时已经在 neuron 里：`src/pose/` ＋ `POST /v1/pose/detect` 与
+> `POST /v1/pose/video`。下文写的就是已提交代码**实际发出**的东西；**没有**
+> 落地的部分、以及本文**自相矛盾的三处**，都写在 §15。
+>
+> 一致性由 `tests/pose_skeleton_v1.rs` 钉住：免权重档（载荷形状、缺失点规则、
+> 133 索引映射、SimCC 解码与仿射对上游金标的对拍）＋ 真权重档（133 个点与
+> 一份独立参考实现逐点比对）。
 >
 > **版本：`neuron.skeleton/v1`。** 版本串出现在每一份载荷的 `schema`
 > 字段里。消费方必须拒绝自己不认识的版本。
@@ -810,3 +815,87 @@ left_hand[92:113] / right_hand[113:134]`）—— 边界一致。
 | 0.3 阈值可配吗？ | v1 不可配。做成可配是**主版本**（它会改变数组内容）。 | 实现那一刀 |
 | JSON Schema 随响应发还是单独发？ | 每份载荷带版本串；JSON Schema 单独出一个文件。 | 实现那一刀 |
 | 每个模型的 SimCC 解码参数到底怎么定？ | RTMPose/DWPose 族是 `simcc_split_ratio = 2.0`；由实现那一刀的对拍测试钉死。 | 实现那一刀 |
+
+## 15. 实现说明（2026-12-12）
+
+§1–§14 是规格；这一节写**已提交代码实际怎么落地它**、本文**自相矛盾的三处**怎么取舍、以及**没落地**的部分与原因。
+
+### 15.1 已落地的形状
+
+| 规范条目 | 实际发出的东西 |
+|---|---|
+| §2.1 分组 | 必带四组 `head`(5) / `body`(12) / `left_hand`(21) / `right_hand`(21) 永远以对象形式存在；`feet`(6) / `face`(68) 是可选组，**默认不发**，`include=feet,face` 才发 |
+| §2.2 手部 21 点 | 名字与顺序来自 `src/pose/keypoints.rs`（唯一真源），组内 `index` 0–20 |
+| §3 坐标系 | 原图像素；`nx` / `ny` **裁**到 [0,1]，`x` / `y` **不裁**（越界坐标本身是真读数） |
+| §4 单点 | 字段序 `name, group, index, x, y, nx, ny, confidence`；2D 后端**省略** `z` / `wx` / `wy` / `wz`（不发 null） |
+| §5 缺失 | 阈值钉死 0.3；低于阈值的点**从数组里省掉**；整组缺失 ⇒ `presence: false` ＋ `points: []` |
+| §6 出处 | `source.groups` 六个组全 `true`；`source.keypoint_indices` 带完整 133 个源索引；`units` 写明这是 2D 后端；`weights_sha256` 是**姿态图**那一份的 sha256 |
+| §6 耗时 | `inference.load_ms` / `total_ms` 必带；两段式时另给 `detect_ms` / `pose_ms` |
+| §7 视频 | 顶层 `video` ＋ `frames[]`，**没有** `persons`；`frame_index` 是源帧号，`timestamp_ms = frame_index / fps × 1000` |
+| §7.2 跟踪 | 没有跟踪器 ⇒ **不发** `person_id` |
+| §7.3 排序 | `persons` 按 `score` 降序 |
+| §12 键序 | `source.groups` 与 `source.keypoint_indices` 按 §12 的键序发出（`groups` 必带四组在前；`keypoint_indices` 按源索引升序）—— 由有序键值数组序列化，不落字典序 |
+| 数字 | 线格式的数字是 **f64**：x / y 3 位、nx / ny 6 位、confidence 与 `person.score` 4 位、`bbox` 2 位。发出去的字节是干净的十进制数（`0.94`），不是 f32 尾数（`0.9399999976158142`） |
+
+### 15.2 本文自相矛盾的三处，与实现的取舍
+
+| # | 矛盾 | 实现怎么选 |
+|---|---|---|
+| 1 | §8 的 JSON Schema 把 `persons` 列为**顶层必填**，而 §7 的视频载荷只有 `video` ＋ `frames[]` | `persons` 与 `frames` **互斥**（单图带 `persons`，视频带 `frames`），恰好一个存在 |
+| 2 | §8 的 JSON Schema **没有** `inference` 属性，而 §6 把 `inference.load_ms` 与 `total_ms` 定成必填 | 按 §6 发 `inference`（单图与视频都带） |
+| 3 | §2.3 的命名规则要求非中线点都带 `{side}_` 前缀，而 §2.2 与 §12 的手部点用的是**裸名**（`wrist`、`thumb_cmc`……侧别由 `group` 承载） | 按 §2.2 / §12 发**裸名**；体干与足仍带解剖学侧前缀（`left_shoulder`、`left_big_toe`） |
+
+### 15.3 没落地的部分
+
+| 项 | 状态 | 原因 |
+|---|---|---|
+| 视频容器（MP4 / MOV / AVI / MKV / WebM） | **未做** | 仓里没有视频解码依赖，而这一刀的硬约束是不新增第三方依赖 ⇒ `POST /v1/pose/video` 吃**帧序列**（multipart 重复 `file`，`fps` 由调用方给）。容器会被认出来并回一句人话（400），不伪装成「解码失败」 |
+| `z` / `wx` / `wy` / `wz` | **不发** | 这一族是 2D 后端；规范要求省略而不是编造。要 `include_world=true` 直接 400 |
+| `person_id`（跨帧跟踪） | **不发** | 没有跟踪器；跟踪在上一层 |
+| 独立发布的 JSON Schema 文件 | **未做** | 每份载荷带版本串（§14 留下的开放问题） |
+| 其它后端（tract / MNN / LiteRT） | **未做** | 只有 `ort` 一条腿 |
+
+### 15.4 读数（本机 CPU ＋ `ort`，2026-12-12）
+
+权重：`~/.neuron/models/pose/dwpose-wholebody/model.onnx`（134,399,116 B，sha256 `724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843`）＋ `detector.onnx`（216,746,733 B）。探针图 1000×667 JPEG。
+
+| 读数 | dev profile | release |
+|---|---:|---:|
+| `load_ms` | 25265.0 | 2486.5 |
+| `detect_ms` | 424.45 | 500.03 |
+| `pose_ms` | 89.18 | 89.91 |
+| `total_ms` | 704.67 | 594.5 |
+
+| 项 | 值 |
+|---|---|
+| 检出人数 | 1 |
+| 键点计数 | head 5 / body 12 / left_hand 21 / right_hand 21 |
+| 与独立参考实现对拍 | 133 个点全部比对；`max_xy_dev` 1.113 px、`max_score_dev` 0.0034 |
+| 样例载荷 | `assets/pose-sample-posejpg.json`（18,312 B，由 dev 那一档写出） |
+
+**HTTP 面**（release 的 `neuron_server` 示例，端口 18099，真 curl）：
+
+| 请求 | 结果 |
+|---|---|
+| `POST /v1/pose/detect` ＋ `file=@pose.jpg` | **200**；head 5 / body 12 / left_hand 21 / right_hand 21；`load_ms` 2348.65 / `detect_ms` 449.07 / `pose_ms` 79.22 / `total_ms` 533.11 |
+| 同上 ＋ `include=feet,face` | **200**；feet 6 / face 68 |
+| `POST /v1/pose/video` ＋ 两个 `file` ＋ `fps=30` | **200**；`frames` 2、`fps` 30、第 2 帧 `frame_index` 1 / `timestamp_ms` 33.33；`total_ms` 1019.71 |
+| `confidence=0.5` | **400**（阈值钉死 0.3） |
+| `include_world=true` | **400**（2D 后端没有 world landmark） |
+| `model=nope` | **400**（`ModelNotRegistered`，并说清已注册了哪一枚、权重该放哪） |
+| `include=hands` | **400**（未知组名，列出六个已知组） |
+| 往 `/v1/pose/video` 丢一个 MP4 | **400**（认得出容器，说明本 build 没接解码器、该怎么发帧） |
+
+### 15.5 判据与读数归属
+
+| 档 | 命令 | 读数 |
+|---|---|---|
+| 免权重（形状 / 规则 / 解码与仿射对上游金标） | `cargo test --offline --no-default-features --features ort --test pose_skeleton_v1` | 6 passed / 0 failed / 1 ignored |
+| 模块单元判据 | `cargo test --offline --features candle,ort --lib pose::` | 59 passed / 0 failed |
+| 真权重（与独立参考实现逐点对拍） | `cargo test --offline --no-default-features --features ort --test pose_skeleton_v1 -- --ignored --nocapture`（需 `ORT_DYLIB_PATH`） | 1 passed |
+| HTTP | `neuron_server`（`--no-default-features --features ort`）＋ curl | 见 §15.4 |
+
+⚠️ 两条归属说明：
+
+- **全部读数是主机级**（本机 CPU、Windows、onnxruntime 动态库）。分支未推远端 ⇒ **CI 没跑过**。
+- 模块单元判据那一档必须带 `candle` feature：`cargo test --lib` 在**只有 `ort`** 的组合下编不过，原因是 embedding 侧既有的判据（`EmbeddingRuntimeRegistry::with_dirs`、`EmbeddingImpl::Candle/Gemma2`）没有按 feature 门控 —— **与本刀无关**，本刀没有改那个文件，也没有顺手改它。

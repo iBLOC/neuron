@@ -4,10 +4,16 @@ title: Bone Data Structure Spec v1
 
 # Bone Data Structure Spec v1
 
-> **Status: design phase.** This document fixes the **wire format** that the
-> skeleton-extraction capability will emit. The runtime that produces it is
-> a separate change ([model survey & backend selection](./skeleton-models.md));
-> until that lands, this spec describes a contract, not shipped behaviour.
+> **Status: implemented (2026-12-12, branch `feat/skeleton-20261211`).** The
+> runtime that emits this wire format now exists in neuron: `src/pose/` plus
+> `POST /v1/pose/detect` and `POST /v1/pose/video`. Everything below is what
+> the shipped code emits; the parts that are **not** shipped — and the three
+> places where this document contradicts itself — are written up in §15.
+>
+> Conformance is pinned by `tests/pose_skeleton_v1.rs`: a weight-free tier
+> (payload shape, missing-point rule, 133-index mapping, SimCC decode and
+> affine parity against upstream goldens) and a real-weights tier that
+> compares all 133 keypoints against an independent reference pipeline.
 >
 > **Version: `neuron.skeleton/v1`.** The version string appears in every
 > payload as `schema`. Consumers must reject a version they do not know.
@@ -849,3 +855,87 @@ A consumer that wants "head + five fingers" must:
 | Is the 0.3 threshold configurable? | Not in v1. Making it configurable is a **major** version (it changes array contents). | implementation cut |
 | Should the HTTP response embed the schema, or serve it separately? | Embed the version string in every payload; publish the JSON Schema as a separate file. | implementation cut |
 | What is the exact SimCC decode parameterisation for each model? | `simcc_split_ratio = 2.0` for the RTMPose/DWPose family; to be pinned by the implementation cut's parity test. | implementation cut |
+
+## 15. Implementation notes (2026-12-12)
+
+§1–§14 are the specification; this section records how the **committed code** actually lands it, how the **three places where this document contradicts itself** were resolved, and what is **not** shipped and why.
+
+### 15.1 What shipped
+
+| Spec item | What is actually emitted |
+|---|---|
+| §2.1 Groups | The four mandatory groups `head`(5) / `body`(12) / `left_hand`(21) / `right_hand`(21) always exist as objects; `feet`(6) / `face`(68) are optional and **not emitted by default** — only with `include=feet,face` |
+| §2.2 The 21 hand points | Names and order come from `src/pose/keypoints.rs` (the single source of truth); in-group `index` 0–20 |
+| §3 Coordinates | Original-image pixels; `nx` / `ny` are **clamped** to [0,1], `x` / `y` are **not** (an out-of-range pixel coordinate is a real reading) |
+| §4 A single point | Field order `name, group, index, x, y, nx, ny, confidence`; the 2D backend **omits** `z` / `wx` / `wy` / `wz` (no nulls) |
+| §5 Missing points | Threshold pinned at 0.3; points below it are **omitted from the array**; a whole group missing ⇒ `presence: false` + `points: []` |
+| §6 Source | `source.groups` has all six groups `true`; `source.keypoint_indices` carries the full 133 source indices; `units` states that this is a 2D backend; `weights_sha256` is the sha256 of the **pose graph** file |
+| §6 Timings | `inference.load_ms` / `total_ms` always present; the two-stage pipeline also reports `detect_ms` / `pose_ms` |
+| §7 Video | Top level is `video` + `frames[]`, **no** `persons`; `frame_index` is the source frame number, `timestamp_ms = frame_index / fps × 1000` |
+| §7.2 Tracking | No tracker ⇒ `person_id` is **not emitted** |
+| §7.3 Ordering | `persons` sorted by `score` descending |
+| §12 Key order | `source.groups` and `source.keypoint_indices` are emitted in §12's key order (`groups` with the four mandatory groups first; `keypoint_indices` in ascending source index) — serialised from an ordered key/value array, never falling back to lexicographic order |
+| Numbers | Wire numbers are **f64**: x / y to 3 decimals, nx / ny to 6, confidence and `person.score` to 4, `bbox` to 2. The bytes on the wire are clean decimals (`0.94`), not f32 mantissa noise (`0.9399999976158142`) |
+
+### 15.2 The three self-contradictions, and what the implementation chose
+
+| # | Contradiction | What the implementation does |
+|---|---|---|
+| 1 | §8's JSON Schema lists `persons` as a **top-level required** property, while §7's video payload only has `video` + `frames[]` | `persons` and `frames` are **mutually exclusive** (an image carries `persons`, a video carries `frames`); exactly one is present |
+| 2 | §8's JSON Schema has **no** `inference` property, while §6 makes `inference.load_ms` and `total_ms` required | `inference` is emitted per §6 (both for images and for video) |
+| 3 | §2.3's naming rule requires a `{side}_` prefix on every non-midline point, while §2.2 and §12 use **bare names** for hand points (`wrist`, `thumb_cmc`…; the side is carried by `group`) | Bare names are emitted per §2.2 / §12; body and feet keep the anatomical side prefix (`left_shoulder`, `left_big_toe`) |
+
+### 15.3 What is not shipped
+
+| Item | Status | Why |
+|---|---|---|
+| Video containers (MP4 / MOV / AVI / MKV / WebM) | **not done** | The repo has no video-decoding dependency and this cut's hard constraint was to add no third-party dependency ⇒ `POST /v1/pose/video` takes a **frame sequence** (repeat the multipart `file` field; `fps` comes from the caller). A container is recognised and answered with a plain-language 400, never disguised as a decode failure |
+| `z` / `wx` / `wy` / `wz` | **not emitted** | This family is a 2D backend; the spec says omit rather than fabricate. `include_world=true` is rejected with 400 |
+| `person_id` (cross-frame tracking) | **not emitted** | No tracker; tracking lives one layer up |
+| A separately published JSON Schema file | **not done** | Every payload carries the version string (the open question left in §14) |
+| Other backends (tract / MNN / LiteRT) | **not done** | Only the `ort` leg exists |
+
+### 15.4 Readings (this machine's CPU + `ort`, 2026-12-12)
+
+Weights: `~/.neuron/models/pose/dwpose-wholebody/model.onnx` (134,399,116 B, sha256 `724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843`) + `detector.onnx` (216,746,733 B). Probe image: 1000×667 JPEG.
+
+| Reading | dev profile | release |
+|---|---:|---:|
+| `load_ms` | 25265.0 | 2486.5 |
+| `detect_ms` | 424.45 | 500.03 |
+| `pose_ms` | 89.18 | 89.91 |
+| `total_ms` | 704.67 | 594.5 |
+
+| Item | Value |
+|---|---|
+| Persons detected | 1 |
+| Keypoint counts | head 5 / body 12 / left_hand 21 / right_hand 21 |
+| Parity against the independent reference | all 133 points compared; `max_xy_dev` 1.113 px, `max_score_dev` 0.0034 |
+| Sample payload | `assets/pose-sample-posejpg.json` (18,312 B, written by the dev-profile run) |
+
+**HTTP surface** (release `neuron_server` example, port 18099, real curl):
+
+| Request | Result |
+|---|---|
+| `POST /v1/pose/detect` + `file=@pose.jpg` | **200**; head 5 / body 12 / left_hand 21 / right_hand 21; `load_ms` 2348.65 / `detect_ms` 449.07 / `pose_ms` 79.22 / `total_ms` 533.11 |
+| Same + `include=feet,face` | **200**; feet 6 / face 68 |
+| `POST /v1/pose/video` + two `file` parts + `fps=30` | **200**; `frames` 2, `fps` 30, frame 2 has `frame_index` 1 / `timestamp_ms` 33.33; `total_ms` 1019.71 |
+| `confidence=0.5` | **400** (threshold pinned at 0.3) |
+| `include_world=true` | **400** (a 2D backend has no world landmarks) |
+| `model=nope` | **400** (`ModelNotRegistered`, naming what is registered and where the weights would go) |
+| `include=hands` | **400** (unknown group, listing the six known ones) |
+| An MP4 posted to `/v1/pose/video` | **400** (the container is recognised; the reply says this build has no decoder and how to send frames instead) |
+
+### 15.5 Criteria and what each reading proves
+
+| Tier | Command | Reading |
+|---|---|---|
+| Weight-free (shape / rules / decode and affine parity against upstream goldens) | `cargo test --offline --no-default-features --features ort --test pose_skeleton_v1` | 6 passed / 0 failed / 1 ignored |
+| Module unit criteria | `cargo test --offline --features candle,ort --lib pose::` | 59 passed / 0 failed |
+| Real weights (point-by-point parity against an independent reference) | `cargo test --offline --no-default-features --features ort --test pose_skeleton_v1 -- --ignored --nocapture` (needs `ORT_DYLIB_PATH`) | 1 passed |
+| HTTP | `neuron_server` (`--no-default-features --features ort`) + curl | see §15.4 |
+
+⚠️ Two attribution notes:
+
+- **Every reading is host-level** (this machine's CPU, Windows, the onnxruntime dynamic library). The branch is not pushed ⇒ **CI has never run it**.
+- The module-unit tier needs the `candle` feature: `cargo test --lib` does not compile in an **`ort`-only** build, because pre-existing embedding-side criteria (`EmbeddingRuntimeRegistry::with_dirs`, `EmbeddingImpl::Candle/Gemma2`) are not feature-gated — **unrelated to this cut**, which neither changed that file nor quietly fixed it.
