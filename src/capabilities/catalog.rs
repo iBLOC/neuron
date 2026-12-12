@@ -522,6 +522,24 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
             false,
             false,
         ),
+        // WeMM-Embedding-2B (Tencent, Apache-2.0) — the **decoder-family**
+        // embedding model, served by the **llama.cpp** leg (GGUF weights,
+        // qwen35 architecture, 2048-d vectors, last-token pooling).
+        // ⚠️ **它吃图** —— 权重是成对的（文本 GGUF + `mmproj-*.gguf` vision
+        // projector) ⇒ ⇒ 模态那一栏是 **text + image**。
+        // ⚠️ The id must match SupportedModel::WeMmEmbedding2B **verbatim** —
+        // the capability/download catalog agreement test is bidirectional.
+        cap(
+            "llamacpp",
+            "wemm-embedding-2b",
+            &[TextInput, ImageInput],
+            &[EmbeddingOutput],
+            &[ApiStyle::openai_embeddings()],
+            false,
+            false,
+            false,
+            false,
+        ),
         cap(
             "burn",
             "voxcpm-0.5b",

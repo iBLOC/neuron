@@ -193,6 +193,9 @@ DELETE /v1/models/pull/{job_id}    (cancel)
 | `capabilities` | string[] | 能力名 |
 | `input_modalities` | string[] | **这一条实现**真能吃什么——canonical 词（`text` / `image` / `audio` / `video` / `pdf`） |
 | `input_modalities_source` | string \| null | 数组非空时是 `"upstream"`，为空时是 `null` |
+| `architecture` | string \| null | 模型架构（`qwen35`、`bert`、`gemma2`……）—— `null` ＝ 没声明 |
+| `dimensions` | number \| null | 向量维数 —— `null` ＝ 没声明 |
+| `quantization` | string \| null | 盘上的权重档位（`Q4_K_M`、`Q8_0`）—— `null` ＝ 说不出来 |
 | `available` | bool | 权重在不在盘上 |
 | `path` | string \| null | 盘上路径 |
 | `size_bytes` | number \| null | 盘上大小 |
@@ -363,6 +366,33 @@ curl http://localhost:8085/v1/embeddings \
 ```
 
 支持 MRL 的嵌入模型(EmbeddingGemma 2)还接受 OpenAI 的 `dimensions` 参数——响应向量截断到前 `dimensions` 个分量后重新归一化(推荐 512 / 256 / 128;不支持 MRL 的运行时会忽略该字段)。
+
+⚠️ **`model` 字段两种写法都收**——裸 id(`wemm-embedding-2b`)与 `/v1/models` 里列出的完整 id(`embedding/wemm-embedding-2b`)都行,族前缀会被剥掉(与 llm 那条腿同款:`llm/<id>` ≡ `<id>`)。既没注册、盘上也没有的 id ⇒ ⇒ `404 no_engine_for_model` ⇒ ⇒ **绝不静默回落到别的模型**。
+
+⚠️ **图文输入(多模态嵌入)**——`input` 还接受对象形态,给**llama.cpp** 那条腿里
+**带视觉投影器**的模型用(`wemm-embedding-2b`):
+
+```json
+{
+  "model": "wemm-embedding-2b",
+  "input": {"text": "<__media__>", "image": {"base64": "<base64 jpg/png>"}}
+}
+```
+
+四条约定,一条都不能少:
+
+1. **文本槽里必须恰好有一个 `<__media__>` 标记**——那是唯一说明「图挂在 prompt
+   哪个位置」的约定(llama.cpp 的 mtmd 按「标记数 == 位图数」配对)⇒ ⇒ 少了它
+   **图会被静悄悄丢掉** ⇒ ⇒ 所以加载面改成**响亮报错**(400)。上游模板是
+   `user\n<__media__>\n<embedding>`。
+2. **图只收 base64**(`{"base64": "…"}`,容忍 `data:` URL 前缀)——**不收路径、
+   不收 URL**:服务面不许读客户端点名的文件路径,也不许替客户端去外网取。
+3. **只有吃图的引擎才接**——BERT 那一族(candle)拿到图会**明确拒绝**,而不是
+   悄悄只回一个文本向量。
+4. **对象形态就是「图文形态」**——对象里 `image` **必填**(纯文本请求请用字符串);
+   批里的**纯文本项写字符串**、**图文项写对象**
+   (`["caption", {"text": "<__media__>", "image": {...}}]`)⇒ ⇒ 对象里
+   忘了 `image` 会**响亮报错**,而不是悄悄退化成一条文本向量。
 
 ### `POST /v1/audio/speech`
 
