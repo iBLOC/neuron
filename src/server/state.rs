@@ -40,6 +40,8 @@ pub struct ServerState {
     pub chronos2_registry: Arc<crate::chronos2::Chronos2Registry>,
     pub decision_registry: Arc<crate::decision::DecisionRuntimeRegistry>,
     pub imagegen_registry: Arc<crate::imagegen::ImageGenRuntimeRegistry>,
+    // ⚠️ 音乐这一档的注册表：**唯一真源**（default_id）住在它里面。
+    pub music_registry: Arc<crate::music::MusicRuntimeRegistry>,
     // ⚠️ **VAD 是独立一档**（2026-12-07）—— 端脑的能力词表里**已经有**
     // `vad` 这一档（路由 `/v1/audio/vad`）⇒ ⇒ 它是**补齐**不是新造。
     pub vad_registry: Arc<crate::vad::VadRuntimeRegistry>,
@@ -57,6 +59,7 @@ pub struct ServerState {
     pub(crate) chronos2_registry_lock: Arc<Mutex<crate::chronos2::Chronos2Registry>>,
     pub(crate) decision_registry_lock: Arc<Mutex<crate::decision::DecisionRuntimeRegistry>>,
     pub(crate) imagegen_registry_lock: Arc<Mutex<crate::imagegen::ImageGenRuntimeRegistry>>,
+    pub(crate) music_registry_lock: Arc<Mutex<crate::music::MusicRuntimeRegistry>>,
     pub(crate) vad_registry_lock: Arc<Mutex<crate::vad::VadRuntimeRegistry>>,
 
     // -- LoRA adapter registry (dynamic detection class extension) --
@@ -1185,6 +1188,7 @@ impl ServerState {
             }
         }
         let imagegen_registry = Arc::new(imagegen_registry);
+        let music_registry = Arc::new(crate::music::MusicRuntimeRegistry::new(config_arc.clone()));
         let imagegen_shortcut = imagegen_registry.lazy_default_runtime();
 
         // ---- Shared infrastructure (unchanged) ----------------------------
@@ -1270,6 +1274,7 @@ impl ServerState {
         let ocr_registry_lock = Arc::new(Mutex::new(ocr_registry.clone()));
         let decision_registry_lock = Arc::new(Mutex::new(decision_registry.clone()));
         let imagegen_registry_lock = Arc::new(Mutex::new((*imagegen_registry).clone()));
+        let music_registry_lock = Arc::new(Mutex::new((*music_registry).clone()));
         let vad_registry_lock = Arc::new(Mutex::new((*vad_registry).clone()));
 
         // ---- Model scheduler (LLM capability, v1) ------------------------
@@ -1317,6 +1322,7 @@ impl ServerState {
             ocr_registry: Arc::new(ocr_registry),
             decision_registry: Arc::new(decision_registry),
             imagegen_registry,
+            music_registry,
             vad_registry,
             vision_lora_registry,
             chronos2_registry,
@@ -1330,6 +1336,7 @@ impl ServerState {
             chronos2_registry_lock,
             decision_registry_lock,
             imagegen_registry_lock,
+            music_registry_lock,
             vad_registry_lock,
             llm: llm_shortcut,
             tts: tts_shortcut,
@@ -1564,6 +1571,25 @@ impl ServerState {
             }
         }
 
+        // Music: registered model ids from the registry. 音乐这一档的
+        // 「默认」**取注册表那一份 default_id**（唯一真源 ⇒ 目录面与
+        // 运行时面读的是同一格 ⇒ 不会出现「目录说默认是 A、运行时打的是 B」）。
+        {
+            let reg = self.music_registry_lock.lock().await;
+            let default_id = reg.default_id();
+            for model in reg.list_registered() {
+                let is_default = default_id.as_deref() == Some(model.as_str());
+                models.push(ModelInfo {
+                    id: format!("music/{model}"),
+                    object: "model".to_string(),
+                    created: now,
+                    owned_by: "neuron".to_string(),
+                    capabilities: Some(vec!["music_generation".to_string()]),
+                    is_default: if is_default { Some(true) } else { None },
+                });
+            }
+        }
+
         models
     }
 
@@ -1670,9 +1696,22 @@ impl ServerState {
                 })?;
                 reg.register(model_id, impl_id, device, required_memory_bytes)?;
             }
+            // ⚠️ 音乐这一档：注册时可**顺便**把它标成全局默认。
+            // NEURON_MUSIC_DEFAULT_MODEL **只作注册时的初值**（不是运行时真源）
+            // ⇒ 真源永远是注册表那一格。
+            "music" => {
+                let reg = self.music_registry_lock.lock().await;
+                let impl_id = crate::music::MusicImpl::parse(&engine).map_err(|e| {
+                    crate::llm::NeuronError::new(format!("Invalid music engine: {e}"))
+                })?;
+                let as_default = std::env::var("NEURON_MUSIC_DEFAULT_MODEL")
+                    .map(|v| v.trim() == model_id.trim())
+                    .unwrap_or(false);
+                reg.register(model_id, impl_id, device, required_memory_bytes, as_default)?;
+            }
             _ => {
                 return Err(crate::llm::NeuronError::new(format!(
-                    "Unknown capability: {}. Valid: llm, tts, asr, rerank, embedding, vision, chronos2, decision, ocr, imagegen, vad",
+                    "Unknown capability: {}. Valid: llm, tts, asr, rerank, embedding, vision, chronos2, decision, ocr, imagegen, vad, music",
                     capability
                 )));
             }

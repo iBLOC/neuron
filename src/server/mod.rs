@@ -96,6 +96,9 @@ pub fn routes() -> Router<ServerState> {
         // `vad` ⇒ ⇒ 这一条路由是**补齐**（不是新造一档端脑没有的能力）。
         .route("/v1/audio/vad", post(audio_vad))
         .route("/v1/audio/speaker-embeddings", post(speaker_embeddings))
+        // ⚠️ 音乐生成那一档（ACE-Step）—— 端点词与能力词、类型词三处同源
+        // （/v1/audio/music ↔ 能力 music ↔ 类型 music）⇒ 客户端不用记三套映射。
+        .route("/v1/audio/music", post(crate::server::handlers::music))
         .route("/v1/vision/faces/embed", post(face_embeddings))
         .route("/v1/rerank", post(rerank))
         .route("/v1/embeddings", post(embedding_handler))

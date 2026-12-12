@@ -105,7 +105,9 @@ pub fn preferred_weight_extensions(
         | EngineType::Embedding
         | EngineType::Rerank
         | EngineType::Vision
-        | EngineType::ImageGen => &["safetensors"],
+        | EngineType::ImageGen
+        // ⚠️ 音乐那一族也是 safetensors（ACE-Step 官方仓就是分组件 safetensors）
+        | EngineType::Music => &["safetensors"],
         // ⚠️ ASR 有**三族**：candle 那族吃 safetensors、sherpa/tract 那族吃
         // onnx、**llamacpp 那族吃 gguf**（Qwen3-ASR 成对 GGUF）⇒ ⇒ 三个都
         // 留着（真仓里只有其中一套）。

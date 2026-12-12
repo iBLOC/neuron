@@ -436,6 +436,111 @@ Response:
 {"text": "The quick brown fox jumps over the lazy dog."}
 ```
 
+### `POST /v1/audio/music`
+
+Generates music or a song. The music capability is **runtime-registered** — there is
+no downloadable music checkpoint in the static `/v1/models` catalog yet, so a client
+discovers it from the runtime registry, not from the catalog.
+
+```bash
+curl -X POST http://localhost:8085/v1/audio/music \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "ACE-Music/ACE-Step-v1-3.5B",
+    "mode": "song",
+    "prompt": "soft piano ballad, warm strings",
+    "lyrics": "[verse];夜色落在窗台;[chorus];我们走过山川",
+    "duration_seconds": 10,
+    "seed": 42
+  }'
+```
+
+Response — a `data[]` array (the shape image generation uses), one entry per item:
+
+```json
+{
+  "created": 1765540000,
+  "data": [
+    {
+      "b64_audio": "UklGR...",
+      "format": "wav",
+      "sample_rate": 44100,
+      "channels": 2,
+      "duration_seconds": 9.938141,
+      "size_bytes": 1753132,
+      "seed": 42,
+      "bpm": null,
+      "key": null,
+      "structure": [],
+      "lyrics": "[verse];夜色落在窗台;[chorus];我们走过山川",
+      "lyrics_timestamps": null,
+      "generation_params": {
+        "mode": "song",
+        "prompt": "soft piano ballad, warm strings",
+        "style": null,
+        "negative_prompt": null,
+        "duration_seconds": 10.0,
+        "steps": 8,
+        "guidance_scale": 15.0,
+        "response_format": "wav",
+        "seed": 42
+      },
+      "model": "ACE-Music/ACE-Step-v1-3.5B",
+      "weights_hash": null,
+      "engine_impl": "candle",
+      "duration_truncated": false,
+      "requested_duration_seconds": null,
+      "capabilities": {
+        "modes": ["song", "instrumental"],
+        "bpm_supported": false,
+        "key_supported": false,
+        "lyrics_timestamps_supported": false,
+        "structure_timestamps_supported": false,
+        "max_duration_seconds": 240.0,
+        "sample_rates": [44100]
+      }
+    }
+  ]
+}
+```
+
+**Model resolution** — four levels, and it never silently falls back:
+
+| level | source | outcome |
+|---|---|---|
+| ❶ | `model` in the request body is non-empty | that model id |
+| ❷ | `model` is empty and a global default music model is configured | that model id |
+| ❸ | `model` is empty and no default is configured | **404** `no_music_model_configured` |
+| ❹ | the resolved id is not registered, or its weights are not on disk | **404** `music_model_not_available` |
+
+The two 404s are **different failures**, and the body says which one it was:
+
+```json
+{
+  "error": {
+    "type": "music_model_error",
+    "message": "no music model is configured for this server",
+    "code": "no_music_model_configured",
+    "hint": "set NEURON_MUSIC_DEFAULT_MODEL before startup, or name a model in the request body",
+    "tried": []
+  }
+}
+```
+
+⚠️ **No fallback to another capability.** The music capability will not borrow a chat
+model, will not run an empty generation, and will not pick "the first registered
+engine". `NEURON_MUSIC_DEFAULT_MODEL` only seeds the registry at startup — the running
+server reads the **registry's** default id, so the registration face and the loading
+face can never disagree.
+
+Lyrics are a **first-class input**: `lyrics` takes the song text with section tags
+(`[verse]`, `[chorus]`, …), sections separated by a **half-width** `;`, and **no CJK
+punctuation inside**. Chinese text is transliterated to tone-3 pinyin before
+tokenization, because the upstream vocabulary carries only 10 CJK characters — so
+Chinese lyrics are a supported input for the ACE-Step runtime.
+
+---
+
 ### `POST /v1/rerank`
 
 ```bash

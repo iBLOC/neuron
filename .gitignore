@@ -23,3 +23,24 @@ __pycache__/
 # Local probe checkpoints / weights (several GB) and probe logs
 /.local/
 /probe-quality.log
+
+# ---------------------------------------------------------------------
+# 模型权重库（models/）
+#   · 权重本体整棵不入库（GitHub 单文件 2GB 限制＋权重不该进版本库）
+#   · 进库的只有清单：models/README.md 与 models/manifest/
+#   · 例外：已被 git 跟踪的 models/MiniCPM5-2B、models/sherpa-sensevoice
+#     （带 config.json／tokenizer.json／tokens.txt／采样 wav）保持跟踪
+#     —— 忽略规则对已跟踪文件无效 ⇒ 它们仍在版本控制里
+/models/*
+!/models/README.md
+!/models/manifest/
+# 兜底：任何深度下的权重件（防新目录名绕过上面的白名单）
+models/**/*.gguf
+models/**/*.safetensors
+models/**/*.onnx
+models/**/*.mnn
+models/**/*.weight
+models/**/*.bin
+models/**/*.pt
+models/**/*.pth
+models/**/*.mpk

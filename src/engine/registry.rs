@@ -94,6 +94,11 @@ impl CapabilityRegistries {
             // 它有自己的注册表（`crate::vad::VadRuntimeRegistry`）与专用
             // 端点（`/v1/audio/vad`），与 imagegen 同形。
             Capability::Vad => return None,
+            // ⚠️ **音乐也没有运行时**（2026-12-11 可行性探针那一刀）——
+            // 类型轴（`EngineType::Music`）先落，`music/` 这一格才有出处；
+            // 运行时与端点由「实现那一刀」落 ⇒ ⇒ 这里**如实返回「没有这一格」**
+            // （不许拿别的引擎顶上来 —— 那是「失败长得像成功」）。
+            Capability::Music => return None,
         };
         reg.lookup(model_id)
     }
@@ -114,6 +119,8 @@ impl CapabilityRegistries {
             Capability::ImageGen => None,
             // ⚠️ **VAD 不在这里**（同上：专用注册表 ＋ 专用端点）。
             Capability::Vad => None,
+            // ⚠️ **音乐同理**（同上：实现那一刀才有注册表 ＋ 专用端点）。
+            Capability::Music => None,
         }
     }
 

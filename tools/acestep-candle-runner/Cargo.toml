@@ -1,0 +1,20 @@
+[package]
+name = "acestep-candle-runner"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# ⚠️ 独立工作区：这一棵**不**进 neuron's workspace ⇒ ⇒ 编译产物与主检出/兄弟工作树无关。
+[workspace]
+
+[dependencies]
+# 依赖名必须与 neuron 本体逐字一致（neuron 里 candle-core 被重命名成 `candle`）
+# ⇒ ⇒ 同一份 src/music/acestep/*.rs 在两边都用 `candle::` 这个路径写。
+candle = { git = "https://github.com/huggingface/candle.git", rev = "66a8cf184a5a519671454066b1b9efd446ec9f5c", features = ["cuda"], package = "candle-core" }
+candle-nn = { git = "https://github.com/huggingface/candle.git", rev = "66a8cf184a5a519671454066b1b9efd446ec9f5c", features = ["cuda"] }
+tokenizers = { version = "0.22", default-features = false, features = ["onig", "progressbar"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3

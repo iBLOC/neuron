@@ -1,0 +1,1586 @@
+{
+  "schema": "neuron.model-store/1",
+  "generated_at": "2026-12-11T15:35:13.083Z",
+  "root": "models/",
+  "layout": {
+    "axes": [
+      "type",
+      "model",
+      "tier"
+    ],
+    "type_dirs": "沿用引擎目录名（EngineType::as_str()），不新造名字",
+    "tier": "量化档＝权重自身元数据实测出来的档位（目录名必须与实测一致）",
+    "id": "运行时 id＝<模型路径>/<量化档>（档位写进 id 的最后一段 ⇒ 既有解析面零改动）"
+  },
+  "totals": {
+    "artifacts": 19,
+    "weight_bytes": 34905060524,
+    "files": 96
+  },
+  "artifacts": [
+    {
+      "path": "asr/qwen3-asr-0.6b/hf-bf16",
+      "id": "qwen3-asr-0.6b/hf-bf16",
+      "layout": "type/model/tier",
+      "type": "asr",
+      "model": "qwen3-asr-0.6b",
+      "tier": "hf-bf16",
+      "format": "safetensors",
+      "quantization": {
+        "scheme": "bf16",
+        "detected": [
+          {
+            "file": "model.safetensors",
+            "scheme": "bf16",
+            "format": "safetensors",
+            "meta": {
+              "dtypes": [
+                "bf16"
+              ]
+            }
+          }
+        ]
+      },
+      "bytes": 1876091704,
+      "files_total_bytes": 1880560703,
+      "source": {
+        "repo": "Qwen/Qwen3-ASR-0.6B",
+        "file": "model.safetensors",
+        "commit": null,
+        "url": "https://huggingface.co/Qwen/Qwen3-ASR-0.6B",
+        "license": "apache-2.0",
+        "base_model": null,
+        "evidence": "sha256-matches-repo-lfs"
+      },
+      "notes": "HF safetensors 原件（dtype 实测 BF16）",
+      "files": [
+        {
+          "path": "chat_template.json",
+          "role": "tokenizer",
+          "bytes": 1161,
+          "sha256": "75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff"
+        },
+        {
+          "path": "config.json",
+          "role": "config",
+          "bytes": 6193,
+          "sha256": "76d3ae4601ce939830b2517f4a6cadb86cc51316c3900af6b020b051c21a478c"
+        },
+        {
+          "path": "generation_config.json",
+          "role": "config",
+          "bytes": 142,
+          "sha256": "1da527824d81e07118facff437e03f2e24a23311e3bdeb2368973fe77e5f275c"
+        },
+        {
+          "path": "merges.txt",
+          "role": "tokenizer",
+          "bytes": 1671853,
+          "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+        },
+        {
+          "path": "model.safetensors",
+          "role": "weight",
+          "bytes": 1876091704,
+          "sha256": "79d6cbd4c98c7bbffe9db2edac07f56cd6637d0d5944b27f6c2b8353840323ea"
+        },
+        {
+          "path": "preprocessor_config.json",
+          "role": "config",
+          "bytes": 330,
+          "sha256": "45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "role": "tokenizer",
+          "bytes": 12487,
+          "sha256": "4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c"
+        },
+        {
+          "path": "vocab.json",
+          "role": "tokenizer",
+          "bytes": 2776833,
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+        }
+      ]
+    },
+    {
+      "path": "asr/qwen3-asr-0.6b/q8_0",
+      "id": "qwen3-asr-0.6b/q8_0",
+      "layout": "type/model/tier",
+      "type": "asr",
+      "model": "qwen3-asr-0.6b",
+      "tier": "q8_0",
+      "format": "gguf",
+      "quantization": {
+        "scheme": "q8_0",
+        "detected": [
+          {
+            "file": "Qwen3-ASR-0.6B-Q8_0.gguf",
+            "scheme": "q8_0",
+            "format": "gguf",
+            "meta": {
+              "architecture": "qwen3vl",
+              "name": null,
+              "declared_file_type": 7,
+              "declared_file_type_raw": 7,
+              "tensor_count": 311,
+              "tensor_types": {
+                "Q8_0": 198,
+                "F32": 113
+              },
+              "license": "apache-2.0",
+              "quantized_by": null,
+              "base_model": null
+            }
+          }
+        ]
+      },
+      "bytes": 1019141728,
+      "files_total_bytes": 1019141728,
+      "source": {
+        "repo": "unslothai/Qwen3-ASR-0.6B-GGUF",
+        "file": "Qwen3-ASR-0.6B-Q8_0.gguf ＋ mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
+        "commit": null,
+        "url": "https://huggingface.co/unslothai/Qwen3-ASR-0.6B-GGUF",
+        "license": "apache-2.0",
+        "base_model": null,
+        "evidence": "sha256-matches-repo-lfs"
+      },
+      "notes": "文本 GGUF（sha bca25981…）与投影器（sha 41a342b5…）在同一仓逐字节匹配；另有 4 个镜像仓载同一份字节。投影器与文本必须同档位目录（llama.cpp 的发现约定）",
+      "files": [
+        {
+          "path": "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
+          "role": "projector",
+          "bytes": 214392480,
+          "sha256": "41a342b5e4c514e968cb756de6cd1b7be39eff43c44c57a2ef5fc6522e36603d"
+        },
+        {
+          "path": "Qwen3-ASR-0.6B-Q8_0.gguf",
+          "role": "weight",
+          "bytes": 804749248,
+          "sha256": "bca259818b50ca7c4c05e9bdb35a5dc04fa039653a6d6f3f0f331f96f6aa1971"
+        }
+      ]
+    },
+    {
+      "path": "asr/qwen3-asr-0.6b/q8_0-ggml-org",
+      "id": "qwen3-asr-0.6b/q8_0-ggml-org",
+      "layout": "type/model/tier",
+      "type": "asr",
+      "model": "qwen3-asr-0.6b",
+      "tier": "q8_0-ggml-org",
+      "format": "gguf",
+      "quantization": {
+        "scheme": "q8_0",
+        "detected": [
+          {
+            "file": "Qwen3-ASR-0.6B-Q8_0.gguf",
+            "scheme": "q8_0",
+            "format": "gguf",
+            "meta": {
+              "architecture": "qwen3vl",
+              "name": "Qwen3-ASR-0.6B",
+              "declared_file_type": 7,
+              "declared_file_type_raw": 7,
+              "tensor_count": 311,
+              "tensor_types": {
+                "Q8_0": 198,
+                "F32": 113
+              },
+              "license": "apache-2.0",
+              "quantized_by": null,
+              "base_model": null
+            }
+          }
+        ]
+      },
+      "bytes": 1019142080,
+      "files_total_bytes": 1019142080,
+      "source": {
+        "repo": "ggml-org/Qwen3-ASR-0.6B-GGUF",
+        "file": "Qwen3-ASR-0.6B-Q8_0.gguf ＋ mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
+        "commit": null,
+        "url": "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF",
+        "license": "apache-2.0",
+        "base_model": null,
+        "evidence": "sha256-matches-repo-lfs"
+      },
+      "notes": "上游 ggml-org 那一对：文本 sha 05c9e10c…／投影器 sha 3b5e371a…；与 q8_0 那一档**字节不同** ⇒ 两个档位目录",
+      "files": [
+        {
+          "path": "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
+          "role": "projector",
+          "bytes": 214392544,
+          "sha256": "3b5e371a03e7d14bc1b5a66f38ff3c5eec3a99b3f96deb72b3814da9adafb16d"
+        },
+        {
+          "path": "Qwen3-ASR-0.6B-Q8_0.gguf",
+          "role": "weight",
+          "bytes": 804749536,
+          "sha256": "05c9e10cecb37f6fc0cac0e786195dba82f12c15021f0b8a09473dbf3b6f090d"
+        }
+      ]
+    },
+    {
+      "path": "asr/qwen3-asr-0.6b/q8_0-orphan",
+      "id": "qwen3-asr-0.6b/q8_0-orphan",
+      "layout": "type/model/tier",
+      "type": "asr",
+      "model": "qwen3-asr-0.6b",
+      "tier": "q8_0-orphan",
+      "format": "gguf",
+      "quantization": {
+        "scheme": "q8_0",
+        "detected": [
+          {
+            "file": "official-Qwen3-ASR-0.6B-Q8_0.gguf",
+            "scheme": "q8_0",
+            "format": "gguf",
+            "meta": {
+              "architecture": "qwen3vl",
+              "name": "Qwen3-ASR-0.6B",
+              "declared_file_type": 7,
+              "declared_file_type_raw": 7,
+              "tensor_count": 311,
+              "tensor_types": {
+                "Q8_0": 198,
+                "F32": 113
+              },
+              "license": "apache-2.0",
+              "quantized_by": null,
+              "base_model": null
+            }
+          }
+        ]
+      },
+      "bytes": 762381261,
+      "files_total_bytes": 762381261,
+      "source": {
+        "repo": null,
+        "file": "official-Qwen3-ASR-0.6B-Q8_0.gguf",
+        "commit": null,
+        "url": null,
+        "license": "未留证（按内容未匹配到仓条目）",
+        "base_model": null,
+        "evidence": "unmatched-by-hash"
+      },
+      "notes": "只有文本那一份（sha c3c25ffc…，762381261 B），**没有配套投影器** ⇒ 这一档跑不了 ASR（解析面会响亮失败）；留着是因为它是本机已有的真实产物，不许悄悄丢",
+      "files": [
+        {
+          "path": "official-Qwen3-ASR-0.6B-Q8_0.gguf",
+          "role": "weight",
+          "bytes": 762381261,
+          "sha256": "c3c25ffc6c46eedf765dd27bb1619515cc87421ec5a5a723702ca89ad3759782"
+        }
+      ]
+    },
+    {
+      "path": "asr/sensevoice-small/int8",
+      "id": "sensevoice-small/int8",
+      "layout": "type/model/tier",
+      "type": "asr",
+      "model": "sensevoice-small",
+      "tier": "int8",
+      "format": "onnx",
+      "quantization": {
+        "scheme": "int8",
+        "detected": [
+          {
+            "file": "model.onnx",
+            "scheme": "int8",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [
+                "MatMulInteger",
+                "DynamicQuantizeLinear"
+              ],
+              "op_kinds": 35
+            }
+          }
+        ]
+      },
+      "bytes": 237115547,
+      "files_total_bytes": 237431441,
+      "source": {
+        "repo": null,
+        "file": "model.onnx ＋ tokens.txt",
+        "commit": null,
+        "url": null,
+        "license": "未留证（本地无来源元数据）",
+        "base_model": null,
+        "evidence": "unmatched-by-hash"
+      },
+      "notes": "ONNX 内含 MatMulInteger／DynamicQuantizeLinear ⇒ 实测 int8（sha 12ca1a2a…，237115547 B）⇒ 档位 int8；**与仓内 models/sherpa-sensevoice/model.int8.onnx 不是同一份**（那份 sha C71F0CE0…，239233841 B）",
+      "files": [
+        {
+          "path": "model.onnx",
+          "role": "weight",
+          "bytes": 237115547,
+          "sha256": "12ca1a2ae7ecf3e0019ef2822307ee0b5cadc9196569e379b4c4026f8205276d"
+        },
+        {
+          "path": "tokens.txt",
+          "role": "tokenizer",
+          "bytes": 315894,
+          "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+        }
+      ]
+    },
+    {
+      "path": "embedding/lainsoykaf/WeMM-Embedding-2B-GGUF/q8_0",
+      "id": "lainsoykaf/WeMM-Embedding-2B-GGUF/q8_0",
+      "layout": "type/model/tier",
+      "type": "embedding",
+      "model": "lainsoykaf/WeMM-Embedding-2B-GGUF",
+      "tier": "q8_0",
+      "format": "gguf",
+      "quantization": {
+        "scheme": "q8_0",
+        "detected": [
+          {
+            "file": "WeMM-Embedding-2B-Q8_0.gguf",
+            "scheme": "q8_0",
+            "format": "gguf",
+            "meta": {
+              "architecture": "qwen35",
+              "name": "WeMM Embedding 2B",
+              "declared_file_type": 7,
+              "declared_file_type_raw": 7,
+              "tensor_count": 321,
+              "tensor_types": {
+                "Q8_0": 188,
+                "F32": 133
+              },
+              "license": "other",
+              "quantized_by": null,
+              "base_model": "https://huggingface.co/Qwen/Qwen3.5-2B"
+            }
+          }
+        ]
+      },
+      "bytes": 3219527424,
+      "files_total_bytes": 3219527424,
+      "source": {
+        "repo": "lainsoykaf/WeMM-Embedding-2B-GGUF",
+        "file": "WeMM-Embedding-2B-Q8_0.gguf ＋ mmproj-WeMM-Embedding-2B-f16.gguf",
+        "commit": null,
+        "url": "https://huggingface.co/lainsoykaf/WeMM-Embedding-2B-GGUF",
+        "license": "apache-2.0",
+        "base_model": "tencent/WeMM-Embedding-2B",
+        "evidence": "same-repo-earlier-commit"
+      },
+      "notes": "**第三方转换**（腾讯官方仓只发 safetensors）；投影器 mmproj-f16 与仓内条目逐字节一致（sha 02115c4a…），文本那份 Q8_0 是同仓较早提交（当前仓已换成 Q4_K_M）；投影器必须与主权重同址",
+      "files": [
+        {
+          "path": "mmproj-WeMM-Embedding-2B-f16.gguf",
+          "role": "projector",
+          "bytes": 668227392,
+          "sha256": "02115c4aebe057aaf0473c8c9ee4efbbd080ae1b07386910cb326c1c042baaaa"
+        },
+        {
+          "path": "WeMM-Embedding-2B-Q8_0.gguf",
+          "role": "weight",
+          "bytes": 2551300032,
+          "sha256": "441c18c67d1a7a07fb903a7a075062adb64f38c4b87126e2476a4b4d6a178248"
+        }
+      ]
+    },
+    {
+      "path": "embedding/Qwen/Qwen3-Embedding-0.6B-GGUF/q8_0",
+      "id": "Qwen/Qwen3-Embedding-0.6B-GGUF/q8_0",
+      "layout": "type/model/tier",
+      "type": "embedding",
+      "model": "Qwen/Qwen3-Embedding-0.6B-GGUF",
+      "tier": "q8_0",
+      "format": "gguf",
+      "quantization": {
+        "scheme": "q8_0",
+        "detected": [
+          {
+            "file": "model.gguf",
+            "scheme": "q8_0",
+            "format": "gguf",
+            "meta": {
+              "architecture": "qwen3",
+              "name": "Qwen3 Embedding 0.6b",
+              "declared_file_type": 7,
+              "declared_file_type_raw": 7,
+              "tensor_count": 310,
+              "tensor_types": {
+                "F32": 113,
+                "Q8_0": 197
+              },
+              "license": "apache-2.0",
+              "quantized_by": null,
+              "base_model": "https://huggingface.co/Qwen/Qwen3-0.6B-Base"
+            }
+          }
+        ]
+      },
+      "bytes": 639150592,
+      "files_total_bytes": 639150592,
+      "source": {
+        "repo": "Qwen/Qwen3-Embedding-0.6B-GGUF",
+        "file": "Qwen3-Embedding-0.6B-Q8_0.gguf（本地改名 model.gguf）",
+        "commit": null,
+        "url": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF",
+        "license": "apache-2.0",
+        "base_model": "Qwen/Qwen3-0.6B-Base",
+        "evidence": "sha256-matches-repo-lfs"
+      },
+      "notes": "仓里那份叫 Qwen3-Embedding-0.6B-Q8_0.gguf，本地那件被改名成 model.gguf（llama.cpp 的通用约定）",
+      "files": [
+        {
+          "path": "model.gguf",
+          "role": "weight",
+          "bytes": 639150592,
+          "sha256": "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439"
+        }
+      ]
+    },
+    {
+      "path": "kws/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01",
+      "id": "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01",
+      "layout": "type/model",
+      "type": "kws",
+      "model": "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01",
+      "tier": null,
+      "format": "onnx",
+      "quantization": {
+        "scheme": "fp32+int8",
+        "detected": [
+          {
+            "file": "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            "scheme": "int8",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [
+                "MatMulInteger",
+                "DynamicQuantizeLinear"
+              ],
+              "op_kinds": 15
+            }
+          },
+          {
+            "file": "decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+            "scheme": "fp32",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [],
+              "op_kinds": 12
+            }
+          },
+          {
+            "file": "decoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx",
+            "scheme": "int8",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [
+                "MatMulInteger",
+                "DynamicQuantizeLinear"
+              ],
+              "op_kinds": 15
+            }
+          },
+          {
+            "file": "decoder-epoch-99-avg-1-chunk-16-left-64.onnx",
+            "scheme": "fp32",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [],
+              "op_kinds": 12
+            }
+          },
+          {
+            "file": "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            "scheme": "int8",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [
+                "MatMulInteger",
+                "DynamicQuantizeLinear"
+              ],
+              "op_kinds": 36
+            }
+          },
+          {
+            "file": "encoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+            "scheme": "fp32",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [],
+              "op_kinds": 34
+            }
+          },
+          {
+            "file": "encoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx",
+            "scheme": "int8",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [
+                "MatMulInteger",
+                "DynamicQuantizeLinear"
+              ],
+              "op_kinds": 36
+            }
+          },
+          {
+            "file": "encoder-epoch-99-avg-1-chunk-16-left-64.onnx",
+            "scheme": "fp32",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [],
+              "op_kinds": 34
+            }
+          },
+          {
+            "file": "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            "scheme": "int8",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [
+                "MatMulInteger",
+                "DynamicQuantizeLinear"
+              ],
+              "op_kinds": 6
+            }
+          },
+          {
+            "file": "joiner-epoch-12-avg-2-chunk-16-left-64.onnx",
+            "scheme": "fp32",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [],
+              "op_kinds": 3
+            }
+          },
+          {
+            "file": "joiner-epoch-99-avg-1-chunk-16-left-64.int8.onnx",
+            "scheme": "int8",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [
+                "MatMulInteger",
+                "DynamicQuantizeLinear"
+              ],
+              "op_kinds": 6
+            }
+          },
+          {
+            "file": "joiner-epoch-99-avg-1-chunk-16-left-64.onnx",
+            "scheme": "fp32",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [],
+              "op_kinds": 3
+            }
+          }
+        ]
+      },
+      "bytes": 36210592,
+      "files_total_bytes": 37353799,
+      "source": {
+        "repo": "sherpa-onnx（KWS 发布件）",
+        "file": "encoder/decoder/joiner 的 .onnx 与 .int8.onnx",
+        "commit": null,
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases",
+        "license": "未留证（仓内自带，未记录来源）",
+        "base_model": null,
+        "evidence": "repo-shipped"
+      },
+      "notes": "**遗留两层布局**（没有量化档那一层）",
+      "files": [
+        {
+          "path": "configuration.json",
+          "role": "config",
+          "bytes": 48,
+          "sha256": "63cd5920dc448cf6416aa533e4de43f3066f646ddfca8ed19e05b1b265f37cb6"
+        },
+        {
+          "path": "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+          "role": "weight",
+          "bytes": 181069,
+          "sha256": "ed83454004d5bd16d831eaf00adcd181ed7734886aab6ef440f3ffa5aa3cfe3b"
+        },
+        {
+          "path": "decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+          "role": "weight",
+          "bytes": 675349,
+          "sha256": "fb581d6734511676e246e0dff2fea01b31b0913176cb3ca64576dbab0a177774"
+        },
+        {
+          "path": "decoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx",
+          "role": "weight",
+          "bytes": 181069,
+          "sha256": "ed83454004d5bd16d831eaf00adcd181ed7734886aab6ef440f3ffa5aa3cfe3b"
+        },
+        {
+          "path": "decoder-epoch-99-avg-1-chunk-16-left-64.onnx",
+          "role": "weight",
+          "bytes": 675349,
+          "sha256": "fb581d6734511676e246e0dff2fea01b31b0913176cb3ca64576dbab0a177774"
+        },
+        {
+          "path": "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+          "role": "weight",
+          "bytes": 4777666,
+          "sha256": "dd784973fc9d2fabb3b800d6dcd20fc3b0ca84f8e2415afe54b032878e447f4d"
+        },
+        {
+          "path": "encoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+          "role": "weight",
+          "bytes": 12152560,
+          "sha256": "859cd6decc23f35e6ddb3a6ddb7172a57f6de7b54288728c2433ab94b7635c59"
+        },
+        {
+          "path": "encoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx",
+          "role": "weight",
+          "bytes": 4777666,
+          "sha256": "dd784973fc9d2fabb3b800d6dcd20fc3b0ca84f8e2415afe54b032878e447f4d"
+        },
+        {
+          "path": "encoder-epoch-99-avg-1-chunk-16-left-64.onnx",
+          "role": "weight",
+          "bytes": 12152560,
+          "sha256": "859cd6decc23f35e6ddb3a6ddb7172a57f6de7b54288728c2433ab94b7635c59"
+        },
+        {
+          "path": "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+          "role": "weight",
+          "bytes": 65242,
+          "sha256": "f79760052b87239e325f0567c752ad3130b30d92effb847d4307743c20c59a24"
+        },
+        {
+          "path": "joiner-epoch-12-avg-2-chunk-16-left-64.onnx",
+          "role": "weight",
+          "bytes": 253410,
+          "sha256": "fcf43a2edf687e2e1bc8a2b2cf53129d3b0d693d90dcc4202e2d53b43db6c43c"
+        },
+        {
+          "path": "joiner-epoch-99-avg-1-chunk-16-left-64.int8.onnx",
+          "role": "weight",
+          "bytes": 65242,
+          "sha256": "f79760052b87239e325f0567c752ad3130b30d92effb847d4307743c20c59a24"
+        },
+        {
+          "path": "joiner-epoch-99-avg-1-chunk-16-left-64.onnx",
+          "role": "weight",
+          "bytes": 253410,
+          "sha256": "fcf43a2edf687e2e1bc8a2b2cf53129d3b0d693d90dcc4202e2d53b43db6c43c"
+        },
+        {
+          "path": "keywords_raw.txt",
+          "role": "other",
+          "bytes": 101,
+          "sha256": "75b5846317e6c90d37da2c8ba5d05e6f5688eca20c7bca1ad4d0372795339ace"
+        },
+        {
+          "path": "keywords.txt",
+          "role": "other",
+          "bytes": 286,
+          "sha256": "46de8c6834da501b0a2e39a2691b17fd74ea707930dd30fbc7cc69b3d396b93f"
+        },
+        {
+          "path": "README.md",
+          "role": "other",
+          "bytes": 767,
+          "sha256": "dd0ec68b5d9ee736f016fc982078bd3cdbccc69057e9910bdd45580992d13367"
+        },
+        {
+          "path": "test_wavs/0.wav",
+          "role": "other",
+          "bytes": 179646,
+          "sha256": "668bf8df51a10027b84d5d8816a1ce11ae93545538dc05cfe2aa6811d399c250"
+        },
+        {
+          "path": "test_wavs/1.wav",
+          "role": "other",
+          "bytes": 164976,
+          "sha256": "30edbabea84ca4c076f5b43bb44495f436f6711319c32a200d3fc5c67c1fee1d"
+        },
+        {
+          "path": "test_wavs/2.wav",
+          "role": "other",
+          "bytes": 144856,
+          "sha256": "04a579c23bdd6de049814f1cbfb470d735d7747ba37eb0a92d813c89da942706"
+        },
+        {
+          "path": "test_wavs/3.wav",
+          "role": "other",
+          "bytes": 257006,
+          "sha256": "710e79fb3450042be50bb2f6432a2a549b53577aea041a577e53a926fcabb614"
+        },
+        {
+          "path": "test_wavs/4.wav",
+          "role": "other",
+          "bytes": 147216,
+          "sha256": "d46ca3a2ce52b5059f3d84e2cfdc62907e8579faa7078b1becaea614dd41b35d"
+        },
+        {
+          "path": "test_wavs/5.wav",
+          "role": "other",
+          "bytes": 132938,
+          "sha256": "55321b6d1ab4bd9a16928957a52cf943b2ae864543cca7f39e9844b4889e9bb8"
+        },
+        {
+          "path": "test_wavs/6.wav",
+          "role": "other",
+          "bytes": 113518,
+          "sha256": "f5da5689f1960431a53855d7fbe78c9ab0b73e5495ffba631cd43458225d9039"
+        },
+        {
+          "path": "test_wavs/test_keywords.txt",
+          "role": "other",
+          "bytes": 222,
+          "sha256": "6af1addaeb80ddb6dc8576e11dcb5a4d17bc02629e6561ca6b2aadb5ec05e27d"
+        },
+        {
+          "path": "tokens.txt",
+          "role": "tokenizer",
+          "bytes": 1627,
+          "sha256": "72316508d9119696145abc6f1f8cdc46287535c34e5ce7e595f845cb1499cf2e"
+        }
+      ]
+    },
+    {
+      "path": "llamacpp/Qwen/Qwen3.5-4B/q8_0",
+      "id": "Qwen/Qwen3.5-4B/q8_0",
+      "layout": "type/model/tier",
+      "type": "llamacpp",
+      "model": "Qwen/Qwen3.5-4B",
+      "tier": "q8_0",
+      "format": "gguf",
+      "quantization": {
+        "scheme": "q8_0",
+        "detected": [
+          {
+            "file": "Qwen3.5-4B-Q8_0.gguf",
+            "scheme": "q8_0",
+            "format": "gguf",
+            "meta": {
+              "architecture": "qwen35",
+              "name": "Qwen3.5-4B",
+              "declared_file_type": 7,
+              "declared_file_type_raw": 7,
+              "tensor_count": 426,
+              "tensor_types": {
+                "F32": 177,
+                "Q8_0": 249
+              },
+              "license": "apache-2.0",
+              "quantized_by": "Unsloth",
+              "base_model": "https://huggingface.co/Qwen/Qwen3.5-4B"
+            }
+          }
+        ]
+      },
+      "bytes": 4482403488,
+      "files_total_bytes": 4482403488,
+      "source": {
+        "repo": "unsloth/Qwen3.5-4B-GGUF",
+        "file": "Qwen3.5-4B-Q8_0.gguf",
+        "commit": "e87f176479d0855a907a41277aca2f8ee7a09523",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/blob/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q8_0.gguf",
+        "license": "apache-2.0",
+        "base_model": "Qwen/Qwen3.5-4B",
+        "evidence": "hf-cache-lfs-sha256"
+      },
+      "notes": "GGUF 元数据 general.license＝apache-2.0，general.base_model＝Qwen/Qwen3.5-4B",
+      "files": [
+        {
+          "path": "Qwen3.5-4B-Q8_0.gguf",
+          "role": "weight",
+          "bytes": 4482403488,
+          "sha256": "10cc391b403021dd11c614679d2fd92f611c3681d29e29651b717316965d61e1"
+        }
+      ]
+    },
+    {
+      "path": "llamacpp/qwen2.5-0.5b/q4_0",
+      "id": "qwen2.5-0.5b/q4_0",
+      "layout": "type/model/tier",
+      "type": "llamacpp",
+      "model": "qwen2.5-0.5b",
+      "tier": "q4_0",
+      "format": "gguf",
+      "quantization": {
+        "scheme": "q4_0",
+        "detected": [
+          {
+            "file": "qwen2.5-0.5b-instruct-q4_0.gguf",
+            "scheme": "q4_0",
+            "format": "gguf",
+            "meta": {
+              "architecture": "qwen2",
+              "name": "qwen2.5-0.5b-instruct",
+              "declared_file_type": 2,
+              "declared_file_type_raw": 2,
+              "tensor_count": 291,
+              "tensor_types": {
+                "Q8_0": 1,
+                "Q4_0": 169,
+                "F32": 121
+              },
+              "license": null,
+              "quantized_by": null,
+              "base_model": null
+            }
+          }
+        ]
+      },
+      "bytes": 428730208,
+      "files_total_bytes": 428730208,
+      "source": {
+        "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+        "file": "qwen2.5-0.5b-instruct-q4_0.gguf",
+        "commit": "9217f5db79a29953eb74d5343926648285ec7e67",
+        "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf",
+        "license": "apache-2.0",
+        "base_model": null,
+        "evidence": "hf-cache-lfs-sha256"
+      },
+      "notes": "Qwen 官方 GGUF 仓；q4_0 与 q8_0 两档同一提交",
+      "files": [
+        {
+          "path": "qwen2.5-0.5b-instruct-q4_0.gguf",
+          "role": "weight",
+          "bytes": 428730208,
+          "sha256": "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed"
+        }
+      ]
+    },
+    {
+      "path": "llamacpp/qwen2.5-0.5b/q8_0",
+      "id": "qwen2.5-0.5b/q8_0",
+      "layout": "type/model/tier",
+      "type": "llamacpp",
+      "model": "qwen2.5-0.5b",
+      "tier": "q8_0",
+      "format": "gguf",
+      "quantization": {
+        "scheme": "q8_0",
+        "detected": [
+          {
+            "file": "qwen2.5-0.5b-instruct-q8_0.gguf",
+            "scheme": "q8_0",
+            "format": "gguf",
+            "meta": {
+              "architecture": "qwen2",
+              "name": "qwen2.5-0.5b-instruct",
+              "declared_file_type": 7,
+              "declared_file_type_raw": 7,
+              "tensor_count": 291,
+              "tensor_types": {
+                "Q8_0": 170,
+                "F32": 121
+              },
+              "license": null,
+              "quantized_by": null,
+              "base_model": null
+            }
+          }
+        ]
+      },
+      "bytes": 675710816,
+      "files_total_bytes": 675710816,
+      "source": {
+        "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+        "file": "qwen2.5-0.5b-instruct-q8_0.gguf",
+        "commit": "9217f5db79a29953eb74d5343926648285ec7e67",
+        "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q8_0.gguf",
+        "license": "apache-2.0",
+        "base_model": null,
+        "evidence": "hf-cache-lfs-sha256"
+      },
+      "notes": "同一仓的 q8_0 档；两档字节不同 ⇒ 必须落两个档位目录",
+      "files": [
+        {
+          "path": "qwen2.5-0.5b-instruct-q8_0.gguf",
+          "role": "weight",
+          "bytes": 675710816,
+          "sha256": "ca59ca7f13d0e15a8cfa77bd17e65d24f6844b554a7b6c12e07a5f89ff76844e"
+        }
+      ]
+    },
+    {
+      "path": "llamacpp/qwen3-0.6b/bf16",
+      "id": "qwen3-0.6b/bf16",
+      "layout": "type/model/tier",
+      "type": "llamacpp",
+      "model": "qwen3-0.6b",
+      "tier": "bf16",
+      "format": "gguf",
+      "quantization": {
+        "scheme": "bf16",
+        "detected": [
+          {
+            "file": "Qwen3-0.6B-BF16.gguf",
+            "scheme": "bf16",
+            "format": "gguf",
+            "meta": {
+              "architecture": "qwen3",
+              "name": "Qwen3-0.6B",
+              "declared_file_type": 32,
+              "declared_file_type_raw": 32,
+              "tensor_count": 310,
+              "tensor_types": {
+                "BF16": 197,
+                "F32": 113
+              },
+              "license": null,
+              "quantized_by": "Unsloth",
+              "base_model": null
+            }
+          }
+        ]
+      },
+      "bytes": 1198182848,
+      "files_total_bytes": 1198182848,
+      "source": {
+        "repo": "unsloth/Qwen3-0.6B-GGUF",
+        "file": "Qwen3-0.6B-BF16.gguf",
+        "commit": "50968a4468ef4233ed78cd7c3de230dd1d61a56b",
+        "url": "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/blob/50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-BF16.gguf",
+        "license": "apache-2.0",
+        "base_model": "Qwen/Qwen3-0.6B",
+        "evidence": "hf-cache-lfs-sha256"
+      },
+      "notes": "GGUF 元数据 general.repo_url＝https://huggingface.co/unsloth",
+      "files": [
+        {
+          "path": "Qwen3-0.6B-BF16.gguf",
+          "role": "weight",
+          "bytes": 1198182848,
+          "sha256": "f9c9f1d3c1e21755b82d4e165f88dbbbd4355646d632fb5d6cef7c66ed4ee04e"
+        }
+      ]
+    },
+    {
+      "path": "llamacpp/qwen3-0.6b/q8_0",
+      "id": "qwen3-0.6b/q8_0",
+      "layout": "type/model/tier",
+      "type": "llamacpp",
+      "model": "qwen3-0.6b",
+      "tier": "q8_0",
+      "format": "gguf",
+      "quantization": {
+        "scheme": "q8_0",
+        "detected": [
+          {
+            "file": "Qwen3-0.6B-Q8_0.gguf",
+            "scheme": "q8_0",
+            "format": "gguf",
+            "meta": {
+              "architecture": "qwen3",
+              "name": "Qwen3 0.6B Instruct",
+              "declared_file_type": 7,
+              "declared_file_type_raw": 7,
+              "tensor_count": 310,
+              "tensor_types": {
+                "F32": 113,
+                "Q8_0": 197
+              },
+              "license": null,
+              "quantized_by": null,
+              "base_model": null
+            }
+          }
+        ]
+      },
+      "bytes": 639446688,
+      "files_total_bytes": 639446688,
+      "source": {
+        "repo": "unsloth/Qwen3-0.6B-GGUF",
+        "file": "Qwen3-0.6B-Q8_0.gguf",
+        "commit": "23749fefcc72300e3a2ad315e1317431b06b590a",
+        "url": "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/blob/23749fefcc72300e3a2ad315e1317431b06b590a/Qwen3-0.6B-Q8_0.gguf",
+        "license": "apache-2.0",
+        "base_model": "Qwen/Qwen3-0.6B",
+        "evidence": "hf-cache-lfs-sha256"
+      },
+      "notes": "同仓较早提交（当前仓那份 Q8_0 字节数 639447744 ≠ 本地 639446688）⇒ 与 bf16 档是两件不同产物",
+      "files": [
+        {
+          "path": "Qwen3-0.6B-Q8_0.gguf",
+          "role": "weight",
+          "bytes": 639446688,
+          "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+        }
+      ]
+    },
+    {
+      "path": "llm/qwen3-0.6b/hf-bf16",
+      "id": "qwen3-0.6b/hf-bf16",
+      "layout": "type/model/tier",
+      "type": "llm",
+      "model": "qwen3-0.6b",
+      "tier": "hf-bf16",
+      "format": "safetensors",
+      "quantization": {
+        "scheme": "bf16",
+        "detected": [
+          {
+            "file": "model.safetensors",
+            "scheme": "bf16",
+            "format": "safetensors",
+            "meta": {
+              "dtypes": [
+                "bf16"
+              ]
+            }
+          }
+        ]
+      },
+      "bytes": 1503300328,
+      "files_total_bytes": 1519209243,
+      "source": {
+        "repo": "Qwen/Qwen3-0.6B",
+        "file": "model.safetensors",
+        "commit": "c1899de289a04d12100db370d81485cdf75e47ca",
+        "url": "https://huggingface.co/Qwen/Qwen3-0.6B/blob/c1899de289a04d12100db370d81485cdf75e47ca/model.safetensors",
+        "license": "apache-2.0",
+        "base_model": null,
+        "evidence": "hf-cache-lfs-sha256"
+      },
+      "notes": "HF safetensors 原件（dtype 实测 BF16）⇒ 档位名 hf-bf16",
+      "files": [
+        {
+          "path": ".gitattributes",
+          "role": "other",
+          "bytes": 1570,
+          "sha256": "34448b82c17d60fec9b65b1f093c115ddbaadc04beb1b0140b6bfed2e012a930"
+        },
+        {
+          "path": "config.json",
+          "role": "config",
+          "bytes": 726,
+          "sha256": "660db3b73d788119c04535e48cf9be5f55bc3100841a718637ae695b442f27dd"
+        },
+        {
+          "path": "generation_config.json",
+          "role": "config",
+          "bytes": 239,
+          "sha256": "2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2"
+        },
+        {
+          "path": "LICENSE",
+          "role": "license",
+          "bytes": 11343,
+          "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+        },
+        {
+          "path": "merges.txt",
+          "role": "tokenizer",
+          "bytes": 1671853,
+          "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+        },
+        {
+          "path": "model.safetensors",
+          "role": "weight",
+          "bytes": 1503300328,
+          "sha256": "f47f71177f32bcd101b7573ec9171e6a57f4f4d31148d38e382306f42996874b"
+        },
+        {
+          "path": "README.md",
+          "role": "other",
+          "bytes": 13965,
+          "sha256": "1ab64a26fcb3b461423b89a433a8c858f1bf8d4086f979cbb3ff878d47cf20e9"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "role": "tokenizer",
+          "bytes": 9732,
+          "sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+        },
+        {
+          "path": "tokenizer.json",
+          "role": "tokenizer",
+          "bytes": 11422654,
+          "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+        },
+        {
+          "path": "vocab.json",
+          "role": "tokenizer",
+          "bytes": 2776833,
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+        }
+      ]
+    },
+    {
+      "path": "MiniCPM5-2B",
+      "id": "MiniCPM5-2B",
+      "layout": "legacy-flat",
+      "type": "llm",
+      "model": "MiniCPM5-2B",
+      "tier": null,
+      "format": "safetensors",
+      "quantization": {
+        "scheme": "bf16",
+        "detected": [
+          {
+            "file": "model-00000-of-00001.safetensors",
+            "scheme": "bf16",
+            "format": "safetensors",
+            "meta": {
+              "dtypes": [
+                "bf16"
+              ]
+            }
+          }
+        ]
+      },
+      "bytes": 5033557096,
+      "files_total_bytes": 5044471429,
+      "source": {
+        "repo": "openbmb/MiniCPM5-2B",
+        "file": "model-00000-of-00001.safetensors",
+        "commit": null,
+        "url": "https://huggingface.co/openbmb/MiniCPM5-2B",
+        "license": "apache-2.0（仓内 README 口径，无独立 LICENSE 文件）",
+        "base_model": null,
+        "evidence": "repo-shipped"
+      },
+      "notes": "**遗留两层布局**（仓内自带，未迁）：带被 git 跟踪的元数据文件（config.json／tokenizer.json／…）⇒ 搬它要动被跟踪路径 ⇒ 单独一笔提交做",
+      "files": [
+        {
+          "path": ".gitattributes",
+          "role": "other",
+          "bytes": 1554,
+          "sha256": "88023d0a029a0c409b30c03b689c68605b559f5cefe06376e4a26b38ed795269"
+        },
+        {
+          "path": "chat_template.jinja",
+          "role": "tokenizer",
+          "bytes": 9237,
+          "sha256": "5c9e7e803dea1c96ceeabad6dd3be0ee20798e1b1fc6a02ccb447b99b3068c7c"
+        },
+        {
+          "path": "config.json",
+          "role": "config",
+          "bytes": 731,
+          "sha256": "4befc677990d1637e13963cc6b2114782f44c6f3b835261916cfbb0d6349f3d6"
+        },
+        {
+          "path": "generation_config.json",
+          "role": "config",
+          "bytes": 226,
+          "sha256": "40c44f7a1238631fafae9c703ca9fd49b0f76b444283e179e974fd98506abe7f"
+        },
+        {
+          "path": "model-00000-of-00001.safetensors",
+          "role": "weight",
+          "bytes": 5033557096,
+          "sha256": "14fb8e7f0a18d53d1f239773758bf581cee7e456a4523a54622c3a245b64402c"
+        },
+        {
+          "path": "model.safetensors.index.json",
+          "role": "config",
+          "bytes": 31765,
+          "sha256": "60c35b75379eb46f4466afa85ab77cee21b500c8592fcc0ed77a6a68939cb22f"
+        },
+        {
+          "path": "README-cn.md",
+          "role": "other",
+          "bytes": 110783,
+          "sha256": "b3ed847915a903198d24b42705119d2b23d94562b9d352f59cf71ab4fb217b8c"
+        },
+        {
+          "path": "README.md",
+          "role": "other",
+          "bytes": 112749,
+          "sha256": "12e8b74f377aa89ad12ee5dfcd70bd7b6f73cdf3908416e9bfd3af70dc03cc97"
+        },
+        {
+          "path": "special_tokens_map.json",
+          "role": "config",
+          "bytes": 581,
+          "sha256": "d6187e8f4f9572734a6e9ab092a6b9e17509a1b691f19326443fa2a52417f180"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "role": "tokenizer",
+          "bytes": 98490,
+          "sha256": "410cca5ff4b70f2ec34ff78ab7e4d00c9a593e45751684ee3df190eeb96682ca"
+        },
+        {
+          "path": "tokenizer.json",
+          "role": "tokenizer",
+          "bytes": 10548217,
+          "sha256": "32427a1cdc6803fe2ebb730c4fa867cef086d764323a4dbf7199e029ee66ca55"
+        }
+      ]
+    },
+    {
+      "path": "mnn/qwen2.5-1.5b/int4",
+      "id": "qwen2.5-1.5b/int4",
+      "layout": "type/model/tier",
+      "type": "mnn",
+      "model": "qwen2.5-1.5b",
+      "tier": "int4",
+      "format": "mnn",
+      "quantization": {
+        "scheme": "int4",
+        "detected": [
+          {
+            "file": "(llm_config.json)",
+            "scheme": "int4",
+            "format": "mnn",
+            "meta": {
+              "quant_bit": 4,
+              "quant_block": 128
+            }
+          }
+        ]
+      },
+      "bytes": 822199034,
+      "files_total_bytes": 829299098,
+      "source": {
+        "repo": null,
+        "file": null,
+        "commit": null,
+        "url": null,
+        "license": "未留证（MNN 转换件，仓内未记录许可）",
+        "base_model": null,
+        "evidence": "local-conversion"
+      },
+      "notes": "llm_config.json 实测 quant_bit＝4 ⇒ 档位 int4；MNN 按 config 里的相对路径找权重 ⇒ 四件套（llm.mnn／llm.mnn.weight／llm.mnn.json／tokenizer.mtok／config.json）必须同址",
+      "files": [
+        {
+          "path": "config.json",
+          "role": "config",
+          "bytes": 200,
+          "sha256": "5f6cf9a2d3f3a1ad76d3263f5d4b3d84c7ec98258604f3e3bd73f34cc7b22530"
+        },
+        {
+          "path": "llm_config.json",
+          "role": "config",
+          "bytes": 3158,
+          "sha256": "7abe6ef69fcf1980c077fb9afce6fbc7ba8cc412b3b1cbb877650285322cbad8"
+        },
+        {
+          "path": "llm.mnn",
+          "role": "weight",
+          "bytes": 1243656,
+          "sha256": "4ab9de8b054eb19ed3ddc7dfa2b489cdd834e38b35fc76590079508f9ad3416a"
+        },
+        {
+          "path": "llm.mnn.json",
+          "role": "config",
+          "bytes": 2987023,
+          "sha256": "615933a1a656e02094f1a8b7222e6f01d3894c94768d445dfb18d0493972056a"
+        },
+        {
+          "path": "llm.mnn.weight",
+          "role": "weight",
+          "bytes": 820955378,
+          "sha256": "955a090e4aba955f64f93b821cf2d67cc414c1b4e8be002a3abb2b292b41e014"
+        },
+        {
+          "path": "tokenizer.mtok",
+          "role": "tokenizer",
+          "bytes": 4109683,
+          "sha256": "c57d63b4ec886c35ba195879a6a6827b29f6bc48635d49dd256ade69f170ca99"
+        }
+      ]
+    },
+    {
+      "path": "music/ACE-Music/ACE-Step-v1-3.5B/hf-bf16+f32",
+      "id": "ACE-Music/ACE-Step-v1-3.5B/hf-bf16+f32",
+      "layout": "type/model/tier",
+      "type": "music",
+      "model": "ACE-Music/ACE-Step-v1-3.5B",
+      "tier": "hf-bf16+f32",
+      "format": "safetensors",
+      "quantization": {
+        "scheme": "bf16+f32",
+        "detected": [
+          {
+            "file": "ace_step_transformer.safetensors",
+            "scheme": "bf16",
+            "format": "safetensors",
+            "meta": {
+              "dtypes": [
+                "bf16"
+              ]
+            }
+          },
+          {
+            "file": "music_dcae_f8c8.safetensors",
+            "scheme": "bf16",
+            "format": "safetensors",
+            "meta": {
+              "dtypes": [
+                "bf16"
+              ]
+            }
+          },
+          {
+            "file": "music_vocoder.safetensors",
+            "scheme": "bf16",
+            "format": "safetensors",
+            "meta": {
+              "dtypes": [
+                "bf16"
+              ]
+            }
+          },
+          {
+            "file": "umt5-base.safetensors",
+            "scheme": "f32",
+            "format": "safetensors",
+            "meta": {
+              "dtypes": [
+                "f32"
+              ]
+            }
+          }
+        ]
+      },
+      "bytes": 8258880480,
+      "files_total_bytes": 8275794359,
+      "source": {
+        "repo": "ACE-Music/ACE-Step-v1-3.5B",
+        "file": "ace_step_transformer/diffusion_pytorch_model.safetensors",
+        "commit": "82cd0d7b6322bd28cd4e830fe675ddb6180ce36c",
+        "url": "https://huggingface.co/ACE-Music/ACE-Step-v1-3.5B/tree/82cd0d7b6322bd28cd4e830fe675ddb6180ce36c",
+        "license": "apache-2.0",
+        "base_model": null,
+        "evidence": "sha256-matches-repo-lfs"
+      },
+      "notes": "一件权重＝四个组件（ace_step_transformer 6.61 GB / music_dcae_f8c8 313 MB / music_vocoder 206 MB / umt5-base 1.13 GB），dtype 是 BF16×3 + F32×1 ⇒ 档位段因此是 hf-bf16+f32；本机取自魔搭镜像（同一仓同一提交，四个 safetensors 的 sha256 与 HF 仓内 lfs oid 逐字节一致）；仓内布局要求「一个档位目录只放一件权重的那一份」，而上游三个组件同名 diffusion_pytorch_model.safetensors ⇒ 落位时按组件加了前缀（配置与分词器保留上游相对路径）",
+      "files": [
+        {
+          "path": "ace_step_transformer.config.json",
+          "role": "config",
+          "bytes": 639,
+          "sha256": "4d78beb6afb4c7f3705256b44faaf60f3e1e2d78f4015ca87740f3695d7f5447"
+        },
+        {
+          "path": "ace_step_transformer.safetensors",
+          "role": "weight",
+          "bytes": 6611422728,
+          "sha256": "e810f16728d8a2e0d1b9c3a907aac8c9a427ce38edbd890cb3dce5ff92da5aad"
+        },
+        {
+          "path": "config.json",
+          "role": "config",
+          "bytes": 639,
+          "sha256": "4d78beb6afb4c7f3705256b44faaf60f3e1e2d78f4015ca87740f3695d7f5447"
+        },
+        {
+          "path": "music_dcae_f8c8.config.json",
+          "role": "config",
+          "bytes": 1034,
+          "sha256": "b14a49a8c52a52c2c8050098af1a946810a8a1a0b6e50abc75ba81371383cf04"
+        },
+        {
+          "path": "music_dcae_f8c8.safetensors",
+          "role": "weight",
+          "bytes": 313646516,
+          "sha256": "2b0cb469307ac50659d1880db2a99bae47d0df335cbb36853964662d4b80e8ee"
+        },
+        {
+          "path": "music_vocoder.config.json",
+          "role": "config",
+          "bytes": 940,
+          "sha256": "39ddc4c417e01dc3be1862fcf315887358dd61b7f91c3cc8227f65072984bb55"
+        },
+        {
+          "path": "music_vocoder.safetensors",
+          "role": "weight",
+          "bytes": 206350988,
+          "sha256": "c92c9b46e28ab7b37b777780cf4308ad7ddac869636bb77aa61599358c4bc1c0"
+        },
+        {
+          "path": "README.md",
+          "role": "other",
+          "bytes": 3513,
+          "sha256": "b5674b0c01f5b8e6e38291f1d36baa749a60f5cd5c450b70d23e247a772d930f"
+        },
+        {
+          "path": "umt5-base.config.json",
+          "role": "config",
+          "bytes": 848,
+          "sha256": "afae5da9a35e2b293cee66536f03fc2581cfc3f3d5707d3a262b552748de1572"
+        },
+        {
+          "path": "umt5-base.safetensors",
+          "role": "weight",
+          "bytes": 1127460248,
+          "sha256": "779cec0d210b2123e21d0a9cd8128f02b4d412627355028965a8be0b241cc3b6"
+        },
+        {
+          "path": "umt5-base.special_tokens_map.json",
+          "role": "config",
+          "bytes": 7079,
+          "sha256": "456b58fd240a06c743a7c2cf8008bec501240d68ebd1fc4018ea569505fea270"
+        },
+        {
+          "path": "umt5-base.tokenizer_config.json",
+          "role": "config",
+          "bytes": 61728,
+          "sha256": "ed9a3a8b0faa71a70a32847e0435fe036e6e112d4df4edb7bb48a921e344dc05"
+        },
+        {
+          "path": "umt5-base.tokenizer.json",
+          "role": "config",
+          "bytes": 16837459,
+          "sha256": "20a46ac256746594ed7e1e3ef733b83fbc5a6f0922aa7480eda961743de080ef"
+        }
+      ]
+    },
+    {
+      "path": "sherpa-sensevoice",
+      "id": "sherpa-sensevoice",
+      "layout": "legacy-flat",
+      "type": "asr",
+      "model": "sherpa-sensevoice",
+      "tier": null,
+      "format": "onnx",
+      "quantization": {
+        "scheme": "fp32+int8",
+        "detected": [
+          {
+            "file": "model.int8.onnx",
+            "scheme": "int8",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [
+                "MatMulInteger",
+                "DynamicQuantizeLinear"
+              ],
+              "op_kinds": 36
+            }
+          },
+          {
+            "file": "model.onnx",
+            "scheme": "fp32",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [],
+              "op_kinds": 34
+            }
+          },
+          {
+            "file": "model.prepped.onnx",
+            "scheme": "fp32",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [],
+              "op_kinds": 30
+            }
+          },
+          {
+            "file": "probe.onnx",
+            "scheme": "fp32",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [],
+              "op_kinds": 34
+            }
+          }
+        ]
+      },
+      "bytes": 3052081088,
+      "files_total_bytes": 3052829933,
+      "source": {
+        "repo": "sherpa-onnx（SenseVoice 发布件）",
+        "file": "model.onnx / model.int8.onnx / model.prepped.onnx / probe.onnx",
+        "commit": null,
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases",
+        "license": "未留证（仓内自带，未记录来源）",
+        "base_model": null,
+        "evidence": "repo-shipped"
+      },
+      "notes": "**遗留两层布局**（仓内自带，未迁）；model.int8.onnx 含 MatMulInteger（真 int8）；与 asr/sensevoice-small/int8 那一件**不是同一份**",
+      "files": [
+        {
+          "path": "en.wav",
+          "role": "other",
+          "bytes": 228908,
+          "sha256": "eb1eb008904465b74c304aad8342e8c7d3c6e61ffe9f66adcaca9cf0f76a93f4"
+        },
+        {
+          "path": "model.int8.onnx",
+          "role": "weight",
+          "bytes": 239233841,
+          "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
+        },
+        {
+          "path": "model.onnx",
+          "role": "weight",
+          "bytes": 937617178,
+          "sha256": "977016bd9c79f9eb343430b5cc305e07ab64d5212dff41b0dcfa1694bee9a8cb"
+        },
+        {
+          "path": "model.prepped.onnx",
+          "role": "weight",
+          "bytes": 937612676,
+          "sha256": "dc44dcdb27bd5559791bbf21d7599f643a5e0c4d1b40c7d2aaa8ef680c94d585"
+        },
+        {
+          "path": "probe.onnx",
+          "role": "weight",
+          "bytes": 937617393,
+          "sha256": "6d2a33fac3dcda8e28904bf202a2bbe39c6a2a8de3b4d06089e9a5718606defe"
+        },
+        {
+          "path": "tokens.txt",
+          "role": "tokenizer",
+          "bytes": 340949,
+          "sha256": "883c9f8569d40762dd4e8c9a389d17778098b873dd9fb5399f6ee431c7110106"
+        },
+        {
+          "path": "zh.wav",
+          "role": "other",
+          "bytes": 178988,
+          "sha256": "b77f1794fe374a0ba1ee1dc458bfaf9349496cbbfc32780c50ba3c5a7ad8e373"
+        }
+      ]
+    },
+    {
+      "path": "vad/silero-vad/fp32",
+      "id": "silero-vad/fp32",
+      "layout": "type/model/tier",
+      "type": "vad",
+      "model": "silero-vad",
+      "tier": "fp32",
+      "format": "onnx",
+      "quantization": {
+        "scheme": "fp32",
+        "detected": [
+          {
+            "file": "silero_vad.onnx",
+            "scheme": "fp32",
+            "format": "onnx",
+            "meta": {
+              "quant_ops": [],
+              "op_kinds": 2
+            }
+          }
+        ]
+      },
+      "bytes": 1807522,
+      "files_total_bytes": 1807522,
+      "source": {
+        "repo": null,
+        "file": "silero_vad.onnx",
+        "commit": null,
+        "url": null,
+        "license": "未留证（本地无来源元数据）",
+        "base_model": null,
+        "evidence": "unmatched-by-hash"
+      },
+      "notes": "ONNX 内**无**量化算子 ⇒ 实测 fp32（sha a35ebf52…，1807522 B）",
+      "files": [
+        {
+          "path": "silero_vad.onnx",
+          "role": "weight",
+          "bytes": 1807522,
+          "sha256": "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28"
+        }
+      ]
+    }
+  ]
+}

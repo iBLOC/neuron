@@ -427,6 +427,106 @@ curl -X POST http://localhost:8085/v1/audio/transcriptions \
 {"text": "The quick brown fox jumps over the lazy dog."}
 ```
 
+### `POST /v1/audio/music`
+
+生成音乐或歌曲。音乐这一档是**运行时注册**的 —— 静态的 `/v1/models` 目录里**没有**可下载的
+音乐权重 ⇒ ⇒ 客户端从运行时注册面发现它，而不是从目录面。
+
+```bash
+curl -X POST http://localhost:8085/v1/audio/music \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "ACE-Music/ACE-Step-v1-3.5B",
+    "mode": "song",
+    "prompt": "soft piano ballad, warm strings",
+    "lyrics": "[verse];夜色落在窗台;[chorus];我们走过山川",
+    "duration_seconds": 10,
+    "seed": 42
+  }'
+```
+
+响应 —— 顶层是 `data[]` 数组（与图像生成同一形状），每一项一条产物：
+
+```json
+{
+  "created": 1765540000,
+  "data": [
+    {
+      "b64_audio": "UklGR...",
+      "format": "wav",
+      "sample_rate": 44100,
+      "channels": 2,
+      "duration_seconds": 9.938141,
+      "size_bytes": 1753132,
+      "seed": 42,
+      "bpm": null,
+      "key": null,
+      "structure": [],
+      "lyrics": "[verse];夜色落在窗台;[chorus];我们走过山川",
+      "lyrics_timestamps": null,
+      "generation_params": {
+        "mode": "song",
+        "prompt": "soft piano ballad, warm strings",
+        "style": null,
+        "negative_prompt": null,
+        "duration_seconds": 10.0,
+        "steps": 8,
+        "guidance_scale": 15.0,
+        "response_format": "wav",
+        "seed": 42
+      },
+      "model": "ACE-Music/ACE-Step-v1-3.5B",
+      "weights_hash": null,
+      "engine_impl": "candle",
+      "duration_truncated": false,
+      "requested_duration_seconds": null,
+      "capabilities": {
+        "modes": ["song", "instrumental"],
+        "bpm_supported": false,
+        "key_supported": false,
+        "lyrics_timestamps_supported": false,
+        "structure_timestamps_supported": false,
+        "max_duration_seconds": 240.0,
+        "sample_rates": [44100]
+      }
+    }
+  ]
+}
+```
+
+**模型解析 —— 四级，绝不静默回落**：
+
+| 级 | 来源 | 结果 |
+|---|---|---|
+| ❶ | 请求体里 `model` 非空 | 用它 |
+| ❷ | `model` 为空 ＋ 全局默认音乐模型已配 | 用全局默认那一枚 |
+| ❸ | `model` 为空 ＋ 全局默认没配 | **404** `no_music_model_configured` |
+| ❹ | 解析出来的那一枚没注册／权重不在盘上 | **404** `music_model_not_available` |
+
+两个 404 是**两种不同的失败**，回包会说是哪一种：
+
+```json
+{
+  "error": {
+    "type": "music_model_error",
+    "message": "no music model is configured for this server",
+    "code": "no_music_model_configured",
+    "hint": "set NEURON_MUSIC_DEFAULT_MODEL before startup, or name a model in the request body",
+    "tried": []
+  }
+}
+```
+
+⚠️ **不许回落到别的能力**：音乐这一档不会拿对话模型顶上、不会空跑（200 ＋ 空音频）、
+也不会挑「第一个注册的引擎」。`NEURON_MUSIC_DEFAULT_MODEL` **只作注册时的初值** ——
+运行中的服务器读的是**注册表里**那一格 ⇒ ⇒ 注册面与加载面不会各说各话。
+
+歌词是**一等输入**：`lyrics` 放带段落标签的歌词正文（`[verse]`、`[chorus]`…），
+段落用**半角** `;` 分隔，内部**禁中文标点**。汉字在分词前先转写成带声调的拼音
+（上游词表里只有 10 个汉字）⇒ ⇒ 中文歌词是 ACE-Step 运行时**支持的输入**。
+
+---
+
 ### `POST /v1/rerank`
 
 ```bash

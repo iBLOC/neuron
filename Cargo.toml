@@ -527,6 +527,13 @@ required-features = ["llamacpp"]
 name = "qwen3_asr_rate_parity"
 required-features = ["llamacpp", "asr-audio"]
 
+# ACE-Step 音乐档的**权重无关**回归闸：官方 PyTorch 参照侧产出的 58 个歌词 token
+# 金标（fixtures/acestep-music-lyrics-golden.json）⇒ ⇒ 钉住「结构标签行 ＋ 语种判定
+# ＋ 汉字转拼音 ＋ BPE 切分」四件事。**不需要 8 GB 权重** ⇒ ⇒ CI 可跑。
+[[test]]
+name = "acestep_music_lyrics"
+required-features = ["candle"]
+
 [[example]]
 name = "vision_api_comprehensive"
 required-features = ["candle"]
