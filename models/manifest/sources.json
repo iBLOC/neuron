@@ -147,8 +147,18 @@
       "url": "https://huggingface.co/lainsoykaf/WeMM-Embedding-2B-GGUF",
       "license": "apache-2.0",
       "base_model": "tencent/WeMM-Embedding-2B",
-      "evidence": "same-repo-earlier-commit",
-      "notes": "**第三方转换**（腾讯官方仓只发 safetensors）；投影器 mmproj-f16 与仓内条目逐字节一致（sha 02115c4a…），文本那份 Q8_0 是同仓较早提交（当前仓已换成 Q4_K_M）；投影器必须与主权重同址"
+      "evidence": "sha256-verified-on-disk-2026-12-13",
+      "notes": "**第三方转换**（腾讯官方仓只发 safetensors）；投影器 mmproj-f16 与仓内条目逐字节一致（sha 02115c4a…），文本那份 Q8_0 是同仓较早提交（当前仓已换成 Q4_K_M）；投影器必须与主权重同址；⚠️ **2026-12-13 本机实测坐实**：Q8_0 主权重 sha256 = 441c18c67d1a7a07fb903a7a075062adb64f38c4b87126e2476a4b4d6a178248（与本清单原记录逐字节一致，**不需要下载**）"
+    },
+    "embedding/lainsoykaf/WeMM-Embedding-2B-GGUF/q4_k": {
+      "repo": "lainsoykaf/WeMM-Embedding-2B-GGUF",
+      "file": "WeMM-Embedding-2B-Q4_K_M.gguf ＋ mmproj-WeMM-Embedding-2B-f16.gguf",
+      "commit": null,
+      "url": "https://huggingface.co/lainsoykaf/WeMM-Embedding-2B-GGUF",
+      "license": "apache-2.0",
+      "base_model": "tencent/WeMM-Embedding-2B",
+      "evidence": "sha256-verified-on-disk-2026-12-13",
+      "notes": "**这一档才是 neuron 的 embedding 腿实际加载的那一份**（2026-12-13 落地）：Q4_K_M 主权重 1,559,772,096 B（sha 3c6aa2da…，与上游仓 README 记的一致）＋ f16 投影器 668,227,392 B（sha 02115c4a…，与 q8_0 那一档的投影器**逐字节相同**）；⚠️ **投影器与主权重必须同址**（llama.cpp 的 mmproj 约定）——运行期落位是 `<模型库>/embedding/wemm-embedding-2b/`，两件并排；⚠️ 目录名说 q4_k 是因为 GGUF 的张量直方图里那一档的 ggml 类型就是 Q4_K（Q4_K_M 的 M 变体不进类型名）"
     },
     "MiniCPM5-2B": {
       "type": "llm",
