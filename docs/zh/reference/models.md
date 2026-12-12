@@ -82,16 +82,6 @@ feature flag(见 [/zh/concepts/feature-flags](/zh/concepts/feature-flags))。`en
 | microsoft/Mage-VL | candle (Mage-VL) | 4B | 图像+视频,自研 candle 移植——**candle 引擎下的模型族**,不是另一个执行后端 |
 | qwen2.5-1.5b | mnn | 1.5B | **MNN 的 C++ LLM 引擎,经 Rust FFI 直连**(`MNN::Transformer::Llm`)。注册的 id 取自 `NEURON_LLM_DEFAULT_MODEL`(默认 `qwen2.5-1.5b`);权重是 `.mnn` 四件套——见 [MNN 权重](#mnn-权重四件套) |
 
-::: warning llama.cpp 那一行是**目录条目**，不是能力上限
-llama.cpp 那条腿加载**上游生态出的任意 GGUF** —— 它没有架构白名单 ⇒ ⇒ 家族
-清单是**上游**的，不是 neuron 的。neuron 枚举的只是**登记面**：下面两枚
-（ASR 表里的 `qwen3-asr-0.6b`，与上面的 GGUF 行）—— 那正是 `/v1/models`
-对外声明的内容。量化档同样**不被枚举**：真值是 GGUF 头的
-`general.file_type`（`Q4_K_M`、`Q8_0`、`BF16`、`F16` 等），而 neuron
-调度器按 id 字符串**猜**精度只用于内存记账。运行时本身不下载权重：模型 id
-**就是**本地 `.gguf` 路径。见 [llama.cpp 那条腿](/zh/concepts/engines#llamacpp-那条腿)。
-:::
-
 ::: warning `litert` 的模型集合由内置 `lit` 二进制决定
 `litert_lm` 固定使用 LiteRT-LM **v0.7.0** 的 `lit` CLI,它的下载注册表里
 只有三个模型:`gemma3-1b`、`phi-4-mini`、`qwen2.5-1.5b`。其它 id(包括所有
@@ -241,7 +231,27 @@ Silero 是**有状态的 512 采样窗模型**,而绑定**不检查**你一次�
 | sensevoice-small | sherpa | 官方 sherpa-onnx 绑定 |
 | sensevoice-small | tract | 纯 Rust ONNX 路径;需 prep 工具(`cargo run --release --example prep_onnx_refactor -- --tool sensevoice`) |
 | whisper-base / tiny / small / medium / large-v3 | candle | 任意 Whisper checkpoint;模型目录里还需 `mel_filters.safetensors` |
-| qwen3-asr-0.6b | llamacpp | Qwen3-ASR 0.6B（阿里，Apache-2.0），走 llama.cpp 的 mtmd **音频**投影器（`PROJECTOR_TYPE_QWEN3A`）—— 权重是**成对**的：文本 GGUF ＋ `mmproj-*.gguf` 音频投影器；音频 16 kHz。请用上游 `ggml-org/Qwen3-ASR-0.6B-GGUF` 仓的权重 —— 第三方再转换那份带的 chat template 不同，只有上游那份能在 llama.cpp 的模板引擎下渲染 |
+| cohere-transcribe-2.0 / cohere-transcribe-2.0-nano | candle(自有的编码器-解码器腿,引擎 id `cohere_asr_v2`) | **Cohere Transcribe 2**(Apache-2.0,14 语种:ar/de/el/en/es/fr/it/ja/ko/nl/pl/pt/vi/zh)。⚠️ 它**不是** Whisper 那种纯解码器 —— 而是 **FastConformer 编码器 + GQA 解码器** ⇒ ⇒ 需要**自己的**装载器、**自己的 128 维 log-mel 前端**(librosa Slaney mel + 自算 STFT)与 chat template 提示 ⇒ ⇒ 因此注册成**独立**引擎 id,绝不挂在 `candle` 底下。与上游 transformers 5.27 的忠实性由 `tests/cohere_asr_v2_parity.rs` **逐层**钉住(原始 log-mel → 编码器输出 → 提示 token → 整句,词级**严格**)。⚠️ **词级时间戳未实现**(上游要 CTC 头 + 词边界头) |
+| qwen3-asr-0.6b | llamacpp | **Qwen3-ASR 0.6B**(阿里,Apache-2.0),走 **llama.cpp** 那条腿:llama.cpp 把这一族做成 mtmd 的**音频投影器**(`PROJECTOR_TYPE_QWEN3A`)⇒ ⇒ 权重是**成对**的(文本 GGUF + `mmproj-*.gguf` 音频投影器),转写走多模态对话那条路。下载地址指**上游权威仓**(`ggml-org/Qwen3-ASR-0.6B-GGUF`),不是第三方再转的版本——两者 chat 模板不同,只有上游那份能在 llama.cpp 的模板引擎下渲染 |
+
+#### 支持的语种(按官方模型卡片)
+
+⚠️ `src/asr/language.rs` 里的能力表是**从那些官方清单推出来的**:仓里路由用的那 5 语视图 ＝ **仓里词表(zh/en/ja/ko/yue)∩ 官方清单** ⇒ ⇒ 两者不会漂。词表外的语种**不拒**(规格缺失 ≠ 不支持)。
+
+| 族 | 官方清单 | 清单的出处 | 仓里的 5 语视图 |
+|---|---|---|---|
+| `sensevoice-*` | zh en yue ja ko(5) | 随权重发下来的 `model.onnx` **metadata** 里的 `lang_*` 键 | zh en ja ko yue |
+| `whisper-*`(多语) | 99 种(`af`…`zh`) | 官方 tokenizer 的**语言 token**(`<|xx|>` 那一族) | zh en ja ko(**没有粤语**) |
+| `whisper-*.en` | **只英** | 官方模型卡 YAML 的 `language: [en]` | en |
+| `cohere-transcribe-2*` | ar de el en es fr it ja ko nl pl pt vi zh(14) | 官方 `processor_config.json` 的 `prompt_slots.language.values` | zh en ja ko |
+| `qwen3-asr-*` | 30 种 ＋ 22 种汉语方言 | 官方模型卡「Supported Languages」一列 | zh en ja ko yue |
+| `paraformer-zh*` / `paraformer*` / `zipformer*` | zh / zh＋en / zh＋en | 上游 sherpa 的模型规格 | zh / zh en / zh en |
+
+⚠️ 这一张表驮着两道闸:`whisper-*.en` **拒中文音频**(它的卡写着只英 ⇒ ⇒ 拿它转中文是**胡话**——失败长得像成功);`qwen3-asr-*` **不再是空表**(官方卡一直写着 30 语 ＋ 22 方言)。
+
+⚠️ 判据是那个 **`.en` 后缀**(官方命名)——**不是**「名字里含 en」那种松判据(**实测**:`whisper-tiny` 里连那两个字母都没有)⇒ ⇒ 多语版不许被认成它(**误拒比放行更糟**)。
+
+
 
 ### Rerank(重排)
 
@@ -257,8 +267,45 @@ Silero 是**有状态的 512 采样窗模型**,而绑定**不检查**你一次�
 | 模型 | 引擎 | 说明 |
 |---|---|---|
 | all-minilm-l6-v2 | candle | 约 88 MB,批量前向,base64 输出 |
-| bge-base-en-v1.5 / e5-base-v2 / gte-base | candle | 仅支持 BERT 架构 checkpoint——XLM-R(bge-m3)与 decoder 式嵌入模型不支持 |
+| bge-base-en-v1.5 / e5-base-v2 / gte-base | candle | **candle** 那条路上的 BERT 架构 checkpoint——XLM-R(bge-m3)不服务;**decoder 式**嵌入模型走下面的 **llamacpp**(GGUF)那条腿 |
 | embeddinggemma-2 | gemma2 | `google/embeddinggemma-2`,Apache-2.0:双向 Gemma 塔 + PLE,768 维 MRL(`dimensions` 512/256/128),直接加载上游 HF 布局 |
+| `Qwen/Qwen3-Embedding-0.6B-GGUF` | llamacpp | **官方** GGUF(阿里自己发布):解码器型,**末位**池化 ＋ L2 ＋ MRL(32–1024)＋ instruction 感知查询(`Instruct: {task}\nQuery:{query}`)——**不是** mean/CLS 池化。与上游 transformers 参考实现同口径实测:纯查询余弦 **0.99964**(两侧都是 3 个令牌)、带 instruction 前缀的查询余弦 **0.99924**(两侧都是 22 个令牌)⇒ ⇒ 残差由量化主导,不是池化口径错、也不是 prompt 口径错 |
+| `lainsoykaf/WeMM-Embedding-2B-GGUF` | llamacpp | 通用**多模态**向量化(文本／图像／视频／视觉文档)——**第三方转换**(腾讯官方那个仓只发 safetensors)。文本 GGUF ＋ `mmproj-*.gguf` **成对**:投影器是**图像**那条路要的那一半(文本没有它照常可用;图像请求缺了它会响亮失败)。末位池化 ＋ L2 ＋ MRL(64–2048)。在部署档 **Q8_0** 权重上同口径实测:文本 **0.99955**(两侧 7 个令牌)、纯图像 **0.99905**(70 个令牌)、图像＋文本 **0.99927**(72 个令牌)⇒ ⇒ 每个形状的令牌数都与上游侧逐字一致 |
+
+::: warning 池化**不是**同一把尺
+上面那族 BERT 用 mean/CLS 池化,下面那族 GGUF 用**末位**令牌池化(上游 `last_token_pool`)⇒ ⇒ 池化的尺子不同 ⇒ ⇒ 每一族的对账读数都是**用那一族自己的尺子**量出来的(两侧同池化、同 prompt、同令牌数)。
+
+⚠️ **同口径比。** WeMM 那一族的上游参考锚点是**纯图像**(70 个令牌),而 neuron 的图像请求带 caption(72 个令牌)⇒ ⇒ 拿这两个直接比会得到误导性的 **0.684**。复现配方在仓里(`scripts/make-test-image.py` ＋ `scripts/gen-*-parity.py` ＋ `scripts/compare-embedding-vectors.py`),测试图用 sha256 钉死 ⇒ ⇒ 两侧喂的是同一批字节。
+
+⚠️ **GGUF 那一族是从盘上自己注册的**——没有对应的环境变量。`NEURON_EMBEDDING_RUNTIME` 目前只认 `candle` 与 `gemma2`;boot 时 neuron 扫 `<模型根>/embedding/<id>/`,在已知的家族目录名下找到文本 GGUF 就地注册。配置注册里可以显式写引擎 `llamacpp`。
+:::
+
+::: warning Android 真机读数（2026-12-09）—— 这是**部署真相**，不是模型卡真相
+实测机：Galaxy Z Fold 5（SM-F946U / SM8550 / Android 15），产物是 `aarch64-linux-android` 的
+`neuron_server`，经 `POST /v1/embeddings` 服务这两族：
+
+| 模型 | 档 | 冷加载＋首发 | 稳态中位 | 维度 | L2 | 加速档真生效 |
+|---|---|---|---|---|---|---|
+| `Qwen/Qwen3-Embedding-0.6B-GGUF` | device=cpu | 585.41 ms | 235.05 ms | 1024 | 1.000000 | ✔ |
+| `Qwen/Qwen3-Embedding-0.6B-GGUF` | device=vulkan | 515.34 ms | 225.19 ms | 1024 | 1.000000 | ✖ 回落 CPU |
+| `lainsoykaf/WeMM-Embedding-2B-GGUF` | device=cpu | 1383.41 ms | 510.17 ms | 2048 | 1.000000 | ✔ |
+| `lainsoykaf/WeMM-Embedding-2B-GGUF` | device=vulkan | 1446.54 ms | 554.77 ms | 2048 | 1.000000 | ✖ 回落 CPU |
+
+- **出来的是部署档的维度**：Qwen3 **1024**、WeMM **2048**（都是 L2 归一化到 1.000000）
+  ⇒ ⇒ 一族的向量**不能**和另一族互换 ⇒ ⇒ 维度是**部署**的属性，与模型卡上那个宣传维度**不同轴**。
+- **设备上的相似度**（固定 5 句）：Qwen3 `0.88984 / 0.65445 / 0.21227 / 0.18014 / 0.30009`；
+  WeMM `0.89750 / 0.60284 / −0.03151 / 0.11375 / 0.01556` ⇒ ⇒ `cpu` 与 `vulkan` 两行**逐位相同**
+  （这一版 llama.cpp 没有 Vulkan 后端 ⇒ ⇒ 逐层落 CPU）。
+- **设备 ↔ 宿主 对账**：0.99976 / 0.99945（Qwen3 纯文本／带 instruction），
+  0.99984 / 0.99979 / 0.99976（WeMM 文本／纯图像／图像＋caption）⇒ ⇒ 漂移**不**来自 arm64 产物；
+  对上游锚点的残差（0.99965 / 0.99906 / 0.99963 / 0.99903 / 0.99935）由量化主导。
+- ⚠️ **两轴不许混**：模型卡把 WeMM 写成 文本／图像／视频／pdf；而**部署**的那对 GGUF 只服务
+  **文本＋图像**（设备目录报 `input_modalities = [text|image]`，而
+  `documented_input_modalities = [text|image|video|pdf]`）⇒ ⇒ 部署能力表**窄于**模型卡。
+- 完整读数（JSON ＋ MD 报告）在 shadow 仓
+  （`benchmark/reports-neuron-android/20261209T173000/`）；可复现的 arm64 编译配方在本仓
+  `scripts/build-neuron-android.sh`。
+:::
 
 ### Vision(检测/定位)
 
@@ -351,9 +398,9 @@ checkpoint)。请通过环境变量显式注册,见
 | sherpa | `NEURON_ASR_RUNTIME=sherpa`(ASR)/ `NEURON_TTS_RUNTIME=sherpa`(TTS)/ `NEURON_VAD_RUNTIME=sherpa`(VAD)—— 一个绑定、三条能力腿 |
 | burn | `NEURON_TTS_RUNTIME=voxcpm` / `voxcpm2` |
 | litert | `NEURON_LLM_RUNTIME=litert` |
-| llamacpp | `NEURON_LLM_RUNTIME=llamacpp`（LLM）/ `NEURON_ASR_RUNTIME=llamacpp`（ASR —— Qwen3-ASR） |
 | mnn | `NEURON_LLM_RUNTIME=mnn` |
 | mistralrs | `NEURON_LLM_RUNTIME=mistralrs` |
+| llamacpp | `NEURON_LLM_RUNTIME=llamacpp` / `NEURON_ASR_RUNTIME=llamacpp`;**向量化**那一族是 boot 时从盘上自己注册的(没有 `NEURON_EMBEDDING_RUNTIME=llamacpp`)——三条腿都要 `llamacpp` 这个 Cargo feature |
 | mage_vl（candle 上的 Mage-VL 模型族） | `NEURON_LLM_RUNTIME=mage_vl` |
 | cohere | `NEURON_RERANK_RUNTIME=cohere`(托管) |
 | paddle-ocr | 配置注册 `capability = "ocr", engine = "paddle-ocr"` |

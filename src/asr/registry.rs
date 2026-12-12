@@ -10,12 +10,14 @@ use crate::llm::NeuronError;
 
 #[cfg(feature = "candle")]
 use crate::WhisperAsrRuntime;
-#[cfg(feature = "llamacpp")]
-use crate::asr::LlamaCppAsrRuntime;
+#[cfg(feature = "candle")]
+use crate::asr::CohereAsrV2Runtime;
 #[cfg(feature = "sherpa")]
 use crate::asr::SherpaAsrRuntime;
 #[cfg(feature = "tract")]
 use crate::asr::TractSenseVoiceRuntime;
+#[cfg(feature = "llamacpp")]
+use crate::asr::LlamaCppAsrRuntime;
 
 pub struct AsrRuntimeRegistry {
     pub registered: Arc<Mutex<Vec<RegisteredAsr>>>,
@@ -181,20 +183,18 @@ impl AsrRuntimeRegistry {
         lang: crate::asr::language::TextLanguage,
     ) -> Result<String, NeuronError> {
         if let Some(id) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
-            if !crate::asr::language::family_supports_language(id, lang) {
-                let missing = crate::language::missing_language_labels(
-                    crate::asr::language::family_languages(id),
-                    lang,
-                );
-                return Err(NeuronError::invalid_input(format!(
-                    "ASR model '{id}' cannot understand {} (it only understands {}) -- \
-                     use a multilingual model such as 'sensevoice-small' \
-                     instead of transcribing {} audio with a {}-only model",
-                    lang.label(),
-                    missing.join("/"),
-                    lang.label(),
-                    id
-                )));
+            // ⚠⚠ **拒绝理由只有一处**（2026-12-10 刀）—— 此前这一族**自己
+            // 抄了一份**同样的文案 ⇒ ⇒ 两份必漂 ⇒ ⇒ 现在**引用**护栏那
+            // 一份 ⇒ ⇒ 「它不会听这一种」这句话在仓里**只有一种说法**。
+            //
+            // ⚠⚠⚠ **第三刀（2026-12-10）**：这一句现在**还管「没声明语种」
+            // 那一格** ⇒ ⇒ **单语族**（官方清单只有一种语言）＋ 客户端**没说**
+            // 它是哪一种 ⇒ ⇒ **推理前**拒绝（不碰权重、不解码）⇒ ⇒ 那一格
+            // 不再转出胡话（HTTP 200 ⇒ ⇒ 失败长得像成功）。
+            if let Err(why) =
+                crate::asr::language::ensure_family_accepts_request(id, lang, lang.id())
+            {
+                return Err(NeuronError::invalid_input(why));
             }
             return Ok(id.to_string());
         }
@@ -216,7 +216,7 @@ impl AsrRuntimeRegistry {
         // ⚠️ **旧默认腿（第一个注册的）会这一种语种 ⇒ ⇒ 就用它**
         // ⇒ ⇒ 老行为不变（这一刀不许改掉默认腿）。
         if let Some(legacy) = registered.first()
-            && crate::asr::language::family_supports_language(legacy, lang)
+            && crate::asr::language::family_accepts_request(legacy, lang)
         {
             return Ok(legacy.clone());
         }
@@ -224,10 +224,22 @@ impl AsrRuntimeRegistry {
         // 被喂进纯中文族。
         let mut candidates: Vec<String> = registered
             .iter()
-            .filter(|id| crate::asr::language::family_supports_language(id, lang))
+            .filter(|id| crate::asr::language::family_accepts_request(id, lang))
             .cloned()
             .collect();
         if candidates.is_empty() {
+            // ⚠⚠⚠ **没声明语种 ＋ 盘上只有单语族 ⇒ ⇒ 说清该怎么改**
+            // （2026-12-10 第三刀）⇒ ⇒ 「装一个多语族」是泛泛的建议，
+            // **「显式声明语种」才是这一格的动作** ⇒ ⇒ 两句都给。
+            if lang == crate::asr::language::TextLanguage::Unknown
+                && let Some(solo) = registered
+                    .iter()
+                    .find(|id| crate::asr::language::family_is_monolingual(id.as_str()))
+            {
+                return Err(NeuronError::invalid_input(
+                    crate::asr::language::monolingual_family_rejection(solo, None),
+                ));
+            }
             return Err(NeuronError::invalid_input(format!(
                 "no registered ASR model can understand {} -- install a multilingual \
                  model such as 'sensevoice-small' first",
@@ -235,7 +247,12 @@ impl AsrRuntimeRegistry {
             )));
         }
         // ⚠️⚠️ **确定性排序**（不许靠文件系统顺序 ⇒ ⇒ 默认腿不确定那族病）。
-        candidates.sort_by_key(|id| (crate::asr::language::family_preference(id), id.clone()));
+        candidates.sort_by_key(|id| {
+            (
+                crate::asr::language::family_preference(id),
+                id.clone(),
+            )
+        });
         Ok(candidates.remove(0))
     }
 
@@ -262,9 +279,14 @@ impl AsrRuntimeRegistry {
             .unwrap()
             .iter()
             .map(|r| r.model_id.clone())
-            .filter(|id| crate::asr::language::family_supports_language(id, lang))
+            .filter(|id| crate::asr::language::family_accepts_request(id, lang))
             .collect();
-        candidates.sort_by_key(|id| (crate::asr::language::family_preference(id), id.clone()));
+        candidates.sort_by_key(|id| {
+            (
+                crate::asr::language::family_preference(id),
+                id.clone(),
+            )
+        });
         let mut last_err: Option<NeuronError> = None;
         for id in candidates {
             match self.runtime_for(&id).await {
@@ -322,6 +344,21 @@ impl AsrRuntimeRegistry {
                 )
                 .await
                 .map_err(|e| NeuronError::new(format!("WhisperAsrRuntime load failed: {e}")))?;
+                Arc::from(loaded)
+            }
+            // ⚠️⚠️ **Cohere Transcribe 2 那一族**（2026-12-10 刀）—— **同为
+            // candle，但装载器是另一套**（编码器-解码器 ＋ 自家前端）⇒ ⇒ 这里
+            // **不许**复用 Whisper 那条臂（否则会把 2B 的编码器-解码器当 Whisper
+            // 的解码器-解码器装载 ⇒ ⇒ 失败长得像「权重坏了」）。
+            #[cfg(feature = "candle")]
+            AsrImpl::CohereAsrV2 => {
+                let loaded = CohereAsrV2Runtime::load_with_roots(
+                    &entry.model_id,
+                    &entry.device,
+                    &self.config.model_dirs,
+                )
+                .await
+                .map_err(|e| NeuronError::new(format!("CohereAsrV2Runtime load failed: {e}")))?;
                 Arc::from(loaded)
             }
             #[cfg(feature = "tract")]
@@ -469,6 +506,52 @@ impl AsrRuntime for LazyAsrRuntime {
         audio: &[u8],
         lang: Option<&str>,
     ) -> crate::llm::ChatResult<Transcription> {
+        // ⚠⚠⚠ **兜底那条腿也必须过护栏**（2026-12-10 刀）—— 此前**只有**
+        // 「显式点名 model」那条腿过能力表 ⇒ ⇒ 而「**不点名**」那条腿走的是
+        // **兜底 runtime**（本结构）⇒ ⇒ **压根不看能力表** ⇒ ⇒ 一枚**只英**
+        // 的引擎被喂中文音频 ⇒ ⇒ 它按英文转出来 ⇒ ⇒ **胡话** ⇒ ⇒ 而 HTTP
+        // 回的是 **200**（失败长得像成功）。
+        //
+        // ⚠ **实测读数**（2026-12-10 真 HTTP 面）：同一个中文音频 ——
+        //   · 显式点名 §whisper-tiny.en§ ⇒ ⇒ **400**（护栏拒，秒回，不碰权重）；
+        //   · **不点名** ⇒ ⇒ **200** ＋ 出来的是英文胡话。
+        //
+        // ⚠⚠⚠ **第三刀（2026-12-10）把上面那格「没给提示」关掉了** ⇒ ⇒
+        // 单语族 ＋ 没说语种 ⇒ ⇒ **推理前**拒绝（不碰权重 ⇒ ⇒ 0.1 s 级）。
+        //
+        // ⚠ **未知语种放行**（老行为逐字不变）：客户端**没说** ⇒ ⇒ 我们**无从
+        // 知道** ⇒ ⇒ 不许误拒 ⇒ ⇒ 只有它**明说**了这一种、而这一族**明确
+        // 不会**时 ⇒ ⇒ 才响亮拒绝。
+        let requested = crate::asr::language::resolve_requested_language(lang);
+        // ⚠⚠⚠ **「没给提示」那一格 ⇒ ⇒ 推理前拒绝**（2026-12-10 第三刀）——
+        // 此前这一格**结构上关不掉**（只英那一版的语种检测头**只可能**吐
+        // §<|en|>§ ⇒ ⇒ 引擎**自信地错**）⇒ ⇒ 转出来的是**胡话** ＋ HTTP
+        // **200**（失败长得像成功）⇒ ⇒ 现在是**产品级裁决**（用户逐字）：
+        // **单语族必须由客户端声明语种** ⇒ ⇒ **推理前**拒绝 ⇒ ⇒ **不烧**那
+        // 60~95 秒的权重与解码。
+        //
+        // ⚠ **但不许误拒**：盘上若有一枚**多语族**能接（未声明 ⇒ ⇒ 它自己
+        // 会判语种）⇒ ⇒ **换它**（与注册表路由面**同一处**语义）⇒ ⇒ 换
+        // 不到才拒绝。
+        if requested == crate::asr::language::TextLanguage::Unknown
+            && crate::asr::language::family_is_monolingual(&self.model_id)
+        {
+            if let Ok(serving) = self.registry.select_model_for_language(None, requested) {
+                let rt = self.registry.runtime_for(&serving).await?;
+                return rt.transcribe(audio, lang).await;
+            }
+            return Err(NeuronError::invalid_input(
+                crate::asr::language::monolingual_family_rejection(&self.model_id, lang),
+            ));
+        }
+        if requested != crate::asr::language::TextLanguage::Unknown {
+            if let Err(why) = crate::asr::language::ensure_family_supports_language(
+                &self.model_id,
+                requested,
+            ) {
+                return Err(NeuronError::invalid_input(why));
+            }
+        }
         self.resolve().await?.transcribe(audio, lang).await
     }
 

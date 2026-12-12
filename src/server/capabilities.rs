@@ -111,8 +111,8 @@ fn payload_support_section() -> Vec<serde_json::Value> {
 /// 这一节把 Qwen3.8-2.4T-A95B（单机放不下、无 TP/EP）和云端三个 id
 /// （无开放权重、无 Cloud adapter）写成可读事实，避免用户把
 /// 「Qwen3.5 MoE loader 能解析 config」误读成「可以服务」。
-fn unsupported_models_section() -> Vec<serde_json::Value> {
-    crate::capabilities::catalog::UNSUPPORTED_MODELS
+fn unsupported_models_section(state: &ServerState) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = crate::capabilities::catalog::UNSUPPORTED_MODELS
         .iter()
         .map(|m| {
             serde_json::json!({
@@ -123,7 +123,36 @@ fn unsupported_models_section() -> Vec<serde_json::Value> {
                 "reason": m.reason,
             })
         })
-        .collect()
+        .collect();
+    // ⚠️⚠️ **「本 build 编没编那一族引擎」也必须出现在这一节**
+    // （2026-12-08「WeVisOne 注册失败」那一刀）——
+    // `/v1/models` 那一面已经据实说「不支持」⇒ ⇒ **同一个事实不许只存在
+    // 一张面上** ⇒ ⇒ 这一节也得列出来（否则能力页与模型页讲两个故事）。
+    //
+    // ⚠️ **常量表那一族已经在上面** ⇒ ⇒ 这里跳过（不许同一枚列两遍）。
+    for entry in state.catalog().entries() {
+        if entry.engine != "llm" {
+            continue;
+        }
+        let Some(reason) = entry.unsupported.as_deref() else {
+            continue;
+        };
+        let model_id = entry
+            .id
+            .split_once('/')
+            .map(|(_, rest)| rest)
+            .unwrap_or(entry.id.as_str());
+        if crate::capabilities::catalog::unsupported_model(model_id).is_some() {
+            continue;
+        }
+        out.push(serde_json::json!({
+            "model_id": model_id,
+            "status": "unsupported",
+            "engine_impl": entry.engine_impl,
+            "reason": reason,
+        }));
+    }
+    out
 }
 
 /// 读面 —— 本进程**此刻确知**的事实。
@@ -132,7 +161,7 @@ pub async fn llm_capabilities(State(state): State<ServerState>) -> Json<serde_js
     Json(serde_json::json!({
         "object": "llm_capabilities",
         "payload_support": payload_support_section(),
-        "unsupported_models": unsupported_models_section(),
+        "unsupported_models": unsupported_models_section(&state),
         "engines": engines,
     }))
 }

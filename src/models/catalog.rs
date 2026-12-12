@@ -100,6 +100,19 @@ pub struct CatalogEntry {
     /// 模型卡说这条**模型**吃什么（synapse 的出厂清单），这里说这条**实现**
     /// 真的吃什么 ⇒ ⇒ 消费方的优先级是**上游 → 出厂清单**。
     pub input_modalities: Vec<String>,
+    /// **官方模型卡说的输入模态**（`text` / `image` / … —— **已归一**）——
+    /// **模型卡真相**那一轴（2026-12-12）。
+    ///
+    /// ⚠️ **空 ＝ 官方文档里没登记**（**不是**「只能吃文本」）⇒ ⇒ 消费方要能
+    /// 说「不知道」。
+    ///
+    /// ⚠️ **与 `input_modalities`（部署真相）是两条轴** ⇒ ⇒ **不许混**：本地那条
+    /// `embeddinggemma-2` 官方卡逐字吃**四模态**（text / image / audio /
+    /// video），而**本仓的实现**只吃文本 ⇒ ⇒ **两列长得不一样才是对的**。
+    pub documented_input_modalities: Vec<String>,
+    /// 这条模型卡**出自哪份官方文档**（界面要能说「按哪份文档预设的」）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub documented_input_modalities_doc: Option<String>,
     pub available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -278,15 +291,45 @@ impl Catalog {
                     .into_iter()
                     .map(|s| s.to_string())
                     .collect(),
+                // ⚠️ **模型卡真相**（官方模型卡说的那一轴）—— 与上面那列**分开**
+                // ⇒ ⇒ 本地那条 `embeddinggemma-2` 官方卡逐字吃四模态，而**本仓
+                // 的实现**只吃文本 ⇒ ⇒ 两列**必须都在**⇒ ⇒ 界面才说得清
+                // 「官方文档说它能吃什么」与「**本机这一条**真能吃什么」。
+                documented_input_modalities:
+                    crate::capabilities::catalog::documented_input_modalities(&id_str)
+                        .into_iter()
+                        .map(|s| s.to_string())
+                        .collect(),
+                documented_input_modalities_doc:
+                    crate::capabilities::catalog::documented_input_modalities_doc(&id_str)
+                        .map(|s| s.to_string()),
                 available: on_disk.is_some(),
                 path: on_disk
                     .as_ref()
                     .map(|m| m.path.to_string_lossy().to_string()),
                 size_bytes: on_disk.as_ref().map(|m| m.size_bytes),
                 file_count: on_disk.as_ref().map(|m| m.file_count),
-                // ⚠️ 目录行（有下载地址那一族）默认「能服务」⇒ ⇒ 只有
-                // `UNSUPPORTED_MODELS` 与盘上那两个特例才会带原因。
-                unsupported: None,
+                // ⚠️⚠️ **「能服务」必须与「本 build 编没编那个引擎」同源**
+                // （2026-12-08「WeVisOne 注册失败」那一刀）—— 以前这里
+                // 恒为 `None` ⇒ ⇒ 只由 `UNSUPPORTED_MODELS` 那张**常量表**
+                // 决定 ⇒ ⇒ **完全不知道本 build 编没编那个引擎** ⇒ ⇒
+                // 移动端产物里**没有** `mistralrs`（`mobile-base` 档不带
+                // 它）⇒ ⇒ 目录面却把 `tencent/WeVisOne-VL-2B` 标成
+                // `supported: true` ⇒ ⇒ 客户端拿它去注册 ⇒ ⇒ 端脑回
+                // **500「unknown LlmImpl: mistralrs」** ⇒ ⇒ **谎报**。
+                //
+                // ⚠️ **判据是各档自己的 `*Impl::parse`**（编译期真源）⇒ ⇒
+                // 不另造手写表（会与渠道表漂）。
+                // ⚠️ **原因面向用户**（不许只说「不支持」）⇒ ⇒ 说清
+                // 「哪一族引擎没编进来」＋「本 build 编进去了哪几族」。
+                unsupported: crate::capabilities::catalog::unsupported_model(&id_str)
+                    .map(|u| u.reason.to_string())
+                    .or_else(|| {
+                        crate::capabilities::availability::unsupported_reason(
+                            &engine_str,
+                            model.engine_impl(),
+                        )
+                    }),
                 sources: Vec::new(),
                 default_repo: None,
                 source: String::new(),
@@ -321,6 +364,15 @@ impl Catalog {
                         .into_iter()
                         .map(|s| s.to_string())
                         .collect(),
+                        // ⚠️ **模型卡真相**（同上：官方模型卡说的那一轴）。
+                        documented_input_modalities:
+                            crate::capabilities::catalog::documented_input_modalities(&m.id)
+                                .into_iter()
+                                .map(|s| s.to_string())
+                                .collect(),
+                        documented_input_modalities_doc:
+                            crate::capabilities::catalog::documented_input_modalities_doc(&m.id)
+                                .map(|s| s.to_string()),
                         available: true,
                         path: Some(m.path.to_string_lossy().to_string()),
                         size_bytes: Some(m.size_bytes),
@@ -357,6 +409,10 @@ impl Catalog {
                     recommended: false,
                     capabilities: Vec::new(),
                     input_modalities: Vec::new(),
+                    // ⚠️ 「不支持」那几枚**不登记模型卡模态**（连能不能服务都
+                    // 不确定 ⇒ ⇒ 官方文档那一列也不许替它编）。
+                    documented_input_modalities: Vec::new(),
+                    documented_input_modalities_doc: None,
                     available: false,
                     path: None,
                     size_bytes: None,
@@ -518,7 +574,41 @@ mod tests {
         // ⇒ ⇒ 可比的分母是「有地址的那些」（`catalog.supported()`，与 `entries()` 同源）。
         let downloadable = catalog.supported().count();
         let supported: Vec<_> = entries.iter().filter(|e| e.unsupported.is_none()).collect();
-        assert_eq!(supported.len(), downloadable);
+        // ⚠️⚠️ **「能服务」不再等于「有地址」**（2026-12-08「WeVisOne 注册失败」
+        // 那一刀）—— 以前这两格是同一格 ⇒ ⇒ 目录面把**本 build 没编那一族
+        // 引擎**的模型也标成「能服务」⇒ ⇒ **谎报**（真机读数：移动端产物里
+        // 没有 `mistralrs`，目录面却把 `tencent/WeVisOne-VL-2B` 标成
+        // `supported: true`）。现在分母是「有地址 **且** 本 build 编得动那一族
+        // 引擎」⇒ ⇒ 差额必须**逐条对得上**（不许有别的理由混进来）。
+        let engine_not_built = entries
+            .iter()
+            .filter(|e| {
+                e.unsupported.is_some()
+                    && !e.sources.is_empty()
+                    && !crate::capabilities::catalog::unsupported_model(
+                        e.id.split_once('/').map(|(_, rest)| rest).unwrap_or(""),
+                    )
+                    .is_some()
+            })
+            .count();
+        assert_eq!(
+            supported.len() + engine_not_built,
+            downloadable,
+            "「有地址」的行必须逐条落进「能服务」或「引擎没编进这一版」两档之一"
+        );
+        // ⚠️ **反例那一格**：凡是标成「能服务」的 ⇒ ⇒ 那一族引擎**必须**
+        // 编在本 build 里（否则目录面又在说谎）。
+        for e in &supported {
+            let engine_impl = e.engine_impl;
+            if engine_impl.is_empty() {
+                continue;
+            }
+            assert!(
+                crate::capabilities::availability::engine_impl_is_built(&e.engine, engine_impl),
+                "{} 被标成能服务，可它那一族引擎（{engine_impl}）没编进本 build",
+                e.id
+            );
+        }
         assert!(supported.iter().all(|e| !e.available));
     }
 
@@ -565,10 +655,33 @@ mod tests {
             entries.iter().filter(|e| e.unsupported.is_none()).count(),
             "unsupported rows must not be counted as supported"
         );
-        assert_eq!(
-            supported,
-            entries.len() - crate::capabilities::catalog::UNSUPPORTED_MODELS.len()
+        // ⚠️⚠️ **「不支持」不再只有那四枚**（2026-12-08「WeVisOne 注册失败」
+        // 那一刀）—— 以前这条断言等于在说「除那四枚以外**全部能服务**」
+        // ⇒ ⇒ 那正是谎报（真机读数：移动端产物里**没有** `mistralrs`，目录面
+        // 却把 `tencent/WeVisOne-VL-2B` 标成 `supported: true`）。
+        // ⇒ ⇒ 现在的口径：**凡是标成「不支持」的，要么在那张常量表里，要么
+        // 那一族引擎没编进本 build** —— **不许有第三种理由**。
+        let unsupported_rows: Vec<_> =
+            entries.iter().filter(|e| e.unsupported.is_some()).collect();
+        assert!(
+            unsupported_rows.len() >= crate::capabilities::catalog::UNSUPPORTED_MODELS.len(),
+            "常量表那一族必须仍然在「不支持」名单里"
         );
+        for e in &unsupported_rows {
+            let model_id = e.id.split_once('/').map(|(_, rest)| rest).unwrap_or("");
+            if crate::capabilities::catalog::unsupported_model(model_id).is_some() {
+                continue;
+            }
+            assert!(
+                !crate::capabilities::availability::engine_impl_is_built(
+                    &e.engine,
+                    e.engine_impl,
+                ),
+                "{} 被标成不支持，可它那一族引擎（{}）是编进来的 —— 不许有第三种理由",
+                e.id,
+                e.engine_impl
+            );
+        }
     }
 
     /// ⚠️⚠️ **每个目录条目对外给出的下载地址（逐字节）** —— 2026-12-05 把
@@ -597,6 +710,21 @@ mod tests {
             ("asr/qwen3-asr-0.6b", &[
                 "hf-mirror:ggml-org/Qwen3-ASR-0.6B-GGUF",
                 "huggingface:ggml-org/Qwen3-ASR-0.6B-GGUF",
+            ]),
+            // ⚠️⚠️ **解码器型向量化那两族（2026-12-12）** ——
+            // **Qwen3-Embedding 的官方 GGUF**（阿里自己发布 ⇒ ⇒ 池化口径与
+            // 上游 transformers recipe 逐字对得上）⇒ ⇒ ModelScope 与 HF
+            // **同一个仓 id**（换源必须换端点、不换仓）。
+            ("embedding/Qwen/Qwen3-Embedding-0.6B-GGUF", &[
+                "modelscope:Qwen/Qwen3-Embedding-0.6B-GGUF",
+                "hf-mirror:Qwen/Qwen3-Embedding-0.6B-GGUF",
+                "huggingface:Qwen/Qwen3-Embedding-0.6B-GGUF",
+            ]),
+            // ⚠️ **WeMM-Embedding 的 GGUF 是第三方转换**（腾讯官方仓只发
+            // safetensors）⇒ ⇒ **单源**（HF 独有）⇒ ⇒ 换源不换仓天然成立。
+            ("embedding/lainsoykaf/WeMM-Embedding-2B-GGUF", &[
+                "hf-mirror:lainsoykaf/WeMM-Embedding-2B-GGUF",
+                "huggingface:lainsoykaf/WeMM-Embedding-2B-GGUF",
             ]),
             ("embedding/all-minilm-l6-v2", &[
                 "hf-mirror:sentence-transformers/all-MiniLM-L6-v2",
@@ -697,10 +825,15 @@ mod tests {
 
         // ⚠️ 2026-12-06：`entries()` 也会列出**明确不支持**的行（它们**没有地址**）
         // ⇒ ⇒ 这条判据只比「有下载地址的目录行」。
+        // ⚠️⚠️ **2026-12-08：分母从「能服务」改成「有地址」** —— 这条判据钉的
+        // 是**下载地址**（不是「能不能服务」）⇒ ⇒ 「本 build 没编那一族引擎」
+        // **不该**把一行从这张表里拿掉（它的地址一个字都没变）⇒ ⇒ 拿
+        // 「`unsupported.is_none()`」当分母，等于让「能不能服务」篡改了
+        // 「下载地址」这一格 ⇒ ⇒ 两件事混成一件。
         let actual: std::collections::BTreeMap<String, Vec<String>> = catalog
             .entries()
             .into_iter()
-            .filter(|e| e.unsupported.is_none())
+            .filter(|e| !e.sources.is_empty())
             .map(|e| {
                 (
                     e.id.clone(),
@@ -1120,5 +1253,59 @@ mod tests {
                 d
             );
         }
+    }
+
+    /// ⚠️⚠️ **目录面不许谎报「这一档能服务」**（2026-12-08「WeVisOne 注册
+    /// 失败」那一刀）——
+    ///
+    /// ⚠️ **真机读数（Fold 5 / SM-F946U）**：`GET /v1/models` 里
+    /// `llm/tencent/WeVisOne-VL-2B` 一行逐字是 `"engine_impl":"mistralrs"`
+    /// ＋ `"supported": true` ⇒ ⇒ 客户端拿它去注册 ⇒ ⇒ 端脑回 **500
+    /// 「Invalid LLM engine: unknown LlmImpl: mistralrs」** ⇒ ⇒ 而**产物里
+    /// 根本没有那个引擎**（`mobile-base` 档不带 `mistralrs`；`.so` 字节扫描
+    /// 只命中目录常量那一处字符串）⇒ ⇒ 「supported: true」是**谎报** ⇒ ⇒
+    /// 失败长得像成功。
+    ///
+    /// ⚠️ **判据是「相对」的**（跟着本 build 的 feature 走）⇒ ⇒ 带
+    /// `mistralrs` 的桌面档那一格**应当**是「能服务」⇒ ⇒ 同一份断言两边
+    /// 都站得住（不许写成「这一枚永远不支持」—— 那又是一句谎话）。
+    #[test]
+    fn the_catalog_marks_a_model_whose_engine_is_not_built_as_unsupported() {
+        let tmp = TempDir::new().unwrap();
+        let registry = Registry::new(tmp.path().to_path_buf());
+        let sources = Arc::new(SourceRegistry::with_defaults());
+        let catalog = Catalog::new(registry, sources, CatalogConfig::default());
+        let entries = catalog.entries();
+        let entry_of = |id: &str| -> CatalogEntry {
+            entries
+                .iter()
+                .find(|e| e.id.split_once('/').map(|(_, rest)| rest) == Some(id))
+                .cloned()
+                .unwrap_or_else(|| panic!("目录里必须有 {id}"))
+        };
+
+        // ⚠️ **那一枚真模型**（不是夹具）—— 它的引擎是 `mistralrs`。
+        let wevis = entry_of("tencent/WeVisOne-VL-2B");
+        assert_eq!(wevis.engine_impl, "mistralrs");
+        assert_eq!(
+            wevis.unsupported.is_some(),
+            !cfg!(feature = "mistralrs"),
+            "mistralrs 这一族在不在，必须与本 build 编没编它同源"
+        );
+        if let Some(reason) = wevis.unsupported.as_deref() {
+            assert!(
+                reason.contains("mistralrs"),
+                "原因必须点名哪一族引擎没编进来（否则用户不知道能换谁）：{reason}"
+            );
+        }
+
+        // ⚠️ **对照组**：candle 那一族在**默认档**里是**在**的 ⇒ ⇒ 不许
+        // 被标成「不支持」（否则这一格就成了「一律不支持」）。
+        let qwen = entry_of("qwen3-0.6b");
+        assert_eq!(
+            qwen.unsupported.is_none(),
+            cfg!(feature = "candle"),
+            "candle 那一族的判读必须与本 build 编没编它同源"
+        );
     }
 }

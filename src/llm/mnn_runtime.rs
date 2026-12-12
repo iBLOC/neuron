@@ -203,9 +203,24 @@ impl MnnLlmRuntime {
     /// ⚠️ **优先级**：`NEURON_MNN_DEVICE`（含测试 pin）优先 ⇒ ⇒ 否则按
     /// `DeviceSelection` 推 ⇒ ⇒ 推不出来就**报错**，不许悄悄回落 CPU。
     pub fn resolve_tier(device: &DeviceSelection) -> Result<MnnDevice, String> {
+        // ---- 1. 用户显式（`NEURON_MNN_DEVICE` ／ 测试 pin）----
         if let Some(tier) = crate::accel::requested_mnn_device() {
             return Ok(tier);
         }
+        // ---- 2. 已落盘的加速工具匹配（自动）----
+        //
+        // ⚠ **只在这一格生效** —— `DeviceSelection::Auto` 是**唯一**能确定
+        // 「用户没说话」的档位（`Cpu` 可能是用户显式要的，也可能是启发式回落
+        // 出来的 ⇒ ⇒ 分不清 ⇒ ⇒ 不许在这里替用户改主意）。
+        //
+        // ⚠ **落盘的那一档要重新验 build 腿** —— `saved_mnn_tier()` 内部会
+        // 重验「这个 build 真的编了那条腿」⇒ ⇒ 旧配置漂了不算数。
+        if matches!(device, DeviceSelection::Auto)
+            && let Some(tier) = crate::accel::auto::saved_mnn_tier()
+        {
+            return Ok(tier);
+        }
+        // ---- 3. 设备档映射 ----
         match device {
             DeviceSelection::Cpu => Ok(MnnDevice::Cpu),
             DeviceSelection::Vulkan => Ok(MnnDevice::Vulkan),

@@ -151,13 +151,18 @@ impl LlamaCppLlmRuntime {
             ))
         })?;
 
-        let backend = Arc::new(LlamaBackend::init().map_err(|e| {
+        // ⚠️⚠️ **共享那一份后端**（2026-12-12）—— 绑定里的
+        // `LlamaBackend::init()` 用**进程级 AtomicBool** ⇒ ⇒ 一个进程
+        // 只能有一个后端 ⇒ ⇒ 自己 init 第二次就吃
+        // `BackendAlreadyInitialized` ⇒ ⇒ 「LLM 模型能用、embedding 模型
+        // 起不来」⇒ ⇒ 详见 `crate::llamacpp_backend`。
+        let backend = crate::llamacpp_backend::shared_backend().map_err(|e| {
             NeuronError::not_initialized(format!(
-                "llama-cpp-2 backend init failed: {e}. \
+                "{e}. \
                  This is a process-global init; if you see it on every call, \
                  the host's llama.cpp build is broken."
             ))
-        })?);
+        })?;
 
         let n_gpu_layers = gpu_layers_for(device);
 
@@ -1484,21 +1489,15 @@ fn resolve_gguf_path(model_id: &str) -> Result<PathBuf, String> {
         return Ok(raw.canonicalize().unwrap_or_else(|_| raw.to_path_buf()));
     }
 
-    // Search the model dirs. Reuse the env helper that the rest of
-    // the codebase uses for the same purpose.
-    let roots = crate::config::env_var("MODEL_DIRS")
-        .or_else(|| crate::config::env_var("MODEL_DIR"))
-        .unwrap_or_else(|| "~/.neuron/models".to_string());
-    let sep = if cfg!(windows) { ';' } else { ':' };
-
-    for root in roots.split(sep) {
-        let root = root.trim();
-        if root.is_empty() {
-            continue;
-        }
-        let expanded = expand_home(root);
-        for sub in &["llamacpp", "candle"] {
-            let dir = PathBuf::from(&expanded).join(sub).join(model_id);
+    // ⚠ **根与候选目录是**一份真源**（`model_dirs`）—— 以前这里自己抄了一份
+    //   env 名（只认 `NEURON_MODEL_DIRS`／`NEURON_MODEL_DIR`）与一份子目录名
+    //   （只有 `llamacpp`／`candle`）⇒ ⇒ **不认 `NEURON_MODELS_DIR`**（嵌脑那一
+    //   格）⇒ ⇒ 手机上按 id 加载必然落空 ⇒ ⇒ 而执行面找的是另一个目录 ⇒ ⇒
+    //   「找到了却加载不了」。
+    for root in crate::config::NeuronConfig::model_roots() {
+        let raw = root.to_string_lossy();
+        let expanded = PathBuf::from(crate::model_dirs::expand_home(raw.as_ref()));
+        for dir in crate::model_dirs::candidate_dirs(&expanded, model_id) {
             if let Some(found) = resolve_gguf_in_dir(&dir) {
                 return Ok(found);
             }
@@ -1518,74 +1517,12 @@ fn resolve_gguf_path(model_id: &str) -> Result<PathBuf, String> {
 /// return the single `*-00001-of-0000N.gguf` first shard. Multiple
 /// different split sets are ambiguous, so we refuse to guess.
 fn resolve_gguf_in_dir(dir: &Path) -> Option<PathBuf> {
-    if !dir.is_dir() {
-        return None;
-    }
-    if let Some(found) = resolve_gguf_in_dir_shallow(dir) {
-        return Some(found);
-    }
-
-    // Unsloth-style repos keep each quant in its own subdirectory
-    // (`.../UD-IQ1_S/Qwen3.8-...-00001-of-00003.gguf`). Look one level
-    // down, but only accept it when exactly one subdirectory is loadable
-    // — two quant dirs are ambiguous, so we refuse to guess.
-    let mut nested: Vec<PathBuf> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| resolve_gguf_in_dir_shallow(&entry.path()))
-        .collect();
-    match nested.len() {
-        1 => nested.pop(),
-        _ => None,
-    }
+    // ⚠ **判据归**一份真源**（`model_dirs::gguf_file_in`）—— 「目录里哪一个
+    //   文件是那个 GGUF」不许两处各判一次 ⇒ ⇒ 「找得到目录」与「加载得到
+    //   文件」必然是同一个答案。
+    crate::model_dirs::gguf_file_in(dir)
 }
 
-/// One directory level only: `model.gguf`, or a single split first shard.
-fn resolve_gguf_in_dir_shallow(dir: &Path) -> Option<PathBuf> {
-    let legacy = dir.join("model.gguf");
-    if legacy.is_file() {
-        return Some(legacy);
-    }
-
-    let mut shards: Vec<PathBuf> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            if !path.is_file() {
-                return None;
-            }
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-            if name.ends_with(".gguf") && name.contains("-00001-of-") {
-                Some(path)
-            } else {
-                None
-            }
-        })
-        .collect();
-    shards.sort();
-
-    match shards.len() {
-        1 => shards.pop(),
-        _ => None,
-    }
-}
-
-fn expand_home(p: &str) -> String {
-    if let Some(rest) = p.strip_prefix("~/") {
-        if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-            let mut s = std::path::PathBuf::from(home);
-            s.push(rest);
-            return s.to_string_lossy().to_string();
-        }
-    } else if p == "~" {
-        if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-            return home.to_string_lossy().to_string();
-        }
-    }
-    p.to_string()
-}
 
 /// Multimodal-projector GGUF path resolution. Honors:
 ///
@@ -1605,7 +1542,7 @@ fn resolve_mmproj_path(text_gguf: &Path) -> Option<PathBuf> {
     // 1. Explicit env override.
     if let Ok(p) = std::env::var("NEURON_LLAMA_CPP_MMPROJ") {
         if !p.trim().is_empty() {
-            let expanded = expand_home(p.trim());
+            let expanded = crate::model_dirs::expand_home(p.trim());
             let candidate = PathBuf::from(&expanded);
             if candidate.exists() {
                 return Some(candidate);
@@ -1793,12 +1730,6 @@ mod tests {
         assert_ne!(s1, s3, "temperature change should change the seed");
     }
 
-    #[test]
-    fn expand_home_strips_tilde_for_explicit_path() {
-        // "no tilde" should be a no-op
-        let s = expand_home("/opt/models");
-        assert_eq!(s, "/opt/models");
-    }
 
     #[test]
     fn gpu_layers_for_cpu_device_is_zero() {

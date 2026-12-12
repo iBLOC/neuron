@@ -13,6 +13,8 @@ docs/superpowers/
 # Model weights / tooling state stay out of git (GitHub 2GB blob limit)
 models/**/*.safetensors
 models/**/*.onnx
+# KWS 那一族的目录（权重 ＋ 词表 ＋ 关键词表 —— 整棵不进 git）
+models/kws/
 .mimosa/
 __pycache__/
 *.pyc

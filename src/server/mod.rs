@@ -14,10 +14,12 @@
 //! [`create_router`], which wires up all routes into a single
 //! axum [`Router`].
 
+mod accel;
 mod capabilities;
 mod dispatch;
 mod error;
 mod handlers;
+mod kws_stream;
 mod state;
 
 // In-process inference entry — embedding hosts (telencephalon →
@@ -27,12 +29,13 @@ mod state;
 pub use dispatch::adapter_dispatch;
 pub use dispatch::adapter_dispatch_at;
 pub use error::ServerError;
+pub use accel::{BenchRunRequest, accel_bench_read, accel_bench_run, accel_match};
 pub use handlers::gate_score;
 pub use handlers::{
     ChatCompletionsRequest, DecisionHttpRequest, EmbeddingHttpRequest, ImagesGenerationsRequest,
     ImagesGenerationsResponse, ModelList, RerankHttpRequest, SpeechRequest, SpeechStreamRequest,
-    TranscriptionResponse, VadResponse, audio_speech, audio_speech_stream, audio_transcriptions,
-    audio_vad,
+    TranscriptionResponse, VadResponse, KwsResponse, audio_speech, audio_speech_stream,
+    audio_transcriptions, audio_kws, audio_vad,
     chat_completions, decisions, embedding_handler, face_embeddings, forecast, health_handler,
     images_generations, info_handler, list_models, ocr_recognize, rerank, scheduler_evict,
     scheduler_status, speaker_embeddings, vision_classify, vision_detect, vision_lora_list,
@@ -61,6 +64,15 @@ pub fn routes() -> Router<ServerState> {
     Router::new()
         .route("/health", get(health_handler))
         .route("/v1/info", get(info_handler))
+        // ⚠️ **加速中枢的读面 ＋ 执行面**（2026-12-09）——
+        //   「为什么选这个后端」要**看得见**（「为什么是这个加速工具」也要），
+        //   而且用户要能**自己跑一遍** benchmark ⇒ ⇒ 跑完的读数**立刻**
+        //   变成下一次注册的依据（策略层读的就是那份落盘文件）。
+        .route("/v1/accel/match", get(accel_match))
+        .route(
+            "/v1/accel/bench",
+            get(accel_bench_read).post(accel_bench_run),
+        )
         // ⚠️ 「这枚 chat 模型能不能吃音频」的可读面 ⇒ ⇒ 颞叶那一格
         // 「评估 LLM 能否输入音频」才有判据源。
         .route(
@@ -95,6 +107,18 @@ pub fn routes() -> Router<ServerState> {
         // ⚠️ **VAD 那一档**（2026-12-07）—— 端脑的能力词表里**已经有**
         // `vad` ⇒ ⇒ 这一条路由是**补齐**（不是新造一档端脑没有的能力）。
         .route("/v1/audio/vad", post(audio_vad))
+        // ⚠️ **KWS 那一档**（2026-12-09）—— 端脑的能力词表里**还没有** `kws`
+        // ⇒ ⇒ 这一条路由是**推理那一段**（**不进能力目录** ⇒ 目录面不许宣传
+        // 一个端脑调不通的 id）⇒ ⇒ 端脑那一档要等它的在飞面落地。
+        .route("/v1/audio/kws", post(audio_kws))
+        // ⚠️ **流式那一条**（常驻唤醒）—— 上面那条是 **multipart 一段音频**
+        // ⇒ ⇒ **无状态** ⇒ ⇒ 逐窗独立送 ⇒ ⇒ **跨窗的词被切两半 ⇒ ⇒ 两半都
+        // 检不出** ⇒ ⇒ ⇒ 常驻采集要的是**一条有状态的会话**（decoder 状态跨窗
+        // 保留）⇒ ⇒ 这一面就是那条会话的线上形状。
+        .route(
+            "/v1/audio/kws/stream",
+            get(crate::server::kws_stream::kws_stream_ws),
+        )
         .route("/v1/audio/speaker-embeddings", post(speaker_embeddings))
         .route("/v1/vision/faces/embed", post(face_embeddings))
         .route("/v1/rerank", post(rerank))
@@ -350,6 +374,41 @@ mod tests {
 
     // -- Chat completions validation tests ---------------------------------
 
+    /// **本地腿也要认「内部契约请求」那个标记**（2026-12-08 真机现场第二刀）。
+    ///
+    /// ⚠️ **为什么云腿与本地腿要分开** —— 云腿那一格由端脑的代理面认（neuron 的
+    /// `apply_reply_language_json`）⇒ ⇒ 而本地腿**直连**本仓的
+    /// `/v1/chat/completions` ⇒ ⇒ 这一格要自己认。
+    ///
+    /// ⚠️ **而且「只认」还不够** —— 本地腿的默认上限是 **256 token** ⇒ ⇒ 还得
+    /// **兜底一份预算**；云腿**不许**兜底（云供应商自己的上限更大 ⇒ ⇒ 压小它
+    /// ＝我们自己造出半截思考）⇒ ⇒ **两边各给各的**，不许共用一个数。
+    #[test]
+    fn the_local_leg_payload_carries_the_internal_contract_flag() {
+        let v = serde_json::json!({
+            "model": "m",
+            "messages": [{ "role": "user", "content": "hi" }],
+            "internal_json_contract": true,
+        });
+        let req: handlers::ChatCompletionsRequest =
+            serde_json::from_value(v).expect("the local-leg payload must parse");
+        assert_eq!(
+            req.internal_json_contract,
+            Some(true),
+            "the local leg must recognise the internal-contract flag"
+        );
+        assert_eq!(
+            crate::llm::language::internal_contract_budget(true, req.max_tokens),
+            Some(crate::llm::language::INTERNAL_CONTRACT_MAX_TOKENS),
+            "the local leg must fall back to an explicit budget (its default 256 cuts the thinking off)"
+        );
+        assert_eq!(
+            crate::llm::language::internal_contract_budget(false, req.max_tokens),
+            None,
+            "an ordinary request must never be given a budget it did not ask for"
+        );
+    }
+
     #[tokio::test]
     async fn test_chat_completions_empty_messages_returns_400() {
         let config = crate::config::NeuronConfig::default();
@@ -363,6 +422,7 @@ mod tests {
             stop: None,
             top_k: None,
             language: None,
+            internal_json_contract: None,
         };
         let resp = handlers::chat_completions(axum::extract::State(state), axum::Json(req)).await;
         assert!(resp.is_err());
@@ -458,6 +518,8 @@ mod tests {
             user: None,
             encoding_format: None,
             dimensions: None,
+            instruction: None,
+            image: None,
         };
         let resp = handlers::embedding_handler(axum::extract::State(state), axum::Json(req)).await;
         assert!(resp.is_err());

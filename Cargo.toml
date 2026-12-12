@@ -42,7 +42,16 @@ synapse-modalities = { path = "../synapse/crates/modalities" }
 # vocabulary instead of three private ones. Its own tiny crate keeps
 # synapse's runtime dependencies out of this crate.
 synapse-languages = { path = "../synapse/crates/languages" }
-reqwest = { version = "0.12", features = ["json", "multipart", "rustls-tls", "stream"], default-features = false }
+# reqwest 的默认 feature 集是 ["default-tls", "charset", "http2", "system-proxy"]。
+# ① `default-tls` → native-tls → openssl-sys —— Android 上只有 BoringSSL 没有
+#    OpenSSL ⇒ ⇒ 交叉编译必挂（`Could not find directory of OpenSSL installation`）
+#    ⇒ ⇒ **不写 `default-features = false` 就等于把整条 OpenSSL 线拖进安卓图**。
+# ② 但关了默认集之后，`charset` / `http2` / `system-proxy` 三格**必须自己列全**
+#    —— 否则桌面端会静悄悄掉能力（HTTP/2 协商没了、`system-proxy` 的环境变量
+#    代理探测没了）。**feature 显式列全，不许蹭别人的 feature 合并**。
+# ③ `system-proxy` = `hyper-util/client-proxy-system` ⇒ ⇒ 纯 Rust，
+#    **不拉 openssl** ⇒ ⇒ 安卓侧开着也安全。
+reqwest = { version = "0.12", features = ["json", "charset", "http2", "multipart", "rustls-tls", "stream", "system-proxy"], default-features = false }
 axum = { version = "0.8", features = ["ws", "multipart"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["trace", "cors"] }
@@ -91,7 +100,7 @@ candle-flash-attn = { git = "https://github.com/huggingface/candle.git", rev = "
 # ⇒ ⇒ 代价：`esaxx_fast` 只是 tokenizers 里 BPE 预分词的**快路径** ⇒ ⇒ 纯 Rust 的
 # ⇒ ⇒ 兜底路径一直都在 ⇒ ⇒ ⇒ **功能不变**，只是慢一点。
 tokenizers = { version = "0.22", optional = true, default-features = false, features = ["onig", "progressbar"] }
-litert-lm = { version = "0.1", optional = true }
+litert-lm = { version = "0.2", optional = true }
 # MNN LLM engine, bound through the mnn-rs crate (the crate ships its own
 # C++ shim; the MNN C++ engine is compiled INTO this binary). Build prereq:
 # MNN sources (MNN_SOURCE_PATH) + cmake + a host/NDK toolchain.
@@ -240,6 +249,24 @@ harness = false
 # keeps the default build green; the `sherpa` arm stays `cfg`-gated, so
 # the bench still compares both when `sherpa` is enabled too.
 required-features = ["tract"]
+
+# ⚠️ 刀 19（Cohere Transcribe 2 那一刀）：**ASR 族同机同音频**速度对比
+# （neuron **自家腿**那一轴）—— candle 的 Whisper、candle 的 Cohere
+# Transcribe 2、tract 的 SenseVoiceSmall 在**同一个进程**里喂**同一批
+# WAV** ⇒ ⇒ 出 p50/p95 与 RTF。
+# ⚠️ Qwen3-ASR（llama.cpp 那条腿）与 Nemotron 30B-A4B **进不了这张表**
+# （前者本机缺 libclang 编不出来，后者盘放不下）⇒ ⇒ 报告里必须写明。
+[[bench]]
+name = "asr_family_speed"
+harness = false
+required-features = ["candle"]
+
+# ⚠️ 刀 19：**Cohere ASR v2 前端特征的探针**（把我们的 log-mel 按探针网格
+# 导成 JSON）⇒ ⇒ 与上游那份 dither 探针逐点对账 ⇒ ⇒ 差异落在哪一格、
+# 落在哪几个 bin，**一目了然**。
+[[example]]
+name = "cohere_asr_v2_feat_probe"
+required-features = ["candle"]
 
 # llama.cpp backend speed: drives neuron's own `LlamaCppLlmRuntime`
 # in-process. Complements `llm_speed.rs` (which drives external HTTP
@@ -457,6 +484,22 @@ required-features = ["sherpa"]
 name = "sherpa_vad_smoke"
 required-features = ["sherpa"]
 
+# Real-weights smoke for the sherpa-onnx KWS leg (关键词唤醒) -- proves the
+# zipformer trio + tokens really hear a keyword in a real recording, and
+# that the SAME engine reports nothing on pure silence (the negative
+# control that keeps "detected" from meaning "always fires").
+[[example]]
+name = "kws_smoke"
+required-features = ["sherpa"]
+
+# The cross-check probe for the KWS leg: the SAME recording is fed to the
+# KWS engine AND to an independent ASR model (SenseVoice) -- a KWS hit
+# that the ASR transcript does not contain is a FAILURE, not a hit.
+# "detected" and "really said it" must never be the same untested claim.
+[[example]]
+name = "kws_ground_truth"
+required-features = ["sherpa"]
+
 # Real-weights smoke for the BGE reranker leg: loads the real
 # BAAI/bge-reranker-base checkpoint through the SAME path the phone uses
 # (the loading face resolves the dir from the model dirs the registry
@@ -650,7 +693,11 @@ required-features = ["speaker-embedding"]
 # 父仓 `shadow/scripts/neuron-channels.json`；闸：
 # `shadow/scripts/check-neuron-accel-chain.mjs`（G13～G16）。
 default = ["candle"]
-candle = ["dep:candle", "dep:candle-nn", "dep:candle-transformers", "dep:tokenizers", "dep:safetensors", "dep:wide"]
+# ⚠️ 2026-12-10（Cohere Transcribe 2 那一刀）：**rustfft 进 candle 这一档** ——
+# Cohere ASR v2 的前端要在仓内算 STFT（上游 torch.stft 的口径：n_fft=512、
+# hop=160、win=400、窗居中、center 常数补零）⇒ ⇒ 仓里**自己算** ⇒ ⇒ 需要一个
+# FFT ⇒ ⇒ 复用仓里**已经有的** rustfft（纯 Rust，无新依赖）⇒ ⇒ 不引入第二套。
+candle = ["dep:candle", "dep:candle-nn", "dep:candle-transformers", "dep:tokenizers", "dep:safetensors", "dep:wide", "dep:rustfft"]
 # `flash-attn` implies `cuda`: the FlashAttention-2 kernels are
 # CUDA-only, so a build with FA but without CUDA could never open a CUDA
 # device — the knob would be silently useless. (candle-transformers'

@@ -15,11 +15,18 @@ pub mod embedding;
 pub mod engine;
 pub mod face;
 pub mod imagegen;
+// ⚠️ **KWS（关键词唤醒）那条腿**（2026-12-09）—— sherpa-onnx 的流式
+// 关键词检出 ⇒ ⇒ 影那条 always-on 唤醒链（VAD → KWS → ASR）缺的**正是
+// 这一段**。⚠️ 这一档**不进能力目录**（端脑的能力词表里还没有 `kws`）。
+pub mod kws;
 pub mod language;
 pub mod llm;
+#[cfg(feature = "llamacpp")]
+pub mod llamacpp_backend;
 #[cfg(feature = "candle")]
 pub mod mage_vl;
 pub mod metrics;
+pub mod model_dirs;
 pub mod models;
 pub mod ocr;
 pub mod ort_pool;

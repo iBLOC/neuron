@@ -282,6 +282,14 @@ impl EmbeddingRuntime for EmbeddingGemma2Runtime {
     }
 
     async fn embed(&self, req: EmbeddingRequest) -> ChatResult<EmbeddingResponse> {
+        // ⚠️ **这一族不吃图像**（文本塔，纯文本）⇒ ⇒ 给了图**不许静默丢掉**
+        // ⇒ ⇒ 那会让调用方以为「图进去了」⇒ ⇒ 而向量其实是纯文本的。
+        if req.image.is_some() {
+            return Err(NeuronError::invalid_input(
+                "the gemma2 embedding runtime is text-only — image input is not \
+                 supported",
+            ));
+        }
         let texts = req.texts();
         if texts.is_empty() || (texts.len() == 1 && texts[0].is_empty()) {
             return Err(NeuronError::invalid_input("input cannot be empty"));

@@ -35,6 +35,9 @@
 //! （两者都从 sm80 起）⇒ ⇒ 这个模块按卡判，`compute_cap == None` 时
 //! **不乱判**（与显存同一条纪律：测不到就说测不到）。
 
+pub mod auto;
+pub mod patterns;
+
 use crate::config::DeviceSelection;
 use crate::llm::LlmImpl;
 use std::process::Command;
@@ -261,6 +264,14 @@ impl HostCapabilities {
 pub enum WeightFormat {
     Safetensors,
     Gguf,
+    /// **MNN 自己的模型目录**（`config.json` ＋ `llm.mnn` ＋ `llm.mnn.weight`
+    /// ＋ `tokenizer.mtok`，见 `src/llm/mnn_runtime.rs`）。
+    ///
+    /// ⚠ **这一档以前落在 `Unknown` 里** ⇒ ⇒ 于是「按权重格式选引擎」那条路
+    /// 对 MNN 模型**永远说「认不出来」** ⇒ ⇒ 而 MNN 那条腿**恰恰是 neuron
+    /// 唯一承载 Vulkan 的腿**（`mnn-vulkan` feature）⇒ ⇒ 把它单列出来，
+    /// 实测选优与落盘的加速档才有着落。
+    Mnn,
     Unknown,
 }
 
@@ -280,17 +291,29 @@ pub struct ModelFacts {
 impl ModelFacts {
     /// 直接从模型目录读事实。
     pub fn from_dir(dir: &std::path::Path) -> Result<ModelFacts, String> {
-        let raw = std::fs::read_to_string(dir.join("config.json"))
-            .map_err(|e| format!("read {}: {e}", dir.join("config.json").display()))?;
-        let v: serde_json::Value =
-            serde_json::from_str(&raw).map_err(|e| format!("parse config.json: {e}"))?;
+        // ⚠️ **`config.json` 不再是前提** —— GGUF 权重**本来就没有**它 ⇒ ⇒
+        //   以前把它当前提 ⇒ ⇒ **GGUF 目录一律「读不出模型事实」** ⇒ ⇒ 注册面
+        //   （`plan_with`）整条断掉 ⇒ ⇒ 「实测读数 ⇒ 下次注册按它走」那条链**在
+        //   GGUF 上从未成立**。
+        //
+        // ⚠️ **但「文件在、读不出来」仍然是错** —— 那是**坏了**，不许当成「没有」。
+        let cfg_path = dir.join("config.json");
+        let v: Option<serde_json::Value> = match std::fs::read_to_string(&cfg_path) {
+            Ok(raw) => Some(
+                serde_json::from_str(&raw).map_err(|e| format!("parse config.json: {e}"))?,
+            ),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("read {}: {e}", cfg_path.display())),
+        };
         let arch = v
-            .get("model_type")
+            .as_ref()
+            .and_then(|v| v.get("model_type"))
             .and_then(|m| m.as_str())
             .unwrap_or("unknown")
             .to_string();
         let on_disk_bytes = v
-            .get("torch_dtype")
+            .as_ref()
+            .and_then(|v| v.get("torch_dtype"))
             .and_then(|m| m.as_str())
             .and_then(|s| match s {
                 "float32" | "f32" => Some(4u8),
@@ -299,62 +322,23 @@ impl ModelFacts {
                 _ => None,
             });
 
-        let mut weight_bytes = 0u64;
-        let mut format = WeightFormat::Unknown;
-        if let Ok(rd) = std::fs::read_dir(dir) {
-            for e in rd.flatten() {
-                let name = e.file_name();
-                let is_st = name.to_string_lossy().ends_with(".safetensors");
-                let is_gguf = name.to_string_lossy().ends_with(".gguf");
-                if !is_st && !is_gguf {
-                    continue;
-                }
-                format = if is_st {
-                    WeightFormat::Safetensors
-                } else {
-                    WeightFormat::Gguf
-                };
-                if let Ok(md) = e.metadata() {
-                    weight_bytes = weight_bytes.saturating_add(md.len());
-                }
-            }
-        }
+        // ---- 权重：**一份真源**（`model_dirs::scan_weights`）----
+        //
+        // ⚠️ 以前这段扫描**长在 facts 这层** ⇒ ⇒ 「注册面看到的形状」与「策略层
+        //   算的体积」两处各扫一遍 ⇒ ⇒ 现在只扫一遍 ⇒ ⇒ 两处不可能漂。
+        let (format, weight_bytes) = crate::model_dirs::scan_weights(dir);
 
-        // Unsloth-style GGUF repos keep each quant in a subdirectory
-        // (`.../UD-IQ1_S/*.gguf`). Adopt it only when exactly one
-        // subdirectory holds weights; multiple quants are ambiguous, so
-        // leave the facts unknown rather than guessing a size.
-        if weight_bytes == 0 {
-            let mut nested: Vec<(WeightFormat, u64)> = Vec::new();
-            if let Ok(rd) = std::fs::read_dir(dir) {
-                for e in rd.flatten() {
-                    let sub = e.path();
-                    if !sub.is_dir() {
-                        continue;
-                    }
-                    let mut bytes = 0u64;
-                    let mut fmt = WeightFormat::Unknown;
-                    if let Ok(files) = std::fs::read_dir(&sub) {
-                        for f in files.flatten() {
-                            if !f.file_name().to_string_lossy().ends_with(".gguf") {
-                                continue;
-                            }
-                            fmt = WeightFormat::Gguf;
-                            if let Ok(md) = f.metadata() {
-                                bytes = bytes.saturating_add(md.len());
-                            }
-                        }
-                    }
-                    if bytes > 0 {
-                        nested.push((fmt, bytes));
-                    }
-                }
-            }
-            if nested.len() == 1 {
-                let (fmt, bytes) = nested.pop().expect("len == 1");
-                format = fmt;
-                weight_bytes = bytes;
-            }
+        // ---- 缺 config.json ⇒ ⇒ 只有 GGUF 那一族不算缺件 ----
+        //
+        // ⚠️ **GGUF 本来就没有 config.json** ⇒ ⇒ 它不是「缺件」⇒ ⇒ 不许把
+        //   「这一族不长那个文件」说成「这一族不完整」。
+        // ⚠️ **safetensors／MNN 那一族缺它就是缺件** ⇒ ⇒ 照旧说「读不出模型
+        //   事实」⇒ ⇒ 不许把「缺件」说成「齐了」。
+        if v.is_none() && format != WeightFormat::Gguf {
+            return Err(format!(
+                "read {}: 文件不在（这一族缺它就是缺件）",
+                cfg_path.display()
+            ));
         }
         let model_id = dir
             .file_name()
@@ -827,7 +811,12 @@ pub fn plan_with(
     req: &StrategyRequest,
 ) -> Result<RuntimePlan, String> {
     let facts = ModelFacts::from_dir(dir).map_err(|e| format!("读不出模型事实：{e}"))?;
-    let strategy = resolve_strategy(caps, &facts, req);
+    // ---- 自动提示（实测 > 落盘 > 启发式）----
+    //
+    // ⚠ **读盘只在这一层** —— 策略层本身仍是**纯函数**（提示喂进去）⇒ ⇒
+    // 策略层不碰 IO、不碰全局状态 ⇒ ⇒ 可测、可复现。
+    let hint = crate::accel::auto::auto_hint_for(&facts.model_id, &facts);
+    let strategy = resolve_strategy_with_hint(caps, &facts, req, hint.as_ref());
     let Some(engine) = strategy.engine else {
         let why = if strategy.unavailable.is_empty() {
             "这个 build 没有任何一条腿能读它".to_string()
@@ -860,6 +849,23 @@ pub fn resolve_strategy(
     model: &ModelFacts,
     req: &StrategyRequest,
 ) -> AccelStrategy {
+    resolve_strategy_with_hint(caps, model, req, None)
+}
+
+/// 同 [`resolve_strategy`]，但**带一条自动提示**（实测读数 ／ 已落盘的加速
+/// 工具匹配结果）。
+///
+/// ⚠ **仍然是纯函数** —— 提示由调用方**喂进来**（[`crate::accel::auto`]
+/// 那一层才读盘）⇒ ⇒ 策略层不碰 IO、不碰全局状态 ⇒ ⇒ 可测、可复现。
+///
+/// ⚠ **提示只管「用户没说话」的那一格** —— 用户显式指定的设备／dtype／FA
+/// 永远压过它（「自动」＝「用户没说话」，不是「可以不听用户的」）。
+pub fn resolve_strategy_with_hint(
+    caps: &HostCapabilities,
+    model: &ModelFacts,
+    req: &StrategyRequest,
+    hint: Option<&crate::accel::auto::AutoHint>,
+) -> AccelStrategy {
     let mut reasons: Vec<String> = Vec::new();
     let mut unavailable: Vec<String> = Vec::new();
 
@@ -867,7 +873,13 @@ pub fn resolve_strategy(
     // 消息仍留到最后追加，保持「设备 → dtype → FA → 引擎」的原有阅读顺序。
     let mut engine_reasons: Vec<String> = Vec::new();
     let mut engine_unavailable: Vec<String> = Vec::new();
-    let engine = resolve_engine(caps, model, &mut engine_reasons, &mut engine_unavailable);
+    let engine = resolve_engine_with_hint(
+        caps,
+        model,
+        hint,
+        &mut engine_reasons,
+        &mut engine_unavailable,
+    );
     let engine_is_mistralrs = engine.as_ref().map(|e| e.as_str()) == Some("mistralrs");
 
     // ---- 1. 设备 ----
@@ -875,6 +887,12 @@ pub fn resolve_strategy(
     // **用户显式指定的设备优先** —— 策略只在「用户没说话」时才替它做主；
     // 用户说了而这台机器做不到 ⇒ ⇒ **说出来**，不偷偷换一个设备替他跑
     // （那是「说假话」的另一种形状：用户要 GPU，你给他 CPU，他以为是 GPU）。
+    //
+    // ⚠ **设备那一段的理由从空开始** —— 下面要用它做「整段替换」的锚点
+    // （自动提示压过启发式时，启发式那几句必须**换成**提示那一句 ⇒ ⇒
+    // 不许两句并存 —— 「没有可用加速设备 ⇒ 走 CPU」与「走 Vulkan」同时出现
+    // ⇒ ⇒ 那是**自相矛盾** ⇒ ⇒ 读者读不出到底走了哪条路）。
+    let device_reason_mark = reasons.len();
     let mut device = match req.device {
         Some(DeviceSelection::Auto) | None => match caps.device {
             DeviceKind::Cuda if caps.features.cuda => {
@@ -971,6 +989,37 @@ pub fn resolve_strategy(
             d
         }
     };
+
+    // ---- 1a. 自动提示压过启发式 ----
+    //
+    // ⚠ **只有「用户没说话」的那一格才轮到它** —— 用户显式指定的设备永远
+    // 压过（与 [`resolve_strategy_with_hint`] 的同一条纪律）。
+    //
+    // ⚠ **实测／落盘的档位比「按 build 探测」的启发式更硬** —— 实测是量
+    // 出来的；落盘那份是**探到证据 ＋ 确认这个 build 有那条腿**才写的 ⇒ ⇒
+    // 启发式只在**没有任何事实**时才说话。
+    //
+    // ⚠ **「这个 build 真有那条腿」这一关由提示的产出者判** ——
+    // [`crate::accel::auto`] 产出提示前先验过 [`crate::accel::patterns::device_available`]
+    // ⇒ ⇒ 策略层**照办**（提示就是命令）⇒ ⇒ 于是「这一格能不能用」只有一个
+    // 判据，不在两处各判一遍。
+    //
+    // ⚠ **启发式那几句设备理由被整段替换** —— 不许两句并存（「走 CPU」与
+    // 「走 Vulkan」同时出现 ⇒ ⇒ 自相矛盾 ⇒ ⇒ 读者读不出走了哪条路）；
+    // 而 `unavailable` 里的句子**留着** —— 那些是**真事实**（「这台机器有卡
+    // 但这个 build 没编 cuda」与走不走 Vulkan 无关）。
+    if let Some(h) = hint
+        && matches!(req.device, Some(DeviceSelection::Auto) | None)
+        && let Some(d) = h.device
+    {
+        reasons.truncate(device_reason_mark);
+        let why = h
+            .device_reason
+            .clone()
+            .unwrap_or_else(|| "自动提示指定了这一档设备".to_string());
+        reasons.push(format!("设备：{why}"));
+        device = d;
+    }
 
     // ---- 1b. 池 ----
     //
@@ -1410,6 +1459,42 @@ pub fn resolve_strategy(
 ///
 /// `LlmImpl` 的每个变体都跟着 feature 走 ⇒ ⇒ 这里必须按 feature 分支，
 /// 否则没编那条腿的 build 连编译都过不了。
+/// 选引擎（**带自动提示**）。
+///
+/// ⚠ **提示优先，但不许越权** —— 提示说用哪条腿，只有**这一枚模型真的读得
+/// 了那条腿**（且**这个 build 真的编了那条腿**）才采用 ⇒ ⇒ 否则回落并**说
+/// 真话**（「实测最优是它，但这一枚读不了／这个 build 没编 ⇒ ⇒ 回落」）。
+///
+/// ⚠ **不猜** —— 提示里的引擎名解析不出来就当没有提示（[`crate::llm::LlmImpl`]
+/// 的解析是**认不出就报错**的那一种）。
+fn resolve_engine_with_hint(
+    caps: &HostCapabilities,
+    model: &ModelFacts,
+    hint: Option<&crate::accel::auto::AutoHint>,
+    reasons: &mut Vec<String>,
+    unavailable: &mut Vec<String>,
+) -> Option<LlmImpl> {
+    if let Some(h) = hint
+        && let Some(e) = h.engine
+    {
+        let usable = crate::accel::auto::engine_readable(e, model);
+        if usable {
+            let why = h
+                .engine_reason
+                .clone()
+                .unwrap_or_else(|| "自动提示说这一条最快".to_string());
+            reasons.push(format!("引擎：{why}"));
+            return Some(e);
+        }
+        unavailable.push(format!(
+            "引擎：自动提示说 {} 最快，但**这一枚模型读不了那条腿**（权重格式 {:?}）⇒ ⇒ 回落启发式",
+            e.as_str(),
+            model.format
+        ));
+    }
+    resolve_engine(caps, model, reasons, unavailable)
+}
+
 fn resolve_engine(
     caps: &HostCapabilities,
     model: &ModelFacts,
@@ -1456,9 +1541,27 @@ fn resolve_engine(
             ));
             None
         }
+        WeightFormat::Mnn => {
+            #[cfg(feature = "mnn")]
+            {
+                reasons.push(
+                    "引擎：权重是 MNN 自己的布局（config.json ＋ llm.mnn）⇒ mnn 腿".to_string(),
+                );
+                return Some(LlmImpl::Mnn);
+            }
+            #[cfg(not(feature = "mnn"))]
+            {
+                unavailable.push(
+                    "引擎：权重是 MNN 自己的布局，但本 build 没编 `mnn` feature ⇒ 没有引擎能读它"
+                        .to_string(),
+                );
+            }
+            None
+        }
         WeightFormat::Unknown => {
-            unavailable
-                .push("引擎：权重格式认不出来（既不是 safetensors 也不是 gguf）".to_string());
+            unavailable.push(
+                "引擎：权重格式认不出来（既不是 safetensors，也不是 gguf，也不是 MNN 布局）".to_string(),
+            );
             None
         }
     }

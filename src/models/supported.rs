@@ -197,6 +197,20 @@ pub enum SupportedModel {
     /// `embeddinggemma-2` — bidirectional Gemma tower, 768-d MRL, served by
     /// its own `gemma2` engine.
     EmbeddingGemma2,
+    /// `Qwen/Qwen3-Embedding-0.6B-GGUF` — decoder-type text embedding
+    /// (**官方** GGUF，阿里自己发布): last-token pooling ＋ L2 norm ＋
+    /// MRL (32–1024) ＋ instruction-aware.
+    Qwen_Qwen3_Embedding_0_6B_Gguf,
+    /// `lainsoykaf/WeMM-Embedding-2B-GGUF` — general multimodal
+    /// embedding (text／image／video／visual document), text GGUF ＋ vision
+    /// projector `mmproj-*.gguf`: last-token pooling ＋ L2 norm ＋
+    /// MRL (64–2048).
+    //
+    // ⚠️ **这一条是「第三方转换」**（腾讯官方仓只发 safetensors）⇒ ⇒
+    // llama.cpp 那条腿吃的是 GGUF ⇒ ⇒ 地址指向那份**社区转换**⇒ ⇒
+    // 而**模型本身**仍归腾讯微信视觉团队（Apache-2.0）⇒ ⇒ 变体名跟着
+    // **仓 id** 走（与 Unsloth 那条 GGUF 变体同款纪律）。
+    Lainsoykaf_WeMM_Embedding_2B_Gguf,
 
     // ---- TTS ----
     /// `voxcpm-0.5b` — zero-shot TTS. The upstream repo ships
@@ -392,6 +406,16 @@ const SRC_EMBEDDINGGEMMA2: &[ModelSource] = &[
 
                     ModelSource::modelscope("google/embeddinggemma-2"),
                     ModelSource::huggingface("google/embeddinggemma-2"),
+];/// ⚠️ **Qwen3-Embedding 的官方 GGUF 仓**（阿里自己发布的，不是社区转的）
+/// ⇒ ⇒ 池化口径（末位 token）与上游 transformers recipe 逐字对得上。
+const SRC_QWEN3_EMBEDDING_0_6B: &[ModelSource] = &[
+    ModelSource::modelscope("Qwen/Qwen3-Embedding-0.6B-GGUF"),
+    ModelSource::huggingface("Qwen/Qwen3-Embedding-0.6B-GGUF"),
+];
+/// ⚠️ **WeMM-Embedding 的官方仓**（腾讯微信视觉团队，Apache-2.0）——
+/// 官方权重是 **safetensors**；llama.cpp 那条腿吃的是 **GGUF**。
+const SRC_WEMM_EMBEDDING_2B_GGUF: &[ModelSource] = &[
+    ModelSource::huggingface("lainsoykaf/WeMM-Embedding-2B-GGUF"),
 ];
 const SRC_VOXCPM0_5B: &[ModelSource] = &[
 ModelSource::huggingface("openbmb/VoxCPM-0.5B")
@@ -530,6 +554,8 @@ impl SupportedModel {
         Self::E5BaseV2,
         Self::GteBase,
         Self::EmbeddingGemma2,
+        Self::Qwen_Qwen3_Embedding_0_6B_Gguf,
+        Self::Lainsoykaf_WeMM_Embedding_2B_Gguf,
         Self::VoxCpm0_5B,
         Self::VoxCpm1_5,
         Self::VoxCpm2,
@@ -747,6 +773,22 @@ impl SupportedModel {
                 engine_impl: "gemma2",
                 sources: SRC_EMBEDDINGGEMMA2,
                 families: &["embeddinggemma2"],
+                runtime_only_reason: None,
+            },
+            Self::Qwen_Qwen3_Embedding_0_6B_Gguf => SupportedModelInfo {
+                id: "Qwen/Qwen3-Embedding-0.6B-GGUF",
+                engine: EngineType::Embedding,
+                engine_impl: "llamacpp",
+                sources: SRC_QWEN3_EMBEDDING_0_6B,
+                families: &["qwen3-embedding", "gguf"],
+                runtime_only_reason: None,
+            },
+            Self::Lainsoykaf_WeMM_Embedding_2B_Gguf => SupportedModelInfo {
+                id: "lainsoykaf/WeMM-Embedding-2B-GGUF",
+                engine: EngineType::Embedding,
+                engine_impl: "llamacpp",
+                sources: SRC_WEMM_EMBEDDING_2B_GGUF,
+                families: &["wemm-embedding", "gguf"],
                 runtime_only_reason: None,
             },
             Self::VoxCpm0_5B => SupportedModelInfo {

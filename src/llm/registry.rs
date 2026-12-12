@@ -123,10 +123,19 @@ impl LlmRuntimeRegistry {
     #[cfg(feature = "candle")]
     fn try_register_downloaded(&self, model_id: &str) -> Result<(), TryRegisterDownloaded> {
         for dir in &self.config.model_dirs {
-            let candidate = dir.join("llm").join(model_id);
-            if !candidate.join("model.safetensors").exists() {
-                continue;
+            // ⚠ **候选目录是**一份真源**（`model_dirs::MODEL_SUBDIRS`）—— 与**启动
+            //   扫描**同一口径 ⇒ ⇒ 不许「重启能起来、拉下来就用」这种两副面孔。
+            let mut candidate = None;
+            for sub in crate::model_dirs::MODEL_SUBDIRS {
+                let dir = dir.join(sub).join(model_id);
+                if crate::model_dirs::has_loadable_weights(&dir) {
+                    candidate = Some(dir);
+                    break;
+                }
             }
+            let Some(candidate) = candidate else {
+                continue;
+            };
             if self.is_registered(model_id) {
                 return Ok(());
             }

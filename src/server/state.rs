@@ -43,6 +43,11 @@ pub struct ServerState {
     // ⚠️ **VAD 是独立一档**（2026-12-07）—— 端脑的能力词表里**已经有**
     // `vad` 这一档（路由 `/v1/audio/vad`）⇒ ⇒ 它是**补齐**不是新造。
     pub vad_registry: Arc<crate::vad::VadRuntimeRegistry>,
+    // ⚠️ **KWS（关键词唤醒）是独立一档**（2026-12-09）—— 但**不进能力目录**
+    // （端脑的能力词表里**还没有** `kws` 这一档 ⇒ ⇒ 目录面不许宣传一个端脑
+    // 调不通的 id）⇒ ⇒ 这一格只是**推理那一段**（HTTP 端点
+    // `POST /v1/audio/kws` 挂在 neuron 这一侧）。
+    pub kws_registry: Arc<crate::kws::KwsRuntimeRegistry>,
 
     // -- Runtime registration locks (for dynamic model loading) --
     // These wrap the registries above to allow &mut self registration at runtime.
@@ -58,6 +63,7 @@ pub struct ServerState {
     pub(crate) decision_registry_lock: Arc<Mutex<crate::decision::DecisionRuntimeRegistry>>,
     pub(crate) imagegen_registry_lock: Arc<Mutex<crate::imagegen::ImageGenRuntimeRegistry>>,
     pub(crate) vad_registry_lock: Arc<Mutex<crate::vad::VadRuntimeRegistry>>,
+    pub(crate) kws_registry_lock: Arc<Mutex<crate::kws::KwsRuntimeRegistry>>,
 
     // -- LoRA adapter registry (dynamic detection class extension) --
     pub vision_lora_registry: Arc<crate::vision::LoraRegistry>,
@@ -409,18 +415,21 @@ impl ServerState {
                 mistralrs_isq_bits: crate::accel::requested_mistralrs_isq_bits(),
             };
             for dir in &config.model_dirs {
-                let Ok(entries) = std::fs::read_dir(dir.join("llm")) else {
-                    continue;
-                };
-                for entry in entries.flatten() {
-                    let id = entry.file_name().to_string_lossy().to_string();
-                    if known.contains(&id) || !entry.path().join("model.safetensors").exists() {
+                // ⚠ **候选目录是**一份真源**（`model_dirs::scan_model_dirs`）——
+                //   candle 那条腿的权重摆在 `<root>/llm/<id>/`，llama.cpp 那条腿
+                //   摆在 `<root>/llamacpp/<id>/` ⇒ ⇒ 只扫 `llm/` ⇒ ⇒ **GGUF 模型
+                //   压根不会被注册** ⇒ ⇒ 「实测读数 ⇒ 下次注册按它走」那条链在
+                //   GGUF 上从未成立。
+                for (id, path) in crate::model_dirs::scan_model_dirs(dir) {
+                    // ⚠ **只注册「装得进去」的目录** —— 否则「注册上了、权重找不到」
+                    //   那种失败会长得像「模型没下载」。
+                    if known.contains(&id) || !crate::model_dirs::has_loadable_weights(&path) {
                         continue;
                     }
                     // 策略面：这条腿能不能读它、跑在哪个设备、要占多少字节
                     // —— 全部从**盘上的事实**算出来，不写死（旧的 8 GB 是
                     // 编出来的数字：0.92 GiB 的模型也按 8 GB 记）。
-                    match crate::accel::plan_with(caps, &entry.path(), &req) {
+                    match crate::accel::plan_with(caps, &path, &req) {
                         Ok(plan) => {
                             match llm_registry.register(
                                 plan.model_id.clone(),
@@ -688,6 +697,29 @@ impl ServerState {
         }
         let vad_registry = Arc::new(vad_registry);
 
+        // ---- KWS registry (关键词唤醒) ---------------------------------
+        // ⚠️ **这一档不进能力目录**（2026-12-09）—— 端脑的能力词表里**还没有**
+        // `kws` 这一档 ⇒ ⇒ 目录面不许宣传一个端脑调不通的 id ⇒ ⇒ 这一格
+        // 只是**推理那一段**（HTTP 端点 `POST /v1/audio/kws` 挂在 neuron 这一侧）。
+        //
+        // ⚠️ **加载仍然懒**（与 TTS/ASR/VAD 那几条腿同形）—— boot 期只**登记**，
+        // 权重在第一次请求时才加载 ⇒ ⇒ 不在 boot 期占真内存。
+        let kws_registry = crate::kws::KwsRuntimeRegistry::new(config_arc.clone());
+        for outcome in kws_registry.auto_register_downloaded(device) {
+            if outcome.registered {
+                eprintln!(
+                    "[neuron] auto-registered downloaded kws model={:?} {}",
+                    outcome.model_id, outcome.reason
+                );
+            } else {
+                eprintln!(
+                    "[neuron] auto-register skipped kws model={:?}: {}",
+                    outcome.model_id, outcome.reason
+                );
+            }
+        }
+        let kws_registry = Arc::new(kws_registry);
+
         // ---- ASR registry -------------------------------------------------
         let asr_registry = crate::asr::AsrRuntimeRegistry::new(config_arc.clone());
         let asr_runtime_env = crate::config::env_var("ASR_RUNTIME");
@@ -857,6 +889,27 @@ impl ServerState {
                 }
             }
         }
+        // ⚠️⚠️ **盘上 ⇒ ⇒ 自动登记**（2026-12-09；**TTS／VAD 那两条腿同形**）
+        // —— 脑一重启，注册表是空的 ⇒ ⇒ 端脑下发的「这一档此刻注册了哪些 id」
+        // **恒空** ⇒ ⇒ 客户端海马体那两档的下拉**永远合成不出来** ⇒ ⇒
+        // 界面说「此刻这台大脑没有已注册的这类引擎」⇒ ⇒ **失败长得像成功**
+        // （权重在盘上、界面说没有）。
+        //
+        // ⚠️ **加载仍然懒** —— 这里只**登记**，权重在第一次请求时才加载 ⇒ ⇒
+        // 不在 boot 期占真内存。
+        for outcome in rerank_registry.auto_register_downloaded(device) {
+            if outcome.registered {
+                eprintln!(
+                    "[neuron] auto-registered downloaded rerank model={:?} {}",
+                    outcome.model_id, outcome.reason
+                );
+            } else {
+                eprintln!(
+                    "[neuron] auto-register skipped rerank model={:?}: {}",
+                    outcome.model_id, outcome.reason
+                );
+            }
+        }
         let rerank_shortcut = rerank_registry.default_runtime();
 
         // ---- Decision registry -------------------------------------------
@@ -995,6 +1048,25 @@ impl ServerState {
                         reg.engine, reg.model_id
                     );
                 }
+            }
+        }
+        // ⚠️⚠️ **盘上 ⇒ ⇒ 自动登记**（2026-12-09；**TTS／VAD 那两条腿同形**）
+        // —— 与 rerank 那一格**同一个理由**（那一族此前也只有 env／config
+        // 两条登记路径 ⇒ ⇒ 脑重启后注册表空 ⇒ ⇒ 端脑下发的已注册 id 恒空
+        // ⇒ ⇒ 客户端那一档的下拉恒空）。
+        //
+        // ⚠️ **加载仍然懒** —— 这里只**登记**，权重在第一次请求时才加载。
+        for outcome in embedding_registry.auto_register_downloaded(device) {
+            if outcome.registered {
+                eprintln!(
+                    "[neuron] auto-registered downloaded embedding model={:?} {}",
+                    outcome.model_id, outcome.reason
+                );
+            } else {
+                eprintln!(
+                    "[neuron] auto-register skipped embedding model={:?}: {}",
+                    outcome.model_id, outcome.reason
+                );
             }
         }
         let embedding_shortcut = embedding_registry.default_runtime();
@@ -1271,6 +1343,7 @@ impl ServerState {
         let decision_registry_lock = Arc::new(Mutex::new(decision_registry.clone()));
         let imagegen_registry_lock = Arc::new(Mutex::new((*imagegen_registry).clone()));
         let vad_registry_lock = Arc::new(Mutex::new((*vad_registry).clone()));
+        let kws_registry_lock = Arc::new(Mutex::new((*kws_registry).clone()));
 
         // ---- Model scheduler (LLM capability, v1) ------------------------
         // The registry Arc must exist before the scheduler so the
@@ -1318,6 +1391,7 @@ impl ServerState {
             decision_registry: Arc::new(decision_registry),
             imagegen_registry,
             vad_registry,
+            kws_registry,
             vision_lora_registry,
             chronos2_registry,
             llm_registry_lock,
@@ -1331,6 +1405,7 @@ impl ServerState {
             decision_registry_lock,
             imagegen_registry_lock,
             vad_registry_lock,
+            kws_registry_lock,
             llm: llm_shortcut,
             tts: tts_shortcut,
             asr: asr_shortcut,

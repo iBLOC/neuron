@@ -29,6 +29,10 @@ pub use model_caps::ModelCapabilities;
 pub mod catalog;
 pub use catalog::CapabilityCatalog;
 
+/// 「**本 build 编没编这一档引擎**」—— 编译期真源（各档自己的
+/// `*Impl::parse`）⇒ ⇒ 目录面不许再靠常量表猜「这一档能不能服务」。
+pub mod availability;
+
 #[derive(Debug, Clone, Default)]
 pub struct AdapterCapabilities {
     pub supports_streaming: bool,

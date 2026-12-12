@@ -24,7 +24,8 @@ neuron 支持 **3 个 ML 框架**以及**每个框架的多个实现**，覆盖�
 | Rerank | cohere | `candle`（默认） | — | Cohere `/v1/rerank` HTTP 代理 |
 | Embedding | candle (MiniLM) | `candle` | ✅ | MiniLM BERT（经 `BatchLongest` 填充批量执行，base64 输出） |
 | Embedding | gemma2 (EmbeddingGemma 2) | `gemma2` | ✅ | vendor 的双向 Gemma 塔 + 逐层嵌入（PLE）、双 RoPE、768 维 MRL 输出;OpenAI `dimensions` 截断 + 重归一化。见 `docs/superpowers/specs/2026-11-02-embeddinggemma2.md`。 |
-| Vision | ort (YOLOv8 / YOLO11 / RT-DETR / DETR / RF-DETR) | `ort` | — | ONNX 会话路径；执行器是 **tract**（纯 Rust，`--features tract`），`ort` 这个 Cargo feature 不影响这条路径 |
+| Embedding | llama.cpp (Qwen3-Embedding) | `llamacpp` | ✅ | **解码器型**向量化家族，走 GGUF：`Qwen/Qwen3-Embedding-0.6B-GGUF`（**官方** GGUF）。**末位 token 池化**（对应上游 `last_token_pool`）＋ L2 归一化 ＋ MRL 裁维（`dimensions`，32–1024）＋ 查询侧 instruction 感知（`Instruct: {task}\nQuery:{query}`）。**不是** mean／CLS 池化 —— 那是 BERT 族那条腿。⚠️ **同口径实测对账**（对上游官方 transformers 参考实现 `Qwen/Qwen3-Embedding-0.6B`，末位池化 ＋ L2）：纯查询余弦 **0.99964**（两侧都是 3 个令牌）；带 instruction 前缀的查询余弦 **0.99924**（两侧都是 22 个令牌）⇒ ⇒ **残差由量化主导**，不是池化或 prompt 口径错。 |
+| Embedding | llama.cpp (WeMM-Embedding) | `llamacpp` | ✅ | **通用多模态**向量化家族，走 GGUF：`lainsoykaf/WeMM-Embedding-2B-GGUF`（腾讯官方仓只发 safetensors，这份是社区转换）。文本 GGUF ＋ `mmproj-*.gguf` **成对** —— 投影器是**图像输入**那一支要的那一半（文本不需要它；图像请求缺了它会**响亮失败**）。末位 token 池化 ＋ L2 归一化 ＋ MRL（64–2048）；prompt 必须与上游 processor 逐字一致（`<|im_start|>user\n{text}<|im_end|><embedding>` —— 官方 tokenizer 的 normalizer 会吃掉末尾那个换行，post-processor 再追加 `<embedding>`）。⚠️ **同口径实测对账**：文本 **0.9847**（Q4_K_M）／**0.9996**（Q8_0）；图像（纯图像、256×256）**0.9766**（Q4_K_M）／**0.9952**（Q8_0）⇒ ⇒ **残差由量化主导**，不是 prompt／池化口径错。⚠️ **在部署的 Q8_0 权重上用仓里的确定性测试图重测**（`scripts/make-test-image.py`）：文本 **0.99955**（两侧都是 7 个令牌）；纯图像 **0.99905**（两侧都是 70 个令牌）；图像＋caption **0.99927**（两侧都是 72 个令牌）⇒ ⇒ **每种形状的令牌数都与上游逐字一致** ⇒ ⇒ 比的就是同一个口径。⚠️ **必须同口径比**：上游 reference 锚点是**纯图像**（70 个令牌），而 neuron 的图像请求**带 caption**（72 个令牌）⇒ ⇒ 拿这两个直接互比会得到 **0.684** 那个**误导性的数**。| Vision | ort (YOLOv8 / YOLO11 / RT-DETR / DETR / RF-DETR) | `ort` | — | ONNX 会话路径；执行器是 **tract**（纯 Rust，`--features tract`），`ort` 这个 Cargo feature 不影响这条路径 |
 | Vision | candle (YOLOv8 近似实现) | `candle` | — | 缺少 PAN-FPN neck 的 CSPDarknet 近似实现；无法消费 Ultralytics 导出文件，且拒绝用未训练权重运行——检测请走上面的 ONNX 路径 |
 | Chronos2 | candle | `chronos2` | — | ✅ 2026-07-19 落地：vendored T5 编码器 + 解码器 + 线性输出头，`CandleChronos2Runtime`（844 行，19 个测试） |
 | Decision | tract (Laya int8 ONNX) | `tract` | — | ✅ 2026-09-24 落地：纯 Rust ONNX 执行器（无 C++ 工具链 / 系统 ONNX Runtime）。纯编码器 int8，每问题一次前向，无解码。图必须先用 `cargo run --release --example prep_onnx_refactor -- --tool laya` 预处理。该引擎**无法**与 onnxruntime 做到逐位一致——见[规格说明](../../superpowers/specs/2026-09-24-laya-decision.md)；当需要逐位一致时，`src/vision/ort_runtime.rs` 中的 `ort` 执行器槽位是现成的替代方案。 |
@@ -141,11 +142,52 @@ curl -X POST http://localhost:8083/v1/chat/completions \
 
 - **candle (MiniLM)**：384 维，Apache-2.0，通用嵌入。经 `NEURON_EMBEDDING_MODEL_PATH` 可换成其他 MiniLM 家族（BERT 架构）模型。
 - **gemma2 (EmbeddingGemma 2)**：Google `google/embeddinggemma-2`（Apache-2.0，2026-10）——24 层双向塔 + 逐层嵌入（PLE），768 维多语言 MRL 嵌入。直接加载上游 HF 布局;`dimensions` 可选 768/512/256/128。权重：`NEURON_EMBEDDING_MODEL_PATH` 或 `<模型根目录>/gemma2/embeddinggemma-2/`。
+- **llamacpp（GGUF 家族）**：`Qwen/Qwen3-Embedding-0.6B-GGUF`（解码器型，**1024 维**）与 `lainsoykaf/WeMM-Embedding-2B-GGUF`（多模态 文本＋图像，**2048 维**）——**唯一**能吃**量化 GGUF** 权重的那一档 ⇒ ⇒ 手机上装得下的就是这一档。真机（Galaxy Z Fold 5）实测读数见 [Android 上的向量化](#android-上的向量化真机实测)。
 
 ### Vision
 
 - **candle**：原生 candle 推理，无子进程开销。其 YOLOv8 移植只是近似实现，目前无法提供真实检测结果——请用 ONNX 路径。
 - **ort**：模型已导出为 ONNX（RF-DETR、Florence-2、自定义架构）时使用。可插拔执行器：`ort`（默认）、`tract`（纯 Rust）、`onnxruntime`（最重、最快）。
+
+## Android 上的向量化（真机实测）
+
+实测机：**Galaxy Z Fold 5**（SM-F946U / SM8550 / arm64-v8a / Android 15），产物是 `aarch64-linux-android`
+的 `neuron_server`（`--no-default-features --features candle,llamacpp`），经 `POST /v1/embeddings` 提供服务
+—— 跑的是**与宿主同一份**探针脚本 ⇒ ⇒ 设备与桌面的数字同口径，不是两张手抄的表。
+
+| 模型 | 档 | 冷加载＋首发 | 稳态中位 | 维度 | L2 | 提示词令牌 | 常驻 RSS | 峰值 RSS | 加速档真生效 |
+|---|---|---|---|---|---|---|---|---|---|
+| `Qwen/Qwen3-Embedding-0.6B-GGUF` | device=cpu | 585.41 ms | 235.05 ms | 1024 | 1.000000 | 3 / 22 | 682,909,696 B | 921,292,800 B | ✔ |
+| `Qwen/Qwen3-Embedding-0.6B-GGUF` | device=vulkan | 515.34 ms | 225.19 ms | 1024 | 1.000000 | 3 / 22 | 682,405,888 B | 920,801,280 B | ✖ 回落 CPU |
+| `lainsoykaf/WeMM-Embedding-2B-GGUF` | device=cpu | 1383.41 ms | 510.17 ms | 2048 | 1.000000 | 7 / 70 / 72 | 3,965,263,872 B | 4,029,296,640 B | ✔ |
+| `lainsoykaf/WeMM-Embedding-2B-GGUF` | device=vulkan | 1446.54 ms | 554.77 ms | 2048 | 1.000000 | 7 / 70 / 72 | 3,964,694,528 B | 4,028,686,336 B | ✖ 回落 CPU |
+
+⚠️ WeMM 那两行的常驻 RSS 是**两族都在盘上**时读的（先加载 Qwen3，再加载 WeMM 2.55 GB ＋ 投影器 0.67 GB）
+⇒ ⇒ **不是**「只装 WeMM」的占用。
+
+- **`device=vulkan` 那一档不生效。** 这一版 llama.cpp 产物**没有 Vulkan 后端**
+  （`GGML_VULKAN` 没编进去）⇒ ⇒ 设备日志逐层打印
+  `load_tensors: layer N assigned to device CPU` ⇒ ⇒ 那一档记成**部分可用**，**不**当出货能力
+  ⇒ ⇒ 「档位存在」≠「后端生效」。
+- **相似度**（固定 5 句，成对余弦）：Qwen3 `0.88984 / 0.65445 / 0.21227 / 0.18014 / 0.30009`；
+  WeMM `0.89750 / 0.60284 / −0.03151 / 0.11375 / 0.01556` ⇒ ⇒ `device=cpu` 与 `device=vulkan`
+  两行**逐位相同**——正是「回落 CPU」该有的样子。
+- **带 instruction 前缀的查询**（Qwen3）：`0.91945 / 0.72819 / 0.10365 / 0.09301 / 0.12845`，22 个提示词令牌。
+- **图像那条路**：纯图像 **6640.99 ms**（70 个令牌）、图像＋caption **7052.21 ms**（72 个令牌）——走投影器，
+  用的是与上游锚点**同一张钉死的测试图**（sha256 `5990e658…`）。
+- **对账**：设备 ↔ 宿主 **0.99976**（纯文本）/ **0.99945**（带 instruction）（Qwen3），
+  **0.99984 / 0.99979 / 0.99976**（WeMM 文本／纯图像／图像＋caption）；设备 ↔ 上游 HF
+  **0.99965 / 0.99906** 与 **0.99963 / 0.99903 / 0.99935** ⇒ ⇒ 漂移**不**来自 arm64 产物
+  ⇒ ⇒ 残差由量化主导。
+- ⚠️ **设备上没有 `/system/lib64/libc++_shared.so`** ⇒ ⇒ 要推 NDK 那一份并设 `LD_LIBRARY_PATH`。
+- ⚠️ **arm64 产物要三个 `-D` 宏**（`posix_madvise=madvise`、`POSIX_MADV_WILLNEED=MADV_WILLNEED`、
+  `POSIX_MADV_RANDOM=MADV_RANDOM`）—— bionic **没有** `posix_madvise` ⇒ ⇒ 没有它们
+  `llama-cpp-sys-2` **根本编不出来** ⇒ ⇒ 可复现配方在本仓 `scripts/build-neuron-android.sh`
+  ⇒ ⇒ **配方自证过**：用那个脚本在干净目录重编，出来的 `neuron_server` 与跑读数那一份
+  **逐字节相同**（sha256 `CA6D8258…`），推回真机后余弦**末位都相同** ⇒ ⇒ 上面那些数字
+  出自的正是这份配方。
+- 报告（JSON ＋ MD）与完整口径在 shadow 仓
+  （`benchmark/reports-neuron-android/20261209T173000/`）。
 
 ## GPU 代数：老卡能做什么、不能做什么
 

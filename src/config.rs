@@ -176,6 +176,48 @@ impl NeuronConfig {
         roots
     }
 
+    /// **neuron 的状态目录**（落盘根）—— `bench.json` 与 `accel.json` 都从它派生。
+    ///
+    /// ⚠️ **为什么要有这一个根**（2026-12-10）：那两个落盘点原先各自
+    /// 「猜模型库的父目录」⇒ ⇒ 而模型库那一格在**嵌脑形态**里是**宿主给的**
+    /// （`BuildOptions.model_dir`）⇒ ⇒ 猜的那一处**猜不到**⇒ ⇒ Android 上
+    /// 没有 `$HOME` ⇒ ⇒ 落点退化成 `./.neuron/bench.json`（**相对路径**）⇒ ⇒
+    /// 进程工作目录是 `/`（不可写）⇒ ⇒ 写盘每次都失败 ⇒ ⇒ 「用户跑一遍
+    /// benchmark」那条链在手机上**断了**。
+    ///
+    /// ⇒ ⇒ 治法不是「逐个文件指路」（那是两份名单）⇒ ⇒ 而是**一个根**：
+    /// 宿主指一次根 ⇒ ⇒ 两个落盘点都从它派生 ⇒ ⇒ **一份真源**。
+    ///
+    /// ⚠️ **默认那一档不变**（`~/.neuron`）⇒ ⇒ 桌面端行为零变化。
+    pub fn state_dir() -> PathBuf {
+        Self::state_dir_from(|var| std::env::var(var).ok(), Self::default_state_dir())
+    }
+
+    /// **纯函数那一半** ⇒ ⇒ 判据可以在**不碰进程环境**的前提下证
+    /// 「覆盖与回落」（共享工作树上并行测试互抢 env 是已量过的事 ⇒ ⇒ 三条
+    /// ASR 判据就是这么红的 ⇒ ⇒ 本刀不许再添一个 racer）。
+    pub fn state_dir_from(
+        get: impl Fn(&str) -> Option<String>,
+        default_root: PathBuf,
+    ) -> PathBuf {
+        if let Some(v) = get("NEURON_STATE_DIR")
+            && !v.trim().is_empty()
+        {
+            return PathBuf::from(v);
+        }
+        default_root
+    }
+
+    /// 默认的状态目录 = 模型库的**父目录**（`~/.neuron`）。
+    ///
+    /// ⚠️ **与旧行为逐字相同** ⇒ ⇒ 桌面端那一档不变。
+    pub fn default_state_dir() -> PathBuf {
+        Self::resolved_model_dir()
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from(".neuron"))
+    }
+
     /// Default candle device for inference. Returns CPU since
     /// the chronos2 WIP path uses this and candle's CPU device
     /// is always available; explicit CUDA / Metal selection

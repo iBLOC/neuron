@@ -89,19 +89,6 @@ implemented on the candle engine**.
 | microsoft/Mage-VL | candle (Mage-VL) | 4B | image+video, own candle port — a **model family on the candle engine**, not a separate execution backend |
 | qwen2.5-1.5b | mnn | 1.5B | **MNN's C++ LLM engine via a Rust FFI binding** (`MNN::Transformer::Llm`). The registered id comes from `NEURON_LLM_DEFAULT_MODEL` (default `qwen2.5-1.5b`); the weights are the `.mnn` four-file set — see [MNN weights](#mnn-weights-the-four-file-set) |
 
-::: warning The llama.cpp row is a **catalogue** entry, not the capability limit
-The llama.cpp leg loads **any GGUF** the upstream ecosystem ships — it holds no
-architecture whitelist, so the family list is *upstream's*, not neuron's. What
-neuron enumerates is only the **registration** face: the two entries below
-(`qwen3-asr-0.6b` in the ASR table, and the GGUF row above), which is what
-`/v1/models` advertises. Quantisation is likewise **not enumerated** — the
-truth is the GGUF header's `general.file_type` (`Q4_K_M`, `Q8_0`, `BF16`,
-`F16`, …), and neuron's scheduler only *guesses* precision from the id string
-for memory accounting. The runtime does not download weights: the model id *is*
-the local `.gguf` path. See
-[The llama.cpp leg](/concepts/engines#the-llamacpp-leg).
-:::
-
 ::: warning The `litert` model set is fixed by the bundled `lit` binary
 The `litert_lm` crate pins the LiteRT-LM **v0.7.0** `lit` CLI, whose download
 registry holds exactly three models: `gemma3-1b`, `phi-4-mini` and
@@ -279,7 +266,27 @@ whether telencephalon has a slot for them, not by what the binding can do:
 | sensevoice-small | sherpa | official sherpa-onnx binding |
 | sensevoice-small | tract | pure-Rust ONNX path; needs the prep tool (`cargo run --release --example prep_onnx_refactor -- --tool sensevoice`) |
 | whisper-base / tiny / small / medium / large-v3 | candle | any Whisper checkpoint; also needs `mel_filters.safetensors` in the model dir |
-| qwen3-asr-0.6b | llamacpp | Qwen3-ASR 0.6B (Alibaba, Apache-2.0) through llama.cpp's mtmd **audio** projector (`PROJECTOR_TYPE_QWEN3A`) — the weights are a **pair**: the text GGUF plus an `mmproj-*.gguf` audio projector; 16 kHz audio. Take them from the upstream `ggml-org/Qwen3-ASR-0.6B-GGUF` repo — the third-party re-conversion ships a different chat template and only the upstream one renders under llama.cpp's template engine |
+| cohere-transcribe-2.0 / cohere-transcribe-2.0-nano | candle (own encoder-decoder leg, engine id `cohere_asr_v2`) | **Cohere Transcribe 2** (Apache-2.0, 14 languages: ar/de/el/en/es/fr/it/ja/ko/nl/pl/pt/vi/zh). ⚠️ It is **not** a Whisper-shaped decoder-only model — it is a **FastConformer encoder + GQA decoder** ⇒ ⇒ it needs its own loader, its own **128-dim log-mel frontend** (librosa Slaney mel + own STFT) and a chat-template prompt ⇒ ⇒ it is registered under its **own** engine id, never as `candle`. Fidelity to upstream transformers 5.27 is pinned layer by layer by `tests/cohere_asr_v2_parity.rs` (raw log-mel → encoder output → prompt tokens → whole sentence, **word-level strict**). ⚠️ **Word-level timestamps are not implemented** (upstream needs a CTC head + a word-boundary head) |
+| qwen3-asr-0.6b | llamacpp | **Qwen3-ASR 0.6B** (Alibaba, Apache-2.0) through the **llama.cpp** leg: llama.cpp exposes the family as an mtmd **audio** projector (`PROJECTOR_TYPE_QWEN3A`) ⇒ ⇒ the weights ship as a **pair** (the text GGUF + `mmproj-*.gguf` audio projector) and the transcription goes through the multimodal chat path. The download address is the upstream **authoritative** repo (`ggml-org/Qwen3-ASR-0.6B-GGUF`), not a third-party re-conversion — the two ship different chat templates and only the upstream one renders under llama.cpp's template engine |
+
+#### Supported languages (per the official model cards)
+
+⚠️ The capability table in `src/asr/language.rs` is **derived from those official lists**: the 5-language view this repo routes on is exactly **the repo vocabulary (zh/en/ja/ko/yue) ∩ the official list** ⇒ ⇒ the two can never drift apart. Languages outside the repo vocabulary are **not** rejected (a missing spec ≠ an unsupported language).
+
+| family | official list | where that list comes from | this repo's 5-language view |
+|---|---|---|---|
+| `sensevoice-*` | zh en yue ja ko (5) | the `lang_*` keys in the `model.onnx` **metadata** shipped with the weights | zh en ja ko yue |
+| `whisper-*` (multilingual) | 99 languages (`af`…`zh`) | the **language tokens** (the `<|xx|>` form) of the official tokenizer | zh en ja ko (**no yue**) |
+| `whisper-*.en` | **en only** | the official model card's YAML `language: [en]` | en |
+| `cohere-transcribe-2*` | ar de el en es fr it ja ko nl pl pt vi zh (14) | `prompt_slots.language.values` in the official `processor_config.json` | zh en ja ko |
+| `qwen3-asr-*` | 30 languages + 22 Chinese dialects | the "Supported Languages" column of the official model card | zh en ja ko yue |
+| `paraformer-zh*` / `paraformer*` / `zipformer*` | zh / zh+en / zh+en | the upstream sherpa model specs | zh / zh en / zh en |
+
+⚠️ Two guards ride on this table: `whisper-*.en` **refuses** Chinese audio (its card says English only ⇒ ⇒ transcribing Chinese there yields gibberish — a failure that looks like success), and `qwen3-asr-*` is **no longer a blank table** (the official card has always said 30 languages + 22 dialects).
+
+⚠️ The discriminator is that **`.en` suffix** (the official naming) — **not** a loose "does the name contain `en`" test (measured: `whisper-tiny` does not even contain those two letters) ⇒ ⇒ the multilingual checkpoints must never be mistaken for it (a false reject is worse than letting it through).
+
+
 
 ### Rerank
 
@@ -295,8 +302,59 @@ whether telencephalon has a slot for them, not by what the binding can do:
 | model | engine | notes |
 |---|---|---|
 | all-minilm-l6-v2 | candle | ~88 MB, batched forward, base64 output |
-| bge-base-en-v1.5 / e5-base-v2 / gte-base | candle | BERT-architecture checkpoints only — XLM-R (bge-m3) and decoder-based embedding models are not supported |
+| bge-base-en-v1.5 / e5-base-v2 / gte-base | candle | BERT-architecture checkpoints on the **candle** path — XLM-R (bge-m3) is not served; **decoder-based** embedding models are served on the **llamacpp** (GGUF) path below |
 | embeddinggemma-2 | gemma2 | `google/embeddinggemma-2`, Apache-2.0: bidirectional Gemma tower + PLE, 768-d MRL (`dimensions` 512/256/128), loads the upstream HF layout directly |
+| `Qwen/Qwen3-Embedding-0.6B-GGUF` | llamacpp | **Official** GGUF (Alibaba publishes it itself): decoder-type, **last-token** pooling + L2 + MRL (32–1024) + instruction-aware queries (`Instruct: {task}\nQuery:{query}`) — **not** mean/CLS pooling. Measured like-for-like against the upstream transformers reference: plain query cosine **0.99964** (3 tokens on both sides), instruction-prefixed query cosine **0.99924** (22 tokens on both sides) ⇒ ⇒ the residual is quantization, not a pooling or prompt mismatch |
+| `lainsoykaf/WeMM-Embedding-2B-GGUF` | llamacpp | General **multimodal** embedding (text / image / video / visual document) — a **third-party conversion** (the official Tencent repo ships safetensors only). Text GGUF + `mmproj-*.gguf` **pair**: the projector is what the **image** path needs (text works without it; an image request without it fails loudly). Last-token pooling + L2 + MRL (64–2048). Measured like-for-like on the deployed **Q8_0** weights: text **0.99955** (7 tokens on both sides), image-only **0.99905** (70 tokens), image + caption **0.99927** (72 tokens) ⇒ ⇒ every shape's token count matches the upstream side exactly |
+
+::: warning Pooling is **not** the same ruler across the families
+The BERT family above pools with mean/CLS; the GGUF family below pools with the
+**last token** (upstream `last_token_pool`) ⇒ ⇒ the pooling ruler differs ⇒ ⇒
+each family's parity numbers were measured with **that family's own** ruler
+(same pooling, same prompt, same token count on both sides).
+
+⚠️ **Compare like-for-like.** The upstream reference anchor for the WeMM family
+is **image-only** (70 tokens) while a neuron image request carries a caption
+(72 tokens) ⇒ ⇒ comparing those two directly produces a misleading **0.684**.
+The recipe is in the repo (`scripts/make-test-image.py` +
+`scripts/gen-*-parity.py` + `scripts/compare-embedding-vectors.py`) and the
+test image is pinned by sha256, so both sides feed the same bytes.
+
+⚠️ **The GGUF family registers itself from disk — there is no env var for it.**
+`NEURON_EMBEDDING_RUNTIME` selects only `candle` and `gemma2`; at boot neuron
+scans `<model root>/embedding/<id>/` and registers the family when it finds a
+text GGUF under a known family directory name. A config registration may name
+the engine `llamacpp` explicitly.
+:::
+
+::: warning Android real-device readings (2026-12-09) — **deployment truth**, not model-card truth
+Measured on a Galaxy Z Fold 5 (SM-F946U / SM8550 / Android 15) with the `aarch64-linux-android`
+build of `neuron_server`, serving these two families over `POST /v1/embeddings`:
+
+| model | tier | cold load + first request | steady-state median | dims | L2 | accel tier effective |
+|---|---|---|---|---|---|---|
+| `Qwen/Qwen3-Embedding-0.6B-GGUF` | device=cpu | 585.41 ms | 235.05 ms | 1024 | 1.000000 | ✔ |
+| `Qwen/Qwen3-Embedding-0.6B-GGUF` | device=vulkan | 515.34 ms | 225.19 ms | 1024 | 1.000000 | ✖ falls back to CPU |
+| `lainsoykaf/WeMM-Embedding-2B-GGUF` | device=cpu | 1383.41 ms | 510.17 ms | 2048 | 1.000000 | ✔ |
+| `lainsoykaf/WeMM-Embedding-2B-GGUF` | device=vulkan | 1446.54 ms | 554.77 ms | 2048 | 1.000000 | ✖ falls back to CPU |
+
+- **The deployed dimensionality is what comes out**: Qwen3 **1024**, WeMM **2048** (both L2-normalized to
+  1.000000) ⇒ ⇒ a vector from one family is **not** interchangeable with the other ⇒ ⇒ the dimension is a
+  property of the *deployment*, and it lives on a different axis from the model card's headline number.
+- **Similarity on the device** (5 fixed sentences): Qwen3 `0.88984 / 0.65445 / 0.21227 / 0.18014 / 0.30009`;
+  WeMM `0.89750 / 0.60284 / −0.03151 / 0.11375 / 0.01556` ⇒ ⇒ the `cpu` and `vulkan` rows are
+  **bit-identical** (this llama.cpp build has no Vulkan backend ⇒ ⇒ every layer falls back to CPU).
+- **Device ↔ host parity**: 0.99976 / 0.99945 (Qwen3 text / instruction) and 0.99984 / 0.99979 / 0.99976
+  (WeMM text / image-only / image+caption) ⇒ ⇒ the arm64 build is not the drift source; the residual against
+  the upstream anchor (0.99965 / 0.99906 / 0.99963 / 0.99903 / 0.99935) is quantization.
+- ⚠️ **Two axes, do not mix**: the model card lists WeMM as text / image / video / pdf; the **deployed**
+  GGUF pair serves **text + image** only (the device catalog reports `input_modalities = [text|image]`
+  against `documented_input_modalities = [text|image|video|pdf]`) ⇒ ⇒ the deployed capability table is
+  narrower than the card.
+- The full readings (JSON + MD report) live in the shadow repo
+  (`benchmark/reports-neuron-android/20261209T173000/`); the reproducible arm64 build recipe is
+  `scripts/build-neuron-android.sh` in this repo.
+:::
 
 ### Vision (detection / grounding)
 
@@ -399,9 +457,9 @@ env vars:
 | sherpa | `NEURON_ASR_RUNTIME=sherpa` (ASR) / `NEURON_TTS_RUNTIME=sherpa` (TTS) / `NEURON_VAD_RUNTIME=sherpa` (VAD) — one binding, three capability slots |
 | burn | `NEURON_TTS_RUNTIME=voxcpm` / `voxcpm2` |
 | litert | `NEURON_LLM_RUNTIME=litert` |
-| llamacpp | `NEURON_LLM_RUNTIME=llamacpp` (LLM) / `NEURON_ASR_RUNTIME=llamacpp` (ASR — Qwen3-ASR) |
 | mnn | `NEURON_LLM_RUNTIME=mnn` |
 | mistralrs | `NEURON_LLM_RUNTIME=mistralrs` |
+| llamacpp | `NEURON_LLM_RUNTIME=llamacpp` / `NEURON_ASR_RUNTIME=llamacpp`; the **embedding** family registers itself from disk at boot (there is no `NEURON_EMBEDDING_RUNTIME=llamacpp`) — all three legs need the `llamacpp` Cargo feature |
 | mage_vl (Mage-VL model family on candle) | `NEURON_LLM_RUNTIME=mage_vl` |
 | cohere | `NEURON_RERANK_RUNTIME=cohere` (hosted) |
 | paddle-ocr | config registration `capability = "ocr", engine = "paddle-ocr"` |

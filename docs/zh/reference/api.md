@@ -47,6 +47,23 @@ POST /v1/embeddings
 
 OpenAI Embeddings API。输出格式:`float`(默认)或 `base64`。默认模型:`all-MiniLM-L6-v2`(384 维,Apache-2.0)。
 
+**解码器型家族（GGUF，`llamacpp` 引擎）**：`Qwen/Qwen3-Embedding-0.6B-GGUF`（1024 维，末位 token 池化，MRL 32–1024）与 `lainsoykaf/WeMM-Embedding-2B-GGUF`（2048 维，官方模型卡是多模态，MRL 64–2048）。这两族走的是**末位 token**池化 ＋ L2 归一化 —— **不是** mean／CLS，那是 BERT 族那条腿。⚠️ **同口径实测对账**（对上游官方 transformers 参考实现 `Qwen/Qwen3-Embedding-0.6B`）：纯查询余弦 **0.99964**、带 instruction 前缀的查询余弦 **0.99924** —— 两侧**令牌数逐字一致**（3 与 22）⇒ ⇒ **残差由量化主导**，不是池化或 prompt 口径错。对账配方在仓里：`scripts/make-test-image.py`（确定性测试图）、`scripts/gen-qwen3-embedding-parity.py`／`scripts/gen-wemm-embedding-parity.py`（上游参考锚点）、`scripts/compare-embedding-vectors.py`（打分那一侧）。
+
+**neuron 扩展 —— `instruction`**：instruction-aware 那一族（Qwen3-Embedding）接受请求体上可选的 `instruction` 字符串；它按上游 recipe 逐字给查询侧加前缀 `Instruct: {task}\nQuery:{query}`。官方实测不给会掉 1%–5% 的检索性能，而文档侧不加。其它族忽略这一格。
+
+```json
+{
+  "model": "Qwen/Qwen3-Embedding-0.6B-GGUF",
+  "input": ["What is the capital of China?"],
+  "instruction": "Given a web search query, retrieve relevant passages that answer the query",
+  "dimensions": 512
+}
+```
+
+**neuron 扩展 —— `image`**：多模态那一族（`lainsoykaf/WeMM-Embedding-2B-GGUF`）还接受可选的 `image` **data URI**（`data:image/png;base64,...`）。图像走的是与 chat 那条腿**同一个** llama.cpp `mtmd` 路径 ⇒ ⇒ 所以模型目录里要有一份 `mmproj-*.gguf` 投影器挨着文本 GGUF —— 缺了它**文本那一路照常可用**，而**图像请求会响亮失败**。纯文本那一族收到这一格会**拒绝**，而不是把图悄悄丢掉。⚠️ **同口径实测**：文本 **0.9847**（Q4_K_M）／**0.9996**（Q8_0）；图像（纯图像、256×256）**0.9766**（Q4_K_M）／**0.9952**（Q8_0）⇒ ⇒ **残差由量化主导**，不是 prompt／池化口径错。⚠️ **在部署的 Q8_0 权重上用仓里的确定性测试图重测**（`scripts/make-test-image.py`）：文本 **0.99955**（两侧都是 7 个令牌）；纯图像 **0.99905**（两侧都是 70 个令牌）；图像＋caption **0.99927**（两侧都是 72 个令牌）⇒ ⇒ **每种形状的令牌数都与上游逐字一致** ⇒ ⇒ 比的就是同一个口径。 ⚠️ 那批图像字节由 sha256 `5990e658da06ced137463fa62a7469a2a2501caadfcc7654385ca8040d253c3b` 钉死 ⇒ ⇒ 锚点可以拿同一批像素复查。⚠️ **必须同口径比**：上游 reference 锚点是**纯图像**（70 个令牌），neuron 的图像请求**带 caption**（72 个令牌）⇒ ⇒ 直接互比会得到 **0.684** 那个误导性的数。
+
+**MRL 裁维（实测）**：`dimensions` 走「截断 ＋ 重归一化」；WeMM 这一族在 2048 → 64 维之间，相似/不相似的余弦间距只从 0.418 掉到 0.381 ⇒ ⇒ 裁维后相似度结构仍在。上游 reference 锚点用 `scripts/gen-wemm-embedding-parity.py` 重新生成 —— 它**按内容形状各出一份**（文本／纯图像／图像＋文本）⇒ ⇒ 对账才能同口径。
+
 ### Rerank(重排)
 
 ```
@@ -414,6 +431,10 @@ curl -N -X POST http://localhost:8085/v1/audio/speech/stream \
 当前由 VoxCPM2 运行时提供(`NEURON_TTS_RUNTIME=voxcpm2`);其他 TTS 运行时回退到"先完整合成再分块"的行为,端点始终可用。
 
 ### `POST /v1/audio/transcriptions`
+
+⚠ **`language` 那一格是护栏，不是提示** —— 它对着那一族引擎的**官方**语种清单判（清单在 models 文档那一节）：**点名了引擎**（`model=whisper-tiny.en`）＋ 递了它不会的那一种 ⇒ ⇒ **400** ＋ 说清理由（`cannot understand 中文 (it only understands 英文)`）⇒ ⇒ **压根不碰权重**；**不点名**（兜底那条腿）＋ 兜底引擎不会那一种 ⇒ ⇒ 同样**响亮拒绝** ⇒ ⇒ **不许**转出胡话；**没递 `language`** ＋ **多语族**引擎 ⇒ ⇒ 未知 ⇒ ⇒ **放行**（引擎自己判）⇒ ⇒ 音频里没有语种字段 ⇒ ⇒ 在这里拒就是误拒。
+
+⚠ **单语族是那一格的例外**（2026-12-10）—— 官方清单**只有一种**语言的那一族（`whisper-*.en` 只英、`paraformer-zh` 只中文）**猜不出来**：它的语种检测头**只可能**吐那一种 ⇒ ⇒ 没声明语种的请求会转出**自信的胡话**（HTTP **200** ⇒ ⇒ 失败长得像成功）⇒ ⇒ 因此：**单语族 ＋ 没递 `language`** ⇒ ⇒ **推理前拒绝**（权重压根不加载、音频压根不解码）⇒ ⇒ 理由里说清该递什么（`only understands 英文 … pass language=en explicitly`）；**多语族 ＋ 没递 `language`** ⇒ ⇒ 照旧放行（它自己会判）。显式那条腿的拒绝是 **400**；兜底那条腿在 HTTP 面上是 **500**（handler 把转写错误一律映成内部错误 ⇒ ⇒ 状态码那一格仍欠着）。
 
 ```bash
 curl -X POST http://localhost:8085/v1/audio/transcriptions \

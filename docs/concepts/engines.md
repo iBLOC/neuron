@@ -24,7 +24,8 @@ neuron supports **3 ML frameworks** and **multiple impls per framework** to cove
 | Rerank | cohere | `candle` (default) | — | Cohere `/v1/rerank` HTTP proxy |
 | Embedding | candle (MiniLM) | `candle` | ✅ | MiniLM BERT (batched via `BatchLongest` padding, base64 output) |
 | Embedding | gemma2 (EmbeddingGemma 2) | `gemma2` | ✅ | Vendored bidirectional Gemma tower with per-layer embeddings (PLE), dual RoPE, 768-d MRL output; OpenAI `dimensions` truncates + re-normalizes. See `docs/superpowers/specs/2026-11-02-embeddinggemma2.md`. |
-| Vision | ort (YOLOv8 / YOLO11 / RT-DETR / DETR / RF-DETR) | `ort` | — | ONNX session path; the executor is **tract** (pure Rust, `--features tract`). The `ort` Cargo feature does not change this path |
+| Embedding | llama.cpp (Qwen3-Embedding) | `llamacpp` | ✅ | **Decoder-type** embedding family from GGUF: `Qwen/Qwen3-Embedding-0.6B-GGUF` (official GGUF). **Last-token pooling** (upstream `last_token_pool`) + L2 normalization + MRL truncation (`dimensions`, 32–1024) + instruction-aware queries (`Instruct: {task}\nQuery:{query}`). Not mean/CLS pooling — that is the BERT-family path. ⚠️ **Measured, like-for-like against the upstream transformers reference** (official `Qwen/Qwen3-Embedding-0.6B`, last-token pooling + L2): plain query cosine **0.99964** (3 tokens on both sides), instruction-prefixed query cosine **0.99924** (22 tokens on both sides) ⇒ ⇒ the residual is quantization, not a pooling or prompt mismatch. |
+| Embedding | llama.cpp (WeMM-Embedding) | `llamacpp` | ✅ | **General multimodal** embedding family from GGUF: `lainsoykaf/WeMM-Embedding-2B-GGUF` (community conversion of Tencent's `tencent/WeMM-Embedding-2B`; the official repo ships safetensors only). Text GGUF + `mmproj-*.gguf` **pair** — the projector is what the **image** path needs (text works without it; an image request without it fails loudly). Last-token pooling + L2 norm + MRL (64–2048); the prompt must match the reference processor exactly (`<|im_start|>user\n{text}<|im_end|><embedding>` — the official tokenizer's normalizer drops the trailing newline and its post-processor appends `<embedding>`). ⚠️ **Measured, like-for-like against the upstream transformers reference:** text **0.9847** with Q4_K_M and **0.9996** with Q8_0; image (image-only, 256×256) **0.9766** with Q4_K_M and **0.9952** with Q8_0 ⇒ ⇒ the residual is quantization, not a prompt/pooling mismatch. ⚠️ **Re-measured on the deployed Q8_0 weights** with the repo's deterministic test image (`scripts/make-test-image.py`): text **0.99955** (7 tokens on both sides), image-only **0.99905** (70 tokens on both sides), image + caption **0.99927** (72 tokens on both sides) ⇒ ⇒ every shape's token count matches the upstream side exactly ⇒ ⇒ the comparison is same-caliber by construction. ⚠️ Compare like-for-like: the upstream reference anchor is **image-only** (70 tokens) while a neuron image request carries a caption (72 tokens) — comparing those two directly produces a misleading 0.684.| Vision | ort (YOLOv8 / YOLO11 / RT-DETR / DETR / RF-DETR) | `ort` | — | ONNX session path; the executor is **tract** (pure Rust, `--features tract`). The `ort` Cargo feature does not change this path |
 | Vision | candle (YOLOv8 approximation) | `candle` | — | CSPDarknet approximation without the PAN-FPN neck; cannot consume Ultralytics exports and refuses to run on untrained weights — detection via the ONNX path above |
 | Chronos2 | candle | `chronos2` | — | ✅ landed 2026-07-19: vendored T5 encoder + decoder + linear output head, `CandleChronos2Runtime` (844 LOC, 19 tests) |
 | Decision | tract (Laya int8 ONNX) | `tract` | — | ✅ landed 2026-09-24: pure-Rust ONNX executor (no C++ toolchain / system ONNX Runtime). Encoder-only int8, one forward per question, no decoding. Graph must be prepped with `cargo run --release --example prep_onnx_refactor -- --tool laya` first. Bit-exact parity with onnxruntime is **not** achievable on this engine — see [the spec](../superpowers/specs/2026-09-24-laya-decision.md); the `ort` executor slot in `src/vision/ort_runtime.rs` is the drop-in alternative when it is. |
@@ -137,12 +138,55 @@ curl -X POST http://localhost:8083/v1/chat/completions \
 ### Embedding
 
 - **candle (MiniLM)**: 384-dim, Apache-2.0, for general-purpose embeddings. Swap to other MiniLM-family (BERT-architecture) models via `NEURON_EMBEDDING_MODEL_PATH`.
+- **llamacpp (GGUF families)**: `Qwen/Qwen3-Embedding-0.6B-GGUF` (decoder-type, **1024-d**) and `lainsoykaf/WeMM-Embedding-2B-GGUF` (multimodal text+image, **2048-d**) — the only tier that consumes **quantized GGUF** weights on-device ⇒ ⇒ on a phone this is the tier that fits. Measured on a real Galaxy Z Fold 5 ⇒ ⇒ see [Embedding on Android](#embedding-on-android-measured).
 - **gemma2 (EmbeddingGemma 2)**: Google's `google/embeddinggemma-2` (Apache-2.0, 2026-10) — 768-d multilingual MRL embeddings from a 24-layer bidirectional tower with per-layer embeddings (PLE). Loads the upstream HF layout directly; `dimensions` picks 768/512/256/128. Weights: `NEURON_EMBEDDING_MODEL_PATH` or `<model root>/gemma2/embeddinggemma-2/`.
 
 ### Vision
 
 - **candle**: native candle inference, no subprocess overhead. Its YOLOv8 port is an approximation that cannot serve real detections today — use the ONNX path.
 - **ort**: use when you have a model exported to ONNX (RF-DETR, Florence-2, custom architectures). Pluggable executors: `ort` (default), `tract` (pure Rust), `onnxruntime` (heaviest, fastest).
+
+## Embedding on Android (measured)
+
+Measured on a **Galaxy Z Fold 5** (SM-F946U / SM8550 / arm64-v8a / Android 15) with the
+`aarch64-linux-android` build of `neuron_server` (`--no-default-features --features candle,llamacpp`),
+serving the GGUF family over `POST /v1/embeddings` — the **same probe script** the host runs
+⇒ ⇒ the device and the desktop numbers are same-caliber, not two hand-written tables.
+
+| model | tier | cold load + first request | steady-state median | dims | L2 | prompt tokens | resident RSS | peak RSS | accel tier effective |
+|---|---|---|---|---|---|---|---|---|---|
+| `Qwen/Qwen3-Embedding-0.6B-GGUF` | device=cpu | 585.41 ms | 235.05 ms | 1024 | 1.000000 | 3 / 22 | 682,909,696 B | 921,292,800 B | ✔ |
+| `Qwen/Qwen3-Embedding-0.6B-GGUF` | device=vulkan | 515.34 ms | 225.19 ms | 1024 | 1.000000 | 3 / 22 | 682,405,888 B | 920,801,280 B | ✖ falls back to CPU |
+| `lainsoykaf/WeMM-Embedding-2B-GGUF` | device=cpu | 1383.41 ms | 510.17 ms | 2048 | 1.000000 | 7 / 70 / 72 | 3,965,263,872 B | 4,029,296,640 B | ✔ |
+| `lainsoykaf/WeMM-Embedding-2B-GGUF` | device=vulkan | 1446.54 ms | 554.77 ms | 2048 | 1.000000 | 7 / 70 / 72 | 3,964,694,528 B | 4,028,686,336 B | ✖ falls back to CPU |
+
+⚠️ The two WeMM rows' resident RSS was read with **both** families on disk (Qwen3 loaded first, then WeMM
+2.55 GB + projector 0.67 GB) ⇒ ⇒ it is **not** the WeMM-only footprint.
+
+- **The `device=vulkan` tier does not take effect.** This llama.cpp build has **no Vulkan backend**
+  (`GGML_VULKAN` is not compiled in) ⇒ ⇒ the device log prints
+  `load_tensors: layer N assigned to device CPU` layer by layer ⇒ ⇒ the tier is recorded as
+  **partial**, never as a shipping capability ⇒ ⇒ "the tier exists" ≠ "the backend works".
+- **Similarity** (5 fixed sentences, pairwise cosine): Qwen3 `0.88984 / 0.65445 / 0.21227 / 0.18014 / 0.30009`;
+  WeMM `0.89750 / 0.60284 / −0.03151 / 0.11375 / 0.01556` ⇒ ⇒ the `device=cpu` and `device=vulkan`
+  rows are **bit-identical** — exactly what the CPU fallback predicts.
+- **Instruction-prefixed queries** (Qwen3): `0.91945 / 0.72819 / 0.10365 / 0.09301 / 0.12845`, 22 prompt tokens.
+- **Image path**: image-only **6640.99 ms** (70 tokens), image + caption **7052.21 ms** (72 tokens) — the
+  projector path, on the same pinned test image as the upstream anchor (sha256 `5990e658…`).
+- **Parity**: device ↔ host **0.99976** (text) / **0.99945** (instruction) for Qwen3 and
+  **0.99984** / **0.99979** / **0.99976** for WeMM (text / image-only / image+caption); device ↔ upstream
+  HF **0.99965 / 0.99906** and **0.99963 / 0.99903 / 0.99935** ⇒ ⇒ the arm64 build is not where the drift
+  comes from ⇒ ⇒ the residual is quantization.
+- ⚠️ **The device has no `/system/lib64/libc++_shared.so`** ⇒ ⇒ push the NDK copy and set `LD_LIBRARY_PATH`.
+- ⚠️ **The arm64 build needs three `-D` defines** (`posix_madvise=madvise`,
+  `POSIX_MADV_WILLNEED=MADV_WILLNEED`, `POSIX_MADV_RANDOM=MADV_RANDOM`) — bionic has no
+  `posix_madvise` ⇒ ⇒ without them `llama-cpp-sys-2` does not compile at all ⇒ ⇒ the reproducible
+  recipe is `scripts/build-neuron-android.sh` in this repo ⇒ ⇒ **the recipe is self-proving**: a
+  clean rebuild through that script produced a **byte-identical** `neuron_server`
+  (sha256 `CA6D8258…`) and, pushed back onto the device, reproduced the **same cosines to the
+  last digit** ⇒ ⇒ the numbers above come from exactly that recipe.
+- The report (JSON + MD) and the full protocol live in the shadow repo
+  (`benchmark/reports-neuron-android/20261209T173000/`).
 
 ## GPU generation: what an older card can and cannot do
 

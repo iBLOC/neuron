@@ -105,6 +105,16 @@ pub async fn list_models(
                 } else {
                     serde_json::Value::String("upstream".to_string())
                 },
+                // ⚠️⚠️ **模型卡真相**（2026-12-12）—— 官方模型卡说的输入模态
+                // ⇒ ⇒ **与上面那列（部署真相）是两条轴** ⇒ ⇒ 本地那条
+                // `embeddinggemma-2` 官方卡逐字吃四模态（text / image / audio /
+                // video），而**本仓的实现**只吃文本 ⇒ ⇒ 两列**必须都在**⇒ ⇒
+                // 界面才说得清「这条模型**官方**能吃什么」与「**本机这一条**真能
+                // 吃什么」（只给一列 ⇒ ⇒ 另一轴永远是空的 ⇒ ⇒ 「界面说能吃视频
+                // 、运行时必失败」）。
+                "documented_input_modalities": e.documented_input_modalities,
+                // ⚠️ **出处**（官方文档地址）⇒ ⇒ 界面能说「按哪份文档预设的」。
+                "documented_input_modalities_doc": e.documented_input_modalities_doc,
                 "available": e.available,
                 "path": e.path,
                 "size_bytes": e.size_bytes,
@@ -206,6 +216,18 @@ pub async fn get_model(
     } else {
         serde_json::Value::String("upstream".to_string())
     };
+    // ⚠️⚠️ **模型卡真相**（2026-12-12）—— 与上面那列**分开**：官方模型卡说的
+    // 输入模态（本地那条 `embeddinggemma-2` 官方卡逐字吃四模态，而**本仓的
+    // 实现**只吃文本）⇒ ⇒ **一个字段不许只存在一张面上** ⇒ ⇒ 单模型这一面
+    // 少一列 ⇒ ⇒ 客户端按单条查的时候拿到的**不是同一件事**。
+    let documented_input_modalities: Vec<String> =
+        crate::capabilities::catalog::documented_input_modalities(&model_id)
+            .into_iter()
+            .map(|s| s.to_string())
+            .collect();
+    let documented_input_modalities_doc =
+        crate::capabilities::catalog::documented_input_modalities_doc(&model_id)
+            .map(|s| s.to_string());
 
     Ok(Json(serde_json::json!({
         "id": format!("{}/{}", engine.as_str(), model_id),
@@ -213,6 +235,8 @@ pub async fn get_model(
         "engine": engine.as_str(),
         "input_modalities": input_modalities,
         "input_modalities_source": input_modalities_source,
+        "documented_input_modalities": documented_input_modalities,
+        "documented_input_modalities_doc": documented_input_modalities_doc,
         "status": "downloaded",
         "path": m.path.to_string_lossy(),
         "size_bytes": m.size_bytes,
@@ -393,6 +417,63 @@ mod tests {
     /// ⇒ ⇒ 加了字段忘了加这一列 ⇒ ⇒ 程序内一切正常（`CatalogEntry` 带着
     /// 模态）⇒ ⇒ 而 HTTP 上**永远看不到**（失败长得像成功：程序以为说清楚了，
     /// 客户端拿到的是缺列的形状 ⇒ ⇒ 谁也不知道该信哪边）。
+    /// ⚠️⚠️ **目录面把「模型卡真相」那一列也带出去**（2026-12-12「向量化模型也有
+    /// 输入的类型」那一刀）—— 本地那条 `embeddinggemma-2` 官方卡逐字吃**四模态**
+    /// （text / image / audio / video）⇒ ⇒ 而**本仓的实现**只吃文本 ⇒ ⇒
+    /// **两列都在**才说得清 ⇒ ⇒ 少一列 ⇒ ⇒ 「官方说它能吃什么」永远是空的 ⇒ ⇒
+    /// 界面只能说「只支持文本」⇒ ⇒ **失败长得像成功**。
+    ///
+    /// ⚠️ **判据钉的是「这一列真的出了仓」** —— 那条 map 是**手拼**的 ⇒ ⇒ 加了
+    /// 字段忘了加这一列 ⇒ ⇒ 程序内一切正常 ⇒ ⇒ 而 HTTP 上**永远看不到**。
+    #[tokio::test]
+    async fn the_model_list_carries_the_documented_input_modalities() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        // ⚠️ 一枚「官方文档里没登记」的模型（盘上有、清单里没有）⇒ ⇒ 负控有真对象。
+        let unknown_dir = tmp.path().join("llm").join("totally-unknown-model");
+        std::fs::create_dir_all(&unknown_dir).unwrap();
+        std::fs::write(unknown_dir.join("model.safetensors"), b"fake").unwrap();
+
+        let config = NeuronConfig::default().with_model_dirs(vec![tmp.path().to_path_buf()]);
+        let state = ServerState::new(config);
+        let resp = list_models(State(state), Query(ListModelsQuery::default()))
+            .await
+            .expect("list_models 必须答");
+        let body = resp.0;
+        let data = body["data"].as_array().expect("data 必须是数组").clone();
+        let entry_of = |id: &str| -> serde_json::Value {
+            data.iter()
+                .find(|e| e["id"].as_str() == Some(id))
+                .cloned()
+                .unwrap_or_else(|| panic!("目录里必须有 {id}"))
+        };
+        let list_of = |v: &serde_json::Value| -> Vec<String> {
+            v.as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let entry = entry_of("embedding/embeddinggemma-2");
+        // ⚠️ **部署真相**：这一条实现只吃文本（本仓只 vendored 了文本塔）。
+        assert_eq!(list_of(&entry["input_modalities"]), vec!["text"]);
+        // ⚠️ **模型卡真相**：官方卡逐字四模态。
+        assert_eq!(
+            list_of(&entry["documented_input_modalities"]),
+            vec!["text", "image", "audio", "video"]
+        );
+        // ⚠️ **出处**必须带（界面要能说「按哪份文档预设的」）。
+        assert_eq!(
+            entry["documented_input_modalities_doc"].as_str(),
+            Some("https://huggingface.co/google/embeddinggemma-2")
+        );
+        // ⚠️ **负控**：官方文档里没登记的 ⇒ ⇒ **空**（**不是** text）。
+        let unknown = entry_of("llm/totally-unknown-model");
+        assert!(list_of(&unknown["documented_input_modalities"]).is_empty());
+        assert!(unknown["documented_input_modalities_doc"].is_null());
+    }
+
     #[tokio::test]
     async fn the_model_list_carries_the_engine_reported_input_modalities() {
         let tmp = tempfile::TempDir::new().unwrap();

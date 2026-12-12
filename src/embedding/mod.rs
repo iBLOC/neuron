@@ -9,6 +9,11 @@
 //!   embedding family: a bidirectional Gemma tower with per-layer
 //!   embeddings, serving 768-d MRL embeddings through the OpenAI
 //!   `dimensions` parameter).
+//! - [`LlamaCppEmbeddingRuntime`] - llama.cpp-based GGUF decoder
+//!   embedding models (llamacpp feature): `Qwen/Qwen3-Embedding-0.6B`
+//!   and `tencent/WeMM-Embedding-2B` (2026-12-12) — the first
+//!   **decoder-type** embedding families here, so they pool the **last token**
+//!   (not mean/CLS) and L2-normalize, matching the upstream recipes exactly.
 
 #[cfg(feature = "candle")]
 pub mod candle;
@@ -18,6 +23,18 @@ pub use candle::MiniLmL6V2EmbeddingRuntime;
 
 #[cfg(feature = "candle")]
 pub mod gemma2;
+
+#[cfg(feature = "llamacpp")]
+pub mod llamacpp;
+
+#[cfg(feature = "llamacpp")]
+pub use llamacpp::LlamaCppEmbeddingRuntime;
+
+/// GGUF weights for the decoder-type embedding families (Qwen3-Embedding /
+/// WeMM-Embedding): file layout, family detection, pooling and instruction
+/// conventions. Always compiled (no feature gate) — the catalog must know
+/// about these families even in a build that cannot serve them.
+pub mod gguf;
 
 pub mod registry;
 pub use registry::EmbeddingRuntimeRegistry;
@@ -41,6 +58,12 @@ pub enum EmbeddingImpl {
     /// bidirectional text tower in [`gemma2`].
     #[cfg(feature = "candle")]
     Gemma2,
+    /// Decoder-type embedding families served from GGUF via llama.cpp:
+    /// `Qwen/Qwen3-Embedding-0.6B` (text) and
+    /// `tencent/WeMM-Embedding-2B` (multimodal) — both pool the
+    /// **last token** and L2-normalize.
+    #[cfg(feature = "llamacpp")]
+    LlamaCpp,
 }
 
 impl EmbeddingImpl {
@@ -50,7 +73,9 @@ impl EmbeddingImpl {
             Self::Candle => "candle",
             #[cfg(feature = "candle")]
             Self::Gemma2 => "gemma2",
-            #[cfg(not(feature = "candle"))]
+            #[cfg(feature = "llamacpp")]
+            Self::LlamaCpp => "llamacpp",
+            #[cfg(not(any(feature = "candle", feature = "llamacpp")))]
             _ => "unavailable",
         }
     }
@@ -61,6 +86,8 @@ impl EmbeddingImpl {
             "candle" => Ok(Self::Candle),
             #[cfg(feature = "candle")]
             "gemma2" => Ok(Self::Gemma2),
+            #[cfg(feature = "llamacpp")]
+            "llamacpp" => Ok(Self::LlamaCpp),
             other => Err(format!("unknown EmbeddingImpl: {other}")),
         }
     }
@@ -169,7 +196,42 @@ pub fn embedding_model_roots() -> Vec<PathBuf> {
 }
 
 /// **一份权重目录的完整性校验** —— 缺件 ⇒ ⇒ **说清缺哪个**。
+///
+/// ⚠️⚠️ **两种形态各用各的尺**（2026-12-12 GGUF 那两族进来之后）——
+///   * **BERT 族**（MiniLM／BGE／E5／GTE／embeddinggemma-2）⇒ ⇒
+///     config.json ＋ tokenizer.json ＋ 至少一个 .safetensors；
+///   * **GGUF 族**（Qwen3-Embedding／WeMM-Embedding）⇒ ⇒ 至少一个**文本**
+///     .gguf（**投影器不算**）⇒ ⇒ 而多模态家族**还要**那一对投影器。
+///
+/// ⚠️ **为什么必须分两把尺** —— GGUF 目录**一样都没有**那三件 BERT 族的东西
+/// ⇒ ⇒ 用 BERT 那把尺去量 ⇒ ⇒ **每一份 GGUF 权重都被判「不齐」** ⇒ ⇒
+/// 「盘上有权重却注册不上」⇒ ⇒ 而那正是「失败长得像成功」那一族。
 pub fn validate_embedding_model_dir(dir: &Path) -> Result<PathBuf, String> {
+    // ⚠️ **GGUF 形态先判**（盘上有 .gguf ⇒ ⇒ 这一族 ⇒ ⇒ 不看那三件）。
+    if gguf::has_embedding_text_gguf(dir) {
+        let pair = gguf::resolve_embedding_gguf_pair(dir)?;
+        let family = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        // ⚠️⚠️ **投影器是「图像输入」才需要的那一半**（2026-12-12 改判）
+        // —— 那份 GGUF 转换的 README **逐字**：「Both files are needed for
+        // **image input**」⇒ ⇒ **文本路径不需要投影器**⇒ ⇒ 缺它**不许**
+        // 把整个目录判「不齐」⇒ ⇒ 否则「文本明明能算却注册不上」⇒ ⇒
+        // 失败长得像成功。
+        if let Some(shape) = gguf::shape_for_model_id(&family)
+            && shape.supports_images()
+            && pair.projector.is_none()
+        {
+            tracing::info!(
+                dir = %dir.display(),
+                "multimodal embedding family without a vision projector — image input
+                 unavailable, text path unaffected"
+            );
+        }
+        return Ok(dir.to_path_buf());
+    }
+
     let config_path = dir.join("config.json");
     let tokenizer_path = dir.join("tokenizer.json");
     let has_weights = std::fs::read_dir(dir)
@@ -268,6 +330,31 @@ pub struct EmbeddingRequest {
     /// the field.
     #[serde(default)]
     pub dimensions: Option<u32>,
+    /// **查询侧的任务指令**（neuron 扩展 —— OpenAI 的 `/v1/embeddings`
+    /// 没有这一格）—— 只有 **instruction-aware** 那一族用得上：
+    /// **Qwen3-Embedding**（官方模型卡逐字「Instruction Aware: Yes」）。
+    ///
+    /// ⚠️ **官方实测**：查询侧不给 instruct ⇒ ⇒ 检索性能掉 **1%–5%**
+    /// ⇒ ⇒ 而**文档侧不给**（官方逐字「No need to add instruction for
+    /// retrieval documents」）⇒ ⇒ 这一格只作用在**查询**上。
+    ///
+    /// ⚠️ **这一格是「整批」的** —— OpenAI 的请求体只有**一个** `input`
+    /// ⇒ ⇒ 「一批里混着查询与文档」那种形状表达不了 ⇒ ⇒ 调用方按
+    /// 「一次检索＝一批查询」来用（上游 recipe 的常见形状）。
+    ///
+    /// ⚠️ **不影响其它族** —— BERT 族与 WeMM 那一族**忽略**这一格
+    /// （官方逐字：WeMM 的 queries and documents are encoded the same way）。
+    #[serde(default)]
+    pub instruction: Option<String>,
+    /// **图像输入**（neuron 扩展）—— 只有**多模态**那一族用得上
+    /// （WeMM-Embedding：官方逐字支持 text／image／video／pdf）。
+    ///
+    /// ⚠️ **给了图而那一族不吃图 ⇒ ⇒ 响亮失败**（不许静默丢掉这张图
+    /// ⇒ ⇒ 那会让调用方以为「图进去了」⇒ ⇒ 而向量其实是纯文本的）。
+    /// ⚠️ **与 `instruction` 同一族规矩** —— OpenAI 的 `/v1/embeddings`
+    /// 没有这一格 ⇒ ⇒ 它是 neuron 的扩展 ⇒ ⇒ 调用方按扩展用。
+    #[serde(default)]
+    pub image: Option<crate::canonical::content::MediaAttachment>,
 }
 
 /// One string or a batch of strings, matching the OpenAI spec.
@@ -320,6 +407,8 @@ impl EmbeddingRequest {
             user: None,
             encoding_format: None,
             dimensions: None,
+            instruction: None,
+            image: None,
         }
     }
 

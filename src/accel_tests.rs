@@ -2148,3 +2148,147 @@ fn mistralrs_isq_budget_fits_flash_next_on_a_128gb_host() {
         s.reasons
     );
 }
+
+// -----------------------------------------------------------------------------
+// 加速中枢（2026-12-09）：**实测／落盘的事实怎么进到计划里**
+//
+// ⚠ **这一族的承重那一环** —— 「自动模式匹配 ⇒ 保存配置 ⇒ 下一次注册按它走」
+//   这条链，**中间那一跳**就在这里 ⇒ ⇒ 它必须**看得见地**生效（设备真的挪了、
+//   理由真的换了）⇒ ⇒ 否则落盘那份配置**存了跟没存一样**。
+//
+// ⚠ **三条纪律**（各配一条判据）：
+//   ① **提示压过启发式**（实测／落盘比「按 build 探测」更硬）；
+//   ② **用户显式指定的那一格压过提示**（「自动」＝「用户没说话」）；
+//   ③ **提示不许越权**（这一枚模型读不了那条腿 ⇒ ⇒ 回落并说真话）。
+// -----------------------------------------------------------------------------
+
+/// 造一条自动提示（**引擎那一格可以是空的** —— 只挪设备也合法）。
+fn hint(device: Option<DeviceSelection>, engine: Option<LlmImpl>, reason: &str) -> crate::accel::auto::AutoHint {
+    crate::accel::auto::AutoHint {
+        engine,
+        engine_reason: Some(reason.to_string()),
+        device,
+        device_reason: Some(reason.to_string()),
+    }
+}
+
+/// 判据①：**落盘的加速档真的把计划挪走了**。
+///
+/// ⚠ **不依赖任何 feature** —— 「这个 build 有没有那条腿」是**提示产出者**
+///   （`crate::accel::auto`）该判的事 ⇒ ⇒ 策略层**照办** ⇒ ⇒ 于是这一格
+///   在**每一个** build 里都成立（不靠「这台机器刚好有卡」）。
+#[test]
+fn the_saved_hint_moves_the_plan_off_the_heuristic() {
+    // 启发式在「设备种类没测到」时会说「保留 Auto，让运行时自己探」⇒ ⇒
+    // 这一格**判得出**提示有没有生效。
+    let caps = caps(DeviceKind::Unknown, no_features());
+    let m = model("qwen3", 1_000_000_000);
+    let h = hint(
+        Some(DeviceSelection::Vulkan),
+        None,
+        "加速工具：**已落盘的匹配结果**（vulkan × mnn）⇒ ⇒ 走这一档",
+    );
+    let s = resolve_strategy_with_hint(&caps, &m, &req(), Some(&h));
+    assert_eq!(
+        s.device,
+        DeviceSelection::Vulkan,
+        "落盘的加速档必须真的把计划挪过去"
+    );
+    assert!(
+        s.reasons.iter().any(|r| r.contains("已落盘的匹配结果")),
+        "理由必须带上出处（不然读者读不出这一档哪来的）；got: {:?}",
+        s.reasons
+    );
+    // ⚠ **不许自相矛盾** —— 启发式那句「设备种类没测到」必须**被替换**
+    //   （「走 CPU」与「走 Vulkan」同时出现 ⇒ ⇒ 读者读不出走了哪条路）。
+    assert!(
+        !s.reasons.iter().any(|r| r.contains("设备种类**没测到**")),
+        "启发式的设备理由必须被提示那一句整段替换；got: {:?}",
+        s.reasons
+    );
+}
+
+/// 判据②：**用户显式指定的那一格压过提示**。
+#[test]
+fn an_explicit_device_beats_the_saved_hint() {
+    let caps = caps(DeviceKind::Unknown, no_features());
+    let m = model("qwen3", 1_000_000_000);
+    let h = hint(
+        Some(DeviceSelection::Vulkan),
+        None,
+        "加速工具：**已落盘的匹配结果**（vulkan × mnn）⇒ ⇒ 走这一档",
+    );
+    let mut r = req();
+    r.device = Some(DeviceSelection::Cpu);
+    let s = resolve_strategy_with_hint(&caps, &m, &r, Some(&h));
+    assert_eq!(
+        s.device,
+        DeviceSelection::Cpu,
+        "用户显式指定了设备 ⇒ ⇒ 提示不许改主意"
+    );
+    assert!(
+        s.reasons.iter().any(|x| x.contains("用户显式指定")),
+        "理由必须说这是用户要的；got: {:?}",
+        s.reasons
+    );
+}
+
+/// 判据③a：**提示选的引擎，这一枚模型真的读得了 ⇒ ⇒ 就用它**。
+///
+/// ⚠ **负控是这一格的关键** —— 这里的「启发式」**故意什么腿都编不出来**
+///   （`no_features()` ⇒ candle 那格关掉）⇒ ⇒ 于是「计划里有引擎」这件事
+///   **只可能**来自提示 ⇒ ⇒ 判据不会空绿。
+#[cfg(feature = "candle")]
+#[test]
+fn the_hint_picks_an_engine_the_heuristic_could_not_pick() {
+    let caps = caps(DeviceKind::Cpu, no_features());
+    let m = model("qwen3", 1_000_000_000);
+    // ⚠ 启发式自己**选不出引擎**（candle 那格在环境里是关的）⇒ ⇒
+    //   下面拿到 Candle，**只可能**是提示给的。
+    let bare = resolve_strategy(&caps, &m, &req());
+    assert_eq!(
+        bare.engine, None,
+        "负控：这一格必须先证明「启发式自己选不出引擎」"
+    );
+    let h = hint(
+        None,
+        Some(LlmImpl::Candle),
+        "引擎：**实测选出来的** ⇒ candle × cpu 是这一枚最快的",
+    );
+    let s = resolve_strategy_with_hint(&caps, &m, &req(), Some(&h));
+    assert_eq!(
+        s.engine,
+        Some(LlmImpl::Candle),
+        "实测／落盘选的引擎必须真的被采纳"
+    );
+    assert!(
+        s.reasons.iter().any(|r| r.contains("实测选出来的")),
+        "理由必须带上出处；got: {:?}",
+        s.reasons
+    );
+}
+
+/// 判据③b：**提示不许越权** —— 这一枚模型读不了那条腿 ⇒ ⇒ 回落 ＋ 说真话。
+#[cfg(feature = "candle")]
+#[test]
+fn a_hint_the_model_cannot_read_falls_back_and_says_so() {
+    let caps = caps(DeviceKind::Cpu, no_features());
+    // ⚠ 架构不在 candle 腿的覆盖里 ⇒ ⇒ 这一枚**读不了** candle。
+    let m = model("qwen3_5", 1_000_000_000);
+    let h = hint(
+        None,
+        Some(LlmImpl::Candle),
+        "引擎：**实测选出来的** ⇒ candle 最快",
+    );
+    let s = resolve_strategy_with_hint(&caps, &m, &req(), Some(&h));
+    assert_ne!(
+        s.engine,
+        Some(LlmImpl::Candle),
+        "读不了那条腿 ⇒ ⇒ 不许采纳"
+    );
+    assert!(
+        s.unavailable.iter().any(|u| u.contains("这一枚模型读不了那条腿")),
+        "回落必须说真话（为什么没用上那条腿）；got: {:?}",
+        s.unavailable
+    );
+}

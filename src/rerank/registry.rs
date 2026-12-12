@@ -11,6 +11,24 @@ use crate::config::{DeviceSelection, NeuronConfig, ResourceTracker};
 use crate::llm::ModelInfo;
 use crate::rerank::RerankRuntime;
 
+/// **boot 扫盘的结果** —— 一行一条，说清「注册上了」还是「为什么没注册」。
+#[derive(Debug, Clone)]
+pub struct RerankAutoRegisterOutcome {
+    pub model_id: String,
+    pub registered: bool,
+    pub reason: String,
+}
+
+impl RerankAutoRegisterOutcome {
+    fn skipped(model_id: &str, reason: impl Into<String>) -> Self {
+        Self {
+            model_id: model_id.to_string(),
+            registered: false,
+            reason: reason.into(),
+        }
+    }
+}
+
 pub struct RerankRuntimeRegistry {
     pub registered: Arc<Mutex<Vec<RegisteredRerank>>>,
     loaded: Arc<tokio::sync::Mutex<HashMap<RerankRegistryKey, Arc<dyn RerankRuntime>>>>,
@@ -132,6 +150,80 @@ impl RerankRuntimeRegistry {
             let _ = model_id;
             Err("candle feature not enabled".to_string())
         }
+    }
+
+    /// ⚠️⚠️ **盘上 ⇒ ⇒ 自动注册**（boot 扫盘）—— 与 TTS／VAD／ASR 那几条腿
+    /// **同形**（2026-12-09）。
+    ///
+    /// ⚠️ **为什么这一格此前是空的** —— rerank 这张注册表**只认 env 与
+    /// `config.registrations`** ⇒ ⇒ 脑一重启，注册表就是空的 ⇒ ⇒ 端脑下发的
+    /// 「这一档此刻注册了哪些 id」**恒空** ⇒ ⇒ 客户端那一档的下拉**永远合成
+    /// 不出来** ⇒ ⇒ 界面如实说「此刻这台大脑没有已注册的这类引擎」⇒ ⇒
+    /// **失败长得像成功**（权重就在盘上、界面说没有）。
+    ///
+    /// ⚠️ **引擎不猜** —— 家族认不认得走静态 catalog 那份规格
+    /// （[Self::infer_rerank_registration]）⇒ ⇒ 认不出 ⇒ 不注册。
+    ///
+    /// ⚠️ **加载仍然懒** —— 这里只**登记**，权重在第一次请求时才加载 ⇒ ⇒
+    /// 不在 boot 期占真内存（与 TTS／VAD 同款纪律）。
+    pub fn auto_register_downloaded(
+        &self,
+        device: DeviceSelection,
+    ) -> Vec<RerankAutoRegisterOutcome> {
+        let mut out: Vec<RerankAutoRegisterOutcome> = Vec::new();
+        #[cfg(feature = "candle")]
+        {
+            for dir in &self.config.model_dirs {
+                let rerank_root = dir.join("rerank");
+                let Ok(entries) = std::fs::read_dir(&rerank_root) else {
+                    continue;
+                };
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if !path.is_dir() {
+                        continue;
+                    }
+                    let model_id = entry.file_name().to_string_lossy().to_string();
+                    if self.is_registered(&model_id) {
+                        continue;
+                    }
+                    // ❶ 家族认得吗（静态规格表；不认 ⇒ 不注册 ⇒ 不猜引擎）。
+                    let Some((impl_id, budget)) = Self::infer_rerank_registration(&model_id)
+                    else {
+                        out.push(RerankAutoRegisterOutcome::skipped(
+                            &model_id,
+                            "这一族没编进这一版（引擎不猜）",
+                        ));
+                        continue;
+                    };
+                    // ❷ 齐了吗（加载面同一把尺 ⇒ 缺件说清缺哪几件）。
+                    if let Err(why) = crate::rerank::validate_rerank_model_dir(&path) {
+                        out.push(RerankAutoRegisterOutcome::skipped(
+                            &model_id,
+                            format!("盘上但不齐：{why}"),
+                        ));
+                        continue;
+                    }
+                    // ❸ 账本放得下吗（注册面同一把尺 ⇒ 与运行时同一个拒）。
+                    match self.register(model_id.clone(), impl_id, device, budget) {
+                        Ok(()) => out.push(RerankAutoRegisterOutcome {
+                            model_id,
+                            registered: true,
+                            reason: format!("盘上 ⇒ 已登记（{budget} B 预算）"),
+                        }),
+                        Err(e) => out.push(RerankAutoRegisterOutcome::skipped(
+                            &model_id,
+                            e.message.clone(),
+                        )),
+                    }
+                }
+            }
+        }
+        #[cfg(not(feature = "candle"))]
+        {
+            let _ = device;
+        }
+        out
     }
 
     pub async fn runtime_for(&self, model_id: &str) -> Result<Arc<dyn RerankRuntime>, NeuronError> {
@@ -350,6 +442,84 @@ mod lazy_registration_tests {
         assert!(
             err.contains("no downloaded rerank model"),
             "盘上没有 ⇒ 照旧失败: {err}"
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️⚠️ **boot 扫盘那一格**（2026-12-09）—— **海马体那两档「没有可选的
+    /// 模型」的根因**。
+    ///
+    /// ⚠️ **承重的是这一格**：盘上有**齐**的权重 ⇒ ⇒ 开机扫盘后**注册表里有
+    /// 它** ⇒ ⇒ 端脑下发的「这一档此刻注册了哪些 id」**非空** ⇒ ⇒ 客户端那
+    /// 一档的下拉**合成得出来** ⇒ ⇒ 界面**不再**说「此刻这台大脑没有已注册的
+    /// 这类引擎」。
+    ///
+    /// ⚠️ **引擎不猜** —— 未知家族**不注册**（负控）：目录在、但那一族没编进
+    /// 这一版 ⇒ ⇒ 注册了也是跑不起来 ⇒ ⇒ 不许登记。
+    #[cfg(feature = "candle")]
+    #[test]
+    fn test_boot_scan_registers_a_complete_downloaded_rerank_model() {
+        let tmp = std::env::temp_dir().join(format!(
+            "neuron-rerank-boot-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let dir = tmp.join("rerank").join("bge-reranker-base");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), r#"{"model_type": "bert"}"#).unwrap();
+        std::fs::write(dir.join("tokenizer.json"), r#"{"model": {"vocab": {}}}"#).unwrap();
+        std::fs::write(dir.join("model.safetensors"), b"fake-weights").unwrap();
+        let reg = with_dirs(vec![tmp.clone()]);
+
+        assert!(
+            reg.list_registered().is_empty(),
+            "开机前注册表应当是空的"
+        );
+
+        let outcomes = reg.auto_register_downloaded(DeviceSelection::Cpu);
+        assert!(
+            outcomes.iter().any(|o| o.registered && o.model_id == "bge-reranker-base"),
+            "盘上有齐的权重 ⇒ 开机扫盘必须登记它: {outcomes:?}"
+        );
+        // ⚠️ **承重那一格** —— 注册表里真的有它 ⇒ ⇒ 端脑下发的候选非空。
+        assert!(
+            reg.list_registered().contains(&"bge-reranker-base".to_string()),
+            "盘上有 ⇒ 注册表里必须有 ⇒ 否则端脑下发的候选恒空 ⇒ 界面永远说「没有可选的模型」"
+        );
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️ **缺件不注册**（负控）—— 目录在但不齐 ⇒ ⇒ 不许登记（选得进、用不了）。
+    #[cfg(feature = "candle")]
+    #[test]
+    fn test_boot_scan_refuses_an_incomplete_downloaded_rerank_model() {
+        let tmp = std::env::temp_dir().join(format!(
+            "neuron-rerank-boot-inc-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let dir = tmp.join("rerank").join("bge-reranker-base");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), r#"{"model_type": "bert"}"#).unwrap();
+        let reg = with_dirs(vec![tmp.clone()]);
+
+        let outcomes = reg.auto_register_downloaded(DeviceSelection::Cpu);
+        assert!(
+            !outcomes.iter().any(|o| o.registered),
+            "不齐的目录不许登记: {outcomes:?}"
+        );
+        assert!(
+            reg.list_registered().is_empty(),
+            "不齐 ⇒ 注册表必须仍为空"
+        );
+        let reason = outcomes
+            .iter()
+            .find(|o| o.model_id == "bge-reranker-base")
+            .map(|o| o.reason.clone())
+            .unwrap_or_default();
+        assert!(
+            reason.contains("tokenizer.json"),
+            "缺件要说清缺哪个: {reason}"
         );
         std::fs::remove_dir_all(&tmp).ok();
     }

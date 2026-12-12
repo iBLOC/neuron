@@ -26,6 +26,12 @@ use crate::llm::ChatResult;
 pub enum AsrImpl {
     #[cfg(feature = "candle")]
     Candle,
+    /// ⚠️⚠️ **Cohere Transcribe 2 那一族**（2026-12-10 刀）—— **也是 candle，
+    /// 但不是 Whisper** ⇒ ⇒ 必须**单列一枚** ⇒ ⇒ 否则「candle 那一族」会把
+    /// 两族当成一族 ⇒ ⇒ 而两族的装载器完全不同（编码器-解码器 ＋ 自家前端 ＋
+    /// 128 维 log-mel）⇒ ⇒ 失败长得像「权重坏了」。
+    #[cfg(feature = "candle")]
+    CohereAsrV2,
     #[cfg(feature = "tract")]
     Tract,
     #[cfg(feature = "sherpa")]
@@ -71,6 +77,19 @@ pub fn infer_asr_impl_from_dir(dir: &std::path::Path) -> Option<AsrImpl> {
     };
     #[cfg(feature = "candle")]
     {
+        // ⚠️⚠️ **Cohere Transcribe 2 那一族**（2026-12-10 刀）—— **先判它**：
+        // 这一族与 Whisper 的**盘上布局几乎一样**（config.json ＋ tokenizer.json
+        // ＋ safetensors）⇒ ⇒ 唯一的分辨力是 **config.json 里的 model_type**
+        // （＝ cohere_asr_v2）⇒ ⇒ 判不出来 ⇒ ⇒ 不注册（「判不了 ≠ 有」不许破）。
+        if has("config.json")
+            && let Ok(raw) = std::fs::read_to_string(dir.join("config.json"))
+            && let Ok(probe) = serde_json::from_str::<serde_json::Value>(&raw)
+            && probe.get("model_type").and_then(|v| v.as_str()) == Some("cohere_asr_v2")
+        {
+            if has("tokenizer.json") && has_ext("safetensors") {
+                return Some(AsrImpl::CohereAsrV2);
+            }
+        }
         if has("config.json") && has("tokenizer.json") && has_ext("safetensors") {
             return Some(AsrImpl::Candle);
         }
@@ -240,6 +259,8 @@ impl AsrImpl {
         match self {
             #[cfg(feature = "candle")]
             Self::Candle => "candle",
+            #[cfg(feature = "candle")]
+            Self::CohereAsrV2 => "cohere_asr_v2",
             #[cfg(feature = "tract")]
             Self::Tract => "tract",
             #[cfg(feature = "sherpa")]
@@ -264,6 +285,8 @@ impl AsrImpl {
         match s {
             #[cfg(feature = "candle")]
             "candle" | "whisper" => Ok(Self::Candle),
+            #[cfg(feature = "candle")]
+            "cohere_asr_v2" => Ok(Self::CohereAsrV2),
             #[cfg(feature = "tract")]
             "tract" => Ok(Self::Tract),
             #[cfg(feature = "sherpa")]
@@ -420,6 +443,14 @@ pub mod whisper;
 
 #[cfg(feature = "candle")]
 pub use whisper::WhisperAsrRuntime;
+#[cfg(feature = "candle")]
+pub mod cohere_frontend;
+#[cfg(feature = "candle")]
+pub mod cohere_model;
+#[cfg(feature = "candle")]
+pub mod cohere_asr_v2;
+#[cfg(feature = "candle")]
+pub use cohere_asr_v2::CohereAsrV2Runtime;
 
 #[cfg(feature = "tract")]
 pub mod fbank;

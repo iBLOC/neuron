@@ -458,6 +458,19 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // GTE). XLM-R based checkpoints (bge-m3) and decoder-based
         // embedding models (e5-mistral, Qwen3-Embedding) need a different
         // architecture and are not supported.
+        //
+        // ⚠️⚠️ **向量化模型的输入模态按官方模型文档分两轴**（2026-12-12）：
+        //   * **部署真相**（就是下面那个 `[TextInput]`）：这条**实现**真的能
+        //     吃什么 ⇒ ⇒ MiniLM / BGE / E5 / GTE 官方卡逐字只有文本 ⇒ ⇒
+        //     两轴**一致**；
+        //   * **模型卡真相**（出厂清单那一轴 ⇒ ⇒ `documented_input_modalities`）：
+        //     官方文档说这条**模型**吃什么 ⇒ ⇒ `embeddinggemma-2` 官方卡逐字
+        //     **吃四模态**（text / image / audio / video）⇒ ⇒ 而**本仓只
+        //     vendored 了文本塔** ⇒ ⇒ 部署真相**仍然是** text。
+        // ⇒ ⇒ **两个轴不许混**：把这里改成四模态 ⇒ ⇒ 界面说能吃视频、运行时
+        // 必失败（`EmbeddingInput` 只有 `String` ／ `Batch<String>`；
+        // `src/embedding/gemma2/` 逐字是「the candle port of the bidirectional
+        // **text** tower」）⇒ ⇒ 那就是「失败长得像成功」。
         cap(
             "candle",
             "all-minilm-l6-v2",
@@ -511,10 +524,69 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         // / 128 are the card-recommended sizes). ~1.49 GB bf16
         // checkpoint, f32 on CPU ≈ 1.1 GB RAM. Enable with
         // `NEURON_EMBEDDING_RUNTIME=gemma2`.
+        //
+        // ⚠️⚠️ **官方卡说四模态、这一条实现只吃文本**（2026-12-12）—— 官方
+        // 模型卡逐字：「maps text (incl. code), images, video, and audio inputs—
+        // and combinations thereof—into a single, unified 768-dimensional vector
+        // space」＋「**Native multimodality:** Unifies 4 modalities (text, images,
+        // video, and audio)」⇒ ⇒ **模型卡真相是四模态**⇒ ⇒ 而**本仓只 vendored
+        // 了文本塔** ⇒ ⇒ **部署真相是 text**（这里写 `[TextInput]` 是对的那一
+        // 边）⇒ ⇒ 模型卡那一轴在 `documented_input_modalities()`（出厂清单）
+        // 里 ⇒ ⇒ **两列都在、两列都说得出自己的出处**。
         cap(
             "gemma2",
             "embeddinggemma-2",
             &[TextInput],
+            &[EmbeddingOutput],
+            &[ApiStyle::openai_embeddings()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        // ⚠️⚠️ **解码器型向量化那两族（2026-12-12）** ——
+        // **Qwen/Qwen3-Embedding-0.6B**（官方 GGUF，纯文本）——
+        // ⚠️ **部署真相＝文本**：这一族官方模型卡逐字只吃文本 ⇒ ⇒ 两轴一致。
+        // ⚠️ **池化＝末位 token**（官方 last_token_pool）⇒ ⇒ 与 BERT 族的
+        // mean／CLS **不是**一把尺 ⇒ ⇒ 但「输入模态」这一列看不出来 ⇒ ⇒
+        // 口径差异记在 `families` 里（qwen3-embedding）。
+        // ⚠️⚠️ **同口径逐值对账**（对上游官方 transformers 参考实现
+        // `Qwen/Qwen3-Embedding-0.6B`：末位池化 ＋ L2）—— 纯查询余弦
+        // **0.99964**（两侧都是 **3** 个令牌）；带 instruction 前缀的查询
+        // 余弦 **0.99924**（两侧都是 **22** 个令牌）⇒ ⇒ **残差由量化主导**
+        // ⇒ ⇒ 不是池化口径错、也不是 prompt 口径错。
+        cap(
+            "llamacpp",
+            "Qwen/Qwen3-Embedding-0.6B-GGUF",
+            &[TextInput],
+            &[EmbeddingOutput],
+            &[ApiStyle::openai_embeddings()],
+            false,
+            false,
+            false,
+            false,
+        ),
+        // ⚠️⚠️ **lainsoykaf/WeMM-Embedding-2B-GGUF**（通用多模态向量化；
+        // **第三方转换**——腾讯官方那个仓只有 safetensors，没有 GGUF）。
+        // ⚠️ **两轴不许混**（与 embeddinggemma-2 同款纪律）：
+        //   · **部署真相＝text ＋ image** ⇒ ⇒ 这一族在 neuron 侧走的是
+        //     llama.cpp 的 **mtmd** 那条路（与 LLM 那条腿同形）⇒ ⇒ 图与
+        //     文都能算 ⇒ ⇒ 这里写 image 是**如实**的。
+        //     ⚠️ **但要那一对投影器**（mmproj-*.gguf）⇒ ⇒ 缺了它 ⇒ ⇒
+        //     **文本照常可用**、**图像请求响亮失败**。
+        //   · ⚠️ **实测口径（同口径逐值对账）** —— **两条腿都与上游对过账**：
+        //     文本 Q4_K_M **0.9847**／Q8_0 **0.9996**；图像（纯图像、
+        //     256×256）Q4_K_M **0.9766**／Q8_0 **0.9952** ⇒ ⇒ **残差由
+        //     量化主导** ⇒ ⇒ 图像这一支**不是**「只能跑」而是**对得上账**
+        //     ⇒ ⇒ 部署档（Q8_0）在仓里的确定性测试图上重测：文本
+        //     **0.99955**（7 令牌）／纯图像 **0.99905**（70 令牌）／
+        //     图像＋文本 **0.99927**（72 令牌）⇒ ⇒ **两侧令牌数逐字一致**
+        //     ⇒ ⇒ 逐条读数与口径纪律见 `src/embedding/llamacpp.rs` 的
+        //     `embed_image` 注释。
+        cap(
+            "llamacpp",
+            "lainsoykaf/WeMM-Embedding-2B-GGUF",
+            &[TextInput, ImageInput],
             &[EmbeddingOutput],
             &[ApiStyle::openai_embeddings()],
             false,
@@ -1042,6 +1114,30 @@ pub fn default_input_modalities(model_id: &str) -> Vec<&'static str> {
         .unwrap_or_default()
 }
 
+/// 这枚模型**官方模型卡**说的输入模态（按 model_id 查）。
+///
+/// ⚠️ **这是「模型卡真相」那一轴**（2026-12-12）—— 官方模型卡说的是**模型**
+/// 能吃什么（`embeddinggemma-2` 那张卡逐字写着 text / image / audio / video
+/// 四模态）⇒ ⇒ 而 `default_input_modalities` 说的是**这条实现**真的能吃什么
+/// （neuron 仓只 vendored 了文本塔 ⇒ ⇒ 部署真相是 text）⇒ ⇒ **两个轴不许混**。
+///
+/// ⚠️ **规则表住在共享的小 crate 里**（`synapse-modalities`）⇒ ⇒ 三仓
+/// （synapse / neuron / 端脑）读**同一份** ⇒ ⇒ 「模型卡真相」只有一处实现
+/// ⇒ ⇒ 端脑那一份与 neuron 这一份**不可能跑偏**。
+///
+/// ⚠️ **空 ＝ 官方文档里没登记**（**不是**「只能吃文本」）⇒ ⇒ 消费方要能说
+/// 「不知道」。
+pub fn documented_input_modalities(model_id: &str) -> Vec<&'static str> {
+    synapse_modalities::catalog_input_modalities(model_id)
+        .map(|list| list.to_vec())
+        .unwrap_or_default()
+}
+
+/// 这条模型卡的模态**出自哪份官方文档**（界面要能说「按哪份文档预设的」）。
+pub fn documented_input_modalities_doc(model_id: &str) -> Option<&'static str> {
+    synapse_modalities::catalog_input_modalities_doc(model_id)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn cap(
     engine_impl: &str,
@@ -1102,6 +1198,30 @@ mod tests {
             default_input_modalities("no-such-model-at-all"),
             Vec::<&str>::new()
         );
+    }
+
+    /// ⚠️⚠️ **向量化模型的两轴不许混**（2026-12-12「向量化模型也有输入的类型」
+    /// 那一刀）—— 官方模型卡逐字说 `embeddinggemma-2` 吃**四模态**（text /
+    /// image / audio / video）⇒ ⇒ 而**本仓只 vendored 了文本塔** ⇒ ⇒ 部署真相
+    /// 仍然是 **text** ⇒ ⇒ **两列长得不一样才是对的**。
+    #[test]
+    fn the_embedding_model_keeps_its_deployment_truth_on_text_while_the_card_says_four() {
+        // 部署真相：这条**实现**只吃文本。
+        assert_eq!(default_input_modalities("embeddinggemma-2"), vec!["text"]);
+        // 模型卡真相：官方卡逐字四模态。
+        let mut doc = documented_input_modalities("embeddinggemma-2");
+        doc.sort();
+        assert_eq!(doc, vec!["audio", "image", "text", "video"]);
+        // ⚠️ **出处必须带**（界面要能说「按哪份文档预设的」）。
+        assert_eq!(
+            documented_input_modalities_doc("embeddinggemma-2"),
+            Some("https://huggingface.co/google/embeddinggemma-2")
+        );
+        // ⚠️ **纯文本那几枚**：官方卡也只说文本 ⇒ ⇒ 两轴一致。
+        assert_eq!(documented_input_modalities("all-minilm-l6-v2"), vec!["text"]);
+        // ⚠️ **负控**：官方文档里没登记的 ⇒ ⇒ **空**（**不是** text）。
+        assert!(documented_input_modalities("no-such-model-at-all").is_empty());
+        assert!(documented_input_modalities("jina-reranker-base-v2").is_empty());
     }
 
     #[test]

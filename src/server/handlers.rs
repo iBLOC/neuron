@@ -124,14 +124,7 @@ pub async fn info_handler(State(state): State<ServerState>) -> Json<serde_json::
 /// `accel_pins` 就是空的 ⇒ ⇒ 「空」＝「没钉」＝「走生产自动调度」。
 pub async fn test_pin(State(state): State<ServerState>) -> Json<serde_json::Value> {
     const SLOTS: &[&str] = &[
-        "llm",
-        "asr",
-        "tts",
-        "embedding",
-        "rerank",
-        "vision",
-        "ocr",
-        "vad",
+        "llm", "asr", "tts", "embedding", "rerank", "vision", "ocr", "vad",
     ];
 
     let mut backend_pins = serde_json::Map::new();
@@ -257,6 +250,15 @@ pub struct ChatCompletionsRequest {
     /// **不给 ⇒ ⇒ 不注入** ⇒ ⇒ 老行为逐字不变。
     #[serde(default)]
     pub language: Option<String>,
+    /// **内部 JSON 契约请求的标记**（端脑的意图分类／想法评估）—— 2026-12-08。
+    ///
+    /// ⚠️ **本地腿这一面也要认它** —— 云腿由端脑的代理面认（`apply_reply_language_json`）
+    /// 而本地腿**直连**本仓的 `/v1/chat/completions` ⇒ ⇒ 这一格要自己认。
+    ///
+    /// ⚠️ **它不会进到上游** —— serde 只取**认识的**字段 ⇒ ⇒ 这个标记在
+    /// 解析时就被吞掉 ⇒ ⇒ 不可能发给模型。
+    #[serde(default)]
+    pub internal_json_contract: Option<bool>,
 }
 
 pub async fn chat_completions(
@@ -272,13 +274,28 @@ pub async fn chat_completions(
     // ⚠️⚠️ **输出语言**（2026-12-08 第二刀）—— LLM 那一族的语种**不是选族**
     // ⇒ ⇒ 是「**用什么语言回答**」⇒ ⇒ 一条**系统指令**（**加法**：用户的
     // 消息一个字不动 ⇒ ⇒ 客户端自己的 system 消息仍在）。
-    let messages =
-        crate::llm::language::apply_reply_language(payload.messages, payload.language.as_deref());
+    // ⚠️⚠️ **内部 JSON 契约请求**（2026-12-08 真机现场）—— 端脑的意图分类／
+    // 想法评估要的是**一个 JSON 对象** ⇒ ⇒ 本地腿这一面**也要认**那个标记
+    // （云腿由端脑代理面认）⇒ ⇒ 认出来 ⇒ ⇒ **不注入输出语言指令** ＋
+    // **给这一跳补一份够写完「思考 ＋ JSON」的预算**。
+    let internal_contract = payload.internal_json_contract.unwrap_or(false);
+    let messages = crate::llm::language::apply_reply_language(
+        payload.messages,
+        // ⚠️ **内部契约请求 ⇒ ⇒ 一律不给语言提示**（要 JSON，不是散文）。
+        if internal_contract {
+            None
+        } else {
+            payload.language.as_deref()
+        },
+    );
+    // ⚠️ **预算兜底** —— 调用方给了就尊重；没给且是内部契约 ⇒ ⇒ 兜一份。
+    let max_tokens =
+        crate::llm::language::internal_contract_budget(internal_contract, payload.max_tokens);
     let req = ChatRequest {
         model: payload.model.clone(),
         messages,
         temperature: Some(payload.temperature),
-        max_tokens: payload.max_tokens,
+        max_tokens,
         top_p: None,
         stream: payload.stream,
         stop: payload.stop,
@@ -415,11 +432,18 @@ pub async fn audio_speech_stream(
     }
 
     // ⚠️⚠️ **按语种选引擎**（与 `/v1/audio/speech` **同一口径**）。
-    let lang = crate::tts::language::resolve_language(&payload.input, payload.language.as_deref());
+    let lang = crate::tts::language::resolve_language(
+        &payload.input,
+        payload.language.as_deref(),
+    );
     // ⚠️ 同 [audio_speech]：**没点名 ⇒ ⇒ 按语种挑**（写死 `"voxcpm2"`
     // 那一枚同样没注册 ⇒ ⇒ 这一面恒 400）。
     let model = payload.model.as_deref().filter(|m| !m.trim().is_empty());
-    let rt = match state.tts_registry.runtime_for_language(model, lang).await {
+    let rt = match state
+        .tts_registry
+        .runtime_for_language(model, lang)
+        .await
+    {
         Ok(rt) => rt,
         Err(e) if e.error_type == "model_not_registered" => {
             return Err(ServerError::BadRequest(e.message));
@@ -478,7 +502,10 @@ pub async fn audio_speech(
     //
     // ⚠️ **语种是「从字节读出来的事实」** ⇒ ⇒ 客户端给的 hint 只在
     // **判不出来**时兜底 ⇒ ⇒ 客户端写死 `zh-CN` 也不会把英文翻成中文。
-    let lang = crate::tts::language::resolve_language(&payload.input, payload.language.as_deref());
+    let lang = crate::tts::language::resolve_language(
+        &payload.input,
+        payload.language.as_deref(),
+    );
     // Explicit unknown model id → 400 (caller asked for something we don't have).
     // Other registry failures (load-time crash, etc.) still fall back to the
     // shortcut so a transient misconfiguration doesn't surface as a hard error.
@@ -487,7 +514,11 @@ pub async fn audio_speech(
     // ⚠️ **以前写死 `"echo-tts"`** —— 那是**一个没注册的 id** ⇒ ⇒ 这一面
     // **恒 400**（「没点名」这条路根本走不通）⇒ ⇒ 语种路由也就没机会生效。
     let model = payload.model.as_deref().filter(|m| !m.trim().is_empty());
-    let rt = match state.tts_registry.runtime_for_language(model, lang).await {
+    let rt = match state
+        .tts_registry
+        .runtime_for_language(model, lang)
+        .await
+    {
         Ok(rt) => rt,
         Err(e) if e.error_type == "model_not_registered" => {
             return Err(ServerError::BadRequest(e.message));
@@ -933,6 +964,139 @@ pub async fn audio_vad(
 }
 
 // ---------------------------------------------------------------------------
+// KWS (关键词唤醒)
+// ---------------------------------------------------------------------------
+
+/// 一条 KWS 命中（**秒**）。
+#[derive(Debug, Serialize)]
+pub struct KwsHitDto {
+    /// **命中的词**（关键词表里 `@` 后面那串中文）。
+    pub keyword: String,
+    /// **拼音 token 串**（引擎内部那套建模单元）。
+    pub tokens: String,
+    /// 命中的起始时刻（秒）。
+    pub start_time: f32,
+}
+
+/// `POST /v1/audio/kws` 的回应。
+#[derive(Debug, Serialize)]
+pub struct KwsResponse {
+    pub model: String,
+    /// 引擎的采样率（这一族恒 16 kHz）。
+    pub sample_rate: u32,
+    /// 输入音频总长（秒）。
+    pub duration: f32,
+    /// **命中的唤醒词**（按时间先后）。
+    pub hits: Vec<KwsHitDto>,
+}
+
+/// `POST /v1/audio/kws` —— 音频进，命中哪个唤醒词出。
+///
+/// ⚠️ **multipart**（与 `/v1/audio/vad` 同一形状：`file` ＋ 可选的 `model`
+/// ＋ 可选的 `keywords`）⇒ ⇒ 客户端的音频上传路径可以直接复用。
+///
+/// ⚠️ **`keywords` 是运行时输入** —— 喊哪几个词由调用方定（产品那一档的
+/// 唤醒词是可配的）⇒ ⇒ 不给就用模型目录里那份 `keywords.txt` ⇒ ⇒ **两者都
+/// 没有 ⇒ ⇒ 说清「没配关键词」**（不许回一个空命中列表冒充「没人喊」）。
+pub async fn audio_kws(
+    State(state): State<ServerState>,
+    mut multipart: Multipart,
+) -> Result<Json<KwsResponse>, ServerError> {
+    let mut file_bytes: Option<Vec<u8>> = None;
+    let mut model: Option<String> = None;
+    let mut keywords: Option<String> = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ServerError::BadRequest(format!("multipart: {e}")))?
+    {
+        match field.name().unwrap_or("") {
+            "file" => {
+                file_bytes = Some(
+                    field
+                        .bytes()
+                        .await
+                        .map_err(|e| ServerError::BadRequest(format!("file read: {e}")))?
+                        .to_vec(),
+                );
+            }
+            "model" => {
+                model = Some(
+                    field
+                        .text()
+                        .await
+                        .map_err(|e| ServerError::BadRequest(format!("model read: {e}")))?,
+                );
+            }
+            "keywords" => {
+                keywords = Some(
+                    field
+                        .text()
+                        .await
+                        .map_err(|e| ServerError::BadRequest(format!("keywords read: {e}")))?,
+                );
+            }
+            _ => {}
+        }
+    }
+    let bytes =
+        file_bytes.ok_or_else(|| ServerError::BadRequest("file is required".to_string()))?;
+
+    // ⚠️⚠️ **WAV 读法只有一处**（`crate::tts::wav_probe`）—— 位深 ⇒ 样本类型
+    // ⇒ 除数三者成对 ⇒ ⇒ 不许这里另写一遍（㧟 条「全静音是判据造的」那族病）。
+    let probe = crate::tts::wav_probe::probe_wav(&bytes).map_err(ServerError::BadRequest)?;
+    // ⚠️ **多声道 ⇒ 混成单声道**（这一族只吃单声道 ⇒ ⇒ 不混 ⇒ 帧数算错）。
+    let mono = crate::vad::to_mono(&probe.samples, probe.channels);
+
+    // ⚠️ **不点名就用注册表里那一枚**（与 `/v1/audio/vad` 同一口径）。
+    let model_id = match model.filter(|m| !m.trim().is_empty()) {
+        Some(m) => m,
+        None => state
+            .kws_registry
+            .list_registered()
+            .first()
+            .cloned()
+            .ok_or_else(|| {
+                ServerError::BadRequest(
+                    "no KWS model registered -- pull one (e.g. sherpa-onnx-kws-...) first"
+                        .to_string(),
+                )
+            })?,
+    };
+
+    let rt = state
+        .kws_registry
+        .runtime_for(&model_id)
+        .await
+        .map_err(|e| ServerError::Internal(e.to_string()))?;
+    // ⚠️ **关键词表是运行时输入** —— 给了就用它，没给就用模型目录里那份。
+    let hits = match keywords.filter(|k| !k.trim().is_empty()) {
+        Some(kw) => rt
+            .detect_with_keywords(&mono, probe.sample_rate, &kw)
+            .map_err(|e| ServerError::Internal(e.to_string()))?,
+        None => rt
+            .detect_all(&mono, probe.sample_rate)
+            .map_err(|e| ServerError::Internal(e.to_string()))?,
+    };
+
+    Ok(Json(KwsResponse {
+        model: model_id,
+        sample_rate: crate::kws::KWS_SAMPLE_RATE,
+        duration: probe.samples.len() as f32 / probe.sample_rate.max(1) as f32,
+        hits: hits
+            .iter()
+            .map(|h| KwsHitDto {
+                keyword: h.keyword.clone(),
+                // ⚠️ **给全量的拼音 token 串** —— 引擎那个 `tokens` 字段只带
+                // 第一个 token（实测：`周望军` ⇒ `zh`）⇒ ⇒ 只回它等于没回。
+                tokens: h.tokens_arr.join(" "),
+                start_time: h.start_time,
+            })
+            .collect(),
+    }))
+}
+
+// ---------------------------------------------------------------------------
 // Speaker embeddings (声纹)
 // ---------------------------------------------------------------------------
 
@@ -1367,18 +1531,40 @@ pub struct EmbeddingHttpRequest {
     /// MRL-capable runtimes (embeddinggemma-2 truncates + re-normalizes).
     #[serde(default)]
     pub dimensions: Option<u32>,
+    /// **查询侧的任务指令**（neuron 扩展）—— 只有 instruction-aware 那一族
+    /// 用得上（Qwen3-Embedding）。官方实测：不给 ⇒ ⇒ 检索掉 1%–5%。
+    #[serde(default)]
+    pub instruction: Option<String>,
+    /// **图像输入**（neuron 扩展）—— **data URI**
+    /// （`data:image/png;base64,...`）⇒ ⇒ 解成字节流交给运行时。
+    ///
+    /// ⚠️ 只有**多模态**那一族用得上（WeMM-Embedding）⇒ ⇒ 给了图而那一族
+    /// 不吃图 ⇒ ⇒ **响亮失败**（不许静默丢）。
+    #[serde(default)]
+    pub image: Option<String>,
 }
 
 pub async fn embedding_handler(
     State(state): State<ServerState>,
     Json(payload): Json<EmbeddingHttpRequest>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
+    // ⚠️ **图像输入**（neuron 扩展）—— data URI ⇒ ⇒ 解成字节流再交给运行时
+    // ⇒ ⇒ 解不开就**响亮失败**（不许当没图）。
+    let image = match payload.image.as_deref() {
+        Some(url) => Some(
+            crate::canonical::content::MediaAttachment::from_image_url(url)
+                .map_err(|e| ServerError::BadRequest(format!("image: {e}")))?,
+        ),
+        None => None,
+    };
     let req = EmbeddingRequest {
         model: payload.model.clone(),
         input: payload.input,
         user: payload.user,
         encoding_format: payload.encoding_format,
         dimensions: payload.dimensions,
+        instruction: payload.instruction,
+        image,
     };
 
     let rt = resolve_family_runtime(
@@ -1671,3 +1857,4 @@ mod resolve_family_tests {
         let _ = rt;
     }
 }
+
