@@ -261,6 +261,32 @@ impl MnnLlmRuntime {
             ))
         })?;
 
+        // ⚠ **自报生效档**（请求档 vs 生效档分两栏 —— 2026-12-13 那一刀）。
+        //
+        // ⚠⚠️ **MNN 的后端回落不可观测** —— 上游不回报「实际用的是哪个后端」
+        // （真机实测过：vulkan 档会**静默回落** CPU，opencl／npu 档会**静默回落**
+        // CPU）⇒ ⇒ 所以这一栏报的是「**请求给 MNN 的**那一档」＋ 一句提醒
+        // ⇒ ⇒ **不冒充**生效值（冒充＝读回面说假话）。
+        crate::accel::report_effective_accel(crate::accel::EffectiveAccel {
+            slot: "llm".to_string(),
+            engine: "mnn".to_string(),
+            provider: Some(tier.name().to_string()),
+            device: Some(match tier {
+                MnnDevice::Cpu | MnnDevice::OpenCl => DeviceSelection::Cpu,
+                MnnDevice::Vulkan => DeviceSelection::Vulkan,
+                MnnDevice::Npu => DeviceSelection::Npu,
+            }),
+            device_class: match tier {
+                MnnDevice::Cpu | MnnDevice::OpenCl => crate::accel::DeviceClass::Cpu,
+                MnnDevice::Vulkan => crate::accel::MachineProbe::cached().device_class(),
+                MnnDevice::Npu => crate::accel::DeviceClass::Npu,
+            },
+            note: Some(
+                "MNN 不回报实际用的后端 ⇒ ⇒ 这一栏是「请求给它的档」，不是「它真的用的档」"
+                    .to_string(),
+            ),
+        });
+
         Ok(Box::new(Self {
             model_id: model.to_string(),
             config_path,

@@ -76,6 +76,12 @@ fn no_features() -> CompiledFeatures {
         flash_attn: false,
         mistralrs: false,
         llamacpp: false,
+        ort: false,
+        sherpa: false,
+        mnn: false,
+        mnn_vulkan: false,
+        vulkan: false,
+        rocm: false,
     }
 }
 
@@ -1912,6 +1918,7 @@ fn caps_v100() -> HostCapabilities {
         flash_attn: true,
         mistralrs: false,
         llamacpp: false,
+        ..CompiledFeatures::current()
     });
     c.vram_bytes = Some(16_000_000_000);
     c.compute_cap = Some(crate::accel::ComputeCapability::new(7, 0));
@@ -2127,6 +2134,7 @@ fn mistralrs_isq_budget_fits_flash_next_on_a_128gb_host() {
         flash_attn: false,
         mistralrs: true,
         llamacpp: false,
+        ..CompiledFeatures::current()
     };
     let caps = caps_with_pools(DeviceKind::Cpu, features, Some(128_000_000_000), None);
     let req = StrategyRequest {

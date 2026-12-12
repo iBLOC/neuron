@@ -95,6 +95,17 @@ fn candle_device(sel: &DeviceSelection) -> Result<Device, String> {
         // （悄悄回落＝「界面说在 GPU 上跑、实际在 CPU 上跑」＝失败长得像成功）。
         DeviceSelection::Apple => Err("music runtime: apple/metal backend is not wired yet".to_string()),
         DeviceSelection::Vulkan => Err("music runtime: vulkan backend is not wired yet".to_string()),
+        // ⚠ 2026-12-13：新档位不是 candle 的档位 ⇒ ⇒ 响亮失败（同上）。
+        DeviceSelection::DirectMl
+        | DeviceSelection::OpenVino
+        | DeviceSelection::Nnapi
+        | DeviceSelection::Qnn
+        | DeviceSelection::Npu
+        | DeviceSelection::Rocm
+        | DeviceSelection::Amd => Err(format!(
+            "music runtime: {} backend is not wired yet",
+            sel.name()
+        )),
     }
 }
 

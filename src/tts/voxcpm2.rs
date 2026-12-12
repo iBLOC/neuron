@@ -243,6 +243,17 @@ impl VoxCpm2TtsRuntime {
                 );
                 Ok(BackendChoice::NdArray)
             }
+            // ⚠ 2026-12-13：新档位不是 burn 那条腿的档位 ⇒ ⇒ 响亮失败（同上）。
+            DeviceSelection::DirectMl
+            | DeviceSelection::OpenVino
+            | DeviceSelection::Nnapi
+            | DeviceSelection::Qnn
+            | DeviceSelection::Npu
+            | DeviceSelection::Rocm
+            | DeviceSelection::Amd => Err(format!(
+                "voxcpm2: the {} tier is not a burn backend -- pick cpu/nvidia/vulkan",
+                device.name()
+            )),
         }
     }
 }

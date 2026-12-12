@@ -75,6 +75,134 @@ pub enum DeviceSelection {
     Nvidia,
     Apple,
     Vulkan,
+    /// **DirectML EP** (2026-12-13, device-adaptive acceleration knife).
+    ///
+    /// ⚠ **DirectML is a GPU tier, NOT an NPU tier** -- it runs on any
+    /// DirectX 12 capable device (Intel integrated GPU, AMD, NVIDIA).
+    /// Labelling it "Intel acceleration" would be a category error, so the
+    /// data plane keeps it apart from [`Self::Npu`].
+    ///
+    /// ⚠ The EP itself lives in the **runtime** (`onnxruntime.dll` is
+    /// loaded dynamically) -- so this variant means "ask for the DirectML
+    /// EP", and whether it exists is a *runtime* question, not a build one.
+    #[serde(alias = "dml")]
+    DirectMl,
+    /// **OpenVINO EP** (Intel). `device_type` may be `CPU` / `GPU` / `NPU`.
+    ///
+    /// ⚠ Like DirectML this is a *runtime* EP (it lives in the loaded
+    /// `onnxruntime.dll` + the OpenVINO runtime), not a cargo feature.
+    #[serde(alias = "ov")]
+    OpenVino,
+    /// **NPU tier** (Intel NPU via OpenVINO EP, Qualcomm NPU via WinML/QNN).
+    ///
+    /// ⚠ "NPU" is a *device class*, not a backend -- which EP carries it
+    /// depends on the machine (OpenVINO on Windows x86, WinML/QNN on
+    /// Windows ARM, QNN on Android). The tier name stays stable; the
+    /// binding is resolved at runtime.
+    Npu,
+    /// **AMD GPU tier**.
+    ///
+    /// ⚠ neuron has **no ROCm leg** today -- an AMD GPU can only be served
+    /// by the Vulkan tier or the DirectML EP. The variant exists so the
+    /// strategy layer can say "AMD GPU requested" honestly instead of
+    /// silently pretending the machine has no GPU.
+    Amd,
+    /// **ROCm tier** (AMD's own compute stack).
+    ///
+    /// ⚠ **License-restricted**: the ROCm runtime is not bundled -- the user
+    /// installs it. The tier exists so the strategy layer can say "AMD GPU
+    /// requested, ROCm not installed" instead of pretending the machine has
+    /// no GPU.
+    #[serde(alias = "amd_rocm")]
+    Rocm,
+    /// **NNAPI tier** (Android's system API -- no extra runtime needed).
+    ///
+    /// ⚠ The probe for this tier landed with this knife, but **no reading
+    /// has been taken on real hardware yet** and the licence question for the
+    /// underlying QNN path is still open -- see `TierAvailability`.
+    Nnapi,
+    /// **QNN tier** (Qualcomm's closed SDK).
+    ///
+    /// ⚠ **License-restricted**: the QNN SDK cannot be redistributed with
+    /// the installer -- the user has to install it. See `TierAvailability`.
+    #[serde(alias = "htp")]
+    Qnn,
+}
+
+impl DeviceSelection {
+    /// Stable name (the readback surface, logs and the ledger all use this
+    /// string -- never the `Debug` form).
+    pub fn name(self) -> &'static str {
+        match self {
+            DeviceSelection::Auto => "auto",
+            DeviceSelection::Cpu => "cpu",
+            DeviceSelection::Nvidia => "nvidia",
+            DeviceSelection::Apple => "apple",
+            DeviceSelection::Vulkan => "vulkan",
+            DeviceSelection::DirectMl => "directml",
+            DeviceSelection::OpenVino => "openvino",
+            DeviceSelection::Npu => "npu",
+            DeviceSelection::Amd => "amd",
+            DeviceSelection::Rocm => "rocm",
+            DeviceSelection::Nnapi => "nnapi",
+            DeviceSelection::Qnn => "qnn",
+        }
+    }
+
+    /// Is this tier served out of the **GPU** pool (VRAM) rather than the
+    /// CPU pool (RAM)?
+    ///
+    /// ⚠ Every accelerator tier -- including the new DirectML / OpenVINO /
+    /// NPU / AMD ones -- books against the GPU pool, because that is where
+    /// the weights land. The resource ledger must not treat an NPU tier as
+    /// if it lived in system RAM.
+    pub fn is_accelerator(self) -> bool {
+        matches!(
+            self,
+            DeviceSelection::Nvidia
+                | DeviceSelection::Apple
+                | DeviceSelection::Vulkan
+                | DeviceSelection::DirectMl
+                | DeviceSelection::OpenVino
+                | DeviceSelection::Npu
+                | DeviceSelection::Amd
+                | DeviceSelection::Rocm
+                | DeviceSelection::Nnapi
+                | DeviceSelection::Qnn
+        )
+    }
+
+    /// Parse a tier name as written by a user (`NEURON_DEVICE=`,
+    /// `NEURON_TEST_ACCEL=device=`, a config file).
+    ///
+    /// ⚠ Unknown values return `None` -- **never guess**. The caller has to
+    /// speak up ("unrecognised tier, here is the list") instead of
+    /// silently landing on some other tier.
+    pub fn from_env_value(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(DeviceSelection::Auto),
+            "cpu" => Some(DeviceSelection::Cpu),
+            "nvidia" | "cuda" => Some(DeviceSelection::Nvidia),
+            "apple" | "metal" => Some(DeviceSelection::Apple),
+            "vulkan" => Some(DeviceSelection::Vulkan),
+            "directml" | "dml" => Some(DeviceSelection::DirectMl),
+            "openvino" | "ov" => Some(DeviceSelection::OpenVino),
+            "npu" => Some(DeviceSelection::Npu),
+            "amd" => Some(DeviceSelection::Amd),
+            "rocm" => Some(DeviceSelection::Rocm),
+            "nnapi" => Some(DeviceSelection::Nnapi),
+            "qnn" | "htp" => Some(DeviceSelection::Qnn),
+            _ => None,
+        }
+    }
+
+    /// Every tier name a user may write (for error messages).
+    pub fn known_names() -> &'static [&'static str] {
+        &[
+            "auto", "cpu", "nvidia", "cuda", "apple", "metal", "vulkan", "directml", "dml",
+            "openvino", "ov", "npu", "amd", "rocm", "nnapi", "qnn", "htp",
+        ]
+    }
 }
 
 impl NeuronConfig {
@@ -566,7 +694,8 @@ fn apply_host_env(cfg: &mut NeuronConfig, env: &HashMap<String, String>) {
 
 fn apply_device_env(cfg: &mut NeuronConfig, env: &HashMap<String, String>) {
     // NEURON_DEVICE: accepts auto | cpu | nvidia (alias: cuda) | apple |
-    // vulkan. Unknown values fall through to the default (`Auto`) — an
+    // vulkan | directml (alias: dml) | openvino (alias: ov) | npu | amd.
+    // Unknown values fall through to the default (`Auto`) — an
     // env-var typo shouldn't crash startup; a startup-time warning is
     // logged in ServerState when the resolved value isn't recognised by
     // the candle backend.
@@ -952,13 +1081,26 @@ impl ResourceTracker {
 
     pub fn can_load(&self, required: u64, device: &DeviceSelection) -> bool {
         match self.effective_device(device) {
+            DeviceSelection::Auto => false,
             DeviceSelection::Cpu => {
                 self.total_cpu_bytes.saturating_sub(self.used_cpu_bytes) >= required
             }
-            DeviceSelection::Nvidia | DeviceSelection::Apple | DeviceSelection::Vulkan => {
+            // ⚠ Every accelerator tier -- DirectML / OpenVINO / NPU / AMD /
+            // ROCm / NNAPI / QNN included -- books against the **VRAM** pool:
+            // that is where the weights land. Before 2026-12-13 only
+            // nvidia/apple/vulkan were listed here.
+            DeviceSelection::Nvidia
+            | DeviceSelection::Apple
+            | DeviceSelection::Vulkan
+            | DeviceSelection::DirectMl
+            | DeviceSelection::OpenVino
+            | DeviceSelection::Npu
+            | DeviceSelection::Amd
+            | DeviceSelection::Rocm
+            | DeviceSelection::Nnapi
+            | DeviceSelection::Qnn => {
                 self.total_gpu_bytes.saturating_sub(self.used_gpu_bytes) >= required
             }
-            DeviceSelection::Auto => false,
         }
     }
 
@@ -1010,6 +1152,76 @@ mod tests {
     use super::*;
     use std::env;
 
+    /// 判据（P2）：**每一档加速都走显存池** —— 不许落进 CPU 池。
+    ///
+    /// ⚠ 2026-12-13 之前只有 nvidia／apple／vulkan 被列进这一栏 ⇒ ⇒ 新增的
+    ///   DirectML／OpenVINO／NPU／AMD／ROCm／NNAPI／QNN 会落到别的臂上
+    ///   ⇒ ⇒ 「装不下」判错。
+    #[test]
+    fn test_resource_tracker_treats_every_accel_tier_as_the_gpu_pool() {
+        let rt = ResourceTracker::new(8_000_000_000, 4_000_000_000);
+        // CPU 档吃 CPU 池（8 GB）。
+        assert!(rt.can_load(8_000_000_000, &DeviceSelection::Cpu));
+        // 加速档吃显存池（4 GB）⇒ ⇒ 8 GB 放不下。
+        for tier in [
+            DeviceSelection::Nvidia,
+            DeviceSelection::Apple,
+            DeviceSelection::Vulkan,
+            DeviceSelection::DirectMl,
+            DeviceSelection::OpenVino,
+            DeviceSelection::Npu,
+            DeviceSelection::Amd,
+            DeviceSelection::Rocm,
+            DeviceSelection::Nnapi,
+            DeviceSelection::Qnn,
+        ] {
+            assert!(
+                !rt.can_load(8_000_000_000, &tier),
+                "{} 档必须走显存池（4 GB 装不下 8 GB）",
+                tier.name()
+            );
+        }
+    }
+
+    /// 判据（P2）：**档位词表** —— 稳定名与别名都必须对得上。
+    ///
+    /// ⚠ 词表是唯一真相源（shadow 侧的 device_class／accel_kind 复用它）
+    ///   ⇒ ⇒ 名字不许漂。
+    #[test]
+    fn test_device_selection_names_and_aliases_are_stable() {
+        assert_eq!(DeviceSelection::DirectMl.name(), "directml");
+        assert_eq!(DeviceSelection::OpenVino.name(), "openvino");
+        assert_eq!(DeviceSelection::Npu.name(), "npu");
+        assert_eq!(DeviceSelection::Amd.name(), "amd");
+        assert_eq!(DeviceSelection::Rocm.name(), "rocm");
+        assert_eq!(DeviceSelection::Nnapi.name(), "nnapi");
+        assert_eq!(DeviceSelection::Qnn.name(), "qnn");
+        // 已知取值集合必须列全（错误提示靠它）。
+        let known = DeviceSelection::known_names();
+        for name in [
+            "auto",
+            "cpu",
+            "nvidia",
+            "apple",
+            "vulkan",
+            "directml",
+            "openvino",
+            "npu",
+            "amd",
+            "rocm",
+            "nnapi",
+            "qnn",
+        ] {
+            assert!(known.contains(&name), "known_names 缺 {name}");
+        }
+        // ⚠ 加速档与非加速档必须分得开。
+        assert!(!DeviceSelection::Cpu.is_accelerator());
+        assert!(!DeviceSelection::Auto.is_accelerator());
+        assert!(DeviceSelection::DirectMl.is_accelerator());
+        assert!(DeviceSelection::OpenVino.is_accelerator());
+        assert!(DeviceSelection::Npu.is_accelerator());
+        assert!(DeviceSelection::Amd.is_accelerator());
+    }
     /// **手机账本留余量**（2026-12-05）：8 GB 机型 × 0.6 ≈ 4.8 GB ——
     /// voxcpm-0.5b（预算 2 GB）**进得去**；voxcpm2（10 GB）被**如实拒**
     /// （过账 ⇒ 加载时 LMK 杀进程 ⇒「程序崩溃了」比报错更糟）。

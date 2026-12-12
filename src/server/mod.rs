@@ -124,6 +124,10 @@ pub fn routes() -> Router<ServerState> {
         // ⚠️ **测试用途**的 pin 读回面：benchmark 要证明「这一格真跑在那个后端／
         // 哪档加速上」⇒ ⇒ 没有这一面就只能看注册标签（那不是生效值）。
         .route("/v1/test/pin", get(handlers::test_pin))
+        // ⚠ **设备自适应加速的读回面**（请求档／生效档／探测面 三栏）——
+        // 与 `/v1/test/pin` 分开：那个是「钉了什么」，这个是「**这台机器**有什么、
+        // **引擎实际跑在哪儿**」（2026-12-13 那一刀）。
+        .route("/v1/accel/status", get(handlers::accel_status))
         .route("/v1/scheduler/status", get(handlers::scheduler_status))
         .route(
             "/v1/scheduler/models/{id}",
