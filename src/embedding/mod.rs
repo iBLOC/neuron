@@ -141,10 +141,7 @@ pub fn resolve_embedding_model_dir_in(
 /// 768 维向量，且与请求 bge 的结果**逐值完全相同** ⇒ ⇒ **静默错值**，
 /// 而回包里的 `model` 字段仍写着被点名的那个 ⇒ ⇒ 调用方无从察觉）。
 /// ⇒ ⇒ env 指向**别的**模型 ⇒ ⇒ 不许拿它冒充 ⇒ ⇒ 落回按 id 解析。
-pub fn resolve_embedding_model_dir(
-    model_id: &str,
-    roots: &[PathBuf],
-) -> Result<PathBuf, String> {
+pub fn resolve_embedding_model_dir(model_id: &str, roots: &[PathBuf]) -> Result<PathBuf, String> {
     resolve_embedding_model_dir_with_legacy(model_id, roots, None)
 }
 
@@ -334,9 +331,8 @@ impl<'de> Deserialize<'de> for EmbeddingInput {
                 } else {
                     let mut out = Vec::with_capacity(items.len());
                     for (idx, item) in items.into_iter().enumerate() {
-                        let parsed = serde_json::from_value::<EmbeddingItem>(item).map_err(|e| {
-                            serde::de::Error::custom(format!("input[{idx}]: {e}"))
-                        })?;
+                        let parsed = serde_json::from_value::<EmbeddingItem>(item)
+                            .map_err(|e| serde::de::Error::custom(format!("input[{idx}]: {e}")))?;
                         out.push(parsed);
                     }
                     Ok(EmbeddingInput::BatchItems(out))
@@ -374,10 +370,7 @@ impl EmbeddingInput {
     pub fn items(&self) -> Vec<EmbeddingItem> {
         match self {
             EmbeddingInput::Single(s) => vec![EmbeddingItem::Text(s.clone())],
-            EmbeddingInput::Batch(v) => v
-                .iter()
-                .map(|s| EmbeddingItem::Text(s.clone()))
-                .collect(),
+            EmbeddingInput::Batch(v) => v.iter().map(|s| EmbeddingItem::Text(s.clone())).collect(),
             EmbeddingInput::TextImage(ti) => vec![EmbeddingItem::TextImage(ti.clone())],
             EmbeddingInput::BatchItems(v) => v.clone(),
         }
@@ -817,10 +810,9 @@ mod tests {
         // ⚠️ **批里的纯文本项必须写字符串** —— 对象形态一律是「图文项」
         // （缺 `image` ⇒ ⇒ 响亮报错「用纯字符串写纯文本」，不许悄悄退化成
         // 一条文本向量 ⇒ ⇒ 「图被静悄悄丢掉」那一档不许开天窗）。
-        let v: EmbeddingInput = serde_json::from_str(
-            r#"["a",{"text":"<__media__>","image":{"base64":"AAA="}}]"#,
-        )
-        .unwrap();
+        let v: EmbeddingInput =
+            serde_json::from_str(r#"["a",{"text":"<__media__>","image":{"base64":"AAA="}}]"#)
+                .unwrap();
         assert_eq!(v.items().len(), 2);
         assert!(v.has_image());
         assert!(v.items()[0].has_image() == false);
@@ -838,10 +830,9 @@ mod tests {
     #[test]
     fn test_batch_item_shapes_are_explicit() {
         // 纯字符串项 ＋ 图文项
-        let v: EmbeddingInput = serde_json::from_str(
-            r#"["a",{"text":"<__media__>","image":{"base64":"AAA="}}]"#,
-        )
-        .unwrap();
+        let v: EmbeddingInput =
+            serde_json::from_str(r#"["a",{"text":"<__media__>","image":{"base64":"AAA="}}]"#)
+                .unwrap();
         assert_eq!(v.items().len(), 2);
         assert!(!v.items()[0].has_image());
         assert!(v.items()[1].has_image());

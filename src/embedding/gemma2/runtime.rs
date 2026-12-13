@@ -75,8 +75,11 @@ impl EmbeddingGemma2Runtime {
     ///
     /// ⚠️ **旧写法只认 env** ⇒ ⇒ 手机上「权重在盘上却报找不到」。
     fn resolve_model_path(model: &str, roots: &[PathBuf]) -> Result<PathBuf, String> {
-        let path =
-            crate::embedding::resolve_embedding_model_dir_with_legacy(model, roots, Some("gemma2"))?;
+        let path = crate::embedding::resolve_embedding_model_dir_with_legacy(
+            model,
+            roots,
+            Some("gemma2"),
+        )?;
         let config_path = path.join("config.json");
         let tokenizer_path = path.join("tokenizer.json");
         let weights_path = path.join("model.safetensors");
@@ -310,9 +313,10 @@ impl EmbeddingRuntime for EmbeddingGemma2Runtime {
             Some(s) => EncodingFormat::parse(s).map_err(NeuronError::invalid_input)?,
         };
         if let Some(dims) = req.dimensions
-            && dims == 0 {
-                return Err(NeuronError::invalid_input("dimensions must be >= 1"));
-            }
+            && dims == 0
+        {
+            return Err(NeuronError::invalid_input("dimensions must be >= 1"));
+        }
         let mut guard = self.inner.lock().unwrap();
         let loaded = match guard.as_mut() {
             Some(l) => l,
@@ -406,12 +410,9 @@ mod tests {
         };
         // ⚠️ **显式空根** ⇒ ⇒ 与本机模型库里有没有那枚权重无关（env 指向的
         // 那个坏路径**不再**能冒充别的模型 ⇒ ⇒ 落回按 id 解析 ⇒ ⇒ 找不到）。
-        let result = EmbeddingGemma2Runtime::load_with_roots(
-            "embeddinggemma-2",
-            &DeviceSelection::Cpu,
-            &[],
-        )
-        .await;
+        let result =
+            EmbeddingGemma2Runtime::load_with_roots("embeddinggemma-2", &DeviceSelection::Cpu, &[])
+                .await;
         unsafe { std::env::remove_var("NEURON_EMBEDDING_MODEL_PATH") };
         assert!(
             result.is_err(),

@@ -130,11 +130,12 @@ impl DeviceKind {
         match self {
             DeviceKind::Cpu => DeviceClass::Cpu,
             DeviceKind::Npu | DeviceKind::Qnn | DeviceKind::Nnapi => DeviceClass::Npu,
-            DeviceKind::DirectMl | DeviceKind::OpenVino | DeviceKind::Vulkan
-            | DeviceKind::Rocm | DeviceKind::Amd => DeviceClass::Unknown,
-            DeviceKind::Cuda | DeviceKind::Metal | DeviceKind::Unknown => {
-                DeviceClass::Unknown
-            }
+            DeviceKind::DirectMl
+            | DeviceKind::OpenVino
+            | DeviceKind::Vulkan
+            | DeviceKind::Rocm
+            | DeviceKind::Amd => DeviceClass::Unknown,
+            DeviceKind::Cuda | DeviceKind::Metal | DeviceKind::Unknown => DeviceClass::Unknown,
         }
     }
 }
@@ -368,9 +369,7 @@ impl HostCapabilities {
             DeviceKind::Qnn if self.features.ort => DeviceSelection::Qnn,
             DeviceKind::Npu if self.features.ort => DeviceSelection::Npu,
             DeviceKind::Rocm if self.features.rocm => DeviceSelection::Rocm,
-            DeviceKind::Amd if self.features.rocm || self.features.vulkan => {
-                DeviceSelection::Amd
-            }
+            DeviceKind::Amd if self.features.rocm || self.features.vulkan => DeviceSelection::Amd,
             DeviceKind::Cpu => DeviceSelection::Cpu,
             DeviceKind::Unknown => DeviceSelection::Auto,
             // ⚠ build 编不进这一档 ⇒ ⇒ 保守按 CPU 记（**不许**把它算进显存池）。
@@ -666,8 +665,13 @@ pub fn dtype_runnable_for_arch(
     flash_attn_compiled: bool,
     compute_cap: Option<ComputeCapability>,
 ) -> bool {
-    dtype_prereq_for_arch(arch, dtype, device_is_cuda, flash_attn_compiled, compute_cap)
-        == DtypePrereq::None
+    dtype_prereq_for_arch(
+        arch,
+        dtype,
+        device_is_cuda,
+        flash_attn_compiled,
+        compute_cap,
+    ) == DtypePrereq::None
 }
 
 /// 「这一档跑不起来」的**成因**（人话）—— 进 reason／unavailable。
@@ -754,8 +758,7 @@ pub fn runtime_weight_bytes(
         if let Some(bits) = isq_bits {
             let on_disk = model.on_disk_bytes.unwrap_or(2).max(1) as u64;
             let bits = bits.clamp(1, 16) as u64;
-            let quantized = model.weight_bytes.saturating_mul(bits)
-                / on_disk.saturating_mul(8);
+            let quantized = model.weight_bytes.saturating_mul(bits) / on_disk.saturating_mul(8);
             return quantized.saturating_add(quantized / 10);
         }
     }
@@ -1247,7 +1250,6 @@ pub fn resolve_strategy(
     let lossless_half =
         req.dtype.is_none() && dtype == DTypeChoice::F32 && model.on_disk_bytes == Some(2);
 
-
     let start_device = device;
     let start_dtype = dtype;
 
@@ -1535,9 +1537,7 @@ pub fn resolve_strategy(
                 );
             }
             if !fa_cc_ok {
-                missing.push(
-                    "这张卡的计算能力低于 8.0（V100／sm70 上没有 FA 内核）",
-                );
+                missing.push("这张卡的计算能力低于 8.0（V100／sm70 上没有 FA 内核）");
             }
             unavailable.push(format!(
                 "FA：你要了，但这条路开不了 ⇒ ⇒ {}",
@@ -1853,7 +1853,6 @@ fn parse_meminfo_kb(raw: &str, key: &str) -> Option<u64> {
     None
 }
 
-
 /// 一张加速卡的**计算能力**（CUDA 的 `major.minor`）。
 ///
 /// ⚠ **这张表上的两条硬门槛都是硬件事实，不是策略偏好**：
@@ -1911,7 +1910,8 @@ pub fn parse_nvidia_smi_compute_cap(raw: &str) -> Option<ComputeCapability> {
         let Some((major, minor)) = cap.trim().split_once('.') else {
             continue;
         };
-        let (Ok(major), Ok(minor)) = (major.trim().parse::<u32>(), minor.trim().parse::<u32>()) else {
+        let (Ok(major), Ok(minor)) = (major.trim().parse::<u32>(), minor.trim().parse::<u32>())
+        else {
             continue;
         };
         let cc = ComputeCapability::new(major, minor);
@@ -1931,10 +1931,7 @@ pub fn parse_nvidia_smi_compute_cap(raw: &str) -> Option<ComputeCapability> {
 pub fn detect_compute_capability() -> Option<ComputeCapability> {
     for exe in nvidia_smi_candidates() {
         let Ok(out) = Command::new(&exe)
-            .args([
-                "--query-gpu=index,compute_cap",
-                "--format=csv,noheader",
-            ])
+            .args(["--query-gpu=index,compute_cap", "--format=csv,noheader"])
             .output()
         else {
             continue;
@@ -2365,11 +2362,19 @@ impl<T: std::fmt::Debug> Probe<T> {
     }
 
     pub fn value(&self) -> Option<&T> {
-        if let Probe::Measured(v) = self { Some(v) } else { None }
+        if let Probe::Measured(v) = self {
+            Some(v)
+        } else {
+            None
+        }
     }
 
     pub fn reason(&self) -> Option<&str> {
-        if let Probe::Undetectable(r) = self { Some(r.as_str()) } else { None }
+        if let Probe::Undetectable(r) = self {
+            Some(r.as_str())
+        } else {
+            None
+        }
     }
 
     /// 人话版（进 reasons／unavailable／读回面）。
@@ -2377,9 +2382,9 @@ impl<T: std::fmt::Debug> Probe<T> {
         match self {
             Probe::Measured(v) => format!("{what}：测到了（{v:?}）"),
             Probe::Absent => format!("{what}：**真的没有**（探针跑过了，结论是没有）"),
-            Probe::Undetectable(why) => format!(
-                "{what}：**探不到**（{why}）⇒ ⇒ 这**不等于**「没有」"
-            ),
+            Probe::Undetectable(why) => {
+                format!("{what}：**探不到**（{why}）⇒ ⇒ 这**不等于**「没有」")
+            }
         }
     }
 }
@@ -2441,7 +2446,10 @@ impl GpuVendor {
 
     /// 解析 sysfs/DXGI 里的厂商 id 字符串（`"0x10de"`／`"10de"`）。
     pub fn from_vendor_id_text(text: &str) -> Self {
-        let t = text.trim().trim_start_matches("0x").trim_start_matches("0X");
+        let t = text
+            .trim()
+            .trim_start_matches("0x")
+            .trim_start_matches("0X");
         match u32::from_str_radix(t, 16) {
             Ok(id) => GpuVendor::from_vendor_id(id),
             Err(_) => GpuVendor::Unknown,
@@ -2763,7 +2771,9 @@ impl MachineProbe {
             notes.push(format!("OpenVINO 可用设备：**探不到**（{why}）"));
         }
         if let Some(why) = self.npu_driver.reason() {
-            notes.push(format!("NPU 驱动：**探不到**（{why}）⇒ ⇒ **不等于**「没有 NPU」"));
+            notes.push(format!(
+                "NPU 驱动：**探不到**（{why}）⇒ ⇒ **不等于**「没有 NPU」"
+            ));
         }
         if let Some(why) = self.dsp_node.reason() {
             notes.push(format!("DSP 节点：**探不到**（{why}）"));
@@ -2868,7 +2878,7 @@ pub fn detect_gpu_adapters() -> Probe<Vec<GpuAdapter>> {
     )))]
     {
         Probe::Undetectable(
-            "这一刀的 GPU 厂商探针只覆盖 Windows／Linux／Android／macOS".to_string()
+            "这一刀的 GPU 厂商探针只覆盖 Windows／Linux／Android／macOS".to_string(),
         )
     }
 }
@@ -3011,40 +3021,43 @@ pub fn detect_ort_providers() -> Probe<Vec<String>> {
                     .to_string(),
             );
         }
-        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Option<Vec<String>> {
-            let api = ort::api();
-            let mut len: core::ffi::c_int = 0;
-            let mut ptr: *mut *mut core::ffi::c_char = std::ptr::null_mut();
-            let status = unsafe { (api.GetAvailableProviders)(&mut ptr, &mut len) };
-            if !status.is_null() {
-                return None;
-            }
-            let mut names = Vec::new();
-            for i in 0..len.max(0) {
-                let s = unsafe { *ptr.offset(i as isize) };
-                if !s.is_null() {
-                    names.push(
-                        unsafe { std::ffi::CStr::from_ptr(s) }.to_string_lossy().into_owned(),
-                    );
+        let got =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Option<Vec<String>> {
+                let api = ort::api();
+                let mut len: core::ffi::c_int = 0;
+                let mut ptr: *mut *mut core::ffi::c_char = std::ptr::null_mut();
+                let status = unsafe { (api.GetAvailableProviders)(&mut ptr, &mut len) };
+                if !status.is_null() {
+                    return None;
                 }
-            }
-            unsafe { (api.ReleaseAvailableProviders)(ptr, len) };
-            Some(names)
-        }));
+                let mut names = Vec::new();
+                for i in 0..len.max(0) {
+                    let s = unsafe { *ptr.offset(i as isize) };
+                    if !s.is_null() {
+                        names.push(
+                            unsafe { std::ffi::CStr::from_ptr(s) }
+                                .to_string_lossy()
+                                .into_owned(),
+                        );
+                    }
+                }
+                unsafe { (api.ReleaseAvailableProviders)(ptr, len) };
+                Some(names)
+            }));
         match got {
             Ok(Some(names)) => Probe::Measured(names),
             Ok(None) => Probe::Undetectable(
-                "加载着的 onnxruntime.dll 没有 GetAvailableProviders（要 1.17+）".to_string()
+                "加载着的 onnxruntime.dll 没有 GetAvailableProviders（要 1.17+）".to_string(),
             ),
             Err(_) => Probe::Undetectable(
-                "onnxruntime.dll 找到了，但加载失败（版本／架构不匹配？）".to_string()
+                "onnxruntime.dll 找到了，但加载失败（版本／架构不匹配？）".to_string(),
             ),
         }
     }
     #[cfg(not(feature = "ort"))]
     {
         Probe::Undetectable(
-            "本 build 没编 `ort` ⇒ ⇒ 读不到可用 EP 列表（**探不到 ≠ 只有 CPU**）".to_string()
+            "本 build 没编 `ort` ⇒ ⇒ 读不到可用 EP 列表（**探不到 ≠ 只有 CPU**）".to_string(),
         )
     }
 }
@@ -3146,7 +3159,7 @@ pub fn detect_npu_driver(openvino: &Probe<Vec<String>>, dsp: &Probe<DspNode>) ->
             Some(node) if node.exists => Probe::Measured(NpuDriver::Present),
             Some(_) => Probe::Measured(NpuDriver::Absent),
             None => Probe::Undetectable(
-                "DSP 节点探不到 ⇒ ⇒ 判不了 NPU 驱动在不在（**探不到 ≠ 没有**）".to_string()
+                "DSP 节点探不到 ⇒ ⇒ 判不了 NPU 驱动在不在（**探不到 ≠ 没有**）".to_string(),
             ),
         };
     }
@@ -3169,9 +3182,9 @@ pub fn detect_npu_driver(openvino: &Probe<Vec<String>>, dsp: &Probe<DspNode>) ->
                 "pnputil 退出码 {:?} ⇒ ⇒ 读不到 NPU 设备枚举",
                 out.status
             )),
-            Err(e) => Probe::Undetectable(format!(
-                "pnputil 跑不起来（{e}）⇒ ⇒ 读不到 NPU 设备枚举"
-            )),
+            Err(e) => {
+                Probe::Undetectable(format!("pnputil 跑不起来（{e}）⇒ ⇒ 读不到 NPU 设备枚举"))
+            }
         };
     }
     #[cfg(not(any(windows, target_os = "android")))]
@@ -3233,7 +3246,16 @@ pub fn mode_to_text(mode: u32) -> String {
     let x = |s: u32| if mode & (1 << s) != 0 { 'x' } else { '-' };
     format!(
         "{}{}{}{}{}{}{}{}{}{}",
-        file_type, r(8), w(7), x(6), r(5), w(4), x(3), r(2), w(1), x(0)
+        file_type,
+        r(8),
+        w(7),
+        x(6),
+        r(5),
+        w(4),
+        x(3),
+        r(2),
+        w(1),
+        x(0)
     )
 }
 
@@ -3243,7 +3265,7 @@ pub fn detect_winml_catalog() -> Probe<WinMlCatalog> {
     {
         match windows_build_number() {
             None => Probe::Undetectable(
-                "读不到 Windows 版本号 ⇒ ⇒ 判不了是不是 Win11 24H2+".to_string()
+                "读不到 Windows 版本号 ⇒ ⇒ 判不了是不是 Win11 24H2+".to_string(),
             ),
             Some(build) if build < 26100 => Probe::Measured(WinMlCatalog::Absent),
             Some(_) => match winml_install_location() {
@@ -3317,7 +3339,11 @@ mod win_sys {
     impl Library {
         pub unsafe fn open(name: &[u8]) -> Option<Self> {
             let handle = unsafe { LoadLibraryA(name.as_ptr()) };
-            if handle.is_null() { None } else { Some(Self { handle }) }
+            if handle.is_null() {
+                None
+            } else {
+                Some(Self { handle })
+            }
         }
 
         pub unsafe fn symbol(&self, name: &[u8]) -> Option<*mut c_void> {
@@ -3415,7 +3441,12 @@ mod win_sys {
         let create: unsafe extern "system" fn(*const u8, *mut *mut c_void) -> i32 =
             unsafe { std::mem::transmute(create) };
         let mut factory: *mut c_void = std::ptr::null_mut();
-        let hr = unsafe { create(&IID_IDXGI_FACTORY1 as *const Guid as *const u8, &mut factory) };
+        let hr = unsafe {
+            create(
+                &IID_IDXGI_FACTORY1 as *const Guid as *const u8,
+                &mut factory,
+            )
+        };
         if hr != 0 || factory.is_null() {
             return Err(format!("CreateDXGIFactory1 失败（hr=0x{:08X}）", hr as u32));
         }
@@ -3522,8 +3553,12 @@ mod win_sys {
             .ok_or("d3d12.dll 加载失败（系统组件缺失？）")?;
         let create = unsafe { lib.symbol(b"D3D12CreateDevice\0") }
             .ok_or("d3d12.dll 里没有 D3D12CreateDevice")?;
-        let create: unsafe extern "system" fn(*mut c_void, i32, *const u8, *mut *mut c_void) -> i32 =
-            unsafe { std::mem::transmute(create) };
+        let create: unsafe extern "system" fn(
+            *mut c_void,
+            i32,
+            *const u8,
+            *mut *mut c_void,
+        ) -> i32 = unsafe { std::mem::transmute(create) };
         const LEVELS: [(i32, crate::accel::DirectXFl); 4] = [
             (0xC100, crate::accel::DirectXFl::Fl12_1),
             (0xC000, crate::accel::DirectXFl::Fl12_0),
@@ -3592,20 +3627,28 @@ mod win_sys {
         let first = unsafe { get(core, &mut count, std::ptr::null_mut()) };
         if first != 0 {
             unsafe { free(core) };
-            return Err(format!("ov_core_get_available_devices（计数）失败（status={first}）"));
+            return Err(format!(
+                "ov_core_get_available_devices（计数）失败（status={first}）"
+            ));
         }
         let mut slots: Vec<*mut c_char> = vec![std::ptr::null_mut(); count];
         let mut devices: *mut *mut c_char = slots.as_mut_ptr();
         let second = unsafe { get(core, &mut count, &mut devices) };
         if second != 0 {
             unsafe { free(core) };
-            return Err(format!("ov_core_get_available_devices（取列表）失败（status={second}）"));
+            return Err(format!(
+                "ov_core_get_available_devices（取列表）失败（status={second}）"
+            ));
         }
         let mut names = Vec::new();
         for i in 0..count {
             let p = unsafe { *devices.add(i) };
             if !p.is_null() {
-                names.push(unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned());
+                names.push(
+                    unsafe { std::ffi::CStr::from_ptr(p) }
+                        .to_string_lossy()
+                        .into_owned(),
+                );
             }
         }
         unsafe { free(core) };
@@ -3876,8 +3919,7 @@ fn hard_gate_reason(tier: DeviceSelection, probe: &MachineProbe) -> Option<Strin
             {
                 return Some(format!(
                     "DSP 节点 {} 存在，但**权限位不可写**（{}）⇒ ⇒ app 域开不了 DSP 节点 ⇒ ⇒ 这一档**不可用**（硬门，不是回落）",
-                    node.path,
-                    node.mode_text
+                    node.path, node.mode_text
                 ));
             }
             // Windows：NPU 驱动不在位。
@@ -3924,7 +3966,7 @@ pub fn tier_runtime_check(tier: DeviceSelection, probe: &MachineProbe) -> TierRu
         DeviceSelection::Vulkan => match probe.gpus.value() {
             Some(gpus) if !gpus.is_empty() => TierRuntime::Available,
             Some(_) => TierRuntime::Unavailable(
-                "机器上**没有** GPU（枚举到 0 个适配器）⇒ ⇒ Vulkan 档无处可落".to_string()
+                "机器上**没有** GPU（枚举到 0 个适配器）⇒ ⇒ Vulkan 档无处可落".to_string(),
             ),
             None => TierRuntime::Unknown(format!(
                 "GPU 厂商**探不到**（{}）⇒ ⇒ 判不了 Vulkan 档",
@@ -3932,12 +3974,10 @@ pub fn tier_runtime_check(tier: DeviceSelection, probe: &MachineProbe) -> TierRu
             )),
         },
         DeviceSelection::Rocm => TierRuntime::Unavailable(
-            "neuron 今天**没有** ROCm 腿 ⇒ ⇒ 这一档不存在（要 AMD 专有后端）".to_string()
+            "neuron 今天**没有** ROCm 腿 ⇒ ⇒ 这一档不存在（要 AMD 专有后端）".to_string(),
         ),
         DeviceSelection::Amd => match probe.gpus.value() {
-            Some(gpus) if gpus.iter().any(|g| g.vendor == GpuVendor::Amd) => {
-                TierRuntime::Available
-            }
+            Some(gpus) if gpus.iter().any(|g| g.vendor == GpuVendor::Amd) => TierRuntime::Available,
             Some(gpus) => TierRuntime::Unavailable(format!(
                 "机器上**没有** AMD 卡（枚举到的是：{}）",
                 vendor_names(gpus)
@@ -3959,7 +3999,7 @@ pub fn tier_runtime_check(tier: DeviceSelection, probe: &MachineProbe) -> TierRu
                     match probe.directx_fl.value() {
                         Some(_) => TierRuntime::Available,
                         None => TierRuntime::Unknown(
-                            "DirectX 特性级别**探不到** ⇒ ⇒ 判不了 DirectML 能不能开".to_string()
+                            "DirectX 特性级别**探不到** ⇒ ⇒ 判不了 DirectML 能不能开".to_string(),
                         ),
                     }
                 }
@@ -3981,9 +4021,7 @@ pub fn tier_runtime_check(tier: DeviceSelection, probe: &MachineProbe) -> TierRu
                 );
             }
             match probe.ort_providers.value() {
-                Some(list) if list.iter().any(|p| p.contains("OpenVINO")) => {
-                    TierRuntime::Available
-                }
+                Some(list) if list.iter().any(|p| p.contains("OpenVINO")) => TierRuntime::Available,
                 Some(list) => TierRuntime::Unavailable(format!(
                     "加载着的 onnxruntime.dll **没有** OpenVINO EP（可用：{}）",
                     list.join("／")
@@ -4004,10 +4042,10 @@ pub fn tier_runtime_check(tier: DeviceSelection, probe: &MachineProbe) -> TierRu
             )),
             None => match probe.npu_driver.value() {
                 Some(NpuDriver::Present) => TierRuntime::Unknown(
-                    "NPU 驱动在位，但**读不到权威设备列表** ⇒ ⇒ 判不了 NPU 档能不能开".to_string()
+                    "NPU 驱动在位，但**读不到权威设备列表** ⇒ ⇒ 判不了 NPU 档能不能开".to_string(),
                 ),
                 Some(NpuDriver::Absent) => TierRuntime::Unavailable(
-                    "这台机器**没有** NPU 驱动 ⇒ ⇒ NPU 档不可用".to_string()
+                    "这台机器**没有** NPU 驱动 ⇒ ⇒ NPU 档不可用".to_string(),
                 ),
                 None => TierRuntime::Unknown(format!(
                     "NPU 驱动**探不到**（{}）⇒ ⇒ 判不了 NPU 档",
@@ -4018,7 +4056,7 @@ pub fn tier_runtime_check(tier: DeviceSelection, probe: &MachineProbe) -> TierRu
         DeviceSelection::Nnapi => match probe.nnapi.value() {
             Some(true) => TierRuntime::Available,
             Some(false) => TierRuntime::Unavailable(
-                "这台设备**没有** NNAPI（Android 8.1+ 的系统 API）".to_string()
+                "这台设备**没有** NNAPI（Android 8.1+ 的系统 API）".to_string(),
             ),
             None => TierRuntime::Unknown(format!(
                 "NNAPI 探不到（{}）⇒ ⇒ 判不了 NNAPI 档",
@@ -4028,7 +4066,7 @@ pub fn tier_runtime_check(tier: DeviceSelection, probe: &MachineProbe) -> TierRu
         DeviceSelection::Qnn => match probe.npu_driver.value() {
             Some(NpuDriver::Present) => TierRuntime::Available,
             Some(NpuDriver::Absent) => TierRuntime::Unavailable(
-                "这台设备**没有** QNN 需要的 DSP 驱动（`/dev/adsprpc-smd` 不在）".to_string()
+                "这台设备**没有** QNN 需要的 DSP 驱动（`/dev/adsprpc-smd` 不在）".to_string(),
             ),
             None => TierRuntime::Unknown(format!(
                 "DSP 驱动**探不到**（{}）⇒ ⇒ 判不了 QNN 档",
@@ -4260,7 +4298,10 @@ pub fn tier_availability(tier: DeviceSelection) -> (TierAvailability, &'static s
 ///
 /// ⚠ 这是「**可能**有」的矩阵（「这一格上什么档存在」）⇒ ⇒ 「这台机器上
 /// 真的有哪一档」由 [`MachineProbe`] 回答 ⇒ ⇒ 两件事不许混。
-pub fn capability_matrix(os: PlatformOs, class: DeviceClass) -> Vec<(DeviceSelection, TierAvailability)> {
+pub fn capability_matrix(
+    os: PlatformOs,
+    class: DeviceClass,
+) -> Vec<(DeviceSelection, TierAvailability)> {
     let mut out: Vec<(DeviceSelection, TierAvailability)> = Vec::new();
     let mut push = |tier: DeviceSelection| {
         let (avail, _) = tier_availability(tier);
@@ -4340,7 +4381,8 @@ static EFFECTIVE_ACCEL: std::sync::OnceLock<
     std::sync::Mutex<std::collections::BTreeMap<String, EffectiveAccel>>,
 > = std::sync::OnceLock::new();
 
-fn effective_accel_registry() -> &'static std::sync::Mutex<std::collections::BTreeMap<String, EffectiveAccel>> {
+fn effective_accel_registry()
+-> &'static std::sync::Mutex<std::collections::BTreeMap<String, EffectiveAccel>> {
     EFFECTIVE_ACCEL.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
 }
 

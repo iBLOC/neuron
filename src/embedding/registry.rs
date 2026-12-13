@@ -143,7 +143,12 @@ impl EmbeddingRuntimeRegistry {
                     continue;
                 };
                 return self
-                    .register(model_id.to_string(), impl_id, DeviceSelection::Auto, required)
+                    .register(
+                        model_id.to_string(),
+                        impl_id,
+                        DeviceSelection::Auto,
+                        required,
+                    )
                     .map_err(|e| e.message.clone());
             }
             Err(format!("no downloaded embedding model for {model_id}"))
@@ -476,9 +481,7 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
         let reg = EmbeddingRuntimeRegistry::with_dirs(vec![tmp.clone()]);
 
-        let err = reg
-            .try_register_downloaded("all-minilm-l6-v2")
-            .unwrap_err();
+        let err = reg.try_register_downloaded("all-minilm-l6-v2").unwrap_err();
         assert!(
             err.contains("no downloaded embedding model"),
             "盘上没有 ⇒ 照旧失败: {err}"

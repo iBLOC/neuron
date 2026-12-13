@@ -42,13 +42,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use llama_cpp_2::context::params::{LlamaContextParams, LlamaPoolingType};
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
-use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::LlamaModel;
+use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::mtmd::{MtmdBitmap, MtmdContext, MtmdContextParams, MtmdInputText};
 
 use crate::config::DeviceSelection;
@@ -128,8 +128,9 @@ pub fn discover_gguf_pair(dir: &Path) -> Result<GgufPair, String> {
             .map(|n| n.to_string_lossy().to_ascii_lowercase())
             .unwrap_or_default();
         let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-        let is_projector =
-            name.starts_with("mmproj") || name.contains(".mmproj.") || name.ends_with("mmproj.gguf");
+        let is_projector = name.starts_with("mmproj")
+            || name.contains(".mmproj.")
+            || name.ends_with("mmproj.gguf");
         if is_projector {
             projectors.push((path, size));
         } else {
@@ -244,20 +245,16 @@ impl GgufEmbeddingRuntime {
             .map_err(NeuronError::not_initialized)?;
         let pair = discover_gguf_pair(&dir).map_err(NeuronError::not_initialized)?;
 
-        let backend = Arc::new(
-            LlamaBackend::init().map_err(|e| {
-                NeuronError::not_initialized(format!("llama.cpp backend init failed: {e}"))
-            })?,
-        );
+        let backend = Arc::new(LlamaBackend::init().map_err(|e| {
+            NeuronError::not_initialized(format!("llama.cpp backend init failed: {e}"))
+        })?);
 
         // ⚠️ **GPU 层数** —— 本仓的 llama.cpp 构建**不一定带 CUDA 后端**
         // （只有 `llamacpp-cuda` 档才带）⇒ ⇒ 指定了 GPU 档而构建里没有
         // 后端时，这一层就是空指令（与 `src/llm/llamacpp_runtime.rs` 同一
         // 个前提）⇒ ⇒ 不在这里假装它能用。
         let n_gpu_layers = match device {
-            DeviceSelection::Nvidia | DeviceSelection::Apple | DeviceSelection::Vulkan => {
-                u32::MAX
-            }
+            DeviceSelection::Nvidia | DeviceSelection::Apple | DeviceSelection::Vulkan => u32::MAX,
             _ => 0,
         };
         let model_params = Box::pin(LlamaModelParams::default().with_n_gpu_layers(n_gpu_layers));
@@ -281,27 +278,25 @@ impl GgufEmbeddingRuntime {
                     n_threads: 0,
                     // ⚠️ **媒体标记由我们钉死** ⇒ ⇒ 进程内没有「客户端与服务端
                     // 对不上」这一类故障（服务端那个随机哨兵的坑在这里不存在）。
-                    media_marker: std::ffi::CString::new(crate::canonical::mtmd_marker())
-                        .map_err(|e| {
+                    media_marker: std::ffi::CString::new(crate::canonical::mtmd_marker()).map_err(
+                        |e| {
                             NeuronError::not_initialized(format!(
                                 "mmproj media marker CString: {e}"
                             ))
-                        })?,
+                        },
+                    )?,
                     // -1 = 用模型自己的默认（0 会让图像一个 token 都分不到）。
                     image_min_tokens: -1,
                     image_max_tokens: -1,
                 };
-                let ctx = MtmdContext::init_from_file(
-                    p.to_string_lossy().as_ref(),
-                    &model,
-                    &params,
-                )
-                .map_err(|e| {
-                    NeuronError::not_initialized(format!(
-                        "mmproj load failed for {}: {e}",
-                        p.display()
-                    ))
-                })?;
+                let ctx =
+                    MtmdContext::init_from_file(p.to_string_lossy().as_ref(), &model, &params)
+                        .map_err(|e| {
+                            NeuronError::not_initialized(format!(
+                                "mmproj load failed for {}: {e}",
+                                p.display()
+                            ))
+                        })?;
                 if !ctx.support_vision() {
                     eprintln!(
                         "[neuron] embedding gguf: mmproj {} **不支持视觉** ⇒ 图文输入不可用",
@@ -375,9 +370,8 @@ impl GgufEmbeddingRuntime {
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 // ⚠️ **stb_image 通路** —— llama.cpp 自带的解码器（jpg/png/bmp/gif）
                 // ⇒ ⇒ Rust 侧不必再解一遍图。
-                let bitmap = MtmdBitmap::from_buffer(&guard, bytes, false).map_err(|e| {
-                    NeuronError::invalid_input(format!("image decode failed: {e}"))
-                })?;
+                let bitmap = MtmdBitmap::from_buffer(&guard, bytes, false)
+                    .map_err(|e| NeuronError::invalid_input(format!("image decode failed: {e}")))?;
                 let chunks = guard
                     .tokenize(
                         MtmdInputText {
@@ -394,9 +388,7 @@ impl GgufEmbeddingRuntime {
                 // `embd_seq` 一定会被写（否则 `llama_get_embeddings_seq` 拿不到）。
                 chunks
                     .eval_chunks(&mut guard, &mut ctx, 0, 0, N_UBATCH as i32, true)
-                    .map_err(|e| {
-                        NeuronError::new(format!("llama.cpp mtmd eval_chunks: {e}"))
-                    })?;
+                    .map_err(|e| NeuronError::new(format!("llama.cpp mtmd eval_chunks: {e}")))?;
             }
         }
 
@@ -422,7 +414,9 @@ impl EmbeddingRuntime for GgufEmbeddingRuntime {
         let items = req.input.items();
         // ⚠️ **空输入要响亮拒绝**（与 candle 那两族同口径：一条空文本不是
         // 「一个空向量」，而是「请求写错了」）⇒ ⇒ 空批 与「单条空文本」都拒。
-        if items.is_empty() || (items.len() == 1 && items[0].text().is_empty() && !items[0].has_image()) {
+        if items.is_empty()
+            || (items.len() == 1 && items[0].text().is_empty() && !items[0].has_image())
+        {
             return Err(NeuronError::invalid_input("input cannot be empty"));
         }
         let format = match &req.encoding_format {
@@ -437,7 +431,8 @@ impl EmbeddingRuntime for GgufEmbeddingRuntime {
                 EmbeddingItem::Text(text) => (render_text_prompt(text), None),
                 EmbeddingItem::TextImage(ti) => {
                     let prompt = render_image_prompt(ti).map_err(NeuronError::invalid_input)?;
-                    let bytes = decode_image_bytes(&ti.image).map_err(NeuronError::invalid_input)?;
+                    let bytes =
+                        decode_image_bytes(&ti.image).map_err(NeuronError::invalid_input)?;
                     (prompt, Some(bytes))
                 }
             };
@@ -450,7 +445,8 @@ impl EmbeddingRuntime for GgufEmbeddingRuntime {
             });
         }
 
-        let usage = EmbeddingUsage::estimate(&prompts.iter().map(|p| p.as_str()).collect::<Vec<_>>());
+        let usage =
+            EmbeddingUsage::estimate(&prompts.iter().map(|p| p.as_str()).collect::<Vec<_>>());
         Ok(EmbeddingResponse::new(self.model_id.clone(), data, usage))
     }
 
@@ -501,7 +497,10 @@ mod tests {
             },
         };
         let err = render_image_prompt(&no_marker).unwrap_err();
-        assert!(err.contains("<__media__>"), "error must name the marker: {err}");
+        assert!(
+            err.contains("<__media__>"),
+            "error must name the marker: {err}"
+        );
 
         let empty = EmbeddingTextImage {
             text: String::new(),
