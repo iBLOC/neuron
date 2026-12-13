@@ -1,6 +1,6 @@
 {
   "schema": "neuron.model-store/1",
-  "generated_at": "2026-12-11T15:35:13.083Z",
+  "generated_at": "2026-12-12T17:51:00.934Z",
   "root": "models/",
   "layout": {
     "axes": [
@@ -13,9 +13,9 @@
     "id": "运行时 id＝<模型路径>/<量化档>（档位写进 id 的最后一段 ⇒ 既有解析面零改动）"
   },
   "totals": {
-    "artifacts": 19,
-    "weight_bytes": 34905060524,
-    "files": 96
+    "artifacts": 20,
+    "weight_bytes": 37133060012,
+    "files": 98
   },
   "artifacts": [
     {
@@ -328,6 +328,66 @@
       ]
     },
     {
+      "path": "embedding/lainsoykaf/WeMM-Embedding-2B-GGUF/q4_k",
+      "id": "lainsoykaf/WeMM-Embedding-2B-GGUF/q4_k",
+      "layout": "type/model/tier",
+      "type": "embedding",
+      "model": "lainsoykaf/WeMM-Embedding-2B-GGUF",
+      "tier": "q4_k",
+      "format": "gguf",
+      "quantization": {
+        "scheme": "q4_k",
+        "detected": [
+          {
+            "file": "WeMM-Embedding-2B-Q4_K_M.gguf",
+            "scheme": "q4_k",
+            "format": "gguf",
+            "meta": {
+              "architecture": "qwen35",
+              "name": "Wemm Stage",
+              "declared_file_type": 15,
+              "declared_file_type_raw": 15,
+              "tensor_count": 321,
+              "tensor_types": {
+                "Q6_K": 25,
+                "F32": 133,
+                "Q4_K": 163
+              },
+              "license": "other",
+              "quantized_by": null,
+              "base_model": "https://huggingface.co/Qwen/Qwen3.5-2B"
+            }
+          }
+        ]
+      },
+      "bytes": 2227999488,
+      "files_total_bytes": 2227999488,
+      "source": {
+        "repo": "lainsoykaf/WeMM-Embedding-2B-GGUF",
+        "file": "WeMM-Embedding-2B-Q4_K_M.gguf ＋ mmproj-WeMM-Embedding-2B-f16.gguf",
+        "commit": null,
+        "url": "https://huggingface.co/lainsoykaf/WeMM-Embedding-2B-GGUF",
+        "license": "apache-2.0",
+        "base_model": "tencent/WeMM-Embedding-2B",
+        "evidence": "sha256-verified-on-disk-2026-12-13"
+      },
+      "notes": "**这一档才是 neuron 的 embedding 腿实际加载的那一份**（2026-12-13 落地）：Q4_K_M 主权重 1,559,772,096 B（sha 3c6aa2da…，与上游仓 README 记的一致）＋ f16 投影器 668,227,392 B（sha 02115c4a…，与 q8_0 那一档的投影器**逐字节相同**）；⚠️ **投影器与主权重必须同址**（llama.cpp 的 mmproj 约定）——运行期落位是 `<模型库>/embedding/wemm-embedding-2b/`，两件并排；⚠️ 目录名说 q4_k 是因为 GGUF 的张量直方图里那一档的 ggml 类型就是 Q4_K（Q4_K_M 的 M 变体不进类型名）",
+      "files": [
+        {
+          "path": "mmproj-WeMM-Embedding-2B-f16.gguf",
+          "role": "projector",
+          "bytes": 668227392,
+          "sha256": "02115c4aebe057aaf0473c8c9ee4efbbd080ae1b07386910cb326c1c042baaaa"
+        },
+        {
+          "path": "WeMM-Embedding-2B-Q4_K_M.gguf",
+          "role": "weight",
+          "bytes": 1559772096,
+          "sha256": "3c6aa2dab16f250f730e7e87305fbd637a8fd068770d3cae16a0c16e33678d6d"
+        }
+      ]
+    },
+    {
       "path": "embedding/lainsoykaf/WeMM-Embedding-2B-GGUF/q8_0",
       "id": "lainsoykaf/WeMM-Embedding-2B-GGUF/q8_0",
       "layout": "type/model/tier",
@@ -368,9 +428,9 @@
         "url": "https://huggingface.co/lainsoykaf/WeMM-Embedding-2B-GGUF",
         "license": "apache-2.0",
         "base_model": "tencent/WeMM-Embedding-2B",
-        "evidence": "same-repo-earlier-commit"
+        "evidence": "sha256-verified-on-disk-2026-12-13"
       },
-      "notes": "**第三方转换**（腾讯官方仓只发 safetensors）；投影器 mmproj-f16 与仓内条目逐字节一致（sha 02115c4a…），文本那份 Q8_0 是同仓较早提交（当前仓已换成 Q4_K_M）；投影器必须与主权重同址",
+      "notes": "**第三方转换**（腾讯官方仓只发 safetensors）；投影器 mmproj-f16 与仓内条目逐字节一致（sha 02115c4a…），文本那份 Q8_0 是同仓较早提交（当前仓已换成 Q4_K_M）；投影器必须与主权重同址；⚠️ **2026-12-13 本机实测坐实**：Q8_0 主权重 sha256 = 441c18c67d1a7a07fb903a7a075062adb64f38c4b87126e2476a4b4d6a178248（与本清单原记录逐字节一致，**不需要下载**）",
       "files": [
         {
           "path": "mmproj-WeMM-Embedding-2B-f16.gguf",

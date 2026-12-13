@@ -197,6 +197,17 @@ pub enum SupportedModel {
     /// `embeddinggemma-2` — bidirectional Gemma tower, 768-d MRL, served by
     /// its own `gemma2` engine.
     EmbeddingGemma2,
+    /// `wemm-embedding-2b` — WeMM-Embedding-2B (Tencent, Apache-2.0).
+    ///
+    /// ⚠️ **这一族是「decoder 架构的向量化模型」** —— 与 MiniLM/BGE/E5/GTE
+    /// （BERT encoder）和 embeddinggemma-2（双向 Gemma 塔）**都不是一类**：
+    /// 架构是 **qwen35**，池化是 **last**（末位 token 的隐状态），维数
+    /// **2048**，由 **llama.cpp 那条腿**（GGUF）服务。
+    ///
+    /// ⚠️ **图文对** —— 权重是**成对**的：文本 GGUF ＋ `mmproj-*.gguf`
+    /// 视觉投影器（`qwen3vl_merger`）⇒ ⇒ 投影器与主权重**同址**
+    /// （llama.cpp 的约定）⇒ ⇒ 有投影器才有图文 embedding。
+    WeMmEmbedding2B,
 
     // ---- TTS ----
     /// `voxcpm-0.5b` — zero-shot TTS. The upstream repo ships
@@ -393,6 +404,17 @@ const SRC_EMBEDDINGGEMMA2: &[ModelSource] = &[
                     ModelSource::modelscope("google/embeddinggemma-2"),
                     ModelSource::huggingface("google/embeddinggemma-2"),
 ];
+/// **WeMM-Embedding-2B 的 GGUF 转换仓**（第三方非官方转换，Apache-2.0）。
+///
+/// ⚠️ **魔搭上没有这个仓**（实测 `record not found`）⇒ ⇒ 只挂 HF 系；
+/// `hf-mirror` 那条由 `sources_of` 自动派生（国内可达）。
+///
+/// ⚠️ **仓里躺着两份主权重**（Q4_K_M 1,559,772,096 B ＋ Q8_0 2,551,300,032 B）
+/// ＋ 一份投影器（668,227,392 B）⇒ ⇒ 下载面用「必需文件」白名单**只取
+/// Q4_K_M 那一对**（见 `source.rs::required_files_for_model`）。
+const SRC_WEMM_EMBEDDING_2B: &[ModelSource] = &[
+ModelSource::huggingface("lainsoykaf/WeMM-Embedding-2B-GGUF")
+];
 const SRC_VOXCPM0_5B: &[ModelSource] = &[
 ModelSource::huggingface("openbmb/VoxCPM-0.5B")
 ];
@@ -499,6 +521,42 @@ const SRC_QWEN3_ASR_0_6B: &[ModelSource] = &[
 ModelSource::huggingface("ggml-org/Qwen3-ASR-0.6B-GGUF")
 ];
 
+/// **一枚模型的静态「架构 ＋ 向量维数」**（编译期声明）。
+///
+/// ⚠️ **为什么是静态声明**：`/v1/models` 是**目录面**（不加载权重）⇒ ⇒ 它
+/// 只能报**声明值** ⇒ ⇒ 运行时那一枚的真实值（GGUF 头的
+/// `general.architecture` ＋ `n_embd_out`）由**加载面**读回并核对
+/// （见 `src/embedding/gguf.rs`）⇒ ⇒ 两边对不上时以**运行时读回**为准。
+///
+/// ⚠️ **空 = 没说**（不是「维数是 0」）⇒ ⇒ 消费方要能说「不知道」。
+pub fn model_architecture(model_id: &str) -> Option<&'static str> {
+    match model_id {
+        // ⚠️ BERT 族 —— 能力目录里逐字写着「这一族每一枚都是 BERT 架构」。
+        "all-minilm-l6-v2" | "bge-base-en-v1.5" | "e5-base-v2" | "gte-base" => Some("bert"),
+        "embeddinggemma-2" => Some("gemma2"),
+        // ⚠️ **qwen35** —— GGUF 头里 `general.architecture` 逐字读回来就是它
+        // （2026-12-13 真机读数）⇒ ⇒ **不是** BERT 系。
+        "wemm-embedding-2b" => Some("qwen35"),
+        _ => None,
+    }
+}
+
+/// **一枚模型输出的向量维数**（只有向量化那一族有；空 = 没说）。
+///
+/// ⚠️ **只声明仓里有据可查的那些** —— BERT 族（MiniLM/BGE/E5/GTE）的维数由
+/// **各自的 checkpoint** 决定（同一个 BERT 运行时读不同的权重）⇒ ⇒ 仓里
+/// 没有一份统一的声明 ⇒ ⇒ 这一格**留空**（= 没说），不许拍。
+pub fn model_embedding_dimensions(model_id: &str) -> Option<u32> {
+    match model_id {
+        // ⚠️ 768-d MRL（模块文档逐字写着「768-d MRL embeddings」）。
+        "embeddinggemma-2" => Some(768),
+        // ⚠️ **2048** —— 上游 README ＋ GGUF 头的 `n_embd_out` ＋ 真机跑出来的
+        // 向量长度，三处一致。
+        "wemm-embedding-2b" => Some(2048),
+        _ => None,
+    }
+}
+
 impl SupportedModel {
     /// The platform default — the model `/v1/models` tags `is_default: true`.
     pub const DEFAULT: Self = Self::MiniCpm5_1B;
@@ -530,6 +588,7 @@ impl SupportedModel {
         Self::E5BaseV2,
         Self::GteBase,
         Self::EmbeddingGemma2,
+        Self::WeMmEmbedding2B,
         Self::VoxCpm0_5B,
         Self::VoxCpm1_5,
         Self::VoxCpm2,
@@ -747,6 +806,21 @@ impl SupportedModel {
                 engine_impl: "gemma2",
                 sources: SRC_EMBEDDINGGEMMA2,
                 families: &["embeddinggemma2"],
+                runtime_only_reason: None,
+            },
+            Self::WeMmEmbedding2B => SupportedModelInfo {
+                id: "wemm-embedding-2b",
+                engine: EngineType::Embedding,
+                // ⚠️ **engine_impl ＝ 「谁来实现这一族」** ⇒ ⇒ 这一族的宿主是
+                // **llama.cpp**（权重形态是 GGUF，那是另一条轴 ⇒ ⇒ 记在
+                // `families` 里）⇒ ⇒ 与能力目录、与 ASR 那条腿的 qwen3-asr
+                // 同一写法。
+                engine_impl: "llamacpp",
+                sources: SRC_WEMM_EMBEDDING_2B,
+                // ⚠️ **架构族逐字记** —— "qwen35" ＝ GGUF 头里的
+                // `general.architecture`（实测逐字命中）⇒ ⇒ 客户端能看出
+                // 这一枚**不是** BERT 系。
+                families: &["qwen35", "wemm", "multimodal-embedding"],
                 runtime_only_reason: None,
             },
             Self::VoxCpm0_5B => SupportedModelInfo {

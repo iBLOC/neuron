@@ -196,6 +196,9 @@ DELETE /v1/models/pull/{job_id}    (cancel)
 | `capabilities` | string[] | capability names |
 | `input_modalities` | string[] | what **this implementation** ingests — canonical words (`text` / `image` / `audio` / `video` / `pdf`) |
 | `input_modalities_source` | string \| null | `"upstream"` when the array is non-empty, `null` when it is empty |
+| `architecture` | string \| null | model architecture (`qwen35`, `bert`, `gemma2`, …) — `null` = not declared |
+| `dimensions` | number \| null | embedding vector width — `null` = not declared |
+| `quantization` | string \| null | weight variant on disk (`Q4_K_M`, `Q8_0`) — `null` = not determinable |
 | `available` | bool | the weights are on disk |
 | `path` | string \| null | on-disk path |
 | `size_bytes` | number \| null | on-disk size |
@@ -359,6 +362,37 @@ Response:
 ```
 
 MRL-trained embedding models (EmbeddingGemma 2) also accept OpenAI's `dimensions` parameter — the response embedding is truncated to the first `dimensions` components and re-normalized (512 / 256 / 128 are the card-recommended sizes; runtimes without MRL support ignore the field).
+
+⚠️ **The `model` field takes the bare id** (`wemm-embedding-2b`) **or the full id as listed by `/v1/models`** (`embedding/wemm-embedding-2b`) — the family prefix is stripped, exactly like the llm leg (`llm/<id>` ≡ `<id>`). An id that is neither registered nor on disk gets `404 no_engine_for_model`; there is no silent fallback to a different model.
+
+⚠️ **Image + text input (multimodal embedding)** — `input` also accepts an object
+form, for models served by the **llama.cpp** leg that ship a vision projector
+(`wemm-embedding-2b`):
+
+```json
+{
+  "model": "wemm-embedding-2b",
+  "input": {"text": "<__media__>", "image": {"base64": "<base64 jpg/png>"}}
+}
+```
+
+Three rules, none optional:
+
+1. **The text slot must carry exactly one `<__media__>` marker.** It is the only
+   convention that says *where* in the prompt the image sits (llama.cpp's mtmd
+   pairs "marker count == bitmap count"). Without it the image is **silently
+   dropped**, so the loader fails loudly instead (400). The upstream template is
+   `user\n<__media__>\n<embedding>`.
+2. **The image is base64 only** (`{"base64": "…"}`; a `data:` URL prefix is
+   tolerated) — no local path, no URL: the server must not read a client-named
+   file path, and it must not fetch from the network on the client's behalf.
+3. **Only engines that take images accept it** — the BERT family (candle)
+   rejects an image input rather than quietly returning a text-only vector.
+4. **The object form *is* the image form** — `image` is required there, and a
+   text-only request is a plain string. In a mixed batch, text items are
+   strings and image items are objects: `["caption", {"text": "<__media__>",
+   "image": {"base64": "…"}}]`. Leaving `image` out of an object fails loudly
+   instead of quietly degrading to a text-only vector.
 
 For compact output, use `encoding_format: "base64"`:
 ```json

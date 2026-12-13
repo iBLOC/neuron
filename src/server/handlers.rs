@@ -1566,8 +1566,31 @@ pub async fn ocr_recognize(
 // Embeddings
 // ---------------------------------------------------------------------------
 
-/// Request body for `POST /v1/embeddings`. The `input` field is
-/// OpenAI-shape: either a single string or an array of strings.
+/// Request body for `POST /v1/embeddings`.
+///
+/// ⚠️ **`input` 是 OpenAI 形状 ＋ 一处扩展**：
+///
+/// | wire | 含义 |
+/// |---|---|
+/// | `"input": "hello"` | 单条文本（OpenAI 原样） |
+/// | `"input": ["a", "b"]` | 文本批（OpenAI 原样） |
+/// | `"input": {"text": "...", "image": {"base64": "..."}}` | **图文对**（扩展） |
+/// | `"input": ["...", {"text": "...", "image": {...}}]` | 混批（扩展；批里的**纯文本项写字符串**） |
+///
+/// ⚠️ **图文那一格的四个约定**（不写清楚就一定会踩）：
+///
+/// ❶ **内容槽里必须恰好有一个 `<__media__>` 标记** —— 那是「图挂在 prompt
+///    哪个位置」的**唯一**约定（llama.cpp 的 mtmd 按「标记数 == 位图数」配对）
+///    ⇒ ⇒ 对不上 ⇒ ⇒ **图被静悄悄丢掉** ⇒ ⇒ 加载面**响亮报错**（400）。
+///    上游纯图文模板逐字是 `user\n<__media__>\n<embedding>`。
+/// ❷ **图只收 base64**（`{"base64": "..."}`，容忍 `data:` URL 前缀）——
+///    不收路径、不收 URL（理由见 `EmbeddingImage` 的定义）。
+/// ❸ **只有吃图的引擎才接** —— BERT 那一族（candle）拿到图会**明确拒绝**
+///    （不会悄悄只回一个文本向量）。
+/// ❹ **对象形态就是「图文形态」** —— 对象里 `image` **必填**（纯文本请求请用
+///    字符串）；批里的**纯文本项写字符串**、**图文项写对象**
+///    （`["caption", {"text": "<__media__>", "image": {...}}]`）⇒ ⇒ 对象
+///    忘了 `image` 会**响亮报错**（不许悄悄退化成一条文本向量）。
 #[derive(Debug, Deserialize)]
 pub struct EmbeddingHttpRequest {
     pub model: String,

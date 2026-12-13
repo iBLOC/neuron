@@ -105,6 +105,16 @@ pub async fn list_models(
                 } else {
                     serde_json::Value::String("upstream".to_string())
                 },
+                // ⚠️ **架构与维数**（2026-12-13）—— 目录面**不加载权重**也能说清
+                // 「这一枚是什么架构、出多少维」⇒ ⇒ 客户端不必先下载再问。
+                // ⚠️ **空 = 没说**（不是「没有」）⇒ ⇒ 与 input_modalities
+                // 同一套口径。
+                "architecture": e.architecture,
+                "dimensions": e.dimensions,
+                // ⚠️ **权重档位**（2026-12-13）—— 盘上是哪一档（`Q4_K_M`／
+                // `Q8_0`）也要说得出来 ⇒ ⇒ 客户端不必去翻清单文件。
+                // ⚠️ **空 ＝ 盘上说不出来**（不是「没有量化」）。
+                "quantization": e.quantization,
                 "available": e.available,
                 "path": e.path,
                 "size_bytes": e.size_bytes,

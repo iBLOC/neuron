@@ -983,6 +983,44 @@ impl ServerState {
             }
         }
 
+        // WeMM-Embedding-2B (Tencent, Apache-2.0) — the **decoder-family**
+        // embedding model on the **llama.cpp** leg: qwen35 architecture, 2048-d
+        // vectors, **last-token pooling**, and — through the `mmproj-*.gguf`
+        // vision projector — **image+text** embeddings.
+        //
+        // ⚠️ **权重是成对的**（文本 GGUF ＋ 投影器，**必须同址**）⇒ ⇒ 落位是
+        // `<model root>/embedding/wemm-embedding-2b/`（两件并排）。
+        // ⚠️ **内存预算按盘上字节算**（主权重 1,559,772,096 B ＋ 投影器
+        // 668,227,392 B ＋ 256 MB 余量）⇒ ⇒ 「本机装不下」在注册面就暴露。
+        if let Some("llamacpp" | "gguf") = embedding_runtime_env.as_deref() {
+            #[cfg(feature = "llamacpp")]
+            {
+                // ⚠️ **预算按盘上字节算**（主权重 ＋ 投影器 ＋ 256 MB 余量）——
+                // 盘上找不到就按**最坏的一份**算（Q4_K_M 1,559,772,096 B ＋
+                // f16 投影器 668,227,392 B）⇒ ⇒ 「本机装不下」在注册面就说清。
+                let dir = crate::config::NeuronConfig::model_roots()
+                    .iter()
+                    .map(|r| r.join("embedding").join("wemm-embedding-2b"))
+                    .find(|p| p.is_dir());
+                let budget = match &dir {
+                    Some(d) => crate::embedding::gguf::estimate_memory_bytes(d),
+                    None => 2_227_999_488 + 256 * 1024 * 1024,
+                };
+                let _ = embedding_registry.register(
+                    "wemm-embedding-2b".into(),
+                    crate::embedding::EmbeddingImpl::Gguf,
+                    device,
+                    budget,
+                );
+            }
+            #[cfg(not(feature = "llamacpp"))]
+            {
+                eprintln!(
+                    "[neuron] NEURON_EMBEDDING_RUNTIME=llamacpp but llamacpp feature not enabled"
+                );
+            }
+        }
+
         for reg in &config.registrations {
             if reg.capability == EngineType::Embedding {
                 if let Ok(impl_id) = crate::embedding::EmbeddingImpl::parse(&reg.engine) {

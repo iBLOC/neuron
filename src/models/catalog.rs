@@ -68,6 +68,45 @@ pub fn is_legacy_model(id: &str) -> bool {
     LEGACY_MODEL_IDS.contains(&id)
 }
 
+/// **权重档位**（量化名）—— 从**盘上的权重文件名**读。
+///
+/// ⚠️ **为什么从文件名读**（而不是从目录名读）：仓内目录名是 `q4_k`／
+/// `q8_0` 那种小写口径（清单生成器自算的 scheme），而权重文件名里是
+/// `Q4_K_M`／`Q8_0` ⇒ ⇒ 报**权重文件名里的那一档**，才是「真在跑的那一档」。
+///
+/// ⚠️ **投影器不算档位**（`mmproj-*.gguf` 是视觉投影器，不是主权重的量化）。
+/// ⚠️ **分片文件**：`...-Q4_K_M-00001-of-00002.gguf` ⇒ ⇒ 取**最后一个**像
+/// 量化名的段（不是最后一段）⇒ ⇒ 分片也能报出档位。
+/// ⚠️ **说不出来就返回 `None`**（safetensors 那一族、或文件名里没有量化段）
+/// ⇒ ⇒ **空 ＝ 不知道**，不是「没有量化」。
+fn quantization_of(dir: &std::path::Path) -> Option<String> {
+    const QUANT_PREFIXES: &[&str] = &[
+        "Q2", "Q3", "Q4", "Q5", "Q6", "Q8", "IQ", "TQ", "MXFP", "F16", "F32", "BF16",
+    ];
+    let mut found: Option<String> = None;
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let lower = name.to_ascii_lowercase();
+        if !lower.ends_with(".gguf") {
+            continue;
+        }
+        // ⚠️ 投影器不是主权重 ⇒ ⇒ 不拿它的 `f16` 当档位。
+        if lower.starts_with("mmproj") {
+            continue;
+        }
+        let stem = &name[..name.len() - ".gguf".len()];
+        for token in stem.split('-').rev() {
+            let upper = token.to_ascii_uppercase();
+            if QUANT_PREFIXES.iter().any(|p| upper.starts_with(p)) {
+                found = Some(token.to_string());
+                break;
+            }
+        }
+    }
+    found
+}
+
 
 /// One source for a `CatalogEntry`. A single model can be hosted on
 /// multiple repositories (HuggingFace + ModelScope + ...); each
@@ -100,6 +139,15 @@ pub struct CatalogEntry {
     /// 模型卡说这条**模型**吃什么（synapse 的出厂清单），这里说这条**实现**
     /// 真的吃什么 ⇒ ⇒ 消费方的优先级是**上游 → 出厂清单**。
     pub input_modalities: Vec<String>,
+    /// **模型架构**（静态声明；空 = 没说）—— 例如 `qwen35`（WeMM-Embedding
+    /// 的 GGUF 头逐字读回来就是它）、`bert`、`gemma2`。
+    ///
+    /// ⚠️ **空 ＝ 没说**，不是「架构未知但能用」⇒ ⇒ 消费方要能说「不知道」。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub architecture: Option<&'static str>,
+    /// **向量维数**（只有向量化那一族有；空 = 没说）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dimensions: Option<u32>,
     pub available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -107,6 +155,14 @@ pub struct CatalogEntry {
     pub size_bytes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_count: Option<u32>,
+    /// **权重档位**（量化名，如 `Q4_K_M`）—— ⚠️ **空 ＝ 盘上说不出来**
+    /// （**不是**「没有量化」：safetensors 那一族本来就没这个概念）。
+    ///
+    /// ⚠️ **从盘上的权重文件名读**（见本文件里的 `quantization_of`）⇒ ⇒
+    /// 报的是**盘上真在跑的那一档**，不靠目录名猜（仓内目录名是 `q4_k`／
+    /// `q8_0` 那种小写口径，权重文件名里是 `Q4_K_M`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quantization: Option<String>,
     /// `Some(reason)` = **明确不支持**（原因面向用户）；`None` = 正常目录行。
     ///
     /// ⚠️ 这一行仍然出现在 `/v1/models` 里 —— 让它**消失**只会把用户推到
@@ -278,12 +334,22 @@ impl Catalog {
                     .into_iter()
                     .map(|s| s.to_string())
                     .collect(),
+                // ⚠️ **架构与维数取静态声明**（supported.rs 那张表）
+                // ⇒ ⇒ 目录面**不加载权重**也能说清「这一枚是什么架构、
+                // 出多少维」。
+                architecture: crate::models::supported::model_architecture(&id_str),
+                dimensions: crate::models::supported::model_embedding_dimensions(&id_str),
                 available: on_disk.is_some(),
                 path: on_disk
                     .as_ref()
                     .map(|m| m.path.to_string_lossy().to_string()),
                 size_bytes: on_disk.as_ref().map(|m| m.size_bytes),
                 file_count: on_disk.as_ref().map(|m| m.file_count),
+                // ⚠️ **权重档位取盘上事实**（权重文件名里的量化段）⇒ ⇒
+                // 目录面**不加载权重**也能说清「盘上是哪一档」。
+                quantization: on_disk
+                    .as_ref()
+                    .and_then(|m| quantization_of(&m.path)),
                 // ⚠️ 目录行（有下载地址那一族）默认「能服务」⇒ ⇒ 只有
                 // `UNSUPPORTED_MODELS` 与盘上那两个特例才会带原因。
                 unsupported: None,
@@ -321,10 +387,13 @@ impl Catalog {
                         .into_iter()
                         .map(|s| s.to_string())
                         .collect(),
+                        architecture: crate::models::supported::model_architecture(&m.id),
+                        dimensions: crate::models::supported::model_embedding_dimensions(&m.id),
                         available: true,
                         path: Some(m.path.to_string_lossy().to_string()),
                         size_bytes: Some(m.size_bytes),
                         file_count: Some(m.file_count),
+                        quantization: quantization_of(&m.path),
                         // ⚠️ 盘上有 ≠ 能服务：2.4T 就算被拖到本地也放不下
                         // ⇒ ⇒ 仍然按「不支持」标出来（`available` 只说明文件在）。
                         unsupported: crate::capabilities::catalog::unsupported_model(&m.id)
@@ -357,10 +426,13 @@ impl Catalog {
                     recommended: false,
                     capabilities: Vec::new(),
                     input_modalities: Vec::new(),
+                    architecture: None,
+                    dimensions: None,
                     available: false,
                     path: None,
                     size_bytes: None,
                     file_count: None,
+                    quantization: None,
                     unsupported: Some(u.reason.to_string()),
                     sources: Vec::new(),
                     default_repo: None,
@@ -610,6 +682,13 @@ mod tests {
                 "huggingface:google/embeddinggemma-2",
             ]),
             ("embedding/gte-base", &["hf-mirror:thenlper/gte-base", "huggingface:thenlper/gte-base"]),
+            // ⚠️ **WeMM-Embedding-2B（llama.cpp 那条腿）** —— 2026-12-13 刀。
+            // ⚠️ **魔搭上没有这个仓**（实测 record not found）⇒ ⇒ 只有 HF 系
+            // 两行（hf-mirror 那一行由 sources_of 自动派生）。
+            ("embedding/wemm-embedding-2b", &[
+                "hf-mirror:lainsoykaf/WeMM-Embedding-2B-GGUF",
+                "huggingface:lainsoykaf/WeMM-Embedding-2B-GGUF",
+            ]),
             ("imagegen/moss-image", &[
                 "modelscope:OpenMOSS-Team/MOSS-Image-Base",
                 "hf-mirror:OpenMOSS-Team/MOSS-Image-Base",
@@ -1120,5 +1199,38 @@ mod tests {
                 d
             );
         }
+    }
+
+    /// ⚠️ **权重档位**（2026-12-13）—— 目录面要能说清「盘上是哪一档」⇒ ⇒
+    /// 这一格是承重的：**投影器不算档位**、**分片也能报出来**、
+    /// **说不出来就是 `None`**（不许编）。
+    #[test]
+    fn test_quantization_of_reads_gguf_file_name() {
+        let tmp = TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("WeMM-Embedding-2B-Q4_K_M.gguf"), b"x").unwrap();
+        std::fs::write(tmp.path().join("mmproj-WeMM-Embedding-2B-f16.gguf"), b"x").unwrap();
+        assert_eq!(
+            quantization_of(tmp.path()),
+            Some("Q4_K_M".to_string()),
+            "主权重的量化段要被读出来；投影器的 f16 不算数"
+        );
+
+        // 分片：量化段不在最后一段 ⇒ ⇒ 仍要报得出来。
+        let tmp2 = TempDir::new().unwrap();
+        std::fs::write(tmp2.path().join("model-Q4_K_M-00001-of-00002.gguf"), b"x").unwrap();
+        assert_eq!(
+            quantization_of(tmp2.path()),
+            Some("Q4_K_M".to_string())
+        );
+
+        // 只有投影器 ⇒ ⇒ 说不出来（空 ＝ 不知道，不是「没有量化」）。
+        let tmp3 = TempDir::new().unwrap();
+        std::fs::write(tmp3.path().join("mmproj-x-f16.gguf"), b"x").unwrap();
+        assert_eq!(quantization_of(tmp3.path()), None);
+
+        // 目录里没有 gguf（safetensors 那一族）⇒ ⇒ 说不出来。
+        let tmp4 = TempDir::new().unwrap();
+        std::fs::write(tmp4.path().join("model.safetensors"), b"x").unwrap();
+        assert_eq!(quantization_of(tmp4.path()), None);
     }
 }
