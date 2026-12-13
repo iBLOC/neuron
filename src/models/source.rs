@@ -257,6 +257,24 @@ pub fn required_files_for_model(model_id: &str) -> Option<&'static [&'static str
         // （`csukuangfj/vad`）⇒ ⇒ 这个键很宽 ⇒ ⇒ 它只列**引擎要的那一件**
         // （`silero_vad.onnx` 1,807,522 B）⇒ ⇒ 同仓那 **1.15 GB** 的测试
         // 媒体（`Obama.mov` 564 MB／`lei-jun.mov` 412 MB…）**一个都不下**。
+        // ⚠️⚠️ **Ming-3.0-tts-0.5B（dense 0.5B）** —— 官方只发 safetensors ＋
+        // Python 参考实现 ⇒ ⇒ 仓里**没有** onnx 主模型 ⇒ ⇒ 白名单点名四件：
+        // `config.json`（模型形状）／`tokenizer.json`（文本 tokenizer）／
+        // `model.safetensors`（背骨＋AudioVAE＋DiT 头＋aggregator 合一，
+        // 2,959,055,504 B）／`campplus.onnx`（28,303,423 B —— 说话人嵌入
+        // 提取器，**克隆腿**要它）。
+        // ⚠️ **两个仓名的尾巴大小写不同**（ModelScope `…-0.5b`／HF `…-0.5B`）
+        // ⇒ ⇒ 两个键都要在 ⇒ ⇒ 否则其中一条地址的白名单退化成「全留」
+        // ⇒ ⇒ 那个 390 KB 的 PDF ＋ figures ＋ README 全跟着下来。
+        // ⚠️ **`.json` 在扩展名粗口径里活不下来**（TTS 那族的粗口径是
+        // `["safetensors"]`）⇒ ⇒ 这一族**必须**有清单 ⇒ ⇒ 且清单必须
+        // **优先**（见 `plan.rs::apply_engine_filters`）。
+        "Ming-3.0-tts-0.5b" | "Ming-3.0-tts-0.5B" => Some(&[
+            "config.json",
+            "tokenizer.json",
+            "model.safetensors",
+            "campplus.onnx",
+        ]),
         "vad" => Some(&["silero_vad.onnx"]),
         // ⚠️⚠️ **Qwen3-ASR 的 GGUF 仓** —— **成对**（2026-12-07 刀）。
         // ⚠️ 仓里躺着**四份** GGUF：BF16 的文本（1,509,343,456 B）＋ BF16 的

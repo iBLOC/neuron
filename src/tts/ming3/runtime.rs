@@ -32,6 +32,13 @@ use super::contract;
 use super::model::Ming3Model;
 use super::tasks;
 
+/// **加载面要的必需文件** —— 登记面（`crate::tts::required`）**同吃这一份**
+/// ⇒ ⇒ 「齐不齐」两处**不可能分叉**（加载面改了 ⇒ ⇒ 登记面自动跟着变）。
+pub const REQUIRED_FILES: &[&str] = &["config.json", "tokenizer.json", "model.safetensors"];
+
+/// **权重组候选** —— 任何一组齐了即算权重在位。
+pub const WEIGHT_SETS: &[&[&str]] = &[&["model.safetensors"]];
+
 /// The speaker-embedding consumer contract. Lives here (ungated) so
 /// `LoadedMing3` can hold one regardless of feature set; the production
 /// impl ([`super::spkemb::CampplusExtractor`], `ming3-clone`) runs the
@@ -80,7 +87,7 @@ impl Ming3TtsRuntime {
             |suffix| crate::config::env_var_result(suffix).ok(),
             &crate::config::NeuronConfig::model_roots(),
             model,
-            &["config.json", "tokenizer.json", "model.safetensors"],
+            REQUIRED_FILES,
             "",
             "Ming3TtsRuntime",
         )
@@ -355,6 +362,25 @@ impl Ming3TtsRuntime {
     }
 }
 
+/// **语种码归一** —— 客户端可能递 `zh`／`zh-CN`／`Chinese`／`en-US`。
+///
+/// ⚠️ 返回**上游 `language_id` 认得的形状**（小写两字母码）⇒ ⇒
+/// `tasks::target_language_name` 会把它翻成上游要的 `Chinese`／`English`。
+/// ⚠️ 认不出来的**返回 `None`**（不猜）⇒ ⇒ 调用方按「没给语种」处理。
+fn normalize_language_code(value: &str) -> Option<&'static str> {
+    let lowered = value.trim().to_ascii_lowercase().replace('_', "-");
+    Some(match lowered.as_str() {
+        "zh" | "zh-cn" | "chinese" | "cmn" => "zh",
+        "en" | "en-us" | "en-gb" | "english" => "en",
+        "ja" | "jp" | "japanese" => "ja",
+        "ko" | "korean" => "ko",
+        "de" | "german" => "de",
+        "fr" | "french" => "fr",
+        "es" | "spanish" => "es",
+        _ => return None,
+    })
+}
+
 /// Decode-side tail shared by zero-shot and clone: latents → f32 samples →
 /// 16-bit mono WAV at the checkpoint's sample rate.
 #[cfg(feature = "ming3")]
@@ -401,7 +427,7 @@ impl TtsRuntime for Ming3TtsRuntime {
         &self,
         text: &str,
         voice: Option<&str>,
-        _lang: Option<&str>,
+        lang: Option<&str>,
     ) -> ChatResult<TtsAudio> {
         let guard = self.inner.lock().unwrap();
         let loaded = guard.as_ref().ok_or_else(|| {
@@ -411,16 +437,17 @@ impl TtsRuntime for Ming3TtsRuntime {
                     .to_string(),
             )
         })?;
-        // `voice` maps to the target language hint for now (the built-in
-        // voice catalog arrives with the voice-clone knife); None means
-        // the model's default.
-        let language = voice.and_then(|v| {
-            let lowered = v.trim().to_ascii_lowercase();
-            ["zh", "en", "ja", "ko", "de", "fr", "es"]
-                .iter()
-                .find(|code| **code == lowered)
-                .copied()
-        });
+        // ⚠️⚠️ **语种解析：先看 `voice` 是不是语种码，再看 `lang`** ——
+        //
+        // ⚠️ **2026-12-13 修的真缺陷**：以前**只看 `voice`** ⇒ ⇒
+        // `/v1/audio/speech` 递了 `language: "en"` 但没递 `voice` ⇒ ⇒
+        // 语种**整个丢掉** ⇒ ⇒ 英文文本被**中文内置音色**念（连
+        // `language_id` 都没传）⇒ ⇒ **合成出胡话而端点回 200 ＋ 非空
+        // 音频** ⇒ ⇒ 「失败长得像成功」那一族（`tts/mod.rs` 那条注释记的
+        // 就是这一族 —— 当时修的是**路由层**，runtime 这一层还漏着）。
+        let language = voice
+            .and_then(normalize_language_code)
+            .or_else(|| lang.and_then(normalize_language_code));
         Self::synthesize_with_tokenizer(loaded, loaded.tokenizer.as_ref(), text, language)
             .map_err(NeuronError::new)
     }

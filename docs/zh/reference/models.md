@@ -181,6 +181,7 @@ GGUF 仓库(`unsloth/Qwen3.8-Flash-Next-GGUF`)因包含多个量化与 split 分
 | voxcpm-0.5b | burn | VoxCPM-0.5B;直接读上游 checkpoint(`pytorch_model.bin` + `audiovae.pth`,不需要转换步骤);边缘档,约 2 GB 内存 |
 | voxcpm-1.5 | burn | VoxCPM1.5;直接读上游 checkpoint(`model.safetensors` + `audiovae.pth`);所有形状(encoder/DiT/residual LM 各 8 层、`patch_size: 4`、5 段 44.1 kHz AudioVAE)都来自上游 `config.json`,不按代写死;约 4 GB 内存(f32) |
 | voxcpm2 | burn | 2.29B,48 kHz,30 语种,声音克隆;约 10 GB 内存(f32)。模型级流式见 `POST /v1/audio/speech/stream`;GPU 后端可选(`--features voxcpm-cuda`,f16 权重,约 4.6 GB 显存) |
+| ming3 | burn | **Ming-3.0-tts-0.5B**(inclusionAI,MIT):dense Qwen2.5-0.5B ＋ DiT flow head ＋ AudioVAE(44.1 kHz)＋ CAM++ 说话人编码器,由**本仓自研 Rust 端口**服务(`src/tts/ming3/`)—— 上游只发 **safetensors ＋ Python 参考实现**(无 ONNX、无 GGUF)⇒ ⇒ burn 是它唯一能落的后端。下载白名单只拉 `config.json` ＋ `tokenizer.json` ＋ `model.safetensors`(2,959,055,504 B)＋ `campplus.onnx`(28,303,423 B,克隆腿用)⇒ **≈ 3.0 GB**;内存预算 **7 GB**。声音克隆需 `--features ming3-clone`。**目前只放行中英**(上游支持 7 语种 ＋ 2 方言,放开是下一刀) |
 | vits-zh-aishell3 | sherpa | **小体积兜底档**(`--features sherpa`):int8 VITS 中文(aishell3),174 个说话人。下载量 **42 MB**(int8 onnx 39,870,124 B + 词表 + tokens + 4 个规则 FST),而上游整仓 822 MB —— `pytorch_model.bin`/`rule.far`/fp32 图**一个都不拉**。它比 VoxCPM2 粗;它的意义是**装得下**、秒级起 |
 | vits-melo-tts-zh_en | sherpa | **中英双语** melo-tts(`--features sherpa`)。白名单只拉 `model.int8.onnx`(53,517,430 B)+ 词表(6,837,671 B)+ 4 个规则 FST ⇒ **约 60.6 MB**(fp32 的 `model.onnx` 170 MB,跳过) |
 | vits-zh-hf-fanchen-C | sherpa | **187 个说话人**(`--features sherpa`)。上游**只发了 fp32 图**(`vits-zh-hf-fanchen-C.onnx` 121,266,652 B)⇒ **约 124 MB** |

@@ -141,7 +141,7 @@ async fn main() -> Result<(), String> {
     let text = "你好，世界。今天天气真不错。";
     let t1 = Instant::now();
     let audio = runtime
-        .synthesize(text, Some("zh"))
+        .synthesize(text, Some("zh"), Some("zh"))
         .await
         .map_err(|e| format!("synthesize failed: {}", e.message))?;
     println!(
