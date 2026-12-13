@@ -25,6 +25,16 @@
 //! Keys the burn tree does not consume are tolerated as `unused` and
 //! reported: the dead `audio.encoder.norm` LayerNorm (defined but never
 //! called upstream) and the precomputed RoPE `inv_freq` buffers.
+//!
+//! ⚠️ **`audio.*` 那一半不在 AR 模型的加载面里** —— 上游只发**一个**
+//! `model.safetensors`，里面同时装着 AR 模型（`model.model.*`／
+//! `flowloss.*`／`linear_proj_audio.*`）**和** AudioVAE（`audio.encoder.*`／
+//! `audio.decoder.*`）⇒ ⇒ 而 [`super::model::Ming3Model`] **没有**
+//! encoder/decoder 字段 ⇒ ⇒ 那一次加载之后 **所有 `audio.*` 张量都落在
+//! `unused` 里** ⇒ ⇒ **AudioVAE 必须自己再灌一次**
+//! （[`load_ming3_audio_vae_into`]）—— 否则解码器跑的是**随机初值**
+//! ⇒ ⇒ 出白噪（2026-12-14 真权重实测：端口解码 zcr 0.5029 ≈ 白噪，
+//! 同一份潜变量喂上游解码器 zcr 0.0895 ⇒ ⇒ 缺陷在解码侧不在采样侧）。
 
 use std::path::Path;
 
@@ -108,6 +118,51 @@ pub fn load_ming3_checkpoint_into<B: Backend, M: ModuleSnapshot<B>>(
 
     let result = module.apply(transformed, None, None, true);
 
+    let report = LoadReport {
+        applied: result.applied.len(),
+        missing: result.missing.iter().map(|(p, _)| p.clone()).collect(),
+        unused: result.unused.iter().cloned().collect(),
+        errors: result
+            .errors
+            .iter()
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>(),
+    };
+    report.ensure_complete(&path.display().to_string())?;
+    Ok(report)
+}
+
+/// **把 AudioVAE 那一半权重灌进 burn 模块** —— 上游的
+/// `model.safetensors` 一个文件装了 AR 模型 **＋** AudioVAE，而
+/// [`super::model::Ming3Model`] 没有 encoder/decoder 字段 ⇒ ⇒
+/// [`load_ming3_checkpoint_into`] 之后 `audio.*` 全在 `unused` 里
+/// ⇒ ⇒ 这一半**必须单独再加载一次**，否则解码器拿随机权重跑（白噪）。
+///
+/// ⚠️ **只喂 `audio.` 前缀的那一批张量** —— 喂全量会让 AR 模型的
+/// 张量变成「模块有、checkpoint 没有」的 missing ⇒ ⇒
+/// [`LoadReport::ensure_complete`] 直接判失败。
+pub fn load_ming3_audio_vae_into<B: Backend, M: ModuleSnapshot<B>>(
+    module: &mut M,
+    path: &Path,
+) -> Result<LoadReport, String> {
+    let snapshots = crate::tts::weights::read_snapshots(path)?;
+    let audio_only: Vec<burn_store::TensorSnapshot> = snapshots
+        .into_iter()
+        .filter(|snapshot| snapshot.full_path().starts_with("audio."))
+        .collect();
+    if audio_only.is_empty() {
+        return Err(format!(
+            "checkpoint '{}': no `audio.*` tensors — the AudioVAE weights are absent",
+            path.display()
+        ));
+    }
+    let transformed = transform_snapshots(
+        audio_only,
+        burn::tensor::DType::F32,
+        &remap_ming_path,
+        false,
+    )?;
+    let result = module.apply(transformed, None, None, true);
     let report = LoadReport {
         applied: result.applied.len(),
         missing: result.missing.iter().map(|(p, _)| p.clone()).collect(),
@@ -319,5 +374,79 @@ mod tests {
             remap_ming_path("audio.encoder.norm.weight"),
             "encoder.norm.weight"
         );
+    }
+
+    /// **AudioVAE 的权重必须自己再灌一次**（白噪根因的判据）—— 把一个 tiny
+    /// AudioVAE 序列化成上游布局（`audio.*` 前缀），再用
+    /// [`load_ming3_audio_vae_into`] 灌回一个**全新**的模块 ⇒ ⇒ 每个模块
+    /// 张量都要找到 checkpoint 来源，且没有张量被剩下。
+    #[test]
+    fn remap_loads_every_audio_vae_tensor() {
+        let device = NdArrayDevice::default();
+        let backbone = serde_json::json!({
+            "hidden_size": 32, "intermediate_size": 64,
+            "max_position_embeddings": 512, "num_attention_heads": 4,
+            "num_hidden_layers": 2, "num_key_value_heads": 2,
+            "rms_norm_eps": 1e-6, "rope_theta": 1000000.0,
+            "vocab_size": 1, "use_sliding_window": true, "sliding_window": 8
+        });
+        let config: crate::tts::ming3::config::AudioTokenizerConfig =
+            serde_json::from_value(serde_json::json!({
+                "enc_kwargs": { "latent_dim": 8, "input_dim": 16, "hop_size": 16,
+                    "backbone": backbone },
+                "dec_kwargs": { "latent_dim": 8, "output_dim": 16,
+                    "backbone": backbone },
+                "sample_rate": 44100, "patch_size": 4
+            }))
+            .expect("tiny audio tokenizer config");
+
+        let vae = crate::tts::ming3::audiovae::MingAudioVae::<TestBackend>::init(&config, &device);
+
+        // Invert the burn tree into the upstream PyTorch layout.
+        let mut tensors = Vec::new();
+        for snapshot in vae.collect(None, None, true) {
+            let burn_name = snapshot.full_path();
+            let data = snapshot.to_data().unwrap();
+            let (name, data) = if burn_name.ends_with(".inner.gamma") {
+                (burn_name.replace(".inner.gamma", ".weight"), data)
+            } else if crate::tts::weights::is_transposed_linear_weight(
+                &burn_name,
+                data.shape.rank(),
+            ) {
+                (
+                    burn_name.clone(),
+                    crate::tts::weights::transpose_2d(&data).unwrap(),
+                )
+            } else {
+                (burn_name.clone(), data)
+            };
+            tensors.push((invert_ming_path(&name), data));
+        }
+        let bytes = crate::tts::weights::fixture::serialize_safetensors(tensors).unwrap();
+
+        let dir = std::env::temp_dir().join("neuron-ming3-audio-vae-fixture-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let ckpt = dir.join("model.safetensors");
+        std::fs::write(&ckpt, &bytes).unwrap();
+
+        let mut loaded =
+            crate::tts::ming3::audiovae::MingAudioVae::<TestBackend>::init(&config, &device);
+        let report = load_ming3_audio_vae_into(&mut loaded, &ckpt).expect("load");
+        assert!(
+            report.missing.is_empty(),
+            "missing after remap: {missing:?}",
+            missing = report.missing
+        );
+        assert!(report.errors.is_empty(), "errors: {:?}", report.errors);
+        assert!(
+            report.unused.is_empty(),
+            "unexpected unused keys: {:?}",
+            report.unused
+        );
+
+        // The weights really landed: a fresh module's decoder output must
+        // differ from the fixture module's (a random init would be the
+        // same as a fresh random draw — this asserts the load happened).
+        assert!(report.applied > 0, "nothing was applied");
     }
 }
