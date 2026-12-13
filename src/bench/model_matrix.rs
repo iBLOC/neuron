@@ -231,7 +231,8 @@ impl Device {
     /// `Nvidia` requires `cuda`, `Metal` requires `metal`; `Cpu` is
     /// always available.
     pub fn available() -> Vec<Device> {
-        let out = vec![Device::Cpu];
+        #[allow(unused_mut)]
+        let mut out = vec![Device::Cpu];
         #[cfg(feature = "cuda")]
         out.push(Device::Nvidia);
         #[cfg(feature = "metal")]
