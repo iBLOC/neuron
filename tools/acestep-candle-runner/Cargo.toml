@@ -7,6 +7,15 @@ publish = false
 # ⚠️ 独立工作区：这一棵**不**进 neuron's workspace ⇒ ⇒ 编译产物与主检出/兄弟工作树无关。
 [workspace]
 
+# ⚠ **这两个 feature 名是给共享源码用的**：runner 用 #[path] 引了 neuron's
+# src/sampler/（统一采样器层），那份源码按 feature 名门控适配器
+# （candle 适配器 / burn 适配器）。runner 本身没有 burn（依赖集合不变），
+# 但 cfg 名必须存在，否则 rustc 会报 unexpected_cfg。
+[features]
+default = ["candle"]
+candle = []
+burn = []
+
 [dependencies]
 # 依赖名必须与 neuron 本体逐字一致（neuron 里 candle-core 被重命名成 `candle`）
 # ⇒ ⇒ 同一份 src/music/acestep/*.rs 在两边都用 `candle::` 这个路径写。

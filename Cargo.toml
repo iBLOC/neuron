@@ -560,6 +560,15 @@ required-features = ["ming3"]
 # what the machine actually has) reconciled against each other, then the
 # strategy computed for a REAL checkpoint. Exit codes: 0 = measured,
 # 2 = could not run.
+# Sampler cross-evaluation matrix: same model, same input, one row per
+# solver (Euler / Heun / Midpoint / AB2 / DPM++-2M). Writes a markdown table,
+# a JSON dump and the [neuron:perf] ledger lines. Needs the candle feature
+# (the synthetic surface runs the real sampler layer on candle tensors; the
+# acestep surface drives the real ACE-Step pipeline).
+[[example]]
+name = "sampler_matrix"
+required-features = ["candle"]
+
 [[example]]
 name = "accel_plan_probe"
 
@@ -706,11 +715,14 @@ cuda = ["candle/cuda", "candle-nn/cuda", "candle-transformers/cuda", "mistralrs?
 # ⇒ ⇒ ⇒ 触发重编 ⇒ ⇒ ⇒ ⇒ ⇒ ⇒ 拿到的是**陈旧的 /MT 产物**）。
 llamacpp-cuda = ["llama-cpp-2?/cuda"]
 chronos2 = ["candle"]
-voxcpm = ["dep:burn", "dep:burn-store", "dep:tokenizers"]
+# burn 的统一入口（voxcpm 与 ming3 共用）—— 统一采样器层的 burn 适配器
+# 按**这一个** feature 门控（两个面各自的 feature 会让同一个适配器写两遍 cfg）。
+burn = ["dep:burn"]
+voxcpm = ["burn", "dep:burn-store", "dep:tokenizers"]
 # Ming-3.0-tts (inclusionAI dense 0.5B): contract/tasks/config layers plus
 # the burn model stack (backbone via minicpm4, DiT flow head, CFM sampler).
 # The AudioVAE + runtime wiring arrive with the runtime knife.
-ming3 = ["dep:tokenizers", "dep:burn", "dep:burn-store"]
+ming3 = ["burn", "dep:tokenizers", "dep:burn-store"]
 # Ming-3.0 voice cloning: the campplus.onnx speaker-embedding extractor
 # (own faithful povey fbank — the asr one is the SenseVoice Hamming
 # override and lives behind `tract`, which we do not want here).

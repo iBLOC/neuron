@@ -1,0 +1,11 @@
+{
+  "surface": "synthetic",
+  "steps": 16,
+  "rows": [
+    {"surface": "synthetic", "sampler": "euler", "steps": 16, "nfe": 16, "wall_ms": 9.184, "peak_rss_mb": 6.0, "quality": {"rel_l2": 0.003919}, "device": "cpu", "host": "desktop-as53q9l", "model": "linear-field-dim4096", "input": "seed42"},
+    {"surface": "synthetic", "sampler": "heun", "steps": 16, "nfe": 32, "wall_ms": 130.806, "peak_rss_mb": 6.1, "quality": {"rel_l2": 0.000028}, "device": "cpu", "host": "desktop-as53q9l", "model": "linear-field-dim4096", "input": "seed42"},
+    {"surface": "synthetic", "sampler": "midpoint", "steps": 16, "nfe": 32, "wall_ms": 113.710, "peak_rss_mb": 6.1, "quality": {"rel_l2": 0.000028}, "device": "cpu", "host": "desktop-as53q9l", "model": "linear-field-dim4096", "input": "seed42"},
+    {"surface": "synthetic", "sampler": "ab2", "steps": 16, "nfe": 16, "wall_ms": 142.426, "peak_rss_mb": 6.1, "quality": {"rel_l2": 0.000229}, "device": "cpu", "host": "desktop-as53q9l", "model": "linear-field-dim4096", "input": "seed42"},
+    {"surface": "synthetic", "sampler": "dpm2m", "steps": 16, "nfe": 16, "wall_ms": 10.826, "peak_rss_mb": 6.1, "quality": {"rel_l2": 0.816428}, "device": "cpu", "host": "desktop-as53q9l", "model": "linear-field-dim4096", "input": "seed42"}
+  ]
+}

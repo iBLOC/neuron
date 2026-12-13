@@ -42,6 +42,10 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/rust.yml'
+      # ⚠ 性能台账与它的门禁：台账改了、门禁改了 ⇒ ⇒ 这一格必须重跑
+      # （否则台账写错格式也不会有人发现）。
+      - 'perf/**'
+      - 'scripts/perf-lint.mjs'
   pull_request:
     branches: [main]
     paths:
@@ -49,6 +53,8 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/rust.yml'
+      - 'perf/**'
+      - 'scripts/perf-lint.mjs'
   workflow_dispatch:
 
 concurrency:
@@ -578,6 +584,36 @@ jobs:
       - name: Build the MoE probe (llamacpp + llamacpp-cuda features)
         working-directory: neuron
         run: cargo build --features llamacpp,llamacpp-cuda --example moe_cpu_moe_probe
+
+  # ⚠⚠️ **性能台账门禁（perf_lint）** —— 独立一条 job，不挂在任何 cargo
+  # job 后面 ⇒ ⇒ 这一格红了就是**台账格式红了**，不会被别的欠账盖住。
+  #
+  # 为什么要两条 step：
+  #   ❶ lint 真实台账（错格式 ⇒ 退出码 1 ⇒ 这一格红）
+  #   ❷ **自检**（--selftest）：证明这个闸**有牙** —— 拿一批故意写错的行
+  #      去喂它，它必须判红；否则一个恒绿的闸等于没有闸。
+  perf-lint:
+    name: Perf ledger lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout neuron
+        uses: actions/checkout@v4
+        with:
+          path: neuron
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Lint the perf ledger
+        working-directory: neuron
+        run: node scripts/perf-lint.mjs perf/neuron-perf.txt
+
+      - name: Self-test the linter (the gate must be able to go red)
+        working-directory: neuron
+        run: node scripts/perf-lint.mjs --selftest
 
   security:
     name: Security audit

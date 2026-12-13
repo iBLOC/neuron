@@ -1,6 +1,8 @@
 /target
 /target-bench
 /target-android
+# 独立 runner 工作区的编译产物（tools/acestep-candle-runner/target）
+/tools/acestep-candle-runner/target
 .worktrees/
 .sisyphus/
 .zcode/

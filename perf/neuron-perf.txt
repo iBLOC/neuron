@@ -1,0 +1,21 @@
+# [neuron:perf] ledger — one reading per line.
+# Format: see perf/README.md. Gate: node scripts/perf-lint.mjs perf/neuron-perf.txt
+# Produced by: cargo run --release --features candle --example sampler_matrix -- --surface <s> --ledger perf/neuron-perf.txt
+#            and: tools/acestep-candle-runner --matrix <list> --weights <dir> --steps <n> --ledger perf/neuron-perf.txt
+# NOTE: this batch of wall_ms was taken while the host had other builds/inference running in parallel
+#       => treat wall_ms as order-of-magnitude only; the quality column is bit-for-bit reproducible.
+[neuron:perf] surface=synthetic sampler=euler steps=16 nfe=16 wall_ms=8.328 peak_rss_mb=6.0 quality=rel_l2:0.003919 device=cpu host=desktop-as53q9l model=linear-field-dim4096 input=seed42
+[neuron:perf] surface=synthetic sampler=heun steps=16 nfe=32 wall_ms=48.623 peak_rss_mb=6.1 quality=rel_l2:0.000028 baseline=euler:0.003919 device=cpu host=desktop-as53q9l model=linear-field-dim4096 input=seed42
+[neuron:perf] surface=synthetic sampler=midpoint steps=16 nfe=32 wall_ms=13.624 peak_rss_mb=6.1 quality=rel_l2:0.000028 baseline=euler:0.003919 device=cpu host=desktop-as53q9l model=linear-field-dim4096 input=seed42
+[neuron:perf] surface=synthetic sampler=ab2 steps=16 nfe=16 wall_ms=12.562 peak_rss_mb=6.1 quality=rel_l2:0.000229 baseline=euler:0.003919 device=cpu host=desktop-as53q9l model=linear-field-dim4096 input=seed42
+[neuron:perf] surface=synthetic sampler=dpm2m steps=16 nfe=16 wall_ms=37.337 peak_rss_mb=6.1 quality=rel_l2:0.816428 baseline=euler:0.003919 device=cpu host=desktop-as53q9l model=linear-field-dim4096 input=seed42
+[neuron:perf] surface=acestep sampler=euler steps=8 nfe=8 wall_ms=2534.423 peak_rss_mb=4318.2 quality=rel_l2_ref:0.001078 device=cuda host=desktop-as53q9l model=ACE-Step-v1-3.5B input=seed42-dur10 tag=official-pytorch-8step
+[neuron:perf] surface=acestep sampler=heun steps=8 nfe=16 wall_ms=3705.128 peak_rss_mb=4318.2 quality=rel_l2_ref:1.917679 baseline=euler:0.001078 device=cuda host=desktop-as53q9l model=ACE-Step-v1-3.5B input=seed42-dur10 tag=official-pytorch-8step
+[neuron:perf] surface=acestep sampler=midpoint steps=8 nfe=16 wall_ms=3033.703 peak_rss_mb=4318.2 quality=rel_l2_ref:2.065323 baseline=euler:0.001078 device=cuda host=desktop-as53q9l model=ACE-Step-v1-3.5B input=seed42-dur10 tag=official-pytorch-8step
+[neuron:perf] surface=acestep sampler=ab2 steps=8 nfe=8 wall_ms=1733.206 peak_rss_mb=4318.2 quality=rel_l2_ref:1.780128 baseline=euler:0.001078 device=cuda host=desktop-as53q9l model=ACE-Step-v1-3.5B input=seed42-dur10 tag=official-pytorch-8step
+[neuron:perf] surface=acestep sampler=dpm2m steps=8 nfe=8 wall_ms=1968.185 peak_rss_mb=4318.2 quality=rel_l2_ref:2.318897 baseline=euler:0.001078 device=cuda host=desktop-as53q9l model=ACE-Step-v1-3.5B input=seed42-dur10 tag=official-pytorch-8step
+[neuron:perf] surface=acestep sampler=euler steps=32 nfe=32 wall_ms=9560.989 peak_rss_mb=4952.3 quality=rel_l2_ref:1.852034 device=cuda host=desktop-as53q9l model=ACE-Step-v1-3.5B input=seed42-dur10 tag=official-pytorch-8step
+[neuron:perf] surface=acestep sampler=heun steps=32 nfe=64 wall_ms=13801.337 peak_rss_mb=4952.3 quality=rel_l2_ref:1.910811 baseline=euler:1.852034 device=cuda host=desktop-as53q9l model=ACE-Step-v1-3.5B input=seed42-dur10 tag=official-pytorch-8step
+[neuron:perf] surface=acestep sampler=midpoint steps=32 nfe=64 wall_ms=24045.052 peak_rss_mb=4952.3 quality=rel_l2_ref:1.886648 baseline=euler:1.852034 device=cuda host=desktop-as53q9l model=ACE-Step-v1-3.5B input=seed42-dur10 tag=official-pytorch-8step
+[neuron:perf] surface=acestep sampler=ab2 steps=32 nfe=32 wall_ms=12375.960 peak_rss_mb=4952.3 quality=rel_l2_ref:1.913041 baseline=euler:1.852034 device=cuda host=desktop-as53q9l model=ACE-Step-v1-3.5B input=seed42-dur10 tag=official-pytorch-8step
+[neuron:perf] surface=acestep sampler=dpm2m steps=32 nfe=32 wall_ms=16468.989 peak_rss_mb=4952.3 quality=rel_l2_ref:1.000000 baseline=euler:1.852034 device=cuda host=desktop-as53q9l model=ACE-Step-v1-3.5B input=seed42-dur10 tag=official-pytorch-8step

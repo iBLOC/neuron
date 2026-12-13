@@ -29,6 +29,8 @@ pub struct CfmOptions {
     pub temperature: f32,
     /// Sway sampling coefficient.
     pub sway_sampling_coef: f32,
+    /// Which solver the sampling loop uses (unified sampler layer).
+    pub sampler: crate::sampler::SamplerKind,
 }
 
 impl Default for CfmOptions {
@@ -39,6 +41,7 @@ impl Default for CfmOptions {
             sigma: 0.25,
             temperature: 0.0,
             sway_sampling_coef: -1.0,
+            sampler: crate::sampler::SamplerKind::Euler,
         }
     }
 }
@@ -47,34 +50,11 @@ impl Default for CfmOptions {
 ///
 /// Falls back to a uniform `linspace(0, 1, steps + 1)` for step counts
 /// without a table — same as upstream.
+///
+/// ⚠ **表本体已经归统一采样器层**（`crate::sampler::grid`）—— 这里是转发，
+/// 免得仓里留两份会各自漂移的副本。
 pub fn epss_timesteps(steps: usize) -> Vec<f32> {
-    let tables: [(usize, &[f32]); 6] = [
-        (5, &[0.0, 2.0, 4.0, 8.0, 16.0, 32.0]),
-        (6, &[0.0, 2.0, 4.0, 6.0, 8.0, 16.0, 32.0]),
-        (7, &[0.0, 2.0, 4.0, 6.0, 8.0, 16.0, 24.0, 32.0]),
-        (
-            10,
-            &[0.0, 2.0, 4.0, 6.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0],
-        ),
-        (
-            12,
-            &[
-                0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0, 24.0, 28.0, 32.0,
-            ],
-        ),
-        (
-            16,
-            &[
-                0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0, 24.0,
-                28.0, 32.0,
-            ],
-        ),
-    ];
-    let dt = 1.0 / 32.0;
-    if let Some((_, table)) = tables.iter().find(|(n, _)| *n == steps) {
-        return table.iter().map(|v| v * dt).collect();
-    }
-    (0..=steps).map(|i| i as f32 / steps as f32).collect()
+    crate::sampler::grid::epss_timesteps(steps)
 }
 
 /// One Euler flow-matching solve from `noise` to a latent patch.
@@ -106,28 +86,49 @@ pub fn sample<B: Backend>(
         )
     });
 
-    let timesteps: Vec<f32> = epss_timesteps(steps)
-        .into_iter()
-        .map(|t| t + opts.sway_sampling_coef * ((std::f32::consts::PI / 2.0 * t).cos() - 1.0 + t))
-        .collect();
+    // 时间栅格（EPSS + sway）与积分规则都归**统一采样器层**：
+    // 本函数只负责求值 DiT 并把结果交给计划。
+    //
+    // ⚠ Ming-3 的时间轴**向上**走（t: 0 → 1），而噪声轴向下（sigma = 1 - t）
+    // ⇒ ⇒ 栅格的 velocity_sign = -1 ⇒ ⇒ 计划里的系数自带那个负号。
+    let grid = crate::sampler::grid::epss_sway_flow_grid(steps, opts.sway_sampling_coef as f64);
+    let sampler = crate::sampler::Sampler::new(opts.sampler, grid.clone());
+    let mut history: Vec<Tensor<B, 3>> = Vec::new();
 
     let mut y = noise;
     for step in 0..steps {
-        let dt = timesteps[step + 1] - timesteps[step];
-        // CFG: both halves computed as one batch of 2B.
-        let pred_cfg = dit.forward_with_cfg(
-            y.clone(),
-            timesteps[step],
-            cond.clone(),
-            latent_history.clone(),
-        );
-        let pred = pred_cfg.clone().slice([0..b, 0..patch, 0..latent]);
-        let null = pred_cfg.slice([b..2 * b, 0..patch, 0..latent]);
-        // v = pred + (pred - null) * cfg_scale
-        let v = (pred.clone().sub(null))
-            .mul_scalar(opts.cfg_scale)
-            .add(pred);
-        y = y.add(v.mul_scalar(dt));
+        let plan = sampler.plan(step);
+        // 上游 SDE 项用的步长（时间轴上；与栅格的 sigma 步长同幅）
+        let dt = (grid.model_times[step + 1] - grid.model_times[step]) as f32;
+        let mut outputs: Vec<Tensor<B, 3>> = Vec::with_capacity(plan.nfe());
+        for (k, &timestep) in plan.eval_times.iter().enumerate() {
+            // 校正器（Heun / Midpoint）的第二次求值在**预测态**上做。
+            let state = if k == 0 {
+                y.clone()
+            } else {
+                match plan.intermediate {
+                    crate::sampler::Intermediate::EulerPredictor { coeff } => {
+                        crate::sampler::burn::predictor_state(&y, &outputs[0], coeff)
+                    }
+                    crate::sampler::Intermediate::None => y.clone(),
+                }
+            };
+            // CFG: both halves computed as one batch of 2B.
+            let pred_cfg =
+                dit.forward_with_cfg(state, timestep as f32, cond.clone(), latent_history.clone());
+            let pred = pred_cfg.clone().slice([0..b, 0..patch, 0..latent]);
+            let null = pred_cfg.slice([b..2 * b, 0..patch, 0..latent]);
+            // v = pred + (pred - null) * cfg_scale
+            let v = (pred.clone().sub(null))
+                .mul_scalar(opts.cfg_scale)
+                .add(pred);
+            outputs.push(v);
+        }
+        y = crate::sampler::burn::apply_plan(&plan, &y, &outputs, &history);
+        if sampler.history_depth() > 0 {
+            history.insert(0, outputs[0].clone());
+            history.truncate(sampler.history_depth());
+        }
 
         // SDE term — vanishes at temperature 0 (the default).
         let scale = opts.sigma * opts.temperature.sqrt() * dt.abs().sqrt();
