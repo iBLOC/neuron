@@ -657,7 +657,12 @@ async fn run_tts(
     let mut samples: Vec<(f64, f64)> = Vec::new();
     for i in 0..(warmup + repeats) {
         let t0 = Instant::now();
-        let audio = rt.synthesize(text, None).await.map_err(|e| e.to_string())?;
+        // ⚠ 2026-12-13：`synthesize` 2026-12-08 起是三参（text／voice／lang）——
+        // `lang = None` ＝ 按文本判语种（本 bench 的文本是中文）⇒ ⇒ 与仓内其它调用点同形。
+        let audio = rt
+            .synthesize(text, None, None)
+            .await
+            .map_err(|e| e.to_string())?;
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         if i >= warmup {
             // audio seconds produced per wall second
