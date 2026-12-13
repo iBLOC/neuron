@@ -890,6 +890,14 @@ mod tests {
                 ],
             ),
             (
+                "tts/ming3",
+                &[
+                    "modelscope:inclusionAI/Ming-3.0-tts-0.5b",
+                    "hf-mirror:inclusionAI/Ming-3.0-tts-0.5B",
+                    "huggingface:inclusionAI/Ming-3.0-tts-0.5B",
+                ],
+            ),
+            (
                 "tts/voxcpm-0.5b",
                 &[
                     "hf-mirror:openbmb/VoxCPM-0.5B",

@@ -233,6 +233,20 @@ pub enum SupportedModel {
     VoxCpm1_5,
     /// `voxcpm2` — 2B / 48 kHz / 30 languages, voice cloning.
     VoxCpm2,
+    /// `ming3` — Ming-3.0-tts-0.5B (inclusionAI, MIT, dense Qwen2.5-0.5B).
+    ///
+    /// ⚠️ **上游只发 safetensors ＋ Python 参考实现**（无 ONNX／无 GGUF）
+    /// ⇒ ⇒ 这一族**没有别的后端可落** ⇒ ⇒ 只能由本仓自研的 burn 端口服务
+    /// （`src/tts/ming3/`：Qwen2.5-0.5B 背骨 ＋ DiT flow head ＋ AudioVAE
+    /// ＋ CAM++ 说话人编码器）。
+    ///
+    /// ⚠️ **权重是四件**：`config.json` ＋ `tokenizer.json` ＋
+    /// `model.safetensors`（2,959,055,504 B —— 背骨/AudioVAE/DiT 头/aggregator
+    /// 合一）＋ `campplus.onnx`（28,303,423 B —— 说话人嵌入，**克隆腿**要它）。
+    ///
+    /// ⚠️ **两个仓名的尾巴大小写不同**（ModelScope `…-0.5b`／HF `…-0.5B`）
+    /// ⇒ ⇒ 下载白名单两个键都要在（见 `source.rs::required_files_for_model`）。
+    Ming3_0B,
     /// `vits-zh-aishell3` — sherpa-onnx VITS 中文（aishell3）。
     ///
     /// ⚠️ **这一族是「小体积兜底档」**（不是质量档）：权重 ~42 MB
@@ -423,6 +437,18 @@ const SRC_VOXCPM2: &[ModelSource] = &[
     ModelSource::modelscope("OpenBMB/VoxCPM2"),
     ModelSource::huggingface("openbmb/VoxCPM2"),
 ];
+/// Ming-3.0-tts-0.5B（inclusionAI，MIT）—— dense 0.5B。
+///
+/// ⚠️ **两个仓名的尾巴大小写不同**（ModelScope `…-0.5b`／HF `…-0.5B`）
+/// ⇒ ⇒ 两条都登记 ⇒ ⇒ 免得其中一条地址拉不到。
+/// ⚠️ **两个仓的文件 sha256 逐字节相同**（实测 2026-12-13）：
+/// `model.safetensors` 45c4d78d…／`campplus.onnx` a6ac6a63…／
+/// `config.json` 2fb07673…／`tokenizer.json` 87d54ca3… ⇒ ⇒ 换源不换件。
+/// ⚠️ **ModelScope 优先**（家族口径：国内可达、实测更快）。
+const SRC_MING3_0B: &[ModelSource] = &[
+    ModelSource::modelscope("inclusionAI/Ming-3.0-tts-0.5b"),
+    ModelSource::huggingface("inclusionAI/Ming-3.0-tts-0.5B"),
+];
 const SRC_MOSSIMAGE: &[ModelSource] = &[
     ModelSource::modelscope("OpenMOSS-Team/MOSS-Image-Base"),
     ModelSource::huggingface("OpenMOSS-Team/MOSS-Image-Base"),
@@ -531,6 +557,7 @@ impl SupportedModel {
         Self::VoxCpm0_5B,
         Self::VoxCpm1_5,
         Self::VoxCpm2,
+        Self::Ming3_0B,
         Self::VitsZhAishell3,
         Self::VitsMeloTtsZhEn,
         Self::VitsZhHfFanchenC,
@@ -784,6 +811,21 @@ impl SupportedModel {
                 engine_impl: "burn",
                 sources: SRC_VOXCPM2,
                 families: &["voxcpm2"],
+                runtime_only_reason: None,
+            },
+            Self::Ming3_0B => SupportedModelInfo {
+                // ⚠️ **id 必须正好是 "ming3"** —— 这一族在运行时侧的键
+                // （预算表 / 语种表 / 懒注册 / 目录名）全叫 "ming3"
+                // ⇒ ⇒ 登记面与加载面**同一个 id** ⇒ ⇒ 不可能分叉。
+                id: "ming3",
+                engine: EngineType::Tts,
+                // ⚠️ **engine_impl ＝ 「谁来实现这一族」** ⇒ ⇒ burn
+                //（自研 Rust 端口；上游**没有** ONNX/GGUF 可走）。
+                engine_impl: "burn",
+                sources: SRC_MING3_0B,
+                // ⚠️ **架构族逐字记** —— "bailingmm" ＝ 上游 config.json
+                // 里的 BailingMMNativeForConditionalGeneration。
+                families: &["ming3", "bailingmm"],
                 runtime_only_reason: None,
             },
             Self::VitsZhAishell3 => SupportedModelInfo {

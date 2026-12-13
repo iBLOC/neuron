@@ -551,6 +551,27 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
             false,
             false,
         ),
+        // ⚠️ **Ming-3.0-tts-0.5B（inclusionAI，MIT）** —— **自研 burn 端口**
+        // （`src/tts/ming3/`：Qwen2.5-0.5B 背骨 ＋ DiT flow head ＋
+        // AudioVAE ＋ CAM++ 说话人编码器）⇒ ⇒ 上游只发 safetensors ＋
+        // Python 参考实现（**无 ONNX／无 GGUF**）⇒ ⇒ 这一族**没有**别的
+        // 后端可落 ⇒ ⇒ 引擎实现记 `burn`（与 VoxCPM 族同一写法）。
+        //
+        // ⚠️ **流式这一格**：**通用流式**（`/v1/audio/speech` 的
+        // `stream: true` → 16 KiB 分块传输）**有** ⇒ ⇒ `true`；但
+        // **模型级流式**（`/v1/audio/speech/stream`）**没有**（上游的逐块
+        // 解码未移植）⇒ ⇒ 那一档只有 VoxCPM2 有。
+        cap(
+            "burn",
+            "ming3",
+            &[TextInput],
+            &[AudioOutput],
+            &[ApiStyle::openai_audio()],
+            true,
+            false,
+            false,
+            false,
+        ),
         // ⚠️ **sherpa-onnx VITS 中文（aishell3）** —— **小体积兜底档**。
         //
         // ⚠️ **定位是「它在」不是「它好」**：int8 的 VITS 比 VoxCPM2 粗

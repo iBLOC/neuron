@@ -137,6 +137,31 @@ impl DownloadPlan {
                 .collect(),
         )
     }
+
+    /// **引擎口径的两道过滤，按「清单优先」这一次序**。
+    ///
+    /// ⚠️ **两道过滤各管什么**（2026-12-13 Ming-3.0 那一刀**读源码核过**：
+    /// 扩展名那一道的真实语义是「**剔掉同权重的替代格式**」，**不是**
+    /// 「只留那套扩展名」—— 仓里没有那套时它**全留**）：
+    /// · **扩展名粗口径**（`filter_weight_files`）＝ 剔掉 `pytorch_model*.bin`／
+    ///   `tf_model*.h5`／`flax_model*.msgpack` 那一类**同权重替代品**；
+    /// · **必需文件清单**（白名单）＝ **逐字点名要哪几件** ⇒ ⇒ 仓里没列的
+    ///   **一个都不下**（Ming 那个 390 KB 的 PDF ＋ figures ＋ README 就是
+    ///   这么被挡住的）。
+    ///
+    /// ⚠️ **为什么清单优先**：清单是**唯一**逐字点名的那一层 ⇒ ⇒ 它说了
+    /// 就算 ⇒ ⇒ 这一族有清单 ⇒ ⇒ **不再过扩展名粗口径**（粗口径按**文件名**
+    /// 剔替代品 ⇒ ⇒ 万一清单里有一件正叫那个名字，它会被误剔）。
+    ///
+    /// ⚠️ **别的族一行行为不变**：现有那几族（VITS／VAD／Qwen3-ASR／WeMM）
+    /// 的白名单里**没有**替代格式那种文件名 ⇒ ⇒ 两道过滤的先后对它们
+    /// **无差别**；**没有**清单的族（voxcpm 族）⇒ ⇒ 仍然只走扩展名粗口径。
+    pub fn apply_engine_filters(&self, model_id: &str, preferred: &[&str]) -> DownloadPlan {
+        if super::source::required_files_for_model(model_id).is_some() {
+            return self.filter_required_files(model_id);
+        }
+        self.filter_preferred(preferred)
+    }
 }
 
 /// 落盘口径 —— 三个判定共用一份实现。

@@ -166,8 +166,14 @@ impl TtsRuntimeRegistry {
     }
 
     /// **从家族 id 推引擎与预算** —— 目录证明「下载过」；id→家族的映射
-    /// 就是**静态 catalog 那份规格**（`models/catalog.rs`：voxcpm2 /
-    /// voxcpm-0.5b / ming3）⇒ ⇒ 不猜。预算沿用 **boot 注册的同一批数字**
+    /// 就是**本文件那份静态规格**（[`Self::family_budget`]：voxcpm2 /
+    /// voxcpm-0.5b / voxcpm-1.5 / ming3）⇒ ⇒ 不猜。预算沿用 **boot 注册的
+    /// 同一批数字**
+    ///
+    /// ⚠️ **真相源只有 [`Self::family_budget`] 一份**（boot 注册 / 懒注册 /
+    /// 目录判读三处同吃）⇒ ⇒ **别再看 `models/catalog.rs`**（那是**下载
+    /// 目录**的清单，2026-12-13 之前它**没有** ming3 ⇒ ⇒ 这一句注释曾经
+    /// 是假的）。
     /// ⇒ ⇒ 「重启能起来、拉下来就能用」是**同一副面孔**，不许两处各算各的
     /// （规格表只有 [`Self::family_budget`] 那一份：boot 注册 / 懒注册 /
     /// 目录判读三处同吃）。
@@ -799,6 +805,13 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("neuron-tts-lazy-{}", std::process::id()));
         let dir = tmp.join("tts").join("ming3");
         std::fs::create_dir_all(&dir).unwrap();
+        // ⚠️⚠️ **2026-12-13：这一族的目录必须「齐了」才注册** —— ming3
+        // 进了 `tts::required` 的必需文件清单（加载面与登记面同一把尺）
+        // ⇒ ⇒ **空目录 / 缺件目录一律不注册**（否则就是「注册上了、加载
+        // 不了」那一族）⇒ ⇒ 夹具必须摆齐那三件。
+        for name in ["config.json", "tokenizer.json", "model.safetensors"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
         let mut config = NeuronConfig::default();
         config.model_dirs = vec![tmp.clone()];
         let registry = TtsRuntimeRegistry::new(Arc::new(config));
@@ -822,6 +835,38 @@ mod tests {
             .unwrap();
         assert_eq!(entry.required_memory_bytes, 7_000_000_000);
         assert_eq!(entry.impl_id, TtsImpl::Burn);
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// ⚠️⚠️ **半份下载 ⇒ 不注册，而且要说清缺哪几件**（2026-12-13 ming3 那一刀
+    /// 补出来的行为）—— 「注册上了、加载不了」那一族的治法。
+    #[cfg(feature = "ming3")]
+    #[test]
+    fn test_try_register_downloaded_refuses_an_incomplete_family() {
+        let tmp = std::env::temp_dir().join(format!("neuron-tts-lazy-partial-{}", std::process::id()));
+        let dir = tmp.join("tts").join("ming3");
+        std::fs::create_dir_all(&dir).unwrap();
+        // ⚠️ **只有权重，没有 config.json / tokenizer.json** ⇒ ⇒ 齐不了。
+        std::fs::write(dir.join("model.safetensors"), b"x").unwrap();
+        let mut config = NeuronConfig::default();
+        config.model_dirs = vec![tmp.clone()];
+        let registry = TtsRuntimeRegistry::new(Arc::new(config));
+
+        let err = registry
+            .try_register_downloaded("ming3")
+            .expect_err("缺件的目录不许注册");
+        assert!(
+            err.contains("incomplete"),
+            "必须说清是「不齐」：{err}"
+        );
+        assert!(
+            err.contains("config.json"),
+            "必须点名缺哪一件：{err}"
+        );
+        assert!(
+            !registry.is_registered("ming3"),
+            "缺件目录不许进注册表"
+        );
         std::fs::remove_dir_all(&tmp).ok();
     }
 

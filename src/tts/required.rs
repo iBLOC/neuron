@@ -73,6 +73,19 @@ pub fn tts_required_spec(model_id: &str) -> Option<TtsRequiredSpec> {
             weight_sets: crate::tts::sherpa::FANCHEN_C_GRAPH_SETS,
             missing_note: "",
         }),
+        // ⚠️ **Ming-3.0-tts-0.5B** —— 加载面要的三件（`config.json`
+        // ／`tokenizer.json`／`model.safetensors`）**逐字引用加载面那一处
+        // 的常量** ⇒ ⇒ 加载面改了 ⇒ ⇒ 这里自动跟着变 ⇒ ⇒ 两处不可能
+        // 分叉（这是本文件存在的全部理由）。
+        // ⚠️ **克隆腿要的 `campplus.onnx` 不在必需清单里**（缺它照样能
+        // 出声，只是克隆请求会响亮说「campplus.onnx 没加载」）⇒ ⇒ 不让
+        // 一件可选件把整族判成「不齐」。
+        #[cfg(feature = "ming3")]
+        "ming3" => Some(TtsRequiredSpec {
+            required_files: crate::tts::ming3::runtime::REQUIRED_FILES,
+            weight_sets: crate::tts::ming3::runtime::WEIGHT_SETS,
+            missing_note: "（克隆腿另需 campplus.onnx —— 缺它时克隆请求会明确报错）",
+        }),
         _ => None,
     }
 }

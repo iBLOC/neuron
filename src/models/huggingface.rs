@@ -377,12 +377,12 @@ impl HuggingFaceSource {
             });
         }
         Ok(crate::models::plan::DownloadPlan::new(planned)
-            .filter_preferred(preferred_weights)
-            // ⚠️⚠️ **再按「必需文件」清单筛一层**（白名单）⇒ ⇒ VITS 那一族
-            // 才只下 int8 那一份 ＋ 词表 ＋ 规则 FST ⇒ ⇒ 「43 MB」成立
-            // ⇒ ⇒ 扩展名口径**分不出来**的 fp32 `.onnx` 121 MB／
-            // `G_AISHELL.pth` 477 MB／`rule.far` 180 MB 三个都拉不到。
-            .filter_required_files(model_id))
+            // ⚠️⚠️ **「清单优先」**（2026-12-13 Ming-3.0 那一刀）—— 这一族
+            // 有「必需文件」清单 ⇒ ⇒ **清单说了算** ⇒ ⇒ 不再过扩展名粗口径
+            // ⇒ ⇒ 仓里没列的那些（那个 390 KB 的 PDF ＋ figures ＋ README）
+            // **一个都不下**。
+            // ⚠️ **别的族一行行为不变**（见 `plan.rs::apply_engine_filters`）。
+            .apply_engine_filters(model_id, preferred_weights))
     }
     /// ⚠️⚠️ **CLI 那条腿也走「计划层」**（2026-12-06）——
     ///
