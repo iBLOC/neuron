@@ -141,6 +141,21 @@ impl VoxCpmTtsRuntime {
             DeviceSelection::Nvidia => NdArrayDevice::Cpu,
             DeviceSelection::Apple => NdArrayDevice::Cpu,
             DeviceSelection::Auto | DeviceSelection::Vulkan => NdArrayDevice::Cpu,
+            // ⚠ 2026-12-13：新档位不是 burn 那条腿的档位 ⇒ ⇒ 这个函数**没有**
+            // 错误通道 ⇒ ⇒ 只能响亮地说一声 ＋ 走 CPU（不许无声无息）。
+            DeviceSelection::DirectMl
+            | DeviceSelection::OpenVino
+            | DeviceSelection::Nnapi
+            | DeviceSelection::Qnn
+            | DeviceSelection::Npu
+            | DeviceSelection::Rocm
+            | DeviceSelection::Amd => {
+                eprintln!(
+                    "[neuron] voxcpm: device {} is not a burn tier -- using the CPU",
+                    device.name()
+                );
+                NdArrayDevice::Cpu
+            }
         }
     }
 }

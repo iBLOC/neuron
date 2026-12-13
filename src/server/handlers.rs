@@ -148,16 +148,50 @@ pub async fn test_pin(State(state): State<ServerState>) -> Json<serde_json::Valu
     // ⚠️ **读回的是「钉住的」那一档，不是「引擎实际用的」那一档** —— 加速档回落时
     // （例如 MNN 的 Vulkan 档静默回落 CPU），pin 仍然读回**所请求的**档位 ⇒ ⇒
     // 「pin 生效」与「后端生效」是**两件事**，要证后者得另找证据（GPU 占用 / CPU 时间占比）。
-    for knob in ["device", "dtype", "isq", "flash-attn", "mnn-device"] {
+    for knob in ["device", "dtype", "isq", "flash-attn", "mnn-device", "sherpa-provider"] {
         if let Some(v) = crate::config::test_accel_pin(knob) {
             accel_pins.insert(knob.to_string(), serde_json::json!(v));
         }
     }
 
+    // ⚠⚠️ **请求档 vs 生效档 ⇒ ⇒ 分两栏**（2026-12-13 那一刀点名的缺口）：
+    // · `requested`／`accel_pins` ＝ **用户要的那一档**；
+    // · `engine_effective` ＝ **引擎自报的实际生效档**。
+    //
+    // ⚠ 为什么必须分栏 —— Mage-VL 那一次已经证明「读回请求值」会骗人：
+    // 标 `device=cpu`，实际可能跑在 CUDA 上（Mage-VL 是运行时自选设备的）。
+    let engine_effective: serde_json::Map<String, serde_json::Value> =
+        crate::accel::effective_accel_reports()
+            .into_iter()
+            .map(|r| {
+                (
+                    r.slot.clone(),
+                    serde_json::json!({
+                        "engine": r.engine,
+                        "provider": r.provider,
+                        "device": r.device.map(|d| d.name()),
+                        "device_class": r.device_class.name(),
+                        "note": r.note,
+                    }),
+                )
+            })
+            .collect();
+
     Json(serde_json::json!({
         "object": "test_pin",
         "backend_pins": backend_pins,
         "accel_pins": accel_pins,
+        // ★ **请求栏**（用户要的那一档）。
+        "requested": {
+            "device": state.config.device,
+            "dtype": crate::accel::requested_dtype().map(|d| d.name()),
+            "isq_bits": crate::accel::requested_mistralrs_isq_bits(),
+            "flash_attn": crate::accel::requested_flash_attn(),
+            "mnn_device": crate::accel::requested_mnn_device().map(|d| d.name()),
+            // ⚠ **sherpa 的 provider**（2026-12-13：运行时可切了）。
+            "sherpa_provider": crate::accel::requested_sherpa_provider_name(),
+        },
+        // ⚠ 旧键**保留**（它是**请求值**，不是生效值）⇒ ⇒ 不破坏既有消费者。
         "effective": {
             "device": state.config.device,
             "dtype": crate::accel::requested_dtype().map(|d| d.name()),
@@ -165,9 +199,12 @@ pub async fn test_pin(State(state): State<ServerState>) -> Json<serde_json::Valu
             "flash_attn": crate::accel::requested_flash_attn(),
             "mnn_device": crate::accel::requested_mnn_device().map(|d| d.name()),
         },
+        // ★ **生效栏**（引擎自报：它实际跑在哪个 EP 上）。
+        "engine_effective": engine_effective,
         "env": {
             "NEURON_TEST_BACKEND": crate::config::env_var("TEST_BACKEND"),
             "NEURON_TEST_ACCEL": crate::config::env_var("TEST_ACCEL"),
+            "NEURON_ASR_SHERPA_PROVIDER": crate::config::env_var("ASR_SHERPA_PROVIDER"),
         }
     }))
 }
@@ -175,6 +212,82 @@ pub async fn test_pin(State(state): State<ServerState>) -> Json<serde_json::Valu
 // ---------------------------------------------------------------------------
 // Model scheduler (LLM capability, v1)
 // ---------------------------------------------------------------------------
+
+/// `GET /v1/accel/status` —— **设备自适应加速的读回面**（三栏）。
+///
+/// ⚠ **三栏**：
+/// · `requested` ＝ 用户要的那一档；
+/// · `engine_effective` ＝ **引擎自报**的实际生效档（请求 ≠ 生效）；
+/// · `probe` ＝ **机器的事实**（三态：「测到了／真的没有／探不到」）。
+///
+/// ⚠ **探测面是三态的** ⇒ ⇒ 「探不到」**不许**被读成「没有」⇒ ⇒ 每一条
+/// 「探不到」都在 `probe_notes` 里出声（2026-12-13 那一刀点名的第三处缺口）。
+///
+/// ⚠ **首次调用会慢** —— 探测要问 DXGI／建 D3D12 设备／跑 `pnputil`／起
+/// PowerShell／加载 `onnxruntime.dll` ⇒ ⇒ 结果**进程级缓存**（只慢一次）。
+pub async fn accel_status(State(state): State<ServerState>) -> Json<serde_json::Value> {
+    let probe = crate::accel::MachineProbe::cached();
+    let os = crate::accel::platform_os();
+    let class = probe.device_class();
+
+    // 能力矩阵：(OS × 设备类) ⇒ ⇒ 哪些档可得 ＋ 怎么到手（随包／运行物／许可受限）。
+    let mut matrix = serde_json::Map::new();
+    for (tier, _avail) in crate::accel::capability_matrix(os, class) {
+        let (availability, note) = crate::accel::tier_availability(tier);
+        matrix.insert(
+            tier.name().to_string(),
+            serde_json::json!({"availability": availability.name(), "note": note}),
+        );
+    }
+
+    let engine_effective: serde_json::Map<String, serde_json::Value> =
+        crate::accel::effective_accel_reports()
+            .into_iter()
+            .map(|r| {
+                (
+                    r.slot.clone(),
+                    serde_json::json!({
+                        "engine": r.engine,
+                        "provider": r.provider,
+                        "device": r.device.map(|d| d.name()),
+                        "device_class": r.device_class.name(),
+                        "note": r.note,
+                    }),
+                )
+            })
+            .collect();
+
+    Json(serde_json::json!({
+        "object": "accel_status",
+        "platform": {
+            "os": os.name(),
+            "device_class": class.name(),
+            "possible_tiers": os.possible_tiers().iter().map(|t| t.name()).collect::<Vec<_>>(),
+        },
+        "requested": {
+            "device": state.config.device,
+            "dtype": crate::accel::requested_dtype().map(|d| d.name()),
+            "isq_bits": crate::accel::requested_mistralrs_isq_bits(),
+            "flash_attn": crate::accel::requested_flash_attn(),
+            "mnn_device": crate::accel::requested_mnn_device().map(|d| d.name()),
+            "sherpa_provider": crate::accel::requested_sherpa_provider_name(),
+        },
+        "engine_effective": engine_effective,
+        "probe": {
+            "cpu_isa": probe.cpu_isa.to_json(),
+            "gpus": probe.gpus.to_json(),
+            "directx_fl": probe.directx_fl.to_json(),
+            "ort_providers": probe.ort_providers.to_json(),
+            "openvino_devices": probe.openvino_devices.to_json(),
+            "npu_driver": probe.npu_driver.to_json(),
+            "dsp_node": probe.dsp_node.to_json(),
+            "winml_ep": probe.winml_ep.to_json(),
+            "nnapi": probe.nnapi.to_json(),
+        },
+        "probe_notes": probe.notes(),
+        "capability_matrix": matrix,
+    }))
+}
 
 /// `GET /v1/scheduler/status` — resident models, queue contents,
 /// budget accounting and correction-loop stats for the LLM scheduler.

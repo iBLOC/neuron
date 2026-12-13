@@ -445,6 +445,16 @@ fn device_choice(sel: DeviceSelection) -> DeviceChoice {
         DeviceSelection::Auto | DeviceSelection::Apple | DeviceSelection::Vulkan => {
             DeviceChoice::Auto
         }
+        // ⚠ 2026-12-13：新档位（DirectML／OpenVINO／NNAPI／QNN／NPU／ROCm／AMD）
+        // 在 mistral.rs 里**没有**对应物 ⇒ ⇒ 同 Apple／Vulkan：交给 mistral.rs
+        // 自己的探测（DeviceChoice::Auto），不许假装「按请求执行了」。
+        DeviceSelection::DirectMl
+        | DeviceSelection::OpenVino
+        | DeviceSelection::Nnapi
+        | DeviceSelection::Qnn
+        | DeviceSelection::Npu
+        | DeviceSelection::Rocm
+        | DeviceSelection::Amd => DeviceChoice::Auto,
     }
 }
 

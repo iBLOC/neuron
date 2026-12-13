@@ -39,7 +39,11 @@ use crate::config::DeviceSelection;
 use crate::llm::LlmImpl;
 use std::process::Command;
 
-/// 设备种类。
+/// 设备种类 —— **档位是平台无关的**（2026-12-13，设备自适应加速那一刀）。
+///
+/// ⚠ **这一套枚举不按平台重写**：CUDA／Metal／Vulkan／ROCm／DirectML／
+/// OpenVINO／NNAPI／QNN 都在**同一张表**里 ⇒ ⇒ 平台差异只体现在
+/// 「**本平台可得集**」（[`PlatformOs::possible_tiers`]）与探测结果上。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceKind {
     /// **没测到**（这个 build 没有能问的腿）。
@@ -47,6 +51,22 @@ pub enum DeviceKind {
     Cpu,
     Cuda,
     Metal,
+    /// Vulkan 档（MNN 的 Vulkan 后端／llama.cpp 的 Vulkan 后端）。
+    Vulkan,
+    /// ROCm 档（AMD 专有后端）—— **许可受限**，不随包。
+    Rocm,
+    /// DirectML EP 档（DX12 设备）—— **GPU 档，不是 NPU 档**。
+    DirectMl,
+    /// OpenVINO EP 档（Intel；CPU／GPU／NPU 三种 device_type）。
+    OpenVino,
+    /// NNAPI 档（Android 系统 API，无额外运行物）。
+    Nnapi,
+    /// QNN 档（高通封闭 SDK）—— **许可受限**，不随包。
+    Qnn,
+    /// NPU 档（设备类，不指定 EP）。
+    Npu,
+    /// AMD GPU 档（厂商档；今天只能落到 ROCm／Vulkan／DirectML）。
+    Amd,
 }
 
 impl DeviceKind {
@@ -56,15 +76,65 @@ impl DeviceKind {
             DeviceKind::Cpu => "cpu",
             DeviceKind::Cuda => "cuda",
             DeviceKind::Metal => "metal",
+            DeviceKind::Vulkan => "vulkan",
+            DeviceKind::Rocm => "rocm",
+            DeviceKind::DirectMl => "directml",
+            DeviceKind::OpenVino => "openvino",
+            DeviceKind::Nnapi => "nnapi",
+            DeviceKind::Qnn => "qnn",
+            DeviceKind::Npu => "npu",
+            DeviceKind::Amd => "amd",
         }
     }
 
     /// 调度器记账用的平台键。
+    ///
+    /// ⚠ 既有三个键（`cpu`／`cuda`／`metal`）**逐字不变** —— 调度器与判据
+    /// 都在读它们 ⇒ ⇒ 新档位只是**新增**键，不改老键的含义。
     pub fn platform_key(self) -> &'static str {
         match self {
             DeviceKind::Cuda => "cuda",
             DeviceKind::Metal => "metal",
+            DeviceKind::Vulkan => "vulkan",
+            DeviceKind::Rocm => "rocm",
+            DeviceKind::DirectMl => "directml",
+            DeviceKind::OpenVino => "openvino",
+            DeviceKind::Nnapi => "nnapi",
+            DeviceKind::Qnn => "qnn",
+            DeviceKind::Npu => "npu",
+            DeviceKind::Amd => "amd",
             DeviceKind::Cpu | DeviceKind::Unknown => "cpu",
+        }
+    }
+
+    /// 对应的**档位**（请求面用的枚举）。
+    pub fn tier(self) -> DeviceSelection {
+        match self {
+            DeviceKind::Cuda => DeviceSelection::Nvidia,
+            DeviceKind::Metal => DeviceSelection::Apple,
+            DeviceKind::Vulkan => DeviceSelection::Vulkan,
+            DeviceKind::Rocm => DeviceSelection::Rocm,
+            DeviceKind::DirectMl => DeviceSelection::DirectMl,
+            DeviceKind::OpenVino => DeviceSelection::OpenVino,
+            DeviceKind::Nnapi => DeviceSelection::Nnapi,
+            DeviceKind::Qnn => DeviceSelection::Qnn,
+            DeviceKind::Npu => DeviceSelection::Npu,
+            DeviceKind::Amd => DeviceSelection::Amd,
+            DeviceKind::Cpu => DeviceSelection::Cpu,
+            DeviceKind::Unknown => DeviceSelection::Auto,
+        }
+    }
+
+    /// 这个档属于哪一类设备（**核显 GPU 档 vs NPU 档**要分得开）。
+    pub fn device_class(self) -> DeviceClass {
+        match self {
+            DeviceKind::Cpu => DeviceClass::Cpu,
+            DeviceKind::Npu | DeviceKind::Qnn | DeviceKind::Nnapi => DeviceClass::Npu,
+            DeviceKind::DirectMl | DeviceKind::OpenVino | DeviceKind::Vulkan
+            | DeviceKind::Rocm | DeviceKind::Amd => DeviceClass::Unknown,
+            DeviceKind::Cuda | DeviceKind::Metal | DeviceKind::Unknown => {
+                DeviceClass::Unknown
+            }
         }
     }
 }
@@ -114,6 +184,42 @@ pub struct CompiledFeatures {
     pub flash_attn: bool,
     pub mistralrs: bool,
     pub llamacpp: bool,
+    /// **ONNX Runtime 腿** —— 它是 DirectML／OpenVINO／CUDA EP 的**宿主**
+    /// （EP 住在它加载的 `onnxruntime.dll` 里 ⇒ ⇒ 换 dll 即增减 EP）。
+    pub ort: bool,
+    /// **sherpa-onnx 腿**。
+    pub sherpa: bool,
+    /// **MNN 腿**。
+    pub mnn: bool,
+    /// **MNN 的 Vulkan 后端**。
+    pub mnn_vulkan: bool,
+    /// **任一 Vulkan 后端**（MNN Vulkan／burn wgpu）。
+    pub vulkan: bool,
+    /// **AMD 专有后端** —— 今天**恒 false**（neuron 没有 ROCm 腿）。
+    pub rocm: bool,
+}
+
+impl CompiledFeatures {
+    /// 本 build 有没有这一档的**宿主腿**（构建期判据）。
+    ///
+    /// ⚠ **注意**：DirectML／OpenVINO／NNAPI／QNN 这些 EP **不是**编译期
+    /// feature —— 它们住在**运行期**的 dll 里 ⇒ ⇒ 这里答的是「**有没有宿主**」，
+    /// 「EP 在不在」是 [`MachineProbe`] 的事。
+    pub fn supports_tier(&self, tier: DeviceSelection) -> bool {
+        match tier {
+            DeviceSelection::Auto | DeviceSelection::Cpu => true,
+            DeviceSelection::Nvidia => self.cuda,
+            DeviceSelection::Apple => self.metal,
+            DeviceSelection::Vulkan => self.vulkan,
+            DeviceSelection::Rocm => self.rocm,
+            DeviceSelection::DirectMl => self.ort,
+            DeviceSelection::OpenVino => self.ort,
+            DeviceSelection::Nnapi => self.ort,
+            DeviceSelection::Qnn => self.ort,
+            DeviceSelection::Npu => self.ort,
+            DeviceSelection::Amd => self.rocm || self.vulkan || self.ort,
+        }
+    }
 }
 
 impl CompiledFeatures {
@@ -126,6 +232,12 @@ impl CompiledFeatures {
             flash_attn: cfg!(feature = "flash-attn"),
             mistralrs: cfg!(feature = "mistralrs"),
             llamacpp: cfg!(feature = "llamacpp"),
+            ort: cfg!(feature = "ort"),
+            sherpa: cfg!(feature = "sherpa"),
+            mnn: cfg!(feature = "mnn"),
+            mnn_vulkan: cfg!(feature = "mnn-vulkan"),
+            vulkan: cfg!(feature = "mnn-vulkan") || cfg!(feature = "voxcpm-vulkan"),
+            rocm: false,
         }
     }
 }
@@ -249,9 +361,20 @@ impl HostCapabilities {
         match self.device {
             DeviceKind::Cuda if self.features.cuda => DeviceSelection::Nvidia,
             DeviceKind::Metal if self.features.metal => DeviceSelection::Apple,
-            DeviceKind::Cuda | DeviceKind::Metal => DeviceSelection::Cpu,
+            DeviceKind::Vulkan if self.features.vulkan => DeviceSelection::Vulkan,
+            DeviceKind::DirectMl if self.features.ort => DeviceSelection::DirectMl,
+            DeviceKind::OpenVino if self.features.ort => DeviceSelection::OpenVino,
+            DeviceKind::Nnapi if self.features.ort => DeviceSelection::Nnapi,
+            DeviceKind::Qnn if self.features.ort => DeviceSelection::Qnn,
+            DeviceKind::Npu if self.features.ort => DeviceSelection::Npu,
+            DeviceKind::Rocm if self.features.rocm => DeviceSelection::Rocm,
+            DeviceKind::Amd if self.features.rocm || self.features.vulkan => {
+                DeviceSelection::Amd
+            }
             DeviceKind::Cpu => DeviceSelection::Cpu,
             DeviceKind::Unknown => DeviceSelection::Auto,
+            // ⚠ build 编不进这一档 ⇒ ⇒ 保守按 CPU 记（**不许**把它算进显存池）。
+            _ => DeviceSelection::Cpu,
         }
     }
 }
@@ -899,6 +1022,23 @@ pub fn resolve_strategy(
                 reasons.push("设备：GPU 用不了 ⇒ 走 CPU".to_string());
                 DeviceSelection::Cpu
             }
+            // ⚠ 新档位（Vulkan／ROCm／DirectML／OpenVINO／NNAPI／QNN／NPU／AMD）
+            // **不是 LLM 腿（candle）的档位** ⇒ ⇒ 保守按 CPU 走 ＋ 说清楚。
+            DeviceKind::Vulkan
+            | DeviceKind::Rocm
+            | DeviceKind::DirectMl
+            | DeviceKind::OpenVino
+            | DeviceKind::Nnapi
+            | DeviceKind::Qnn
+            | DeviceKind::Npu
+            | DeviceKind::Amd => {
+                unavailable.push(format!(
+                    "设备：探测到 {} 设备，但 LLM 腿走 candle ⇒ ⇒ 没有这一档（这些档位是 ORT／sherpa 那些腿的 EP 档）",
+                    caps.device.name()
+                ));
+                reasons.push("设备：走 CPU".to_string());
+                DeviceSelection::Cpu
+            }
             DeviceKind::Cpu => {
                 // ⚠ **机器有卡 ≠ 这个 build 能用** —— 而「有没有卡」是**机器的
                 // 事实**，「能不能用」是**build 的能力** ⇒ ⇒ 两个字段
@@ -966,6 +1106,21 @@ pub fn resolve_strategy(
                 DeviceSelection::Apple if !caps.features.metal => unavailable.push(
                     "设备：你要的是 Apple/Metal，但本 build **没有编 `metal` feature** ⇒ 这条路开不了".to_string(),
                 ),
+                // ⚠ **新档位不是 LLM 腿的档位** —— LLM 走 candle ⇒ ⇒ candle
+                // 没有 DirectML／OpenVINO／NNAPI／QNN／NPU／ROCm 那条腿 ⇒ ⇒
+                // 说清楚，别让人以为「配了就能跑」。
+                DeviceSelection::DirectMl
+                | DeviceSelection::OpenVino
+                | DeviceSelection::Nnapi
+                | DeviceSelection::Qnn
+                | DeviceSelection::Npu
+                | DeviceSelection::Rocm
+                | DeviceSelection::Amd => {
+                    unavailable.push(format!(
+                        "设备：LLM 腿走 candle ⇒ ⇒ **没有** {} 这一档（DirectML／OpenVINO／NNAPI／QNN／NPU 是 ORT／sherpa 那些腿的 EP 档，ROCm 今天 neuron 也没有腿）",
+                        d.name()
+                    ));
+                }
                 _ => {}
             }
             d
@@ -2112,6 +2267,2102 @@ pub fn classify_expert_placement(patterns: Option<&[String]>) -> ExpertPlacement
     }
 }
 
+// ============================================================================
+// 2026-12-13 —— 设备自适应加速那一刀：探测面 / 平台可得集 / 回落链
+// ============================================================================
+
+/// **设备类别** —— 「核显 GPU 档」与「NPU 档」必须分得开。
+///
+/// ⚠ **为什么要有这一栏** —— 旧的数据面只有 `accel_kind = off|on|precision`，
+/// ⇒ ⇒ DirectML（核显 GPU 档）与 OpenVINO-NPU（NPU 档）都只能记成「on」
+/// ⇒ ⇒ 两台机器的读数长得一模一样 ⇒ ⇒ 比对不出来。
+///
+/// ⚠ **这一套词表是唯一真相源** —— shadow 侧的 `device_class` 字段**必须**
+/// 复用这里的 `name()`，不许那边另造一套（两套词表＝两套事实）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum DeviceClass {
+    Cpu,
+    DiscreteGpu,
+    IntegratedGpu,
+    Npu,
+    Unknown,
+}
+
+impl DeviceClass {
+    /// 稳定名（数据面用这一串）。
+    pub fn name(self) -> &'static str {
+        match self {
+            DeviceClass::Cpu => "cpu",
+            DeviceClass::DiscreteGpu => "discrete-gpu",
+            DeviceClass::IntegratedGpu => "integrated-gpu",
+            DeviceClass::Npu => "npu",
+            DeviceClass::Unknown => "unknown",
+        }
+    }
+
+    /// 人话版（进 reasons／日志）。
+    pub fn describe(self) -> &'static str {
+        match self {
+            DeviceClass::Cpu => "CPU",
+            DeviceClass::DiscreteGpu => "独显 GPU",
+            DeviceClass::IntegratedGpu => "核显 GPU",
+            DeviceClass::Npu => "NPU",
+            DeviceClass::Unknown => "未知设备类",
+        }
+    }
+
+    /// 从「厂商 + 专用显存」判设备类。
+    ///
+    /// ⚠ **这是启发式，不是实测** —— DXGI 的 `DXGI_ADAPTER_DESC1` **没有**
+    /// 「核显／独显」这一位 ⇒ ⇒ 只能按厂商 ＋ 专用显存推 ⇒ ⇒ 所以推出来的
+    /// 那一栏必须带着**依据**（厂商 id ＋ 显存字节数）一起出去。
+    pub fn from_vendor(vendor: GpuVendor, dedicated_vram_bytes: Option<u64>) -> Self {
+        match vendor {
+            GpuVendor::Nvidia => DeviceClass::DiscreteGpu,
+            GpuVendor::Amd => match dedicated_vram_bytes {
+                Some(v) if v >= 512 * 1024 * 1024 => DeviceClass::DiscreteGpu,
+                _ => DeviceClass::IntegratedGpu,
+            },
+            GpuVendor::Intel => match dedicated_vram_bytes {
+                // Intel Arc 独显的专用显存远大于核显的「借用显存」。
+                Some(v) if v >= 1024 * 1024 * 1024 => DeviceClass::DiscreteGpu,
+                _ => DeviceClass::IntegratedGpu,
+            },
+            GpuVendor::Qualcomm => DeviceClass::IntegratedGpu,
+            // Apple Silicon 的 GPU 与 CPU **共享内存** ⇒ ⇒ 记成核显那一类。
+            GpuVendor::Apple => DeviceClass::IntegratedGpu,
+            GpuVendor::Other | GpuVendor::Unknown => DeviceClass::Unknown,
+        }
+    }
+}
+
+/// **探测结果的三态** —— 「测到了／真的没有／探不到」。
+///
+/// ⚠⚠️ **探不到 ≠ 没有** —— 这一刀最核心的一条纪律：
+/// · `Measured(v)`：探针跑起来了，读数是 `v`；
+/// · `Absent`：**探针跑过了**，结论是「真的没有」；
+/// · `Undetectable(why)`：探针**跑不起来**（缺 API／缺 DLL／权限不足／
+///   平台没实现）⇒ ⇒ **不知道**。
+///
+/// ⇒ ⇒ 于是「这台机器只有 CPU」这句话，**只有**在探针真的跑过并给出
+/// `Absent` 时才许说 ⇒ ⇒ 探不到时既**不许降级**、也不许**谎称只有 CPU**。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub enum Probe<T> {
+    Measured(T),
+    Absent,
+    Undetectable(String),
+}
+
+impl<T> Default for Probe<T> {
+    fn default() -> Self {
+        Probe::Undetectable("没探（默认构造）".to_string())
+    }
+}
+
+impl<T: std::fmt::Debug> Probe<T> {
+    pub fn is_measured(&self) -> bool {
+        matches!(self, Probe::Measured(_))
+    }
+
+    pub fn value(&self) -> Option<&T> {
+        if let Probe::Measured(v) = self { Some(v) } else { None }
+    }
+
+    pub fn reason(&self) -> Option<&str> {
+        if let Probe::Undetectable(r) = self { Some(r.as_str()) } else { None }
+    }
+
+    /// 人话版（进 reasons／unavailable／读回面）。
+    pub fn describe(&self, what: &str) -> String {
+        match self {
+            Probe::Measured(v) => format!("{what}：测到了（{v:?}）"),
+            Probe::Absent => format!("{what}：**真的没有**（探针跑过了，结论是没有）"),
+            Probe::Undetectable(why) => format!(
+                "{what}：**探不到**（{why}）⇒ ⇒ 这**不等于**「没有」"
+            ),
+        }
+    }
+}
+
+/// **CPU 指令集** —— 零依赖（`is_x86_feature_detected!`／`/proc/self/auxv`）。
+///
+/// ⚠ 探不到**不降级**：它只影响选哪个 kernel，不影响能不能跑。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct CpuIsa {
+    pub arch: &'static str,
+    pub avx2: bool,
+    pub avx512f: bool,
+    pub f16c: bool,
+    pub fma: bool,
+    /// NEON（arm64）。
+    pub neon: bool,
+}
+
+/// **GPU 厂商** —— DXGI `VendorId`／sysfs `vendor` 给的那一栏。
+///
+/// ⚠ **不再让 `nvidia-smi` 独占一条腿** —— 旧版只看 `nvidia-smi` ⇒ ⇒
+/// AMD 核显／Intel 核显一律被读成「只有 CPU」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum GpuVendor {
+    Nvidia,
+    Amd,
+    Intel,
+    Qualcomm,
+    /// Apple（macOS／iOS 的统一内存 GPU）。
+    Apple,
+    Other,
+    Unknown,
+}
+
+impl GpuVendor {
+    pub fn name(self) -> &'static str {
+        match self {
+            GpuVendor::Nvidia => "nvidia",
+            GpuVendor::Amd => "amd",
+            GpuVendor::Intel => "intel",
+            GpuVendor::Qualcomm => "qualcomm",
+            GpuVendor::Apple => "apple",
+            GpuVendor::Other => "other",
+            GpuVendor::Unknown => "unknown",
+        }
+    }
+
+    /// PCI 厂商 id ⇒ 厂商（DXGI `VendorId` 与 sysfs `vendor` 是同一个口径）。
+    pub fn from_vendor_id(id: u32) -> Self {
+        match id {
+            0x10de => GpuVendor::Nvidia,
+            0x1002 | 0x1022 => GpuVendor::Amd,
+            0x8086 => GpuVendor::Intel,
+            0x5143 => GpuVendor::Qualcomm,
+            0 => GpuVendor::Unknown,
+            _ => GpuVendor::Other,
+        }
+    }
+
+    /// 解析 sysfs/DXGI 里的厂商 id 字符串（`"0x10de"`／`"10de"`）。
+    pub fn from_vendor_id_text(text: &str) -> Self {
+        let t = text.trim().trim_start_matches("0x").trim_start_matches("0X");
+        match u32::from_str_radix(t, 16) {
+            Ok(id) => GpuVendor::from_vendor_id(id),
+            Err(_) => GpuVendor::Unknown,
+        }
+    }
+}
+
+/// 一块 **GPU 适配器**（机器的事实）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct GpuAdapter {
+    pub vendor: GpuVendor,
+    pub vendor_id: Option<u32>,
+    pub name: String,
+    /// 专用显存（DXGI `DedicatedVideoMemory`／sysfs `mem_info_vram_total`）。
+    pub dedicated_vram_bytes: Option<u64>,
+    /// 共享系统内存（DXGI `SharedSystemMemory`）。
+    pub shared_vram_bytes: Option<u64>,
+    /// 设备类（**启发式**，依据就是上面那两栏）。
+    pub class: DeviceClass,
+}
+
+/// **DirectX 特性级别**（DirectML 档的准入条件之一）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum DirectXFl {
+    Fl11_0,
+    Fl11_1,
+    Fl12_0,
+    Fl12_1,
+}
+
+impl DirectXFl {
+    pub fn name(self) -> &'static str {
+        match self {
+            DirectXFl::Fl11_0 => "11_0",
+            DirectXFl::Fl11_1 => "11_1",
+            DirectXFl::Fl12_0 => "12_0",
+            DirectXFl::Fl12_1 => "12_1",
+        }
+    }
+}
+
+/// **NPU 驱动在位**（不是「有没有 NPU 硬件」——那是另一栏）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum NpuDriver {
+    Present,
+    Absent,
+}
+
+/// **Android DSP 节点**（`/dev/adsprpc-smd`）—— 存在 **＋ 权限位可写**。
+///
+/// ⚠ **权限位是关键**：节点在、但只有属主可写（`crw-rw-r--`）⇒ ⇒ app 域
+/// 根本开不了它 ⇒ ⇒ QNN 那一档必败（真机实测：transport 4000 →
+/// deviceCreate 14001，随后 segfault）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct DspNode {
+    pub path: String,
+    pub exists: bool,
+    /// 本进程**能不能**写它（属主／属组／其他三档都算）。
+    pub writable: bool,
+    /// 权限位的人话版（`crw-rw-r--`）。
+    pub mode_text: String,
+}
+
+/// **WinML EP 目录**（Windows ML 的执行提供者目录）。
+///
+/// ⚠ 这一格要 **Win11 24H2（build 26100）+**；目录里的 EP 包是按需下载的。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub enum WinMlCatalog {
+    /// 在（附安装位置）。
+    Present(String),
+    /// 不在（平台本身没有这一格，或运行时没装）。
+    Absent,
+}
+
+/// **平台** —— 探测面按平台填，但**档位枚举是平台无关的**。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum PlatformOs {
+    Windows,
+    Linux,
+    MacOs,
+    Android,
+    Other,
+}
+
+impl PlatformOs {
+    pub fn name(self) -> &'static str {
+        match self {
+            PlatformOs::Windows => "windows",
+            PlatformOs::Linux => "linux",
+            PlatformOs::MacOs => "macos",
+            PlatformOs::Android => "android",
+            PlatformOs::Other => "other",
+        }
+    }
+
+    /// **本平台可得集** —— 平台差异只体现在这一张表上，不另写一套逻辑。
+    ///
+    /// ⚠ 这是「**可能**存在」的档位，不是「这台机器有」的档位 ⇒ ⇒ 后者由
+    /// [`MachineProbe`] 回答。
+    pub fn possible_tiers(self) -> &'static [DeviceSelection] {
+        match self {
+            PlatformOs::Windows => &[
+                DeviceSelection::Nvidia,
+                DeviceSelection::Vulkan,
+                DeviceSelection::DirectMl,
+                DeviceSelection::OpenVino,
+                DeviceSelection::Npu,
+                DeviceSelection::Qnn,
+            ],
+            PlatformOs::Linux => &[
+                DeviceSelection::Nvidia,
+                DeviceSelection::Vulkan,
+                DeviceSelection::Rocm,
+                DeviceSelection::OpenVino,
+            ],
+            PlatformOs::MacOs => &[DeviceSelection::Apple],
+            PlatformOs::Android => &[
+                DeviceSelection::Vulkan,
+                DeviceSelection::Nnapi,
+                DeviceSelection::Qnn,
+                DeviceSelection::Npu,
+            ],
+            PlatformOs::Other => &[],
+        }
+    }
+
+    /// 这个平台**可能**有这一档吗（与「这台机器有没有」是两件事）。
+    pub fn may_have(self, tier: DeviceSelection) -> bool {
+        self.possible_tiers().contains(&tier)
+    }
+}
+
+/// **当前平台**。
+pub fn platform_os() -> PlatformOs {
+    #[cfg(windows)]
+    {
+        PlatformOs::Windows
+    }
+    #[cfg(target_os = "linux")]
+    {
+        PlatformOs::Linux
+    }
+    #[cfg(target_os = "macos")]
+    {
+        PlatformOs::MacOs
+    }
+    #[cfg(target_os = "android")]
+    {
+        PlatformOs::Android
+    }
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "android",
+    )))]
+    {
+        PlatformOs::Other
+    }
+}
+
+/// **一档在「一次安装内」怎么才能到手** —— 能力矩阵的那一列。
+///
+/// ⚠ 这一栏是**分发形态**（用户口径：**一个包带全档、运行时探测选档、
+/// 不按设备重新打包**）⇒ ⇒ 加速档的差异下沉到「运行物层」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum TierAvailability {
+    /// 随包（编进二进制／装进安装包）⇒ ⇒ 装完即可用。
+    Bundled,
+    /// **运行物**：首次启用该档时按需下载并缓存（换 dll／换归档，不换二进制）。
+    RuntimeAsset,
+    /// **许可受限**：不能随包再分发 ⇒ ⇒ 只能「依赖用户自行安装」。
+    LicenseRestricted,
+}
+
+impl TierAvailability {
+    pub fn name(self) -> &'static str {
+        match self {
+            TierAvailability::Bundled => "bundled",
+            TierAvailability::RuntimeAsset => "runtime-asset",
+            TierAvailability::LicenseRestricted => "license-restricted",
+        }
+    }
+}
+
+/// **这台机器的探测结果**（机器的事实，与本 build 编了什么无关）。
+///
+/// ⚠ 与 [`HostCapabilities`] 的分工同源：那边是「**这个 build 能用**什么」，
+/// 这边是「**这台机器真有**什么」⇒ ⇒ 两个字段，不是一个。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MachineProbe {
+    /// CPU 指令集。
+    pub cpu_isa: Probe<CpuIsa>,
+    /// 这台机器上的 GPU 适配器（厂商／显存／设备类）。
+    pub gpus: Probe<Vec<GpuAdapter>>,
+    /// DirectX 特性级别（Windows）。
+    pub directx_fl: Probe<DirectXFl>,
+    /// 加载着的 `onnxruntime.dll` 提供的执行提供者（**权威**）。
+    pub ort_providers: Probe<Vec<String>>,
+    /// OpenVINO 运行时报告的设备（**权威**，含 `"NPU"`）。
+    pub openvino_devices: Probe<Vec<String>>,
+    /// NPU 驱动在位。
+    pub npu_driver: Probe<NpuDriver>,
+    /// Android DSP 节点。
+    pub dsp_node: Probe<DspNode>,
+    /// WinML EP 目录。
+    pub winml_ep: Probe<WinMlCatalog>,
+    /// Android 的 NNAPI（系统 API，无额外运行物）。
+    ///
+    /// ⚠ **未实跑** —— 这一格是**文件在不在**的代理判据，不是执行测试。
+    pub nnapi: Probe<bool>,
+}
+
+impl MachineProbe {
+    /// 探一次（**不缓存** —— 缓存见 [`MachineProbe::cached`]）。
+    pub fn detect() -> Self {
+        let openvino_devices = detect_openvino_devices();
+        let dsp_node = detect_dsp_node();
+        Self {
+            cpu_isa: detect_cpu_isa(),
+            gpus: detect_gpu_adapters(),
+            directx_fl: detect_directx_fl(),
+            ort_providers: detect_ort_providers(),
+            npu_driver: detect_npu_driver(&openvino_devices, &dsp_node),
+            openvino_devices,
+            dsp_node,
+            winml_ep: detect_winml_catalog(),
+            nnapi: detect_nnapi(),
+        }
+    }
+
+    /// 探一次并**缓存**（进程级）。
+    ///
+    /// ⚠ **必须缓存**：DXGI 枚举 ＋ D3D12 建设备 ＋ `pnputil` ＋ PowerShell
+    /// ＋ 加载 `onnxruntime.dll`／`openvino.dll` ⇒ ⇒ 不便宜 ⇒ ⇒ 注册面要
+    /// 对**每个**模型目录问一次 ⇒ ⇒ 不缓存就是灾难。
+    pub fn cached() -> &'static MachineProbe {
+        static PROBE: std::sync::OnceLock<MachineProbe> = std::sync::OnceLock::new();
+        PROBE.get_or_init(MachineProbe::detect)
+    }
+
+    /// 有没有某厂商的 GPU。
+    pub fn has_vendor(&self, vendor: GpuVendor) -> bool {
+        self.gpus
+            .value()
+            .map(|gs| gs.iter().any(|g| g.vendor == vendor))
+            .unwrap_or(false)
+    }
+
+    /// **GPU 枚举里的重复项个数**（纯函数）。
+    ///
+    /// ⚠ **本机真机读数**：DXGI 把**同一张** NVIDIA GeForce RTX 3090 列了 **5** 次
+    ///   （这台机器上还挂着 4 个虚拟显示适配器：Oray／Todesk／GameViewer／AskLink）
+    ///   ⇒ ⇒ 不许把「1 张卡」读成「5 张卡」⇒ ⇒ 重复项必须**出声**。
+    pub fn duplicate_count(&self) -> usize {
+        let Some(gpus) = self.gpus.value() else {
+            return 0;
+        };
+        let mut seen: Vec<(Option<u32>, &str, Option<u64>)> = Vec::new();
+        let mut dup = 0usize;
+        for g in gpus {
+            let key = (g.vendor_id, g.name.as_str(), g.dedicated_vram_bytes);
+            if seen.contains(&key) {
+                dup += 1;
+            } else {
+                seen.push(key);
+            }
+        }
+        dup
+    }
+
+    /// 这台机器**整体**的设备类（核显 GPU 档 vs NPU 档要分得开）。
+    pub fn device_class(&self) -> DeviceClass {
+        if let Some(drivers) = self.npu_driver.value()
+            && *drivers == NpuDriver::Present
+        {
+            return DeviceClass::Npu;
+        }
+        let Some(gpus) = self.gpus.value() else {
+            return DeviceClass::Unknown;
+        };
+        if gpus.iter().any(|g| g.class == DeviceClass::DiscreteGpu) {
+            return DeviceClass::DiscreteGpu;
+        }
+        if gpus.iter().any(|g| g.class == DeviceClass::IntegratedGpu) {
+            return DeviceClass::IntegratedGpu;
+        }
+        DeviceClass::Cpu
+    }
+
+    /// **探测失败也要出声** —— 每一条「探不到」都变成一句人话。
+    ///
+    /// ⚠ 这一栏是 2026-12-13 那一刀点名的三处可观测性缺口之一：旧版
+    /// `detect_machine_device()` 读不到 AMD/Intel GPU 就**静默**说「只有 CPU」。
+    pub fn notes(&self) -> Vec<String> {
+        let mut notes = Vec::new();
+        if let Some(why) = self.cpu_isa.reason() {
+            notes.push(format!("CPU 指令集：**探不到**（{why}）⇒ ⇒ 不据此降级"));
+        }
+        if let Some(why) = self.gpus.reason() {
+            notes.push(format!(
+                "GPU 厂商/显存：**探不到**（{why}）⇒ ⇒ **不许**说「这台机器只有 CPU」"
+            ));
+        }
+        // ⚠ **重复项也要出声** —— 本机真机读数：同一张卡被 DXGI 列了 5 次。
+        let dup = self.duplicate_count();
+        if dup > 0 {
+            notes.push(format!(
+                "GPU 枚举里有 **{dup}** 个重复项（同一张卡被列了多次）⇒ ⇒ 按**去重后**的口径读，别当成多张卡"
+            ));
+        }
+        if let Some(why) = self.directx_fl.reason() {
+            notes.push(format!("DirectX 特性级别：**探不到**（{why}）"));
+        }
+        if let Some(why) = self.ort_providers.reason() {
+            notes.push(format!("ORT 可用 EP 列表：**探不到**（{why}）"));
+        }
+        if let Some(why) = self.openvino_devices.reason() {
+            notes.push(format!("OpenVINO 可用设备：**探不到**（{why}）"));
+        }
+        if let Some(why) = self.npu_driver.reason() {
+            notes.push(format!("NPU 驱动：**探不到**（{why}）⇒ ⇒ **不等于**「没有 NPU」"));
+        }
+        if let Some(why) = self.dsp_node.reason() {
+            notes.push(format!("DSP 节点：**探不到**（{why}）"));
+        }
+        if let Some(why) = self.winml_ep.reason() {
+            notes.push(format!("WinML EP 目录：**探不到**（{why}）"));
+        }
+        if let Some(why) = self.nnapi.reason() {
+            notes.push(format!("NNAPI：**探不到**（{why}）"));
+        }
+        notes
+    }
+}
+// ---- 探测实现（各平台填**同一套格子**）------------------------------------
+
+/// **CPU 指令集** —— 零依赖。
+///
+/// ⚠ x86 走 `is_x86_feature_detected!`；arm64 走 `/proc/self/auxv` 的
+/// `AT_HWCAP`（bit4 = `HWCAP_ASIMD`＝NEON）⇒ ⇒ **不碰 libc**。
+pub fn detect_cpu_isa() -> Probe<CpuIsa> {
+    #[cfg(target_arch = "x86_64")]
+    {
+        Probe::Measured(CpuIsa {
+            arch: "x86_64",
+            avx2: std::arch::is_x86_feature_detected!("avx2"),
+            avx512f: std::arch::is_x86_feature_detected!("avx512f"),
+            f16c: std::arch::is_x86_feature_detected!("f16c"),
+            fma: std::arch::is_x86_feature_detected!("fma"),
+            neon: false,
+        })
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        match read_auxv_hwcap() {
+            Some(hwcap) => Probe::Measured(CpuIsa {
+                arch: "aarch64",
+                avx2: false,
+                avx512f: false,
+                f16c: false,
+                fma: false,
+                neon: hwcap & (1 << 4) != 0,
+            }),
+            None => Probe::Undetectable(
+                "读不到 /proc/self/auxv 的 AT_HWCAP ⇒ ⇒ 判不了有没有 NEON".to_string(),
+            ),
+        }
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        Probe::Undetectable("这一刀的 CPU 指令集探针只覆盖 x86_64 与 aarch64".to_string())
+    }
+}
+
+/// **AT_HWCAP**（arm64）—— 从 `/proc/self/auxv` 里读。
+#[cfg(target_arch = "aarch64")]
+fn read_auxv_hwcap() -> Option<u64> {
+    const AT_HWCAP: u64 = 16;
+    let raw = std::fs::read("/proc/self/auxv").ok()?;
+    parse_auxv_hwcap(&raw, AT_HWCAP)
+}
+
+/// **纯函数**：从 `auxv` 字节流里取某个 type 的值（64 位布局）。
+pub fn parse_auxv_hwcap(raw: &[u8], want_type: u64) -> Option<u64> {
+    if raw.len() < 16 {
+        return None;
+    }
+    for chunk in raw.chunks_exact(16) {
+        let key = u64::from_ne_bytes(chunk[0..8].try_into().ok()?);
+        let val = u64::from_ne_bytes(chunk[8..16].try_into().ok()?);
+        if key == want_type {
+            return Some(val);
+        }
+        if key == 0 {
+            break;
+        }
+    }
+    None
+}
+
+/// **GPU 适配器**（厂商／显存／设备类）—— 平台无关的格子，各平台自己填。
+pub fn detect_gpu_adapters() -> Probe<Vec<GpuAdapter>> {
+    #[cfg(windows)]
+    {
+        match unsafe { win_sys::dxgi_adapters() } {
+            Ok(adapters) => Probe::Measured(adapters),
+            Err(why) => Probe::Undetectable(format!("DXGI 枚举失败：{why}")),
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        sysfs_gpu_adapters()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_gpu_adapters()
+    }
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+    )))]
+    {
+        Probe::Undetectable(
+            "这一刀的 GPU 厂商探针只覆盖 Windows／Linux／Android／macOS".to_string()
+        )
+    }
+}
+
+/// Linux／Android：sysfs 的 GPU 适配器。
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn sysfs_gpu_adapters() -> Probe<Vec<GpuAdapter>> {
+    let mut adapters: Vec<GpuAdapter> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("card") || name.contains('-') {
+                continue;
+            }
+            let device = entry.path().join("device");
+            let Ok(vendor_text) = std::fs::read_to_string(device.join("vendor")) else {
+                continue;
+            };
+            let vendor = GpuVendor::from_vendor_id_text(&vendor_text);
+            let vram = std::fs::read_to_string(device.join("mem_info_vram_total"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok());
+            adapters.push(GpuAdapter {
+                vendor,
+                vendor_id: None,
+                name,
+                dedicated_vram_bytes: vram,
+                shared_vram_bytes: None,
+                class: DeviceClass::from_vendor(vendor, vram),
+            });
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir("/sys/class/kgsl") {
+        for entry in entries.flatten() {
+            let device = entry.path().join("device");
+            let vendor_text = std::fs::read_to_string(device.join("vendor")).unwrap_or_default();
+            let vendor = GpuVendor::from_vendor_id_text(&vendor_text);
+            let vram = std::fs::read_to_string(entry.path().join("meminfo"))
+                .ok()
+                .and_then(|s| parse_kgsl_total_bytes(&s));
+            adapters.push(GpuAdapter {
+                vendor,
+                vendor_id: None,
+                name: entry.file_name().to_string_lossy().into_owned(),
+                dedicated_vram_bytes: vram,
+                shared_vram_bytes: None,
+                class: DeviceClass::from_vendor(vendor, vram),
+            });
+        }
+    }
+    if adapters.is_empty() {
+        Probe::Absent
+    } else {
+        Probe::Measured(adapters)
+    }
+}
+
+/// **纯函数**：解析 KGSL `meminfo` 的 `Total` 行（单位 **KB**）。
+///
+/// ⚠ 这条口径**未在真机上核过**（本刀在 Windows 上跑）⇒ ⇒ 用它之前先核。
+pub fn parse_kgsl_total_bytes(meminfo: &str) -> Option<u64> {
+    for line in meminfo.lines() {
+        let t = line.trim();
+        let Some(rest) = t.strip_prefix("Total") else {
+            continue;
+        };
+        let num: String = rest
+            .trim_start_matches(|c: char| c == ':' || c.is_whitespace())
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        if let Ok(kb) = num.parse::<u64>() {
+            return Some(kb.saturating_mul(1024));
+        }
+    }
+    None
+}
+
+/// macOS：`system_profiler` 读 Apple GPU。
+#[cfg(target_os = "macos")]
+fn macos_gpu_adapters() -> Probe<Vec<GpuAdapter>> {
+    let Ok(out) = Command::new("system_profiler")
+        .args(["SPDisplaysDataType"])
+        .output()
+    else {
+        return Probe::Undetectable("system_profiler 跑不起来".to_string());
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    if !parse_macos_metal_support(&text) {
+        return Probe::Absent;
+    }
+    Probe::Measured(vec![GpuAdapter {
+        vendor: GpuVendor::Apple,
+        vendor_id: None,
+        name: parse_macos_chipset_model(&text).unwrap_or_else(|| "Apple GPU".to_string()),
+        dedicated_vram_bytes: None,
+        shared_vram_bytes: None,
+        class: DeviceClass::IntegratedGpu,
+    }])
+}
+
+/// **纯函数**：从 `system_profiler SPDisplaysDataType` 里取 `Chipset Model`。
+#[cfg(target_os = "macos")]
+pub fn parse_macos_chipset_model(report: &str) -> Option<String> {
+    report.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        if k.trim() == "Chipset Model" {
+            Some(v.trim().to_string())
+        } else {
+            None
+        }
+    })
+}
+/// **DirectX 特性级别**（DirectML 档的准入条件之一）。
+pub fn detect_directx_fl() -> Probe<DirectXFl> {
+    #[cfg(windows)]
+    {
+        match unsafe { win_sys::d3d12_feature_level() } {
+            Ok(fl) => Probe::Measured(fl),
+            Err(why) => Probe::Undetectable(why),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Probe::Absent
+    }
+}
+
+/// **ORT 可用 EP 列表** —— `SessionOptions::get_available_providers()` 的等价口。
+///
+/// ⚠ 这是**权威**读数（读的是加载着的 `onnxruntime.dll` 自己的注册表）。
+///
+/// ⚠ 读不到时**不许**说「只有 CPU」⇒ ⇒ 报「探不到」。
+pub fn detect_ort_providers() -> Probe<Vec<String>> {
+    #[cfg(feature = "ort")]
+    {
+        if find_onnxruntime_dll().is_none() {
+            return Probe::Undetectable(
+                "onnxruntime.dll 不在 ORT_DYLIB_PATH／PATH 里 ⇒ ⇒ 读不到可用 EP 列表（**探不到 ≠ 只有 CPU**）"
+                    .to_string(),
+            );
+        }
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Option<Vec<String>> {
+            let api = ort::api();
+            let mut len: core::ffi::c_int = 0;
+            let mut ptr: *mut *mut core::ffi::c_char = std::ptr::null_mut();
+            let status = unsafe { (api.GetAvailableProviders)(&mut ptr, &mut len) };
+            if !status.is_null() {
+                return None;
+            }
+            let mut names = Vec::new();
+            for i in 0..len.max(0) {
+                let s = unsafe { *ptr.offset(i as isize) };
+                if !s.is_null() {
+                    names.push(
+                        unsafe { std::ffi::CStr::from_ptr(s) }.to_string_lossy().into_owned(),
+                    );
+                }
+            }
+            unsafe { (api.ReleaseAvailableProviders)(ptr, len) };
+            Some(names)
+        }));
+        match got {
+            Ok(Some(names)) => Probe::Measured(names),
+            Ok(None) => Probe::Undetectable(
+                "加载着的 onnxruntime.dll 没有 GetAvailableProviders（要 1.17+）".to_string()
+            ),
+            Err(_) => Probe::Undetectable(
+                "onnxruntime.dll 找到了，但加载失败（版本／架构不匹配？）".to_string()
+            ),
+        }
+    }
+    #[cfg(not(feature = "ort"))]
+    {
+        Probe::Undetectable(
+            "本 build 没编 `ort` ⇒ ⇒ 读不到可用 EP 列表（**探不到 ≠ 只有 CPU**）".to_string()
+        )
+    }
+}
+
+/// `onnxruntime.dll` 的文件名（各平台）。
+pub fn ort_dll_names() -> &'static [&'static str] {
+    #[cfg(windows)]
+    {
+        &["onnxruntime.dll"]
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        &["libonnxruntime.so"]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        &["libonnxruntime.dylib"]
+    }
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "android",
+        target_os = "macos",
+    )))]
+    {
+        &["libonnxruntime.so"]
+    }
+}
+
+/// 找 `onnxruntime.dll`（`ORT_DYLIB_PATH` 是**完整路径**，不是目录）。
+pub fn find_onnxruntime_dll() -> Option<std::path::PathBuf> {
+    if let Ok(raw) = std::env::var("ORT_DYLIB_PATH")
+        && !raw.trim().is_empty()
+    {
+        let p = std::path::PathBuf::from(raw);
+        if p.is_file() {
+            return Some(p);
+        }
+        if p.is_dir() {
+            for name in ort_dll_names() {
+                let cand = p.join(name);
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    if let Ok(path) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path) {
+            for name in ort_dll_names() {
+                let cand = dir.join(name);
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    None
+}
+/// **OpenVINO 可用设备**（含 `"NPU"`）—— Intel NPU 的**权威**读数。
+///
+/// ⚠ 官方 Rust 绑定（`ov::Core::get_available_devices()`）**不是** neuron 的
+/// 依赖 ⇒ ⇒ 本刀用**同一份权威数据**的 C API 取 ⇒ ⇒ **不新增第三方依赖**。
+///
+/// ⚠ **本刀只实跑了 Windows 那条腿**（Linux／macOS 需要 `dlopen` 那条腿，
+/// 本机无法验证 ⇒ ⇒ 如实标「未实跑」）。
+pub fn detect_openvino_devices() -> Probe<Vec<String>> {
+    #[cfg(windows)]
+    {
+        match unsafe { win_sys::openvino_devices() } {
+            Ok(devices) => Probe::Measured(devices),
+            Err(why) => Probe::Undetectable(why),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Probe::Undetectable(
+            "这一刀的 OpenVINO 权威设备列表只实跑了 Windows（Linux／macOS 需要 dlopen 那条腿，本刀未实跑）"
+                .to_string(),
+        )
+    }
+}
+
+/// **NPU 驱动在位**。
+///
+/// ⚠ 判据按「**权威优先**」：OpenVINO 的设备列表里有 `"NPU"` ⇒ 驱动在位；
+/// 列表跑出来了但**没有** NPU ⇒ 驱动**不在**（真的没有，不是探不到）。
+pub fn detect_npu_driver(openvino: &Probe<Vec<String>>, dsp: &Probe<DspNode>) -> Probe<NpuDriver> {
+    if let Some(devices) = openvino.value() {
+        return if devices.iter().any(|d| d.eq_ignore_ascii_case("NPU")) {
+            Probe::Measured(NpuDriver::Present)
+        } else {
+            Probe::Measured(NpuDriver::Absent)
+        };
+    }
+    #[cfg(target_os = "android")]
+    {
+        return match dsp.value() {
+            Some(node) if node.exists => Probe::Measured(NpuDriver::Present),
+            Some(_) => Probe::Measured(NpuDriver::Absent),
+            None => Probe::Undetectable(
+                "DSP 节点探不到 ⇒ ⇒ 判不了 NPU 驱动在不在（**探不到 ≠ 没有**）".to_string()
+            ),
+        };
+    }
+    #[cfg(windows)]
+    {
+        let _ = dsp;
+        return match Command::new("pnputil")
+            .args(["/enum-devices", "/connected"])
+            .output()
+        {
+            Ok(out) if out.status.success() => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                if parse_npu_device_listing(&text) {
+                    Probe::Measured(NpuDriver::Present)
+                } else {
+                    Probe::Measured(NpuDriver::Absent)
+                }
+            }
+            Ok(out) => Probe::Undetectable(format!(
+                "pnputil 退出码 {:?} ⇒ ⇒ 读不到 NPU 设备枚举",
+                out.status
+            )),
+            Err(e) => Probe::Undetectable(format!(
+                "pnputil 跑不起来（{e}）⇒ ⇒ 读不到 NPU 设备枚举"
+            )),
+        };
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
+    {
+        let _ = dsp;
+        Probe::Undetectable(
+            "这一刀的 NPU 驱动探针只覆盖 Windows（OpenVINO 设备列表／设备枚举）与 Android（DSP 节点）"
+                .to_string(),
+        )
+    }
+}
+/// **纯函数**：`pnputil /enum-devices /connected` 的输出里有没有 NPU 设备。
+pub fn parse_npu_device_listing(text: &str) -> bool {
+    text.lines().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.contains("npu") && (lower.contains("intel") || lower.contains("ai boost"))
+    })
+}
+
+/// **Android DSP 节点**（`/dev/adsprpc-smd`）—— 存在 **＋ 权限位可写**。
+pub fn detect_dsp_node() -> Probe<DspNode> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        const DSP_PATH: &str = "/dev/adsprpc-smd";
+        match std::fs::metadata(DSP_PATH) {
+            Ok(meta) => {
+                use std::os::unix::fs::MetadataExt;
+                let mode = meta.mode();
+                Probe::Measured(DspNode {
+                    path: DSP_PATH.to_string(),
+                    exists: true,
+                    writable: mode & 0o222 != 0,
+                    mode_text: mode_to_text(mode),
+                })
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Probe::Absent,
+            Err(e) => Probe::Undetectable(format!("stat {DSP_PATH} 失败：{e}")),
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        Probe::Absent
+    }
+}
+
+/// **纯函数**：把权限位渲染成人话（`crw-rw-r--`）。
+pub fn mode_to_text(mode: u32) -> String {
+    let file_type = match mode & 0o170000 {
+        0o140000 => 's',
+        0o120000 => 'l',
+        0o100000 => '-',
+        0o060000 => 'b',
+        0o040000 => 'd',
+        0o020000 => 'c',
+        _ => '?',
+    };
+    let r = |s: u32| if mode & (1 << s) != 0 { 'r' } else { '-' };
+    let w = |s: u32| if mode & (1 << s) != 0 { 'w' } else { '-' };
+    let x = |s: u32| if mode & (1 << s) != 0 { 'x' } else { '-' };
+    format!(
+        "{}{}{}{}{}{}{}{}{}{}",
+        file_type, r(8), w(7), x(6), r(5), w(4), x(3), r(2), w(1), x(0)
+    )
+}
+
+/// **WinML EP 目录**（要 Win11 24H2 ＝ build 26100+）。
+pub fn detect_winml_catalog() -> Probe<WinMlCatalog> {
+    #[cfg(windows)]
+    {
+        match windows_build_number() {
+            None => Probe::Undetectable(
+                "读不到 Windows 版本号 ⇒ ⇒ 判不了是不是 Win11 24H2+".to_string()
+            ),
+            Some(build) if build < 26100 => Probe::Measured(WinMlCatalog::Absent),
+            Some(_) => match winml_install_location() {
+                Some(loc) => Probe::Measured(WinMlCatalog::Present(loc)),
+                None => Probe::Measured(WinMlCatalog::Absent),
+            },
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Probe::Absent
+    }
+}
+
+/// Windows 的 build 号（`cmd /C ver`）。
+#[cfg(windows)]
+fn windows_build_number() -> Option<u32> {
+    let out = Command::new("cmd").args(["/C", "ver"]).output().ok()?;
+    parse_windows_build_number(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// **纯函数**：从 `Microsoft Windows [Version 10.0.26100.2152]` 里取 build。
+pub fn parse_windows_build_number(text: &str) -> Option<u32> {
+    let idx = text.find("10.0.")?;
+    let rest = &text[idx + 5..];
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse::<u32>().ok()
+}
+
+/// WinML 运行时包的安装位置（`Get-AppxPackage`）。
+#[cfg(windows)]
+fn winml_install_location() -> Option<String> {
+    let out = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-AppxPackage -Name Microsoft.Windows.AI.MachineLearning | Select-Object -ExpandProperty InstallLocation",
+        ])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    Some(line.to_string())
+}
+// ---- Windows 的系统调用（**不新增任何依赖**）------------------------------
+
+#[cfg(windows)]
+mod win_sys {
+    //! Windows 侧的系统调用 —— **零新增依赖**：`kernel32` 的
+    //! `LoadLibraryA`／`GetProcAddress` ＋ 手工 vtable 调用。
+    //!
+    //! ⚠ **为什么不用 `windows-sys` 的 DXGI 绑定** —— 那要往 `Cargo.toml` 的
+    //! `windows-sys` feature 列表里加 `Win32_Graphics_Dxgi`／
+    //! `Win32_Graphics_Direct3D12` ⇒ ⇒ `Cargo.toml` 不在本刀的归属面内
+    //! ⇒ ⇒ 改成手工调用 ⇒ ⇒ **不碰别人的文件**、**不加依赖**。
+
+    use core::ffi::{c_char, c_void};
+
+    unsafe extern "system" {
+        fn LoadLibraryA(name: *const u8) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+        fn FreeLibrary(module: *mut c_void) -> i32;
+    }
+
+    /// 一个已加载的 DLL（`Drop` 时卸载）。
+    pub struct Library {
+        handle: *mut c_void,
+    }
+
+    impl Library {
+        pub unsafe fn open(name: &[u8]) -> Option<Self> {
+            let handle = unsafe { LoadLibraryA(name.as_ptr()) };
+            if handle.is_null() { None } else { Some(Self { handle }) }
+        }
+
+        pub unsafe fn symbol(&self, name: &[u8]) -> Option<*mut c_void> {
+            let p = unsafe { GetProcAddress(self.handle, name.as_ptr()) };
+            if p.is_null() { None } else { Some(p) }
+        }
+    }
+
+    impl Drop for Library {
+        fn drop(&mut self) {
+            unsafe {
+                FreeLibrary(self.handle);
+            }
+        }
+    }
+
+    /// **`GUID`**（COM 的 `REFIID`）—— ⚠⚠️ **必须 4 字节对齐**。
+    ///
+    /// ⚠⚠️ **这一条是踩出来的（2026-12-13 真机读数）**：把 IID 写成
+    ///   `const [u8; 16]` 再 `as_ptr()` ⇒ ⇒ 那个地址**可能不是 4 字节对齐**
+    ///   （本机实测 align=6）⇒ ⇒ `CreateDXGIFactory1` 返回 `0x80004002`
+    ///   （`E_NOINTERFACE`）⇒ ⇒ **看起来像「这台机器没有 DXGI」**，而同一台
+    ///   机器上用 C# P/Invoke 是成功的（`hr=0x00000000`）⇒ ⇒ 于是必须用
+    ///   `#[repr(C)]` 的 GUID 结构（对齐由 `u32` 保证）。
+    ///
+    /// ⚠ **教训**：三态语义会把「探针跑不起来」和「机器不支持」都记成
+    ///   「探不到」⇒ ⇒ **探针本身写错时，三态会替它遮丑** ⇒ ⇒ 探针的每个
+    ///   调用都要**独立复核**（本刀用 C# P/Invoke 复核过一次）。
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct Guid {
+        pub data1: u32,
+        pub data2: u16,
+        pub data3: u16,
+        pub data4: [u8; 8],
+    }
+
+    /// `IID_IDXGIFactory1` = `{770aae78-f26f-4dba-a829-253c83d1b387}`
+    pub const IID_IDXGI_FACTORY1: Guid = Guid {
+        data1: 0x770aae78,
+        data2: 0xf26f,
+        data3: 0x4dba,
+        data4: [0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87],
+    };
+
+    /// `IID_ID3D12Device` = `{189819f1-1db6-4b28-be18-82095a70d82e}`
+    pub const IID_ID3D12_DEVICE: Guid = Guid {
+        data1: 0x189819f1,
+        data2: 0x1db6,
+        data3: 0x4b28,
+        data4: [0xbe, 0x18, 0x82, 0x09, 0x5a, 0x70, 0xd8, 0x2e],
+    };
+
+    /// `DXGI_ADAPTER_DESC1`（逐字段对齐 C 布局）。
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct AdapterDesc1 {
+        pub description: [u16; 128],
+        pub vendor_id: u32,
+        pub device_id: u32,
+        pub sub_sys_id: u32,
+        pub revision: u32,
+        pub dedicated_video_memory: usize,
+        pub dedicated_system_memory: usize,
+        pub shared_system_memory: usize,
+        pub adapter_luid_low: u32,
+        pub adapter_luid_high: i32,
+        pub flags: u32,
+    }
+
+    impl AdapterDesc1 {
+        pub fn zeroed() -> Self {
+            Self {
+                description: [0u16; 128],
+                vendor_id: 0,
+                device_id: 0,
+                sub_sys_id: 0,
+                revision: 0,
+                dedicated_video_memory: 0,
+                dedicated_system_memory: 0,
+                shared_system_memory: 0,
+                adapter_luid_low: 0,
+                adapter_luid_high: 0,
+                flags: 0,
+            }
+        }
+    }
+
+    /// **DXGI 适配器枚举** —— 厂商 id ＋ 专用显存 ＋ 共享显存。
+    pub unsafe fn dxgi_adapters() -> Result<Vec<crate::accel::GpuAdapter>, String> {
+        // ⚠ edition 2024：unsafe fn 的**体内**不再隐含 unsafe ⇒ ⇒ 逐个显式包。
+        let lib = unsafe { Library::open(b"dxgi.dll\0") }.ok_or("dxgi.dll 加载失败")?;
+        let create = unsafe { lib.symbol(b"CreateDXGIFactory1\0") }
+            .ok_or("dxgi.dll 里没有 CreateDXGIFactory1")?;
+        let create: unsafe extern "system" fn(*const u8, *mut *mut c_void) -> i32 =
+            unsafe { std::mem::transmute(create) };
+        let mut factory: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe { create(&IID_IDXGI_FACTORY1 as *const Guid as *const u8, &mut factory) };
+        if hr != 0 || factory.is_null() {
+            return Err(format!("CreateDXGIFactory1 失败（hr=0x{:08X}）", hr as u32));
+        }
+        // vtable：IUnknown(0..2) ＋ IDXGIObject(3..6) ＋ IDXGIFactory(7..11)
+        //        ＋ IDXGIFactory1::EnumAdapters1(12)
+        // ⚠⚠️ **vtable 的槽宽是 8 字节（指针）** —— `ptr::add` 作用在 `*const c_void`
+        //   上每步只跳 **1** 字节（`size_of::<c_void>() == 1`）⇒ ⇒ 那样读到的根本
+        //   **不是**槽位 ⇒ ⇒ 访问违例（本刀真机读数踩出来的）。
+        //   ⇒ ⇒ 必须先转成 `*const *const c_void`（指针的指针，槽宽 8）再索引。
+        let vtbl: *const *const c_void =
+            unsafe { *(factory as *const *const c_void) as *const *const c_void };
+        let enum_adapters1: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+            unsafe { std::mem::transmute(*vtbl.add(12)) };
+        let mut out: Vec<crate::accel::GpuAdapter> = Vec::new();
+        let mut idx: u32 = 0;
+        loop {
+            let mut adapter: *mut c_void = std::ptr::null_mut();
+            let hr = unsafe { enum_adapters1(factory, idx, &mut adapter) };
+            if hr != 0 || adapter.is_null() {
+                break;
+            }
+            // vtable：IUnknown(0..2) ＋ IDXGIObject(3..6) ＋ IDXGIAdapter(7..8)
+            //        ＋ IDXGIAdapter1::GetDesc1(9)
+            // ⚠ 同上：vtable 槽宽是 8 字节 ⇒ ⇒ 先转 `*const *const c_void` 再索引。
+            let avtbl: *const *const c_void =
+                unsafe { *(adapter as *const *const c_void) as *const *const c_void };
+            let get_desc1: unsafe extern "system" fn(*mut c_void, *mut AdapterDesc1) -> i32 =
+                unsafe { std::mem::transmute(*avtbl.add(9)) };
+            // ⚠ **回落**：本机读数（NVIDIA 驱动 32.0.16.2147）里 `GetDesc1` 对
+            //   **每一个**适配器都返回 `DXGI_ERROR_UNSUPPORTED`（0x887A0004），
+            //   而同一台机器上 `IDXGIAdapter::GetDesc`（槽 8）**读得出**厂商与
+            //   显存 ⇒ ⇒ 两个描述结构**逐字节同布局** ⇒ ⇒ 先试 GetDesc1，
+            //   失败再回落 GetDesc ⇒ ⇒ **不许**因为一个接口不支持就说「没有 GPU」。
+            let get_desc: unsafe extern "system" fn(*mut c_void, *mut AdapterDesc1) -> i32 =
+                unsafe { std::mem::transmute(*avtbl.add(8)) };
+            let mut desc = AdapterDesc1::zeroed();
+            let mut hr_desc = unsafe { get_desc1(adapter, &mut desc) };
+            if hr_desc != 0 {
+                let mut fallback = AdapterDesc1::zeroed();
+                let hr_fallback = unsafe { get_desc(adapter, &mut fallback) };
+                if hr_fallback == 0 {
+                    desc = fallback;
+                    hr_desc = 0;
+                }
+            }
+            if hr_desc == 0 {
+                let name = decode_wide(&desc.description);
+                let lower = name.to_ascii_lowercase();
+                // ⚠ **软件适配器**（WARP／Microsoft Basic Render Driver）跳过。
+                //   ⚠ 本机读数：Basic Render Driver 的 `flags` **是 0**（不是
+                //   `DXGI_ADAPTER_FLAG_SOFTWARE`＝2）⇒ ⇒ 只看 flag 位会漏掉它
+                //   ⇒ ⇒ 另按 **厂商 id 0x1414（Microsoft）** ＋ 名字判。
+                let software = desc.flags & 2 != 0
+                    || desc.vendor_id == 0x1414
+                    || lower.contains("basic render")
+                    || lower.contains("render driver");
+                if !software {
+                    let vendor = crate::accel::GpuVendor::from_vendor_id(desc.vendor_id);
+                    let dedicated = if desc.dedicated_video_memory > 0 {
+                        Some(desc.dedicated_video_memory as u64)
+                    } else {
+                        None
+                    };
+                    let shared = if desc.shared_system_memory > 0 {
+                        Some(desc.shared_system_memory as u64)
+                    } else {
+                        None
+                    };
+                    out.push(crate::accel::GpuAdapter {
+                        vendor,
+                        vendor_id: Some(desc.vendor_id),
+                        name,
+                        dedicated_vram_bytes: dedicated,
+                        shared_vram_bytes: shared,
+                        class: crate::accel::DeviceClass::from_vendor(vendor, dedicated),
+                    });
+                }
+            }
+            idx += 1;
+            if idx >= 32 {
+                break;
+            }
+        }
+        if out.is_empty() {
+            return Err("DXGI 枚举到 0 个硬件适配器".to_string());
+        }
+        Ok(out)
+    }
+
+    /// **纯函数**：UTF-16 数组 ⇒ `String`。
+    pub fn decode_wide(buf: &[u16]) -> String {
+        let s: String = buf
+            .iter()
+            .take_while(|c| **c != 0)
+            .map(|c| char::from_u32(*c as u32).unwrap_or('\u{fffd}'))
+            .collect();
+        s.trim().to_string()
+    }
+
+    /// **DirectX 特性级别** —— `D3D12CreateDevice` 逐档试。
+    pub unsafe fn d3d12_feature_level() -> Result<crate::accel::DirectXFl, String> {
+        // ⚠ edition 2024：unsafe fn 的**体内**不再隐含 unsafe ⇒ ⇒ 逐个显式包。
+        let lib = unsafe { Library::open(b"d3d12.dll\0") }
+            .ok_or("d3d12.dll 加载失败（系统组件缺失？）")?;
+        let create = unsafe { lib.symbol(b"D3D12CreateDevice\0") }
+            .ok_or("d3d12.dll 里没有 D3D12CreateDevice")?;
+        let create: unsafe extern "system" fn(*mut c_void, i32, *const u8, *mut *mut c_void) -> i32 =
+            unsafe { std::mem::transmute(create) };
+        const LEVELS: [(i32, crate::accel::DirectXFl); 4] = [
+            (0xC100, crate::accel::DirectXFl::Fl12_1),
+            (0xC000, crate::accel::DirectXFl::Fl12_0),
+            (0xB100, crate::accel::DirectXFl::Fl11_1),
+            (0xB000, crate::accel::DirectXFl::Fl11_0),
+        ];
+        let mut last_hr: u32 = 0;
+        for (raw, fl) in LEVELS {
+            let mut device: *mut c_void = std::ptr::null_mut();
+            let hr = unsafe {
+                create(
+                    std::ptr::null_mut(),
+                    raw,
+                    &IID_ID3D12_DEVICE as *const Guid as *const u8,
+                    &mut device,
+                )
+            };
+            last_hr = hr as u32;
+            if hr == 0 && !device.is_null() {
+                // ⚠ 同上：vtable 槽宽是 8 字节 ⇒ ⇒ 先转 `*const *const c_void` 再索引。
+                let vtbl: *const *const c_void =
+                    unsafe { *(device as *const *const c_void) as *const *const c_void };
+                let release: unsafe extern "system" fn(*mut c_void) -> u32 =
+                    unsafe { std::mem::transmute(*vtbl.add(2)) };
+                unsafe { release(device) };
+                return Ok(fl);
+            }
+        }
+        Err(format!(
+            "D3D12CreateDevice 在 12_1／12_0／11_1／11_0 四档都不成功（最后一次 hr=0x{last_hr:08X}）⇒ ⇒ **当前会话**没有可用的 D3D12 设备（hr=0x80004002 ＝ E_NOINTERFACE ⇒ ⇒ 通常是驱动/会话没提供 D3D12；⚠ 本机读数已用 C# P/Invoke 独立复核过：同一台机器同样返回 0x80004002 ⇒ ⇒ 这是**环境**事实，不是探针写错）"
+        ))
+    }
+
+    /// **OpenVINO 可用设备**（C API ⇒ 与 `ov::Core::get_available_devices()`
+    /// 同一份权威数据）。
+    pub unsafe fn openvino_devices() -> Result<Vec<String>, String> {
+        type OvCoreCreate = unsafe extern "C" fn(*const c_char, *mut *mut c_void) -> i32;
+        type OvCoreGetDevices =
+            unsafe extern "C" fn(*mut c_void, *mut usize, *mut *mut *mut c_char) -> i32;
+        type OvCoreFree = unsafe extern "C" fn(*mut c_void);
+
+        let Some(path) = find_openvino_dll() else {
+            return Err(
+                "本机没有 OpenVINO 运行时（openvino.dll 不在 PATH／oneAPI 安装目录）⇒ ⇒ 读不到权威设备列表（**探不到 ≠ 没有 NPU**）"
+                    .to_string(),
+            );
+        };
+        // ⚠ edition 2024：unsafe fn 的**体内**不再隐含 unsafe ⇒ ⇒ 逐个显式包。
+        let lib = unsafe { Library::open(path.to_string_lossy().as_bytes()) }
+            .ok_or_else(|| format!("openvino.dll（{}）加载失败", path.display()))?;
+        let create = unsafe { lib.symbol(b"ov_core_create\0") }
+            .ok_or("openvino.dll 里没有 ov_core_create（C API 不全）")?;
+        let get = unsafe { lib.symbol(b"ov_core_get_available_devices\0") }
+            .ok_or("openvino.dll 里没有 ov_core_get_available_devices（C API 不全）")?;
+        let free = unsafe { lib.symbol(b"ov_core_free\0") }
+            .ok_or("openvino.dll 里没有 ov_core_free（C API 不全）")?;
+        let create: OvCoreCreate = unsafe { std::mem::transmute(create) };
+        let get: OvCoreGetDevices = unsafe { std::mem::transmute(get) };
+        let free: OvCoreFree = unsafe { std::mem::transmute(free) };
+        let mut core: *mut c_void = std::ptr::null_mut();
+        let status = unsafe { create(std::ptr::null(), &mut core) };
+        if status != 0 || core.is_null() {
+            return Err(format!("ov_core_create 失败（status={status}）"));
+        }
+        let mut count: usize = 0;
+        let first = unsafe { get(core, &mut count, std::ptr::null_mut()) };
+        if first != 0 {
+            unsafe { free(core) };
+            return Err(format!("ov_core_get_available_devices（计数）失败（status={first}）"));
+        }
+        let mut slots: Vec<*mut c_char> = vec![std::ptr::null_mut(); count];
+        let mut devices: *mut *mut c_char = slots.as_mut_ptr();
+        let second = unsafe { get(core, &mut count, &mut devices) };
+        if second != 0 {
+            unsafe { free(core) };
+            return Err(format!("ov_core_get_available_devices（取列表）失败（status={second}）"));
+        }
+        let mut names = Vec::new();
+        for i in 0..count {
+            let p = unsafe { *devices.add(i) };
+            if !p.is_null() {
+                names.push(unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned());
+            }
+        }
+        unsafe { free(core) };
+        // ⚠ OpenVINO 分配的字符串数组**故意不释放**（跨 CRT 释放有风险）⇒ ⇒
+        //    代价是进程内一次性泄漏几 KB（探测只跑一次且被缓存）。
+        Ok(names)
+    }
+
+    /// 找 `openvino.dll`（PATH ＋ oneAPI 默认安装目录）。
+    fn find_openvino_dll() -> Option<std::path::PathBuf> {
+        let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+        if let Ok(path) = std::env::var("PATH") {
+            dirs.extend(std::env::split_paths(&path));
+        }
+        for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+            if let Ok(root) = std::env::var(var) {
+                let root = std::path::PathBuf::from(root);
+                for rel in [
+                    "Intel/oneAPI/openvino/bin/intel64/Release",
+                    "Intel/oneAPI/openvino/runtime/bin/intel64/Release",
+                    "Intel/oneAPI/openvino/bin",
+                ] {
+                    dirs.push(root.join(rel));
+                }
+            }
+        }
+        for dir in dirs {
+            let cand = dir.join("openvino.dll");
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+        None
+    }
+}
+impl<T: serde::Serialize> Probe<T> {
+    /// 三态的**机读形状** —— 「测到了／真的没有／探不到」必须能分开看。
+    pub fn to_json(&self) -> serde_json::Value {
+        match self {
+            Probe::Measured(v) => serde_json::json!({"state": "measured", "value": v}),
+            Probe::Absent => serde_json::json!({"state": "absent"}),
+            Probe::Undetectable(why) => {
+                serde_json::json!({"state": "undetectable", "reason": why})
+            }
+        }
+    }
+}
+
+/// 用户显式要的 sherpa provider 名（**读回面**用）。
+///
+/// ⚠ 这一栏住在 accel 里（而不是 sherpa 模块里）⇒ ⇒ 读回面**不受 `sherpa`
+/// feature 门控** ⇒ ⇒ 没编 sherpa 的 build 也照样答得出「这一档没配」。
+pub fn requested_sherpa_provider_name() -> Option<&'static str> {
+    #[cfg(feature = "sherpa")]
+    {
+        crate::asr::sherpa::requested_provider().map(|p| p.name())
+    }
+    #[cfg(not(feature = "sherpa"))]
+    {
+        None
+    }
+}
+// ---- 档位回落链（2026-12-13）----------------------------------------------
+
+/// 一条腿**支持哪些档**（能力面）—— 回落链的输入之一。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TierSupport {
+    pub cpu: bool,
+    pub cuda: bool,
+    pub metal: bool,
+    pub vulkan: bool,
+    pub rocm: bool,
+    pub directml: bool,
+    pub openvino: bool,
+    pub nnapi: bool,
+    pub qnn: bool,
+    pub npu: bool,
+    pub amd: bool,
+}
+
+impl TierSupport {
+    pub fn supports(&self, tier: DeviceSelection) -> bool {
+        match tier {
+            DeviceSelection::Auto => false,
+            DeviceSelection::Cpu => self.cpu,
+            DeviceSelection::Nvidia => self.cuda,
+            DeviceSelection::Apple => self.metal,
+            DeviceSelection::Vulkan => self.vulkan,
+            DeviceSelection::Rocm => self.rocm,
+            DeviceSelection::DirectMl => self.directml,
+            DeviceSelection::OpenVino => self.openvino,
+            DeviceSelection::Nnapi => self.nnapi,
+            DeviceSelection::Qnn => self.qnn,
+            DeviceSelection::Npu => self.npu,
+            DeviceSelection::Amd => self.amd,
+        }
+    }
+
+    /// 要**编**哪个 feature 才有这一档（构建期回落的原因文本用）。
+    pub fn feature_hint(tier: DeviceSelection) -> &'static str {
+        match tier {
+            DeviceSelection::Auto | DeviceSelection::Cpu => "（CPU 档不需要任何 feature）",
+            DeviceSelection::Nvidia => "cuda",
+            DeviceSelection::Apple => "metal",
+            DeviceSelection::Vulkan => {
+                "mnn-vulkan（llama.cpp 侧今天**没有**转发 `llama-cpp-2/vulkan`）"
+            }
+            DeviceSelection::Rocm => "rocm（neuron 今天**没有** ROCm 腿）",
+            DeviceSelection::DirectMl => "ort（EP 住在运行期 dll 里 ⇒ ⇒ 换 dll 即增减 EP）",
+            DeviceSelection::OpenVino => "ort（＋运行期的 OpenVINO 运行时）",
+            DeviceSelection::Nnapi => "ort（EP 住在运行期 dll 里）",
+            DeviceSelection::Qnn => "ort（＋运行期的 QNN EP）",
+            DeviceSelection::Npu => "ort（＋OpenVINO NPU 插件 或 WinML EP）",
+            DeviceSelection::Amd => "rocm / vulkan / ort(DirectML) 三选一",
+        }
+    }
+}
+
+/// **回落事件的四类** —— 每一次降档都要归到其中一类，且带原因原文。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum FallbackKind {
+    /// ① **构建期**：feature 没编 ⇒ ⇒ 这一档**根本不存在**。
+    BuildTime,
+    /// ② **运行期**：EP 初始化失败／不可用 ⇒ ⇒ **降一档** ＋ 失败原因原文。
+    RuntimeInit,
+    /// ③ **容量回落**：装不下 ⇒ ⇒ 沿用**既有** dtype 降级窗与第三档（不另造）。
+    Capacity,
+    /// ④ **硬门回落**：缺驱动／权限位不足 ⇒ ⇒ **不是回落**，是 `unavailable`。
+    HardGate,
+}
+
+impl FallbackKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            FallbackKind::BuildTime => "build-time",
+            FallbackKind::RuntimeInit => "runtime-init",
+            FallbackKind::Capacity => "capacity",
+            FallbackKind::HardGate => "hard-gate",
+        }
+    }
+
+    pub fn describe(self) -> &'static str {
+        match self {
+            FallbackKind::BuildTime => "构建期回落",
+            FallbackKind::RuntimeInit => "运行期回落",
+            FallbackKind::Capacity => "容量回落",
+            FallbackKind::HardGate => "硬门（不可用，不是回落）",
+        }
+    }
+}
+
+/// 一次回落（留证用）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FallbackEvent {
+    pub kind: FallbackKind,
+    /// 从哪一档下来。
+    pub from: DeviceSelection,
+    /// 落到哪一档（`None` ＝ 这一档**不存在／不可用**，不是回落）。
+    pub to: Option<DeviceSelection>,
+    /// 原因原文。
+    pub reason: String,
+}
+
+/// 选档的结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TierResolution {
+    /// 用户点名的那一档（`None`／`Auto` ＝ 没点名）。
+    pub requested: Option<DeviceSelection>,
+    /// 最终选中的那一档。
+    pub device: DeviceSelection,
+    /// 是不是「用户显式点名」（显式时策略**不偷偷**换档）。
+    pub explicit: bool,
+    pub events: Vec<FallbackEvent>,
+    pub unavailable: Vec<String>,
+    pub reasons: Vec<String>,
+}
+/// **自动选档的优先链**（同一条链，各平台各腿共用）。
+///
+/// ⚠ 依据《评估报告》§3.4 那三条链的并集：LLM 是 CUDA → CPU；ASR 是
+/// OpenVINO-NPU → CUDA → DirectML → CPU；Vision/OCR 是 OpenVINO-NPU →
+/// DirectML → CPU ⇒ ⇒ 合成一条链，**平台差异只体现在「这条腿支不支持」**。
+pub const AUTO_TIER_CHAIN: &[DeviceSelection] = &[
+    DeviceSelection::Npu,
+    DeviceSelection::Nvidia,
+    DeviceSelection::Apple,
+    DeviceSelection::DirectMl,
+    DeviceSelection::OpenVino,
+    DeviceSelection::Vulkan,
+    DeviceSelection::Rocm,
+    DeviceSelection::Nnapi,
+    DeviceSelection::Qnn,
+    DeviceSelection::Cpu,
+];
+
+/// 某一档不可用时**往下走**的顺序（运行期回落用）。
+pub fn tier_fallbacks(tier: DeviceSelection) -> &'static [DeviceSelection] {
+    match tier {
+        DeviceSelection::Npu => &[
+            DeviceSelection::OpenVino,
+            DeviceSelection::DirectMl,
+            DeviceSelection::Cpu,
+        ],
+        DeviceSelection::Nvidia => &[DeviceSelection::DirectMl, DeviceSelection::Cpu],
+        DeviceSelection::Apple => &[DeviceSelection::Cpu],
+        DeviceSelection::DirectMl => &[
+            DeviceSelection::OpenVino,
+            DeviceSelection::Vulkan,
+            DeviceSelection::Cpu,
+        ],
+        DeviceSelection::OpenVino => &[DeviceSelection::DirectMl, DeviceSelection::Cpu],
+        DeviceSelection::Vulkan => &[DeviceSelection::Cpu],
+        DeviceSelection::Rocm => &[
+            DeviceSelection::Vulkan,
+            DeviceSelection::DirectMl,
+            DeviceSelection::Cpu,
+        ],
+        DeviceSelection::Nnapi => &[
+            DeviceSelection::Qnn,
+            DeviceSelection::Vulkan,
+            DeviceSelection::Cpu,
+        ],
+        DeviceSelection::Qnn => &[
+            DeviceSelection::Nnapi,
+            DeviceSelection::Vulkan,
+            DeviceSelection::Cpu,
+        ],
+        DeviceSelection::Amd => &[
+            DeviceSelection::Rocm,
+            DeviceSelection::Vulkan,
+            DeviceSelection::DirectMl,
+            DeviceSelection::Cpu,
+        ],
+        DeviceSelection::Cpu | DeviceSelection::Auto => &[],
+    }
+}
+
+/// 一档在**这台机器**上**运行期**的状态。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TierRuntime {
+    /// 探针**验证**过：这一档这一刻能用。
+    Available,
+    /// **不可用**（原因原文）。
+    Unavailable(String),
+    /// **探不到**（≠ 不可用）。
+    Unknown(String),
+}
+
+/// 探针给出的 GPU 厂商清单（人话）。
+fn vendor_names(gpus: &[GpuAdapter]) -> String {
+    let mut names: Vec<&str> = gpus.iter().map(|g| g.vendor.name()).collect();
+    names.sort_unstable();
+    names.dedup();
+    if names.is_empty() {
+        "（一个都没有）".to_string()
+    } else {
+        names.join("／")
+    }
+}
+
+/// **硬门**（④）—— 缺驱动／权限位不足 ⇒ ⇒ **不是回落，是不可用**。
+fn hard_gate_reason(tier: DeviceSelection, probe: &MachineProbe) -> Option<String> {
+    match tier {
+        DeviceSelection::Npu | DeviceSelection::Qnn => {
+            // Android：DSP 节点的**权限位**（真机撞出来的：节点在、但只有属主可写）。
+            if let Some(node) = probe.dsp_node.value()
+                && node.exists
+                && !node.writable
+            {
+                return Some(format!(
+                    "DSP 节点 {} 存在，但**权限位不可写**（{}）⇒ ⇒ app 域开不了 DSP 节点 ⇒ ⇒ 这一档**不可用**（硬门，不是回落）",
+                    node.path,
+                    node.mode_text
+                ));
+            }
+            // Windows：NPU 驱动不在位。
+            if platform_os() == PlatformOs::Windows
+                && probe.npu_driver.value() == Some(&NpuDriver::Absent)
+            {
+                return Some(
+                    "这台机器**没有** NPU 驱动（Windows 设备枚举里没有 NPU 设备）⇒ ⇒ 这一档**不可用**（硬门，不是回落）"
+                        .to_string(),
+                );
+            }
+            None
+        }
+        _ => None,
+    }
+}
+/// 一档在**这台机器**上**运行期**可不可用（探针说了算）。
+///
+/// ⚠ **三态不许混**：探不到（`Unknown`）≠ 不可用（`Unavailable`）⇒ ⇒
+/// 探不到时既**不许降级**、也不许**谎称「只有 CPU」**。
+pub fn tier_runtime_check(tier: DeviceSelection, probe: &MachineProbe) -> TierRuntime {
+    match tier {
+        DeviceSelection::Cpu | DeviceSelection::Auto => TierRuntime::Available,
+        DeviceSelection::Nvidia => match probe.gpus.value() {
+            Some(gpus) if gpus.iter().any(|g| g.vendor == GpuVendor::Nvidia) => {
+                TierRuntime::Available
+            }
+            Some(gpus) => TierRuntime::Unavailable(format!(
+                "机器上**没有** NVIDIA 卡（枚举到的是：{}）",
+                vendor_names(gpus)
+            )),
+            None => TierRuntime::Unknown(format!(
+                "GPU 厂商**探不到**（{}）⇒ ⇒ 不据此断定有／没有 NVIDIA 卡",
+                probe.gpus.reason().unwrap_or("原因未记录")
+            )),
+        },
+        DeviceSelection::Apple => {
+            if platform_os() == PlatformOs::MacOs {
+                TierRuntime::Available
+            } else {
+                TierRuntime::Unavailable("Metal 档只在 macOS 上有".to_string())
+            }
+        }
+        DeviceSelection::Vulkan => match probe.gpus.value() {
+            Some(gpus) if !gpus.is_empty() => TierRuntime::Available,
+            Some(_) => TierRuntime::Unavailable(
+                "机器上**没有** GPU（枚举到 0 个适配器）⇒ ⇒ Vulkan 档无处可落".to_string()
+            ),
+            None => TierRuntime::Unknown(format!(
+                "GPU 厂商**探不到**（{}）⇒ ⇒ 判不了 Vulkan 档",
+                probe.gpus.reason().unwrap_or("原因未记录")
+            )),
+        },
+        DeviceSelection::Rocm => TierRuntime::Unavailable(
+            "neuron 今天**没有** ROCm 腿 ⇒ ⇒ 这一档不存在（要 AMD 专有后端）".to_string()
+        ),
+        DeviceSelection::Amd => match probe.gpus.value() {
+            Some(gpus) if gpus.iter().any(|g| g.vendor == GpuVendor::Amd) => {
+                TierRuntime::Available
+            }
+            Some(gpus) => TierRuntime::Unavailable(format!(
+                "机器上**没有** AMD 卡（枚举到的是：{}）",
+                vendor_names(gpus)
+            )),
+            None => TierRuntime::Unknown(format!(
+                "GPU 厂商**探不到**（{}）⇒ ⇒ 判不了 AMD 档",
+                probe.gpus.reason().unwrap_or("原因未记录")
+            )),
+        },
+        DeviceSelection::DirectMl => {
+            if !ort_runtime_present() {
+                return TierRuntime::Unavailable(
+                    "本进程**没有**加载 onnxruntime.dll ⇒ ⇒ 这一档此刻不可用（宿主没提供带 DirectML EP 的运行时）"
+                        .to_string(),
+                );
+            }
+            match probe.ort_providers.value() {
+                Some(list) if list.iter().any(|p| p.contains("Dml")) => {
+                    match probe.directx_fl.value() {
+                        Some(_) => TierRuntime::Available,
+                        None => TierRuntime::Unknown(
+                            "DirectX 特性级别**探不到** ⇒ ⇒ 判不了 DirectML 能不能开".to_string()
+                        ),
+                    }
+                }
+                Some(list) => TierRuntime::Unavailable(format!(
+                    "加载着的 onnxruntime.dll **没有** DirectML EP（可用：{}）",
+                    list.join("／")
+                )),
+                None => TierRuntime::Unknown(format!(
+                    "读不到 ORT 的 EP 列表（{}）⇒ ⇒ 判不了 DirectML 档",
+                    probe.ort_providers.reason().unwrap_or("原因未记录")
+                )),
+            }
+        }
+        DeviceSelection::OpenVino => {
+            if !ort_runtime_present() {
+                return TierRuntime::Unavailable(
+                    "本进程**没有**加载 onnxruntime.dll ⇒ ⇒ 这一档此刻不可用（宿主没提供带 OpenVINO EP 的运行时）"
+                        .to_string(),
+                );
+            }
+            match probe.ort_providers.value() {
+                Some(list) if list.iter().any(|p| p.contains("OpenVINO")) => {
+                    TierRuntime::Available
+                }
+                Some(list) => TierRuntime::Unavailable(format!(
+                    "加载着的 onnxruntime.dll **没有** OpenVINO EP（可用：{}）",
+                    list.join("／")
+                )),
+                None => TierRuntime::Unknown(format!(
+                    "读不到 ORT 的 EP 列表（{}）⇒ ⇒ 判不了 OpenVINO 档",
+                    probe.ort_providers.reason().unwrap_or("原因未记录")
+                )),
+            }
+        }
+        DeviceSelection::Npu => match probe.openvino_devices.value() {
+            Some(devs) if devs.iter().any(|d| d.eq_ignore_ascii_case("NPU")) => {
+                TierRuntime::Available
+            }
+            Some(devs) => TierRuntime::Unavailable(format!(
+                "OpenVINO 的设备列表里**没有** NPU（列表：{}）⇒ ⇒ 这台机器没有可用的 NPU 设备，或驱动没装",
+                devs.join("／")
+            )),
+            None => match probe.npu_driver.value() {
+                Some(NpuDriver::Present) => TierRuntime::Unknown(
+                    "NPU 驱动在位，但**读不到权威设备列表** ⇒ ⇒ 判不了 NPU 档能不能开".to_string()
+                ),
+                Some(NpuDriver::Absent) => TierRuntime::Unavailable(
+                    "这台机器**没有** NPU 驱动 ⇒ ⇒ NPU 档不可用".to_string()
+                ),
+                None => TierRuntime::Unknown(format!(
+                    "NPU 驱动**探不到**（{}）⇒ ⇒ 判不了 NPU 档",
+                    probe.npu_driver.reason().unwrap_or("原因未记录")
+                )),
+            },
+        },
+        DeviceSelection::Nnapi => match probe.nnapi.value() {
+            Some(true) => TierRuntime::Available,
+            Some(false) => TierRuntime::Unavailable(
+                "这台设备**没有** NNAPI（Android 8.1+ 的系统 API）".to_string()
+            ),
+            None => TierRuntime::Unknown(format!(
+                "NNAPI 探不到（{}）⇒ ⇒ 判不了 NNAPI 档",
+                probe.nnapi.reason().unwrap_or("原因未记录")
+            )),
+        },
+        DeviceSelection::Qnn => match probe.npu_driver.value() {
+            Some(NpuDriver::Present) => TierRuntime::Available,
+            Some(NpuDriver::Absent) => TierRuntime::Unavailable(
+                "这台设备**没有** QNN 需要的 DSP 驱动（`/dev/adsprpc-smd` 不在）".to_string()
+            ),
+            None => TierRuntime::Unknown(format!(
+                "DSP 驱动**探不到**（{}）⇒ ⇒ 判不了 QNN 档",
+                probe.npu_driver.reason().unwrap_or("原因未记录")
+            )),
+        },
+    }
+}
+
+/// 本进程**有没有**加载 `onnxruntime.dll`（EP 的宿主）。
+pub fn ort_runtime_present() -> bool {
+    find_onnxruntime_dll().is_some()
+}
+/// **Android 的 NNAPI**（系统 API ⇒ 无额外运行物）。
+///
+/// ⚠ **未实跑** —— 这一格是**文件在不在**的代理判据（不是执行测试）⇒ ⇒
+/// 数据面必须标「未实跑」。
+pub fn detect_nnapi() -> Probe<bool> {
+    #[cfg(target_os = "android")]
+    {
+        const CANDIDATES: &[&str] = &[
+            "/apex/com.android.neuralnetworks",
+            "/system/lib64/libnnapi.so",
+            "/vendor/lib64/libnnapi.so",
+        ];
+        for c in CANDIDATES {
+            if std::path::Path::new(c).exists() {
+                return Probe::Measured(true);
+            }
+        }
+        Probe::Absent
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Probe::Absent
+    }
+}
+
+/// **选档**：跑一遍回落链，返回「选中的那一档 ＋ 每一步的证词」。
+///
+/// ⚠ **纯函数** —— 环境由调用方喂进来（`probe`／`caps`）⇒ ⇒ 可测、可复现。
+///
+/// ⚠ **四类回落各有判据**：
+/// · ① 构建期（`BuildTime`）：这条腿没编这一档 ⇒ ⇒ 记「要 `--features xxx`」；
+/// · ② 运行期（`RuntimeInit`）：EP 不可用 ⇒ ⇒ **降一档** ＋ **失败原因原文**；
+/// · ③ 容量回落（`Capacity`）：**不在这里造** ⇒ ⇒ 沿用既有 dtype 降级窗与
+///   第三档（专家下沉）—— 那两格在 `resolve_strategy` 里，不许另起炉灶；
+/// · ④ 硬门（`HardGate`）：缺驱动／权限位不足 ⇒ ⇒ **不是回落**，是
+///   `unavailable` ＋ 原因。
+pub fn resolve_device_tier(
+    support: &TierSupport,
+    probe: &MachineProbe,
+    requested: Option<DeviceSelection>,
+) -> TierResolution {
+    let mut events: Vec<FallbackEvent> = Vec::new();
+    let mut unavailable: Vec<String> = Vec::new();
+    let mut reasons: Vec<String> = Vec::new();
+    let explicit = matches!(requested, Some(t) if t != DeviceSelection::Auto);
+    let first = requested.filter(|t| *t != DeviceSelection::Auto);
+    let chain: Vec<DeviceSelection> = match first {
+        Some(t) => {
+            let mut c = vec![t];
+            c.extend(tier_fallbacks(t).iter().copied());
+            c
+        }
+        None => AUTO_TIER_CHAIN.to_vec(),
+    };
+    for tier in chain {
+        let is_first = first == Some(tier);
+        // ① 构建期
+        if !support.supports(tier) {
+            let reason = format!(
+                "{} 这条腿**没有**这一档（要 `--features {}`）",
+                tier.name(),
+                TierSupport::feature_hint(tier)
+            );
+            events.push(FallbackEvent {
+                kind: FallbackKind::BuildTime,
+                from: tier,
+                to: None,
+                reason: reason.clone(),
+            });
+            if is_first && explicit {
+                unavailable.push(reason);
+            } else {
+                reasons.push(format!("跳过 {}：{reason}", tier.name()));
+            }
+            continue;
+        }
+        // ④ 硬门
+        if let Some(why) = hard_gate_reason(tier, probe) {
+            events.push(FallbackEvent {
+                kind: FallbackKind::HardGate,
+                from: tier,
+                to: None,
+                reason: why.clone(),
+            });
+            unavailable.push(why);
+            if is_first && explicit {
+                // ⚠ 用户点名了这一档 ⇒ ⇒ 不偷偷换 ⇒ ⇒ 到此为止（引擎自己去失败）。
+                return TierResolution {
+                    requested,
+                    device: tier,
+                    explicit,
+                    events,
+                    unavailable,
+                    reasons,
+                };
+            }
+            continue;
+        }
+        // ② 运行期
+        match tier_runtime_check(tier, probe) {
+            TierRuntime::Available => {
+                reasons.push(format!("档位：{} **已验证**可用（探针通过）", tier.name()));
+                return TierResolution {
+                    requested,
+                    device: tier,
+                    explicit,
+                    events,
+                    unavailable,
+                    reasons,
+                };
+            }
+            TierRuntime::Unavailable(why) => {
+                events.push(FallbackEvent {
+                    kind: FallbackKind::RuntimeInit,
+                    from: tier,
+                    to: None,
+                    reason: why.clone(),
+                });
+                if is_first && explicit {
+                    unavailable.push(why);
+                    return TierResolution {
+                        requested,
+                        device: tier,
+                        explicit,
+                        events,
+                        unavailable,
+                        reasons,
+                    };
+                }
+                reasons.push(format!("降档：{} 运行期不可用（{why}）", tier.name()));
+            }
+            TierRuntime::Unknown(why) => {
+                // ⚠ **探不到 ≠ 不可用** ⇒ ⇒ 不把它判成「不可用」⇒ ⇒ 也不
+                // 许拿它当「有这一档」⇒ ⇒ 只是**这一档没有被选中**。
+                events.push(FallbackEvent {
+                    kind: FallbackKind::RuntimeInit,
+                    from: tier,
+                    to: None,
+                    reason: why.clone(),
+                });
+                reasons.push(format!(
+                    "{}：**探不到**（{why}）⇒ ⇒ 不据此断定它有／没有 ⇒ ⇒ 这一档**没有被选中**",
+                    tier.name(),
+                ));
+            }
+        }
+    }
+    // 链走完 ⇒ ⇒ CPU（唯一永远可用的档）。
+    reasons.push(
+        "设备：没有**已验证**的加速档 ⇒ ⇒ 走 CPU（⚠ 这**不等于**「这台机器只有 CPU」—— 探测面那一栏是证词）"
+            .to_string(),
+    );
+    TierResolution {
+        requested,
+        device: DeviceSelection::Cpu,
+        explicit,
+        events,
+        unavailable,
+        reasons,
+    }
+}
+/// **一档在「一次安装内」怎么才能到手** ＋ 许可结论。
+///
+/// ⚠ 这一栏是**分发形态**（用户口径：**一个包带全档、运行时探测选档、
+/// 不按设备重新打包**）⇒ ⇒ 加速档的差异下沉到「运行物层」。
+pub fn tier_availability(tier: DeviceSelection) -> (TierAvailability, &'static str) {
+    match tier {
+        DeviceSelection::Auto | DeviceSelection::Cpu => (
+            TierAvailability::Bundled,
+            "CPU 档：随包（不需要任何运行物）",
+        ),
+        DeviceSelection::Nvidia => (
+            TierAvailability::Bundled,
+            "CUDA 档：内核随包（candle／llama.cpp 的 CUDA 内核编进 exe）；**驱动依赖用户装**",
+        ),
+        DeviceSelection::Apple => (
+            TierAvailability::Bundled,
+            "Metal 档：随包（macOS 自带 Metal 运行时）",
+        ),
+        DeviceSelection::Vulkan => (
+            TierAvailability::Bundled,
+            "Vulkan 档：后端随包（MNN 的 Vulkan 静态编进）；**设备驱动依赖用户装**",
+        ),
+        DeviceSelection::Rocm => (
+            TierAvailability::LicenseRestricted,
+            "ROCm 档：**不能随包**（AMD 的运行时许可口径未核）⇒ ⇒ 依赖用户自行安装；且 neuron 今天没有 ROCm 腿",
+        ),
+        DeviceSelection::DirectMl => (
+            TierAvailability::RuntimeAsset,
+            "DirectML 档：**运行物**（DirectML 可再分发包 ＋ 带 DML EP 的 onnxruntime.dll）⇒ ⇒ 首次启用时按需下载并缓存",
+        ),
+        DeviceSelection::OpenVino => (
+            TierAvailability::RuntimeAsset,
+            "OpenVINO 档：**运行物**（OpenVINO 运行时 ＋ 带 OpenVINO EP 的 onnxruntime.dll）⇒ ⇒ 随包须附 Intel OBL 的 EULA",
+        ),
+        DeviceSelection::Nnapi => (
+            TierAvailability::Bundled,
+            "NNAPI 档：随包（Android **系统 API**，无额外运行物）",
+        ),
+        DeviceSelection::Qnn => (
+            TierAvailability::LicenseRestricted,
+            "QNN 档：**不能随包**（高通封闭 SDK，随包再分发受限）⇒ ⇒ 依赖用户自行安装 ⇒ ⇒ **许可未核 ＋ 未实跑**",
+        ),
+        DeviceSelection::Npu => (
+            TierAvailability::RuntimeAsset,
+            "NPU 档：**运行物**（Windows：OpenVINO NPU 插件 或 WinML EP 包；Android：走 QNN ⇒ ⇒ **许可受限**）",
+        ),
+        DeviceSelection::Amd => (
+            TierAvailability::RuntimeAsset,
+            "AMD 厂商档：落到 ROCm（不可随包）／Vulkan（随包）／DirectML（运行物）三选一",
+        ),
+    }
+}
+
+/// **能力矩阵**：`(OS × 设备类)` ⇒ 那一格上哪些档**可得**、怎么到手。
+///
+/// ⚠ 这是「**可能**有」的矩阵（「这一格上什么档存在」）⇒ ⇒ 「这台机器上
+/// 真的有哪一档」由 [`MachineProbe`] 回答 ⇒ ⇒ 两件事不许混。
+pub fn capability_matrix(os: PlatformOs, class: DeviceClass) -> Vec<(DeviceSelection, TierAvailability)> {
+    let mut out: Vec<(DeviceSelection, TierAvailability)> = Vec::new();
+    let mut push = |tier: DeviceSelection| {
+        let (avail, _) = tier_availability(tier);
+        if !out.iter().any(|(t, _)| *t == tier) {
+            out.push((tier, avail));
+        }
+    };
+    push(DeviceSelection::Cpu);
+    match os {
+        PlatformOs::Windows => {
+            push(DeviceSelection::Vulkan);
+            push(DeviceSelection::DirectMl);
+            push(DeviceSelection::OpenVino);
+            if class == DeviceClass::DiscreteGpu {
+                push(DeviceSelection::Nvidia);
+                push(DeviceSelection::Amd);
+            }
+            if class == DeviceClass::IntegratedGpu {
+                push(DeviceSelection::DirectMl);
+                push(DeviceSelection::OpenVino);
+            }
+            if class == DeviceClass::Npu {
+                push(DeviceSelection::Npu);
+                push(DeviceSelection::Qnn);
+            }
+        }
+        PlatformOs::Linux => {
+            push(DeviceSelection::Vulkan);
+            push(DeviceSelection::Rocm);
+            push(DeviceSelection::OpenVino);
+            if class == DeviceClass::DiscreteGpu {
+                push(DeviceSelection::Nvidia);
+                push(DeviceSelection::Amd);
+            }
+        }
+        PlatformOs::MacOs => {
+            if class == DeviceClass::IntegratedGpu || class == DeviceClass::DiscreteGpu {
+                push(DeviceSelection::Apple);
+            }
+        }
+        PlatformOs::Android => {
+            push(DeviceSelection::Vulkan);
+            push(DeviceSelection::Nnapi);
+            push(DeviceSelection::Qnn);
+            if class == DeviceClass::Npu || class == DeviceClass::IntegratedGpu {
+                push(DeviceSelection::Npu);
+            }
+        }
+        PlatformOs::Other => {}
+    }
+    out
+}
+// ---- 引擎自报的「生效档」（与「请求档」分两栏）----------------------------
+
+/// **引擎自报的「实际生效档」**。
+///
+/// ⚠ **为什么必须分两栏** —— `/v1/test/pin` 读回的是**请求的**那一档 ⇒ ⇒
+/// Mage-VL 那一次已经证明它会骗人（标 `device=cpu`，实际可能跑在 CUDA 上）
+/// ⇒ ⇒ 要有一个**引擎自报**的读回面。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct EffectiveAccel {
+    /// 能力槽（llm／asr／tts／embedding／rerank／vision／ocr／vad）。
+    pub slot: String,
+    /// 引擎名（sherpa／mnn／llamacpp／candle…）。
+    pub engine: String,
+    /// 引擎实际用的 EP／后端（sherpa 的 provider、MNN 的 backend…）。
+    pub provider: Option<String>,
+    /// 引擎实际用的设备档。
+    pub device: Option<DeviceSelection>,
+    /// 设备类（**核显 GPU 档 vs NPU 档**要分得开）。
+    pub device_class: DeviceClass,
+    /// 「请求 ≠ 生效」的原因（可空）。
+    pub note: Option<String>,
+}
+
+static EFFECTIVE_ACCEL: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::BTreeMap<String, EffectiveAccel>>,
+> = std::sync::OnceLock::new();
+
+fn effective_accel_registry() -> &'static std::sync::Mutex<std::collections::BTreeMap<String, EffectiveAccel>> {
+    EFFECTIVE_ACCEL.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
+}
+
+/// 引擎自报生效档（同一槽**覆盖**旧报数）。
+pub fn report_effective_accel(report: EffectiveAccel) {
+    let slot = report.slot.clone();
+    if let Ok(mut map) = effective_accel_registry().lock() {
+        map.insert(slot, report);
+    }
+}
+
+/// 读回**所有**引擎自报的生效档。
+pub fn effective_accel_reports() -> Vec<EffectiveAccel> {
+    match effective_accel_registry().lock() {
+        Ok(map) => map.values().cloned().collect(),
+        Err(_) => Vec::new(),
+    }
+}
 #[cfg(test)]
 #[path = "accel_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "accel_tier_tests.rs"]
+mod tier_tests;

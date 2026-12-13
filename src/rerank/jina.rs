@@ -95,6 +95,20 @@ impl JinaRerankRuntime {
                 }
             }
             DeviceSelection::Auto | DeviceSelection::Vulkan => Ok(Device::Cpu),
+            // ⚠ 2026-12-13：新档位（DirectML／OpenVINO／NNAPI／QNN／NPU／ROCm／AMD）
+            // **不是 candle 那条腿的档位** ⇒ ⇒ 响亮失败，不许悄悄回落 CPU
+            // （悄悄回落＝「界面说在 GPU 上跑、实际在 CPU 上跑」＝失败长得像成功）。
+            DeviceSelection::DirectMl
+            | DeviceSelection::OpenVino
+            | DeviceSelection::Nnapi
+            | DeviceSelection::Qnn
+            | DeviceSelection::Npu
+            | DeviceSelection::Rocm
+            | DeviceSelection::Amd => Err(
+                "DirectML/OpenVINO/NNAPI/QNN/NPU/ROCm/AMD tiers are not candle tiers -- \
+                 this leg runs on CPU/CUDA/Metal only"
+                    .to_string(),
+            ),
         }
     }
 

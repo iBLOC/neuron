@@ -202,6 +202,19 @@ fn map_device(device: &DeviceSelection) -> Result<Device, String> {
             }
         }
         DeviceSelection::Auto | DeviceSelection::Vulkan => Ok(Device::Cpu),
+        // ⚠ 2026-12-13：新档位（DirectML／OpenVINO／NNAPI／QNN／NPU／ROCm／AMD）
+        // **不是 candle 那条腿的档位** ⇒ ⇒ 响亮失败，不许悄悄回落 CPU。
+        DeviceSelection::DirectMl
+        | DeviceSelection::OpenVino
+        | DeviceSelection::Nnapi
+        | DeviceSelection::Qnn
+        | DeviceSelection::Npu
+        | DeviceSelection::Rocm
+        | DeviceSelection::Amd => Err(
+            "DirectML/OpenVINO/NNAPI/QNN/NPU/ROCm/AMD tiers are not candle tiers -- \
+             this leg runs on CPU/CUDA/Metal only"
+                .to_string(),
+        ),
     }
 }
 
