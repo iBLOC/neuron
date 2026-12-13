@@ -701,6 +701,10 @@ impl<B: Backend> VoxCPM2<B> {
                     Some(opts.cfg_value),
                     None,
                     None,
+                    crate::config::env_var_result("VOXCPM_SAMPLER")
+                        .ok()
+                        .and_then(|s| crate::sampler::SamplerKind::parse(&s))
+                        .unwrap_or(crate::sampler::SamplerKind::Euler),
                 )
                 .swap_dims(1, 2);
 
@@ -880,6 +884,7 @@ impl<B: Backend> UnifiedCFMV2<B> {
         cfg_value: Option<f32>,
         sway_sampling_coef: Option<f32>,
         use_cfg_zero_star: Option<bool>,
+        sampler: crate::sampler::SamplerKind,
     ) -> Tensor<B, 3> {
         let temperature = temperature.unwrap_or(1.0);
         let cfg_value = cfg_value.unwrap_or(1.0);
@@ -899,7 +904,7 @@ impl<B: Backend> UnifiedCFMV2<B> {
             + sway_sampling_coef
                 * ((std::f32::consts::PI / 2.0 * t_span.clone()).cos() - 1.0 + t_span);
 
-        self.solve_euler(z, t_span, mu, cond, cfg_value, use_cfg_zero_star)
+        self.solve_euler(z, t_span, mu, cond, cfg_value, use_cfg_zero_star, sampler)
     }
 
     pub fn solve_euler(
@@ -910,11 +915,21 @@ impl<B: Backend> UnifiedCFMV2<B> {
         cond: Tensor<B, 3>,
         cfg_value: f32,
         use_cfg_zero_star: bool,
+        sampler: crate::sampler::SamplerKind,
     ) -> Tensor<B, 3> {
-        let mut t = t_span.clone().slice([s![0]]);
-        let mut dt = t_span.clone().slice([s![0]]) - t_span.clone().slice([s![1]]);
+        // 栅格由 t_span **逐字**派生（VoxCPM 的时间轴就是噪声轴：sigma = t），
+        // 积分规则归**统一采样器层**（crate::sampler）。
+        let times: Vec<f64> = t_span
+            .to_data()
+            .to_vec::<f32>()
+            .unwrap_or_default()
+            .iter()
+            .map(|v| *v as f64)
+            .collect();
+        let grid = crate::sampler::grid::descending_t_grid(times);
+        let sampler = crate::sampler::Sampler::new(sampler, grid.clone());
+        let mut history: Vec<Tensor<B, 3>> = Vec::new();
 
-        let mut sol = vec![];
         let t_span_len = t_span.dims()[0];
         let zero_init_steps = *[1, (t_span_len as f32 * 0.04) as usize]
             .iter()
@@ -922,9 +937,30 @@ impl<B: Backend> UnifiedCFMV2<B> {
             .unwrap();
 
         for step in 1..t_span_len {
-            let dphi_dt = if use_cfg_zero_star && step <= zero_init_steps {
-                None
-            } else {
+            let i = step - 1;
+            // 上游的 CFG zero-star 预热：这几步**不求值**，样本不动。
+            if use_cfg_zero_star && step <= zero_init_steps {
+                continue;
+            }
+            let plan = sampler.plan(i);
+            // ⚠ 旧代码在 f32 上**逐累加** t 与 dt（每步 ≤1 ulp 漂移），
+            // 这里取栅格的精确值 —— 更贴近上游的 t_span，差别只有舍入。
+            let dt_value = -(grid.dt(i) as f32);
+            let mut outputs: Vec<Tensor<B, 3>> = Vec::with_capacity(plan.nfe());
+            for (k, &t_eval) in plan.eval_times.iter().enumerate() {
+                // 校正器（Heun / Midpoint）的第二次求值在**预测态**上做。
+                let state = if k == 0 {
+                    x.clone()
+                } else {
+                    match plan.intermediate {
+                        crate::sampler::Intermediate::EulerPredictor { coeff } => {
+                            crate::sampler::burn::predictor_state(&x, &outputs[0], coeff)
+                        }
+                        crate::sampler::Intermediate::None => x.clone(),
+                    }
+                };
+                let t = Tensor::<B, 1>::from_data([t_eval as f32], &mu.device());
+                let dt = Tensor::<B, 1>::from_data([dt_value], &mu.device());
                 let b = x.dims()[0];
                 let mu_width = mu.dims()[1];
                 let x_in = Tensor::zeros([2 * b, self.in_channels, x.dims()[2]], &mu.device());
@@ -934,10 +970,10 @@ impl<B: Backend> UnifiedCFMV2<B> {
                 let cond_in = Tensor::zeros([2 * b, self.in_channels, x.dims()[2]], &mu.device());
                 let x_in = x_in
                     .clone()
-                    .slice_assign([s![..b], s![..], s![..]], x.clone());
+                    .slice_assign([s![..b], s![..], s![..]], state.clone());
                 let x_in = x_in
                     .clone()
-                    .slice_assign([s![b..], s![..], s![..]], x.clone());
+                    .slice_assign([s![b..], s![..], s![..]], state.clone());
                 // ⚠️ **上游的 CFG 负分支是「无条件」那一半**：`unified_cfm.py`
                 // 里只有 `mu_in[:b] = mu` 一行 ⇒ ⇒ `mu_in[b:]` **保持全零**。
                 // 原来这里把 mu 也赋给了负分支 ⇒ ⇒ 两半输入相同 ⇒ ⇒
@@ -987,22 +1023,15 @@ impl<B: Backend> UnifiedCFMV2<B> {
                             + cfg_value * (dphi_dt_data.clone() - cfg_dphi_dt_data.clone() * 1.0)
                     }
                 };
-                Some(dphi_dt)
-            };
-            x = match dphi_dt {
-                Some(val) => x - dt.clone().unsqueeze() * val,
-                None => x,
-            };
-            t = t.clone() - dt.clone();
-            sol.push(x.clone());
-            if step < t_span_len - 1 {
-                dt = t.clone()
-                    - t_span
-                        .clone()
-                        .select(0, Tensor::from_data([step + 1], &mu.device()));
+                outputs.push(dphi_dt);
+            }
+            x = crate::sampler::burn::apply_plan(&plan, &x, &outputs, &history);
+            if sampler.history_depth() > 0 {
+                history.insert(0, outputs[0].clone());
+                history.truncate(sampler.history_depth());
             }
         }
-        sol.last().unwrap().clone()
+        x
     }
 
     fn optimized_scale<const D: usize>(
@@ -1644,7 +1673,17 @@ mod tests {
         let mu: Tensor<NdArray, 2> = Tensor::zeros([b, 2 * h], &device);
         let cond: Tensor<NdArray, 3> = Tensor::zeros([b, cfg.feat_dim, p], &device);
 
-        let out = cfm.forward(mu, 2, p, cond, None, Some(2.0), None, None);
+        let out = cfm.forward(
+            mu,
+            2,
+            p,
+            cond,
+            None,
+            Some(2.0),
+            None,
+            None,
+            crate::sampler::SamplerKind::Euler,
+        );
         assert_eq!(out.dims(), [b, cfg.feat_dim, p]);
     }
 }

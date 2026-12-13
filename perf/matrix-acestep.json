@@ -1,0 +1,11 @@
+{
+  "surface": "acestep",
+  "steps": 8,
+  "rows": [
+    {"surface": "acestep", "sampler": "euler", "steps": 8, "nfe": 8, "wall_ms": 2534.423, "peak_rss_mb": 4318.2, "quality": {"rel_l2_ref": 0.001078}, "device": "cuda", "host": "desktop-as53q9l", "model": "ACE-Step-v1-3.5B", "input": "seed42-dur10"},
+    {"surface": "acestep", "sampler": "heun", "steps": 8, "nfe": 16, "wall_ms": 3705.128, "peak_rss_mb": 4318.2, "quality": {"rel_l2_ref": 1.917679}, "device": "cuda", "host": "desktop-as53q9l", "model": "ACE-Step-v1-3.5B", "input": "seed42-dur10"},
+    {"surface": "acestep", "sampler": "midpoint", "steps": 8, "nfe": 16, "wall_ms": 3033.703, "peak_rss_mb": 4318.2, "quality": {"rel_l2_ref": 2.065323}, "device": "cuda", "host": "desktop-as53q9l", "model": "ACE-Step-v1-3.5B", "input": "seed42-dur10"},
+    {"surface": "acestep", "sampler": "ab2", "steps": 8, "nfe": 8, "wall_ms": 1733.206, "peak_rss_mb": 4318.2, "quality": {"rel_l2_ref": 1.780128}, "device": "cuda", "host": "desktop-as53q9l", "model": "ACE-Step-v1-3.5B", "input": "seed42-dur10"},
+    {"surface": "acestep", "sampler": "dpm2m", "steps": 8, "nfe": 8, "wall_ms": 1968.185, "peak_rss_mb": 4318.2, "quality": {"rel_l2_ref": 2.318897}, "device": "cuda", "host": "desktop-as53q9l", "model": "ACE-Step-v1-3.5B", "input": "seed42-dur10"}
+  ]
+}

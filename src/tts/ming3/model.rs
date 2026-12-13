@@ -195,7 +195,8 @@ impl<B: Backend> Ming3Model<B> {
 
     /// The AR decode loop (`BailingMMNativeForConditionalGeneration.sample`
     /// dense path). Returns the concatenated latent patches
-    /// `(1, n_steps * patch, latent)` and whether the stop head fired.
+    /// `(1, n_steps * patch, latent)`, whether the stop head fired, and
+    /// whether the wall-clock budget cut the loop short.
     ///
     /// `prompt_latent` is the VAE latents of the acoustic prompt
     /// `(1, T_patch, latent)` — its tail seeds `latent_history`.
@@ -209,7 +210,9 @@ impl<B: Backend> Ming3Model<B> {
         built: &BuiltInput,
         max_decode_steps: usize,
         cfm: &super::cfm::CfmOptions,
-    ) -> Result<(Tensor<B, 3>, bool), String> {
+        // **墙钟预算** —— 到了还没收敛就报错（见循环里那道闸的说明）。
+        time_budget: std::time::Duration,
+    ) -> Result<(Tensor<B, 3>, bool, bool), String> {
         let device = inputs_embeds.device();
         let prompt_len = inputs_embeds.dims()[1];
 
@@ -250,6 +253,21 @@ impl<B: Backend> Ming3Model<B> {
 
         let mut latents: Vec<Tensor<B, 3>> = Vec::new();
         let mut stopped = false;
+        // 墙钟闸是否切断了循环（切了就没说完）。
+        let mut budget_hit = false;
+        // ⚠️ **潜变量导出**（`NEURON_MING3_LATENT_DUMP=<path>`）：把每一步
+        // 采样出来的潜变量落盘（每行一步，逗号分隔的 f32）⇒ ⇒ 用来和上游
+        // 逐块对照，定位「出白噪」到底在 **DiT/采样侧** 还是在 **AudioVAE
+        // 解码侧** —— 这一格在产品面上看不见。
+        let dump_path = crate::config::env_var_result("MING3_LATENT_DUMP").ok();
+        // ⚠️ **可选的逐步 trace**（`NEURON_MING3_TRACE=1`）：AR 循环的墙钟
+        // 是唯一能分清「停止头一直没触发 ⇒ 循环跑满预算」与「循环卡在某一步
+        // 不动」的手段 —— 这一层的其它数字在产品面都看不见。
+        let trace = crate::config::env_var_result("MING3_TRACE")
+            .ok()
+            .map(|v| !matches!(v.trim(), "" | "0" | "false" | "off"))
+            .unwrap_or(false);
+        let t_start = std::time::Instant::now();
         for step in 0..budget {
             // ⚠️ **必须是标准正态**（CFM 的初始噪声）—— burn 的
             // `Distribution::Default` 是 U(0,1) ⇒ ⇒ 起点分布就错。
@@ -277,8 +295,36 @@ impl<B: Backend> Ming3Model<B> {
                 .slice([s![0..1], s![1..2]])
                 .into_scalar()
                 .elem::<f32>();
+            if trace {
+                let absmax = sampled
+                    .clone()
+                    .to_data()
+                    .to_vec::<f32>()
+                    .map(|v| v.iter().fold(0.0f32, |m, x| m.max(x.abs())))
+                    .unwrap_or(f32::NAN);
+                eprintln!(
+                    "[ming3-trace] step={step} stop_prob={stop_prob:.4} \
+                     latent_absmax={absmax:.4} elapsed_ms={}",
+                    t_start.elapsed().as_millis()
+                );
+            }
             if stop_prob > 0.5 && step > 3 {
                 stopped = true;
+                break;
+            }
+
+            // ⚠️ **墙钟闸**：AR 循环除了停止头，只有静态缓存预算这一个出口
+            // （`(512 - prompt_len) / patch_size`），而 ndarray 后端一步
+            // ~10.7 s ⇒ ⇒ 不加这道闸，一次请求能占住运行时一个多小时
+            // （实测：本仓 154 token 的 prompt ⇒ 预算 358 步 ⇒ ~64 分钟）。
+            //
+            // ⚠️ 命中且停止头**没**触发 ⇒ ⇒ **报错**，不把截断的音频当成
+            // 完整的话交出去（“失败要说真话”那一族）。
+            if t_start.elapsed() > time_budget {
+                // ⚠ 不在这里报错：切断后解码、裁尾，由**尾部到底是不是
+                // 静音**来判定「话说完了没」⇒ ⇒ 说完了就交出去，
+                // 没说完就报错（不把半句话交出去）。
+                budget_hit = true;
                 break;
             }
 
@@ -316,6 +362,29 @@ impl<B: Backend> Ming3Model<B> {
             );
         }
 
+        if trace {
+            eprintln!(
+                "[ming3-trace] done steps={} stopped={stopped} budget={budget} \
+                 prompt_len={prompt_len} elapsed_ms={}",
+                latents.len(),
+                t_start.elapsed().as_millis()
+            );
+        }
+        if let Some(path) = dump_path {
+            let mut text = String::new();
+            for t in &latents {
+                let values = t
+                    .clone()
+                    .to_data()
+                    .to_vec::<f32>()
+                    .map_err(|e| format!("latent dump failed: {e}"))?;
+                let row: Vec<String> = values.iter().map(|v| format!("{v:.8e}")).collect();
+                text.push_str(&row.join(","));
+                text.push('\n');
+            }
+            std::fs::write(&path, text)
+                .map_err(|e| format!("latent dump write failed ({path}): {e}"))?;
+        }
         let _ = (spk_embs, use_zero_spk_emb); // consumed by prepare_input_embed
         let count = latents.len();
         if count == 0 {
@@ -328,7 +397,7 @@ impl<B: Backend> Ming3Model<B> {
                 .collect(),
             1,
         );
-        Ok((latents, stopped))
+        Ok((latents, stopped, budget_hit))
     }
 }
 
@@ -402,13 +471,24 @@ mod tests {
             speaker_positions: vec![],
             latent_position: None,
         };
-        let (latents, stopped) = model
-            .generate(prompt, None, None, false, &built, 6, &CfmOptions::default())
+        let (latents, stopped, budget_hit) = model
+            .generate(
+                prompt,
+                None,
+                None,
+                false,
+                &built,
+                6,
+                &CfmOptions::default(),
+                std::time::Duration::from_secs(60),
+            )
             .expect("generate");
         // Zeroed stop head: logits 0 → softmax 0.5 → never stops (0.5 is
         // not > 0.5) → exactly `max_decode_steps` patches.
         assert_eq!(latents.dims(), [1, 6, 8]);
         assert!(!stopped);
+        // The wall-clock budget (60 s) is nowhere near → not hit.
+        assert!(!budget_hit);
     }
 
     #[test]
@@ -436,6 +516,7 @@ mod tests {
                 &built,
                 100,
                 &CfmOptions::default(),
+                std::time::Duration::from_secs(60),
             )
             .unwrap_err();
         assert!(err.contains("no decode budget"), "got: {err}");

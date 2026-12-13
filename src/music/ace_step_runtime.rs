@@ -157,6 +157,7 @@ impl MusicRuntime for AceStepRuntime {
             use_erg_lyric: true,
             use_erg_diffusion: true,
             seed: params.seed.unwrap_or(42),
+            sampler: crate::sampler::SamplerKind::Euler,
         };
         let out = self
             .pipeline

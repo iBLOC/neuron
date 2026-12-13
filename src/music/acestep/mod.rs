@@ -29,7 +29,7 @@ use candle::{DType, Device, Result, Tensor};
 use self::config::{DitConfig, DcaeConfig, VocoderConfig};
 use self::dcae::DcaeDecoder;
 use self::dit::AceStepDiT;
-use self::scheduler::{apg_forward, FlowMatchEuler, MomentumBuffer};
+use self::scheduler::{apg_forward, apg_forward_peek, omega_shift, FlowMatchSampler, MomentumBuffer};
 use self::text::{umt5_with_null_temperature, PromptTokenizer, Umt5Encoder, Umt5Config};
 use self::vocoder::Vocoder;
 use self::weights::Weights;
@@ -50,6 +50,8 @@ pub struct GenerateParams {
     pub use_erg_lyric: bool,
     pub use_erg_diffusion: bool,
     pub seed: u64,
+    /// 采样器（统一采样器层的那一份）。默认 Euler —— 与本刀之前的行为一致。
+    pub sampler: crate::sampler::SamplerKind,
 }
 
 impl Default for GenerateParams {
@@ -68,6 +70,7 @@ impl Default for GenerateParams {
             use_erg_lyric: true,
             use_erg_diffusion: true,
             seed: 42,
+            sampler: crate::sampler::SamplerKind::Euler,
         }
     }
 }
@@ -118,6 +121,12 @@ pub struct GenerateOutput {
     /// DCAE 解出的 mel [B, 2, 128, T*8]
     pub mel: Tensor,
     pub steps: Vec<StepTiming>,
+    /// **采样循环**（扩散步）的墙钟毫秒 —— 只含 DiT 的那几步，
+    /// 不含文本塔 / DCAE / 声码器。
+    ///
+    /// ⚠ 这是采样器横评唯一可比的耗时口径（端到端耗时里文本塔与声码器
+    /// 是**常数**，会把采样器之间的差距稀释掉）。
+    pub diffusion_ms: f64,
     /// 逐步轨迹（对账用）
     pub traces: Vec<StepTrace>,
     pub lyric_token_count: usize,
@@ -257,7 +266,7 @@ impl AceStepPipeline {
             None => (enc.clone(), enc_mask.clone()),
         };
         let frame_length = (p.duration * 44100.0 / 512.0 / 8.0) as usize;
-        let mut scheduler = FlowMatchEuler::new(p.infer_steps, 3.0, 1000.0)?;
+        let mut scheduler = FlowMatchSampler::with_sampler(p.sampler, p.infer_steps, 3.0, 1000.0)?;
         let mut latents = match init_latents {
             Some(t) => t.clone(),
             None => randn_like(&[1, 8, 16, frame_length], p.seed, &dev)?,
@@ -271,19 +280,37 @@ impl AceStepPipeline {
         let mut timings: Vec<StepTiming> = Vec::with_capacity(n);
         let mut traces: Vec<StepTrace> = Vec::with_capacity(n);
 
+        let diffusion_t0 = std::time::Instant::now();
         for i in 0..n {
+            // 积分计划由**统一采样器层**给出：计划说清这一步要几次模型求值、
+            // 在哪些时间点求值、结果怎么合成。Euler 是 1 次，Heun / Midpoint 是 2 次。
+            let plan = scheduler.plan(i);
             let t = scheduler.timesteps[i];
-            let ts = Tensor::new(&[t as f32], &dev)?;
             let guided = start_idx <= i && i < end_idx && do_cfg;
             let mut timing = StepTiming { index: i, timestep: t, guided, ..Default::default() };
             let t0 = std::time::Instant::now();
             let latents_in = latents.clone();
             let mut trace_cond: Option<Tensor> = None;
             let mut trace_uncond: Option<Tensor> = None;
-            let noise_pred = if guided {
+            let mut trace_final: Option<Tensor> = None;
+            let mut outputs: Vec<Tensor> = Vec::with_capacity(plan.nfe());
+            let mut out_dtype = DType::F32;
+            for (k, &t_eval) in plan.eval_times.iter().enumerate() {
+                // 校正器（Heun / Midpoint）的第二次求值在**预测态**上做。
+                let state = if k == 0 {
+                    latents.clone()
+                } else {
+                    match plan.intermediate {
+                        crate::sampler::Intermediate::EulerPredictor { coeff } => {
+                            crate::sampler::candle::predictor_state(&latents, &outputs[0], coeff)?
+                        }
+                        crate::sampler::Intermediate::None => latents.clone(),
+                    }
+                };
+                let ts = Tensor::new(&[t_eval as f32], &dev)?;
                 let c0 = std::time::Instant::now();
                 let cond = self.dit.decode(
-                    &latents,
+                    &state,
                     &enc_used,
                     &enc_mask_used,
                     &ts,
@@ -291,50 +318,66 @@ impl AceStepPipeline {
                     frame_length,
                     false,
                 )?;
-                timing.cond_ms = c0.elapsed().as_secs_f64() * 1000.0;
-                trace_cond = Some(cond.clone());
-                let u0 = std::time::Instant::now();
-                let uncond = self.dit.decode(
-                    &latents,
-                    &enc_null,
-                    &enc_mask_null,
-                    &ts,
-                    Some(&attn_mask),
-                    frame_length,
-                    p.use_erg_diffusion,
-                )?;
-                timing.uncond_ms = u0.elapsed().as_secs_f64() * 1000.0;
-                trace_uncond = Some(uncond.clone());
-                match p.cfg_type.as_str() {
-                    "apg" => apg_forward(
-                        &cond,
-                        &uncond,
-                        p.guidance_scale,
-                        &mut momentum,
-                        2.5,
-                    )?,
-                    "cfg" => self::scheduler::cfg_forward(&cond, &uncond, p.guidance_scale)?,
-                    other => {
-                        return Err(candle::Error::Msg(format!("未支持的 cfg_type {other}")))
-                    }
+                if k == 0 {
+                    timing.cond_ms = c0.elapsed().as_secs_f64() * 1000.0;
                 }
-            } else {
-                // ⚠️ 非 guided 步也要落 cond：官方参照在**所有**步都落
-                // noise_pred_cond ⇒ ⇒ 被测侧不落 ⇒ ⇒ 对账闸会判「缺项」而不是「判红」。
-                let cond = self.dit.decode(
-                    &latents,
-                    &enc_used,
-                    &enc_mask_used,
-                    &ts,
-                    Some(&attn_mask),
-                    frame_length,
-                    false,
-                )?;
                 trace_cond = Some(cond.clone());
-                cond
-            };
+                let noise_pred = if guided {
+                    let u0 = std::time::Instant::now();
+                    let uncond = self.dit.decode(
+                        &state,
+                        &enc_null,
+                        &enc_mask_null,
+                        &ts,
+                        Some(&attn_mask),
+                        frame_length,
+                        p.use_erg_diffusion,
+                    )?;
+                    if k == 0 {
+                        timing.uncond_ms = u0.elapsed().as_secs_f64() * 1000.0;
+                    }
+                    trace_uncond = Some(uncond.clone());
+                    match p.cfg_type.as_str() {
+                        "apg" => {
+                            if k == 0 {
+                                apg_forward(
+                                    &cond,
+                                    &uncond,
+                                    p.guidance_scale,
+                                    &mut momentum,
+                                    2.5,
+                                )?
+                            } else {
+                                // 校正器：**同一份**动量，不推进 —— 否则一步之内
+                                // 动量会被推进两次，APG 的语义就变了。
+                                apg_forward_peek(
+                                    &cond,
+                                    &uncond,
+                                    p.guidance_scale,
+                                    &momentum,
+                                    2.5,
+                                )?
+                            }
+                        }
+                        "cfg" => self::scheduler::cfg_forward(&cond, &uncond, p.guidance_scale)?,
+                        other => {
+                            return Err(candle::Error::Msg(format!("未支持的 cfg_type {other}")))
+                        }
+                    }
+                } else {
+                    // ⚠️ 非 guided 步也要落 cond：官方参照在**所有**步都落
+                    // noise_pred_cond ⇒ ⇒ 被测侧不落 ⇒ ⇒ 对账闸会判「缺项」而不是「判红」。
+                    cond
+                };
+                out_dtype = noise_pred.dtype();
+                if k == 0 {
+                    trace_final = Some(noise_pred.clone());
+                }
+                // 上游的 omega 均值平移（现在在**速度**上做，见 omega_shift 的注释）
+                outputs.push(omega_shift(&noise_pred, p.omega_scale)?);
+            }
             let s0 = std::time::Instant::now();
-            latents = scheduler.step(&noise_pred, &latents, p.omega_scale)?;
+            latents = scheduler.apply(&latents, &outputs)?.to_dtype(out_dtype)?;
             timing.step_ms = s0.elapsed().as_secs_f64() * 1000.0;
             timings.push(timing);
             traces.push(StepTrace {
@@ -344,10 +387,13 @@ impl AceStepPipeline {
                 latents_in,
                 noise_pred_cond: trace_cond,
                 noise_pred_uncond: trace_uncond,
-                noise_pred_final: noise_pred.clone(),
+                noise_pred_final: trace_final.unwrap_or_else(|| outputs[0].clone()),
                 latents_out: latents.clone(),
             });
         }
+
+        // 采样循环的墙钟（不含文本塔 / DCAE / 声码器）
+        let diffusion_ms = diffusion_t0.elapsed().as_secs_f64() * 1000.0;
 
         // ---- 解码成音频
         let mel = self.dcae.decode(&latents)?;
@@ -359,6 +405,7 @@ impl AceStepPipeline {
             latents,
             mel,
             steps: timings,
+            diffusion_ms,
             traces,
             lyric_token_count: lyric_len,
             text_token_count: text_len,

@@ -127,13 +127,23 @@ impl Ming3TtsRuntime {
             .map_err(|e| format!("tokenizer validation failed: {e}"))?;
 
         let device = NdArrayDevice::default();
+        let weights_path = path.join("model.safetensors");
         let mut model = Ming3Model::<NdArray>::init(&config, &device);
-        let report =
-            super::weights::load_ming3_checkpoint_into(&mut model, &path.join("model.safetensors"))
-                .map_err(|e| format!("failed to load model.safetensors: {e}"))?;
+        let report = super::weights::load_ming3_checkpoint_into(&mut model, &weights_path)
+            .map_err(|e| format!("failed to load model.safetensors: {e}"))?;
         let _ = &report;
 
-        let audio_vae = MingAudioVae::<NdArray>::init(&config.audio_tokenizer_config, &device);
+        // ⚠️⚠️ **AudioVAE 必须自己再灌一次权重**（2026-12-14 真权重实测出来的
+        // 白噪根因）—— 上游只发**一个** `model.safetensors`，里面同时装着
+        // AR 模型 **＋** AudioVAE（`audio.encoder.*`／`audio.decoder.*`），
+        // 而 `Ming3Model` **没有** encoder/decoder 字段 ⇒ ⇒ 上一次加载把
+        // 全部 `audio.*` 张量留在了 `unused` 里 ⇒ ⇒ AudioVAE 一直停在
+        // **随机初值**上 ⇒ ⇒ 解码出来是**白噪**（端口解码 zcr 0.5029、
+        // 包络平直；同一份潜变量喂上游解码器 ⇒ zcr 0.0895、包络动态范围
+        // 102× ⇒ ⇒ 缺陷在**解码侧**，不在采样侧）。
+        let mut audio_vae = MingAudioVae::<NdArray>::init(&config.audio_tokenizer_config, &device);
+        super::weights::load_ming3_audio_vae_into(&mut audio_vae, &weights_path)
+            .map_err(|e| format!("failed to load the AudioVAE weights: {e}"))?;
 
         // Voice-clone leg: open campplus.onnx when the feature is on and the
         // checkpoint carries it. Absence is fine — clone then errors with a
@@ -233,7 +243,7 @@ impl Ming3TtsRuntime {
             .prepare_input_embed(&loaded.device, &built, Some(&spk), true, None)
             .map_err(|e| format!("failed to prepare inputs: {e}"))?;
 
-        let (latents, _stopped) = loaded
+        let (latents, _stopped, budget_hit) = loaded
             .model
             .lock()
             .unwrap()
@@ -243,13 +253,25 @@ impl Ming3TtsRuntime {
                 None,
                 true,
                 &built,
-                1000,
+                max_decode_steps(),
                 &CfmOptions::default(),
+                time_budget(),
             )
             .map_err(|e| format!("generation failed: {e}"))?;
 
         let waveform = loaded.audio_vae.decode(latents);
-        latents_to_wav(loaded, waveform)
+        let (audio, tail_quiet) = latents_to_wav(loaded, waveform)?;
+        // 墙钟闸切断了循环 ⇒ ⇒ 话说完了没：尾部是静音 ⇒ 交出去；
+        // 尾部不是静音 ⇒ ⇒ 话被砍断了 ⇒ ⇒ 报错，不把半句话交出去。
+        if budget_hit && !tail_quiet {
+            return Err(
+                "Ming-3 decode hit the wall-clock budget before the utterance \
+                 finished (the tail is not silent) \u{2014} the audio would be a \
+                 truncated sentence, so this is an error rather than a clip."
+                    .to_string(),
+            );
+        }
+        Ok(audio)
     }
 
     /// The clone core (upstream `MingTTS.synthesize` with a reference wav):
@@ -338,7 +360,7 @@ impl Ming3TtsRuntime {
             )
             .map_err(|e| format!("failed to prepare inputs: {e}"))?;
 
-        let (latents, _stopped) = loaded
+        let (latents, _stopped, budget_hit) = loaded
             .model
             .lock()
             .unwrap()
@@ -348,13 +370,23 @@ impl Ming3TtsRuntime {
                 None,
                 false,
                 &built,
-                1000,
+                max_decode_steps(),
                 &CfmOptions::default(),
+                time_budget(),
             )
             .map_err(|e| format!("generation failed: {e}"))?;
 
         let waveform = loaded.audio_vae.decode(latents);
-        latents_to_wav(loaded, waveform)
+        let (audio, tail_quiet) = latents_to_wav(loaded, waveform)?;
+        if budget_hit && !tail_quiet {
+            return Err(
+                "Ming-3 decode hit the wall-clock budget before the utterance \
+                 finished (the tail is not silent) \u{2014} the audio would be a \
+                 truncated sentence, so this is an error rather than a clip."
+                    .to_string(),
+            );
+        }
+        Ok(audio)
     }
 
     fn loaded(&self) -> Result<std::sync::MutexGuard<'_, Option<LoadedMing3>>, NeuronError> {
@@ -362,6 +394,79 @@ impl Ming3TtsRuntime {
     }
 }
 
+/// **解码步数上限** —— 上游 `MingTTS.synthesize` 的 `max_decode_steps`
+/// 参数（默认 1000）。
+///
+/// ⚠️ 可用 `NEURON_MING3_MAX_STEPS` 覆盖 —— 这是**上游本来就有的参数**，
+/// 把它接成环境变量只是为了能在不改代码的前提下探边界（AR 循环的真实
+/// 步数与每步墙钟），不改默认行为。
+fn max_decode_steps() -> usize {
+    crate::config::env_var_result("MING3_MAX_STEPS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(1000)
+}
+
+/// **墙钟预算**（秒）—— AR 循环的墙钟闸。
+///
+/// ⚠️ 默认 **600 s**：ndarray 后端一步 ~10.7 s ⇒ ⇒ 一句正常长度的话
+/// （~37 步）要 ~400 s ⇒ ⇒ 600 s 留得住正常请求，又**不至于**让一次
+/// 请求占住运行时一个多小时（静态缓存预算 358 步 ⇒ ~64 分钟）。
+/// 可用 `NEURON_MING3_TIME_BUDGET_SECS` 覆盖。
+fn time_budget() -> std::time::Duration {
+    let secs = crate::config::env_var_result("MING3_TIME_BUDGET_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(600);
+    std::time::Duration::from_secs(secs)
+}
+
+/// **尾部静音阈值**（上游 `frontend/audio_processing.py` 的默认值）。
+const SILENCE_FRAME_SECONDS: f32 = 0.1;
+const SILENCE_THRESHOLD: f32 = 1e-3;
+const SILENCE_TAIL_SECONDS: f32 = 0.3;
+
+/// **尾部静音裁剪** —— 上游 `trim_trailing_silence` 的逐字移植。
+///
+/// ⚠ **为什么必须有它**（2026-12-14 实测出来的）：
+/// 上游自己的注释写着「**the model keeps emitting near-silent frames after
+/// the utterance ends**」⇒ ⇒ **停止头本来就不触发**（上游实测 358/367 步
+/// `stop_prob` 恒 ≤ 0.0019）⇒ ⇒ 模型一路生成到静态缓存预算，尾巴是一大段
+/// 近乎静音的帧⇒ ⇒ **上游靠这一刀把「话」交出去**（默认
+/// `trim_silence=True`）⇒ ⇒ 端口原来没裁⇒ ⇒ 交出去的是「话 ＋一大截
+/// 静音」。
+///
+/// 返回 `(裁后的样本, 尾部确实是静音的)` —— 后者用来判定「墙钟闸切断的
+/// 时候，话是不是已经说完了」⇒ ⇒ 没说完就报错，不把半句话交出去。
+fn trim_trailing_silence(samples: &[f32], sample_rate: u32) -> (Vec<f32>, bool) {
+    if samples.is_empty() {
+        return (Vec::new(), true);
+    }
+    let frame = (sample_rate as f32 * SILENCE_FRAME_SECONDS) as usize;
+    let tail = (sample_rate as f32 * SILENCE_TAIL_SECONDS) as usize;
+    if frame == 0 || samples.len() < frame {
+        return (samples[..tail.min(samples.len())].to_vec(), true);
+    }
+    // Drop the sub-frame remainder, as the reference does before unfolding.
+    let num_frames = (samples.len() - frame) / frame + 1;
+    let trimmed = &samples[..num_frames * frame];
+    let scores: Vec<f32> = trimmed
+        .chunks_exact(frame)
+        .map(|c| c.iter().map(|v| v.abs()).sum::<f32>() / frame as f32)
+        .collect();
+    let mut index = scores.len() as isize - 1;
+    while index >= 0 && scores[index as usize] <= SILENCE_THRESHOLD {
+        index -= 1;
+    }
+    if index < 0 {
+        // Silent throughout; emit the fixed tail rather than nothing.
+        return (samples[..tail.min(samples.len())].to_vec(), true);
+    }
+    let end = ((index as usize + 1) * frame + tail).min(samples.len());
+    (samples[..end].to_vec(), true)
+}
 /// **语种码归一** —— 客户端可能递 `zh`／`zh-CN`／`Chinese`／`en-US`。
 ///
 /// ⚠️ 返回**上游 `language_id` 认得的形状**（小写两字母码）⇒ ⇒
@@ -387,21 +492,28 @@ fn normalize_language_code(value: &str) -> Option<&'static str> {
 fn latents_to_wav(
     loaded: &LoadedMing3,
     waveform: burn::tensor::Tensor<burn::backend::ndarray::NdArray, 2>,
-) -> Result<TtsAudio, String> {
+) -> Result<(TtsAudio, bool), String> {
     let f32_samples = waveform
         .to_data()
         .to_vec::<f32>()
         .map_err(|e| e.to_string())?;
+    // ⚠ **裁掉尾部静音**（上游同款）—— 见
+    // [`trim_trailing_silence`] 的说明：停止头本来就不触发，模型一路生成
+    // 到静态缓存预算，尾巴是近乎静音的帧。
+    let (f32_samples, tail_quiet) = trim_trailing_silence(&f32_samples, loaded.sample_rate);
     let mut wav =
         super::super::wav_header(loaded.sample_rate, 1, Some((f32_samples.len() * 2) as u32));
     wav.extend_from_slice(&super::super::pcm_i16_bytes(&f32_samples));
-    Ok(TtsAudio {
-        audio: wav,
-        sample_rate: loaded.sample_rate,
-        channels: 1,
-        format: "wav".to_string(),
-        duration_secs: f32_samples.len() as f32 / loaded.sample_rate as f32,
-    })
+    Ok((
+        TtsAudio {
+            audio: wav,
+            sample_rate: loaded.sample_rate,
+            channels: 1,
+            format: "wav".to_string(),
+            duration_secs: f32_samples.len() as f32 / loaded.sample_rate as f32,
+        },
+        tail_quiet,
+    ))
 }
 
 impl Default for Ming3TtsRuntime {
@@ -637,6 +749,39 @@ mod tests {
             err.contains("no decode budget") || err.contains("generation failed"),
             "got: {err}"
         );
+    }
+
+    /// **尾部静音裁剪**（上游同款）：「话 ＋ 一大截静音」→
+    /// 「话 ＋ 0.3 s 尾」。
+    #[test]
+    fn trim_trailing_silence_cuts_the_quiet_tail() {
+        let sr = 44100u32;
+        let speech = vec![0.2f32; sr as usize]; // 1 s of "speech"
+        let mut samples = speech.clone();
+        samples.extend(std::iter::repeat(0.0f32).take(sr as usize * 2)); // 2 s of silence
+        let (out, quiet) = trim_trailing_silence(&samples, sr);
+        assert!(quiet);
+        assert_eq!(out.len(), sr as usize + sr as usize * 3 / 10);
+    }
+
+    /// 全程静音时给固定的尾巴（不返回空）。
+    #[test]
+    fn trim_trailing_silence_on_pure_silence_keeps_the_tail() {
+        let sr = 44100u32;
+        let samples = vec![0.0f32; sr as usize * 2];
+        let (out, quiet) = trim_trailing_silence(&samples, sr);
+        assert!(quiet);
+        assert_eq!(out.len(), sr as usize * 3 / 10);
+    }
+
+    /// 话说完之后的静音帧不能被裁掉。
+    #[test]
+    fn trim_trailing_silence_keeps_the_speech() {
+        let sr = 44100u32;
+        let mut samples = vec![0.2f32; sr as usize]; // 1 s of speech
+        samples.extend(std::iter::repeat(0.0f32).take(sr as usize / 10)); // 0.1 s of silence
+        let (out, _) = trim_trailing_silence(&samples, sr);
+        assert!(out.len() >= sr as usize);
     }
 
     /// The task resolution went through the contract: the prompt carries

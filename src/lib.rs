@@ -29,6 +29,7 @@ pub mod placement;
 pub mod rerank;
 pub mod runtime_artifacts;
 pub mod runtime_contract;
+pub mod sampler;
 pub mod scheduler;
 pub mod server;
 pub mod spk;

@@ -3,8 +3,9 @@
 //! Answers the questions the tiny random-weight tests cannot:
 //! 1. does the real `tokenizer.json` pass the trained-contract validation
 //!    (pinned ids `<audioPatch>`=151705, `<audio>`=151706 …)?
-//! 2. do all ~1180 checkpoint tensors remap onto the `Ming3Model` tree
-//!    (the loader fails loudly on any missing tensor)?
+//! 2. do the checkpoint's tensors remap onto the `Ming3Model` tree, and
+//!    does the `audio.*` half remap onto the `MingAudioVae` tree (the
+//!    loader fails loudly on any missing tensor)?
 //! 3. does the full pipeline (task → contract → AR loop → AudioVAE → WAV)
 //!    produce a real 44.1 kHz waveform for a real sentence?
 //!

@@ -40,7 +40,7 @@ mod vae;
 mod weight_names;
 
 pub use dit::MossDit;
-pub use scheduler::{MossSchedule, MossSchedulerConfig, euler_step, set_timesteps};
+pub use scheduler::{MossSchedulerConfig, time_grid};
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -246,6 +246,8 @@ pub struct MossImageRuntime {
     ctx: Mutex<Option<Arc<RuntimeContext>>>,
     components: Mutex<Components>,
     model_id: String,
+    /// Which solver the sampling loop uses (unified sampler layer).
+    sampler: crate::sampler::SamplerKind,
 }
 
 impl MossImageRuntime {
@@ -255,7 +257,18 @@ impl MossImageRuntime {
             ctx: Mutex::new(None),
             components: Mutex::new(Components::default()),
             model_id: "moss-image".to_string(),
+            sampler: crate::sampler::SamplerKind::Euler,
         }
+    }
+
+    /// Choose the solver the sampling loop uses.
+    ///
+    /// The default is Euler — the solver MOSS-Image shipped with before the
+    /// unified sampler layer existed. The other solvers come from the same
+    /// registry as every other diffusion surface.
+    pub fn with_sampler(mut self, sampler: crate::sampler::SamplerKind) -> Self {
+        self.sampler = sampler;
+        self
     }
 
     fn context(&self) -> ChatResult<Arc<RuntimeContext>> {
@@ -458,6 +471,7 @@ impl ImageGenRuntime for MossImageRuntime {
         Self: Sized,
     {
         let runtime = MossImageRuntime {
+            sampler: crate::sampler::SamplerKind::Euler,
             ctx: Mutex::new(None),
             components: Mutex::new(Components::default()),
             model_id: model.to_string(),
@@ -513,10 +527,16 @@ impl ImageGenRuntime for MossImageRuntime {
             .and_then(|t| t.reshape((1, channels, lh, lw)))
             .map_err(|e| NeuronError::new(format!("noise: {e}")))?;
 
-        // Flow-matching Euler loop with CFG (negative branch skips
+        // Flow-matching sampling loop with CFG (negative branch skips
         // block 22 while the skip window is active — the reference
         // default keeps it active for the whole run).
-        let schedule = set_timesteps(params.steps, &ctx.configs.scheduler);
+        //
+        // The integrator itself lives in the unified sampler layer
+        // (`crate::sampler`): this loop evaluates the DiT and hands the
+        // result to the plan the layer produced, so the solver is a knob
+        // instead of a copy of the arithmetic.
+        let grid = time_grid(params.steps, &ctx.configs.scheduler);
+        let sampler = crate::sampler::Sampler::new(self.sampler, grid);
         let num_layers = dit.config().num_layers;
         let skip: Vec<usize> = if UNCOND_SKIP_LAYER < num_layers {
             vec![UNCOND_SKIP_LAYER]
@@ -524,26 +544,53 @@ impl ImageGenRuntime for MossImageRuntime {
             vec![]
         };
         let mut latents = noise;
-        for (index, &timestep) in schedule.timesteps.iter().enumerate() {
-            let cond = dit
-                .forward(&latents, timestep, &positive, &[])
-                .map_err(|e| NeuronError::new(format!("dit step {index}: {e}")))?;
-            let prediction = match &negative {
-                Some(neg) => {
-                    let uncond = dit
-                        .forward(&latents, timestep, neg, &skip)
-                        .map_err(|e| NeuronError::new(format!("dit uncond {index}: {e}")))?;
-                    let diff = (cond - &uncond)
-                        .map_err(|e| NeuronError::new(format!("cfg combine: {e}")))?;
-                    let scaled = diff
-                        .affine(params.guidance_scale as f64, 0.0)
-                        .map_err(|e| NeuronError::new(format!("cfg scale: {e}")))?;
-                    (scaled + uncond).map_err(|e| NeuronError::new(format!("cfg combine: {e}")))?
-                }
-                None => cond,
-            };
-            latents = euler_step(&schedule, index, &latents, &prediction)
-                .map_err(|e| NeuronError::new(format!("euler step {index}: {e}")))?;
+        let mut history: Vec<Tensor> = Vec::new();
+        for index in 0..sampler.steps() {
+            let plan = sampler.plan(index);
+            let mut outputs: Vec<Tensor> = Vec::with_capacity(plan.nfe());
+            for (k, &timestep) in plan.eval_times.iter().enumerate() {
+                // A corrector step evaluates the model a second time at the
+                // predicted state; the first evaluation is always at the
+                // current state.
+                let state = if k == 0 {
+                    latents.clone()
+                } else {
+                    match plan.intermediate {
+                        crate::sampler::Intermediate::EulerPredictor { coeff } => {
+                            crate::sampler::candle::predictor_state(&latents, &outputs[0], coeff)
+                                .map_err(|e| {
+                                    NeuronError::new(format!("predictor state {index}: {e}"))
+                                })?
+                        }
+                        crate::sampler::Intermediate::None => latents.clone(),
+                    }
+                };
+                let cond = dit
+                    .forward(&state, timestep, &positive, &[])
+                    .map_err(|e| NeuronError::new(format!("dit step {index}: {e}")))?;
+                let prediction = match &negative {
+                    Some(neg) => {
+                        let uncond = dit
+                            .forward(&state, timestep, neg, &skip)
+                            .map_err(|e| NeuronError::new(format!("dit uncond {index}: {e}")))?;
+                        let diff = (cond - &uncond)
+                            .map_err(|e| NeuronError::new(format!("cfg combine: {e}")))?;
+                        let scaled = diff
+                            .affine(params.guidance_scale as f64, 0.0)
+                            .map_err(|e| NeuronError::new(format!("cfg scale: {e}")))?;
+                        (scaled + uncond)
+                            .map_err(|e| NeuronError::new(format!("cfg combine: {e}")))?
+                    }
+                    None => cond,
+                };
+                outputs.push(prediction);
+            }
+            latents = crate::sampler::candle::apply_plan(&plan, &latents, &outputs, &history)
+                .map_err(|e| NeuronError::new(format!("sampler step {index}: {e}")))?;
+            if sampler.history_depth() > 0 {
+                history.insert(0, outputs[0].clone());
+                history.truncate(sampler.history_depth());
+            }
         }
         drop(dit);
         if staged {
