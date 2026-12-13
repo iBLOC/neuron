@@ -142,7 +142,6 @@ fn tier_of(class: DeviceClass) -> EpTier {
 pub fn plan_ep_set(input: &EpPlanInput, manifest: &Manifest) -> EpPlan {
     let mut reasons: Vec<String> = Vec::new();
     let mut unavailable: Vec<String> = Vec::new();
-    let mut considered: Vec<String> = Vec::new();
 
     let mut candidates: Vec<&super::manifest::EpSet> = manifest.ep_sets_for(input.platform);
     // 用户点名的集合排最前（点名的优先 ⇒ 不偷偷改主）。
@@ -155,7 +154,7 @@ pub fn plan_ep_set(input: &EpPlanInput, manifest: &Manifest) -> EpPlan {
             unavailable.push(format!("点名的 EP 集合 {req} 不在清单里 ⇒ 忽略该点名"));
         }
     }
-    considered = candidates.iter().map(|s| s.id.clone()).collect();
+    let considered: Vec<String> = candidates.iter().map(|s| s.id.clone()).collect();
 
     let mut selected: Option<&super::manifest::EpSet> = None;
     let mut dylib: Option<PathBuf> = None;
