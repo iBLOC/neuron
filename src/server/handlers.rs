@@ -148,7 +148,14 @@ pub async fn test_pin(State(state): State<ServerState>) -> Json<serde_json::Valu
     // ⚠️ **读回的是「钉住的」那一档，不是「引擎实际用的」那一档** —— 加速档回落时
     // （例如 MNN 的 Vulkan 档静默回落 CPU），pin 仍然读回**所请求的**档位 ⇒ ⇒
     // 「pin 生效」与「后端生效」是**两件事**，要证后者得另找证据（GPU 占用 / CPU 时间占比）。
-    for knob in ["device", "dtype", "isq", "flash-attn", "mnn-device", "sherpa-provider"] {
+    for knob in [
+        "device",
+        "dtype",
+        "isq",
+        "flash-attn",
+        "mnn-device",
+        "sherpa-provider",
+    ] {
         if let Some(v) = crate::config::test_accel_pin(knob) {
             accel_pins.insert(knob.to_string(), serde_json::json!(v));
         }

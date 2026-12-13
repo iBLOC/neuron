@@ -196,7 +196,8 @@ impl MiniLmL6V2EmbeddingRuntime {
                 path.display()
             )));
         }
-        crate::embedding::validate_embedding_model_dir(&path).map_err(NeuronError::not_implemented)?;
+        crate::embedding::validate_embedding_model_dir(&path)
+            .map_err(NeuronError::not_implemented)?;
         let device = Self::map_device_selection(device).map_err(NeuronError::new)?;
         let config: BertConfig = serde_json::from_slice(
             &std::fs::read(path.join("config.json"))
@@ -351,9 +352,12 @@ mod tests {
         unsafe { std::env::remove_var("NEURON_EMBEDDING_MODEL_PATH") };
         // ⚠️ **显式空根** ⇒ ⇒ 这一格**与本机模型库里有没有权重无关**
         // （旧写法靠 env 缺席来「保证失败」⇒ ⇒ 一旦本机下了权重就假红）。
-        let result =
-            MiniLmL6V2EmbeddingRuntime::load_with_roots("all-minilm-l6-v2", &DeviceSelection::Cpu, &[])
-                .await;
+        let result = MiniLmL6V2EmbeddingRuntime::load_with_roots(
+            "all-minilm-l6-v2",
+            &DeviceSelection::Cpu,
+            &[],
+        )
+        .await;
         assert!(result.is_err());
         let err = result.err().unwrap();
         assert_eq!(err.error_type, "not_implemented");

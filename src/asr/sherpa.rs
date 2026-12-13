@@ -89,8 +89,7 @@ impl SherpaProvider {
     /// 所有已知取值（错误提示用）。
     pub fn known_names() -> &'static [&'static str] {
         &[
-            "cpu", "cuda", "coreml", "directml", "openvino", "qnn", "nnapi", "vulkan",
-            "xnnpack",
+            "cpu", "cuda", "coreml", "directml", "openvino", "qnn", "nnapi", "vulkan", "xnnpack",
         ]
     }
 
@@ -189,7 +188,11 @@ pub fn provider_support(provider: SherpaProvider) -> ProviderSupport {
             }
         }
         SherpaProvider::Xnnpack => {
-            if cfg!(any(target_os = "linux", target_os = "android", target_os = "macos")) {
+            if cfg!(any(
+                target_os = "linux",
+                target_os = "android",
+                target_os = "macos"
+            )) {
                 ProviderSupport::Available
             } else {
                 ProviderSupport::Unavailable(
@@ -266,7 +269,11 @@ fn runtime_cache_roots() -> Vec<std::path::PathBuf> {
     #[cfg(target_os = "linux")]
     {
         if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
-            roots.push(std::path::PathBuf::from(xdg).join("neuron").join("runtimes"));
+            roots.push(
+                std::path::PathBuf::from(xdg)
+                    .join("neuron")
+                    .join("runtimes"),
+            );
         } else if let Ok(home) = std::env::var("HOME") {
             roots.push(
                 std::path::PathBuf::from(home)
@@ -627,8 +634,14 @@ mod tests {
     ///   跑在 CPU 上」。
     #[test]
     fn test_sherpa_provider_parses_the_known_set_and_refuses_to_guess() {
-        assert_eq!(SherpaProvider::from_env_value("cpu"), Some(SherpaProvider::Cpu));
-        assert_eq!(SherpaProvider::from_env_value("CUDA"), Some(SherpaProvider::Cuda));
+        assert_eq!(
+            SherpaProvider::from_env_value("cpu"),
+            Some(SherpaProvider::Cpu)
+        );
+        assert_eq!(
+            SherpaProvider::from_env_value("CUDA"),
+            Some(SherpaProvider::Cuda)
+        );
         assert_eq!(
             SherpaProvider::from_env_value(" core-ml "),
             Some(SherpaProvider::CoreMl)
@@ -641,7 +654,10 @@ mod tests {
             SherpaProvider::from_env_value("ov"),
             Some(SherpaProvider::OpenVino)
         );
-        assert_eq!(SherpaProvider::from_env_value("htp"), Some(SherpaProvider::Qnn));
+        assert_eq!(
+            SherpaProvider::from_env_value("htp"),
+            Some(SherpaProvider::Qnn)
+        );
         assert_eq!(
             SherpaProvider::from_env_value("nnapi"),
             Some(SherpaProvider::Nnapi)
@@ -700,16 +716,35 @@ mod tests {
             Some("sherpa-onnx-qnn-c-api.dll")
         );
         // CPU 档永远可用（静态链接进二进制 ⇒ ⇒ 不查运行物）。
-        assert_eq!(provider_support(SherpaProvider::Cpu), ProviderSupport::Available);
+        assert_eq!(
+            provider_support(SherpaProvider::Cpu),
+            ProviderSupport::Available
+        );
         // ⚠ 运行物清单条目：只有 cpu／cuda／cuda13 三条 ⇒ ⇒ 其余档**不可得**。
-        assert!(SherpaProvider::Cpu.runtime_artifact_ids().contains(&"sherpa-cpu"));
-        assert!(SherpaProvider::Cuda.runtime_artifact_ids().contains(&"sherpa-cuda"));
-        assert!(SherpaProvider::Cuda.runtime_artifact_ids().contains(&"sherpa-cuda13"));
+        assert!(
+            SherpaProvider::Cpu
+                .runtime_artifact_ids()
+                .contains(&"sherpa-cpu")
+        );
+        assert!(
+            SherpaProvider::Cuda
+                .runtime_artifact_ids()
+                .contains(&"sherpa-cuda")
+        );
+        assert!(
+            SherpaProvider::Cuda
+                .runtime_artifact_ids()
+                .contains(&"sherpa-cuda13")
+        );
         assert!(SherpaProvider::DirectMl.runtime_artifact_ids().is_empty());
         assert!(SherpaProvider::OpenVino.runtime_artifact_ids().is_empty());
         assert!(SherpaProvider::Qnn.runtime_artifact_ids().is_empty());
         // 落盘路径与清单 install_path 一致。
-        assert!(SherpaProvider::Cuda.runtime_install_paths().contains(&"sherpa/cuda/lib"));
+        assert!(
+            SherpaProvider::Cuda
+                .runtime_install_paths()
+                .contains(&"sherpa/cuda/lib")
+        );
     }
 
     /// 判据（可观测性）：provider 的设备类 —— 核显 GPU 档与 NPU 档分得开。
@@ -726,7 +761,10 @@ mod tests {
             DeviceClass::IntegratedGpu
         );
         assert_eq!(provider_device_class(SherpaProvider::Qnn), DeviceClass::Npu);
-        assert_eq!(provider_device_class(SherpaProvider::Nnapi), DeviceClass::Npu);
+        assert_eq!(
+            provider_device_class(SherpaProvider::Nnapi),
+            DeviceClass::Npu
+        );
     }
     #[test]
     #[serial_test::serial]

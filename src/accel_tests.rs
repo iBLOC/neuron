@@ -1911,15 +1911,18 @@ fn whatever_the_strategy_picks_is_either_runnable_or_reported() {
 
 /// 造一份「V100 那张卡」的环境：16 GB、CUDA 设备、计算能力 7.0。
 fn caps_v100() -> HostCapabilities {
-    let mut c = caps(DeviceKind::Cuda, CompiledFeatures {
-        candle: true,
-        cuda: true,
-        metal: false,
-        flash_attn: true,
-        mistralrs: false,
-        llamacpp: false,
-        ..CompiledFeatures::current()
-    });
+    let mut c = caps(
+        DeviceKind::Cuda,
+        CompiledFeatures {
+            candle: true,
+            cuda: true,
+            metal: false,
+            flash_attn: true,
+            mistralrs: false,
+            llamacpp: false,
+            ..CompiledFeatures::current()
+        },
+    );
     c.vram_bytes = Some(16_000_000_000);
     c.compute_cap = Some(crate::accel::ComputeCapability::new(7, 0));
     c
@@ -1928,7 +1931,7 @@ fn caps_v100() -> HostCapabilities {
 /// `nvidia-smi --query-gpu=index,compute_cap` 的解析：**取所有卡里最低的**。
 #[test]
 fn test_parse_nvidia_smi_compute_cap_takes_the_lowest_card() {
-    use crate::accel::{parse_nvidia_smi_compute_cap, ComputeCapability};
+    use crate::accel::{ComputeCapability, parse_nvidia_smi_compute_cap};
     // 同代两张卡 ⇒ ⇒ 就是它。
     assert_eq!(
         parse_nvidia_smi_compute_cap("0, 7.0\n1, 7.0\n"),
@@ -1940,7 +1943,10 @@ fn test_parse_nvidia_smi_compute_cap_takes_the_lowest_card() {
         Some(ComputeCapability::new(7, 0))
     );
     // 认不出的行跳过；整份都不认识 ⇒ ⇒ 没测到（不是「不支持」）。
-    assert_eq!(parse_nvidia_smi_compute_cap("Failed to initialize NVML\n"), None);
+    assert_eq!(
+        parse_nvidia_smi_compute_cap("Failed to initialize NVML\n"),
+        None
+    );
     assert_eq!(parse_nvidia_smi_compute_cap(""), None);
     assert_eq!(
         parse_nvidia_smi_compute_cap("0, [N/A]\n1, 9.0"),
@@ -1952,7 +1958,13 @@ fn test_parse_nvidia_smi_compute_cap_takes_the_lowest_card() {
 #[test]
 fn test_compute_capability_thresholds() {
     use crate::accel::ComputeCapability;
-    for (major, minor, ok) in [(7, 0, false), (7, 5, false), (8, 0, true), (8, 6, true), (9, 0, true)] {
+    for (major, minor, ok) in [
+        (7, 0, false),
+        (7, 5, false),
+        (8, 0, true),
+        (8, 6, true),
+        (9, 0, true),
+    ] {
         let cc = ComputeCapability::new(major, minor);
         assert_eq!(cc.supports_bf16(), ok, "bf16 on {major}.{minor}");
         assert_eq!(cc.supports_flash_attn(), ok, "FA on {major}.{minor}");
@@ -1963,19 +1975,49 @@ fn test_compute_capability_thresholds() {
 /// 判据本体：**同一个 bf16 档，换一张卡就换答案**。
 #[test]
 fn test_bf16_is_not_runnable_on_a_volta_card() {
-    use crate::accel::{dtype_runnable_for_arch, ComputeCapability};
+    use crate::accel::{ComputeCapability, dtype_runnable_for_arch};
     let v100 = Some(ComputeCapability::new(7, 0));
     let a100 = Some(ComputeCapability::new(8, 0));
     // V100：bf16 算不出来（不是慢，是没有 matmul）。
-    assert!(!dtype_runnable_for_arch("llama", DTypeChoice::BF16, true, false, v100));
+    assert!(!dtype_runnable_for_arch(
+        "llama",
+        DTypeChoice::BF16,
+        true,
+        false,
+        v100
+    ));
     // 同一份判据在 Ampere 上放行。
-    assert!(dtype_runnable_for_arch("llama", DTypeChoice::BF16, true, false, a100));
+    assert!(dtype_runnable_for_arch(
+        "llama",
+        DTypeChoice::BF16,
+        true,
+        false,
+        a100
+    ));
     // f16 在 V100 上照跑。
-    assert!(dtype_runnable_for_arch("llama", DTypeChoice::F16, true, false, v100));
+    assert!(dtype_runnable_for_arch(
+        "llama",
+        DTypeChoice::F16,
+        true,
+        false,
+        v100
+    ));
     // **没测到** ⇒ ⇒ 不乱判（旧行为：bf16 在非 qwen3 族上是可跑的）。
-    assert!(dtype_runnable_for_arch("llama", DTypeChoice::BF16, true, false, None));
+    assert!(dtype_runnable_for_arch(
+        "llama",
+        DTypeChoice::BF16,
+        true,
+        false,
+        None
+    ));
     // 卡的能力只对 CUDA 说话 —— CPU 上没有「这张卡」。
-    assert!(dtype_runnable_for_arch("llama", DTypeChoice::BF16, false, false, v100));
+    assert!(dtype_runnable_for_arch(
+        "llama",
+        DTypeChoice::BF16,
+        false,
+        false,
+        v100
+    ));
 }
 
 /// 策略层：V100 上「盘上 2 字节、f32 装不下」**必须落 f16，不许落 bf16**。
@@ -1986,7 +2028,11 @@ fn test_v100_downgrade_lands_on_f16_not_bf16() {
     // ⇒ ⇒ 换 9 GB：f32 18 GB 装不下，f16 9 GB 装得下。
     let m = model("llama", 9_000_000_000);
     let s = resolve_strategy(&c, &m, &req());
-    assert_eq!(s.dtype, DTypeChoice::F16, "V100 上没有 bf16 的 matmul，2 字节那一档只能是 f16");
+    assert_eq!(
+        s.dtype,
+        DTypeChoice::F16,
+        "V100 上没有 bf16 的 matmul，2 字节那一档只能是 f16"
+    );
     // 理由里必须**点名这张卡**，不许只说「自动降精度」。
     let joined = s.reasons.join("\n");
     assert!(
@@ -2089,8 +2135,11 @@ fn candle_safetensors_keeps_dtype_materialization() {
 #[test]
 fn model_facts_reads_a_single_quant_subdirectory() {
     let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::write(dir.path().join("config.json"), r#"{"model_type":"qwen4_exp"}"#)
-        .expect("config");
+    std::fs::write(
+        dir.path().join("config.json"),
+        r#"{"model_type":"qwen4_exp"}"#,
+    )
+    .expect("config");
     let quant = dir.path().join("UD-IQ1_S");
     std::fs::create_dir(&quant).expect("mkdir");
     std::fs::write(
@@ -2107,8 +2156,11 @@ fn model_facts_reads_a_single_quant_subdirectory() {
 #[test]
 fn model_facts_refuses_multiple_quant_subdirectories() {
     let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::write(dir.path().join("config.json"), r#"{"model_type":"qwen4_exp"}"#)
-        .expect("config");
+    std::fs::write(
+        dir.path().join("config.json"),
+        r#"{"model_type":"qwen4_exp"}"#,
+    )
+    .expect("config");
     for quant in ["Q4_K_M", "Q8_0"] {
         let sub = dir.path().join(quant);
         std::fs::create_dir(&sub).expect("mkdir");

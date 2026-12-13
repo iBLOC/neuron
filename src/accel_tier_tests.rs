@@ -78,7 +78,9 @@ fn undetectable_gpu_vendor_is_not_reported_as_absent() {
     // 而且必须出声（可观测性缺口之一：探测失败也要出声）。
     let notes = probe.notes();
     assert!(
-        notes.iter().any(|n| n.contains("GPU 厂商") && n.contains("只有 CPU")),
+        notes
+            .iter()
+            .any(|n| n.contains("GPU 厂商") && n.contains("只有 CPU")),
         "探不到必须出声（且明说不等于只有 CPU）；got: {notes:?}"
     );
 }
@@ -172,7 +174,10 @@ fn runtime_unavailability_drops_one_tier_and_keeps_the_reason() {
     assert_eq!(ev.from, DeviceSelection::DirectMl);
     let joined = r.reasons.join("\n");
     assert!(joined.contains("降档"), "got: {joined}");
-    assert!(joined.contains("DirectML"), "失败原因原文必须留下；got: {joined}");
+    assert!(
+        joined.contains("DirectML"),
+        "失败原因原文必须留下；got: {joined}"
+    );
 }
 
 /// 判据⑥：硬门不是回落 —— 缺驱动／权限位不足 ⇒ ⇒ 是「不可用」。
@@ -340,15 +345,30 @@ fn device_selection_parses_the_new_tiers_and_refuses_to_guess() {
         DeviceSelection::from_env_value("openvino"),
         Some(DeviceSelection::OpenVino)
     );
-    assert_eq!(DeviceSelection::from_env_value("npu"), Some(DeviceSelection::Npu));
-    assert_eq!(DeviceSelection::from_env_value("amd"), Some(DeviceSelection::Amd));
-    assert_eq!(DeviceSelection::from_env_value("rocm"), Some(DeviceSelection::Rocm));
+    assert_eq!(
+        DeviceSelection::from_env_value("npu"),
+        Some(DeviceSelection::Npu)
+    );
+    assert_eq!(
+        DeviceSelection::from_env_value("amd"),
+        Some(DeviceSelection::Amd)
+    );
+    assert_eq!(
+        DeviceSelection::from_env_value("rocm"),
+        Some(DeviceSelection::Rocm)
+    );
     assert_eq!(
         DeviceSelection::from_env_value("nnapi"),
         Some(DeviceSelection::Nnapi)
     );
-    assert_eq!(DeviceSelection::from_env_value("htp"), Some(DeviceSelection::Qnn));
-    assert_eq!(DeviceSelection::from_env_value("qnn"), Some(DeviceSelection::Qnn));
+    assert_eq!(
+        DeviceSelection::from_env_value("htp"),
+        Some(DeviceSelection::Qnn)
+    );
+    assert_eq!(
+        DeviceSelection::from_env_value("qnn"),
+        Some(DeviceSelection::Qnn)
+    );
     // 认不出来 ⇒ ⇒ None（不猜）⇒ ⇒ 旧的档位一个都不许被顶替。
     assert_eq!(DeviceSelection::from_env_value(""), None);
     assert_eq!(DeviceSelection::from_env_value("dml2"), None);
@@ -383,7 +403,9 @@ fn windows_build_number_is_parsed_from_the_ver_output() {
 /// 判据⑫：NPU 设备枚举只认「Intel／AI Boost ＋ NPU」那些行。
 #[test]
 fn npu_device_listing_only_counts_intel_npu_lines() {
-    assert!(parse_npu_device_listing("Intel(R) AI Boost NPU\nInstance ID: X\n"));
+    assert!(parse_npu_device_listing(
+        "Intel(R) AI Boost NPU\nInstance ID: X\n"
+    ));
     assert!(parse_npu_device_listing("AI Boost NPU"));
     // 负控：普通 GPU 不许被当成 NPU。
     assert!(!parse_npu_device_listing("NVIDIA GeForce RTX 3090\n"));
@@ -498,10 +520,16 @@ fn qnn_and_rocm_are_license_restricted() {
 fn capability_matrix_is_expressed_per_os_and_device_class() {
     let win_igpu = capability_matrix(PlatformOs::Windows, DeviceClass::IntegratedGpu);
     assert!(win_igpu.iter().any(|(t, _)| *t == DeviceSelection::Cpu));
-    assert!(win_igpu
-        .iter()
-        .any(|(t, a)| *t == DeviceSelection::DirectMl && *a == TierAvailability::RuntimeAsset));
-    assert!(win_igpu.iter().any(|(t, _)| *t == DeviceSelection::OpenVino));
+    assert!(
+        win_igpu
+            .iter()
+            .any(|(t, a)| *t == DeviceSelection::DirectMl && *a == TierAvailability::RuntimeAsset)
+    );
+    assert!(
+        win_igpu
+            .iter()
+            .any(|(t, _)| *t == DeviceSelection::OpenVino)
+    );
     // 核显那一格不许出现独显档（CUDA）。
     assert!(!win_igpu.iter().any(|(t, _)| *t == DeviceSelection::Nvidia));
 
@@ -516,7 +544,11 @@ fn capability_matrix_is_expressed_per_os_and_device_class() {
     assert!(mac.iter().any(|(t, _)| *t == DeviceSelection::Apple));
 
     let android_npu = capability_matrix(PlatformOs::Android, DeviceClass::Npu);
-    assert!(android_npu.iter().any(|(t, _)| *t == DeviceSelection::Nnapi));
+    assert!(
+        android_npu
+            .iter()
+            .any(|(t, _)| *t == DeviceSelection::Nnapi)
+    );
     assert!(android_npu.iter().any(|(t, _)| *t == DeviceSelection::Qnn));
 }
 
@@ -584,7 +616,10 @@ fn engine_reported_effective_tier_is_readable() {
     });
     let reports = effective_accel_reports();
     assert_eq!(
-        reports.iter().filter(|r| r.slot == "accel-tier-test").count(),
+        reports
+            .iter()
+            .filter(|r| r.slot == "accel-tier-test")
+            .count(),
         1,
         "同一槽不许出现两行"
     );
@@ -598,7 +633,6 @@ fn engine_reported_effective_tier_is_readable() {
         "生效档必须是被覆盖后的那一份"
     );
 }
-
 
 /// **真机读数出口**（2026-12-13）：探测面在这台机器上跑一遍，把九项三态打出来。
 ///
@@ -657,14 +691,16 @@ fn iid_is_passed_as_an_aligned_guid_structure() {
             // ⚠ **data3 的小端两字节是 0xba, 0x4d**（不是 0x4d, 0xba）——
             //   原先那份手写字节数组把它写反了 ⇒ ⇒ 叠加「没对齐」一起变成
             //   `E_NOINTERFACE` ⇒ ⇒ 现在由编译器按端序生成（判据钉住它）。
-            0x78, 0xae, 0x0a, 0x77, 0x6f, 0xf2, 0xba, 0x4d, 0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87,
+            0x78, 0xae, 0x0a, 0x77, 0x6f, 0xf2, 0xba, 0x4d, 0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1,
+            0xb3, 0x87,
         ]
     );
     let b: [u8; 16] = unsafe { std::mem::transmute(IID_ID3D12_DEVICE) };
     assert_eq!(
         b,
         [
-            0xf1, 0x19, 0x98, 0x18, 0xb6, 0x1d, 0x28, 0x4b, 0xbe, 0x18, 0x82, 0x09, 0x5a, 0x70, 0xd8, 0x2e,
+            0xf1, 0x19, 0x98, 0x18, 0xb6, 0x1d, 0x28, 0x4b, 0xbe, 0x18, 0x82, 0x09, 0x5a, 0x70,
+            0xd8, 0x2e,
         ]
     );
 }
@@ -695,7 +731,11 @@ fn gpu_duplicate_count_is_reported_not_hidden() {
         gpus: Probe::Measured(vec![rtx.clone(), rtx.clone(), igpu.clone()]),
         ..MachineProbe::default()
     };
-    assert_eq!(probe.duplicate_count(), 1, "同一张卡被列了两次 ⇒ 重复项必须数出来");
+    assert_eq!(
+        probe.duplicate_count(),
+        1,
+        "同一张卡被列了两次 ⇒ 重复项必须数出来"
+    );
     // ⚠ 出声的那一栏也要在。
     let notes = probe.notes();
     assert!(

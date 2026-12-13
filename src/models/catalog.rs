@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::models::registry::EngineType;
 use crate::models::registry::Registry;
 use crate::models::source::SourceRegistry;
-use crate::models::supported::{SupportedModel, SOURCE_PRIORITY};
+use crate::models::supported::{SOURCE_PRIORITY, SupportedModel};
 
 /// Resolved source-override configuration, derived from
 /// `NeuronConfig`. Consumed by `SourceRegistry::resolve_for` to
@@ -106,7 +106,6 @@ fn quantization_of(dir: &std::path::Path) -> Option<String> {
     }
     found
 }
-
 
 /// One source for a `CatalogEntry`. A single model can be hosted on
 /// multiple repositories (HuggingFace + ModelScope + ...); each
@@ -268,7 +267,6 @@ impl Catalog {
                 reference: source.reference(),
             };
 
-
             // ⚠️ **先算镜像行**（它要用 `source_ref` ⇒ ⇒ 得在 move 之前）。
             let mirror_ref = mirror_source_ref(&source_ref, &self.sources);
             out.push(source_ref);
@@ -347,9 +345,7 @@ impl Catalog {
                 file_count: on_disk.as_ref().map(|m| m.file_count),
                 // ⚠️ **权重档位取盘上事实**（权重文件名里的量化段）⇒ ⇒
                 // 目录面**不加载权重**也能说清「盘上是哪一档」。
-                quantization: on_disk
-                    .as_ref()
-                    .and_then(|m| quantization_of(&m.path)),
+                quantization: on_disk.as_ref().and_then(|m| quantization_of(&m.path)),
                 // ⚠️ 目录行（有下载地址那一族）默认「能服务」⇒ ⇒ 只有
                 // `UNSUPPORTED_MODELS` 与盘上那两个特例才会带原因。
                 unsupported: None,
@@ -653,49 +649,121 @@ mod tests {
     #[test]
     fn every_catalog_entry_offers_exactly_the_addresses_the_old_table_did() {
         const EXPECTED: &[(&str, &[&str])] = &[
-            ("asr/sensevoice-small", &[
-                "hf-mirror:csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
-                "huggingface:csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
-            ]),
-            ("asr/whisper-base", &["hf-mirror:openai/whisper-base", "huggingface:openai/whisper-base"]),
-            ("asr/whisper-large-v3", &["hf-mirror:openai/whisper-large-v3", "huggingface:openai/whisper-large-v3"]),
-            ("asr/whisper-medium", &["hf-mirror:openai/whisper-medium", "huggingface:openai/whisper-medium"]),
-            ("asr/whisper-small", &["hf-mirror:openai/whisper-small", "huggingface:openai/whisper-small"]),
-            ("asr/whisper-tiny", &["hf-mirror:openai/whisper-tiny", "huggingface:openai/whisper-tiny"]),
+            (
+                "asr/sensevoice-small",
+                &[
+                    "hf-mirror:csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
+                    "huggingface:csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
+                ],
+            ),
+            (
+                "asr/whisper-base",
+                &[
+                    "hf-mirror:openai/whisper-base",
+                    "huggingface:openai/whisper-base",
+                ],
+            ),
+            (
+                "asr/whisper-large-v3",
+                &[
+                    "hf-mirror:openai/whisper-large-v3",
+                    "huggingface:openai/whisper-large-v3",
+                ],
+            ),
+            (
+                "asr/whisper-medium",
+                &[
+                    "hf-mirror:openai/whisper-medium",
+                    "huggingface:openai/whisper-medium",
+                ],
+            ),
+            (
+                "asr/whisper-small",
+                &[
+                    "hf-mirror:openai/whisper-small",
+                    "huggingface:openai/whisper-small",
+                ],
+            ),
+            (
+                "asr/whisper-tiny",
+                &[
+                    "hf-mirror:openai/whisper-tiny",
+                    "huggingface:openai/whisper-tiny",
+                ],
+            ),
             // ⚠️⚠️ **Qwen3-ASR（llama.cpp 那条腿）** —— 2026-12-07 刀。
             // ⚠️ **权重是成对的**（文本 GGUF ＋ mmproj 投影器）⇒ ⇒ 仓里躺着
             // BF16 与 Q8_0 两对 ⇒ ⇒ 下载面用「必需文件」白名单**只取 Q8_0
             // 那一对**（见 source.rs::required_files_for_model）。
-            ("asr/qwen3-asr-0.6b", &[
-                "hf-mirror:ggml-org/Qwen3-ASR-0.6B-GGUF",
-                "huggingface:ggml-org/Qwen3-ASR-0.6B-GGUF",
-            ]),
-            ("embedding/all-minilm-l6-v2", &[
-                "hf-mirror:sentence-transformers/all-MiniLM-L6-v2",
-                "huggingface:sentence-transformers/all-MiniLM-L6-v2",
-            ]),
-            ("embedding/bge-base-en-v1.5", &["hf-mirror:BAAI/bge-base-en-v1.5", "huggingface:BAAI/bge-base-en-v1.5"]),
-            ("embedding/e5-base-v2", &["hf-mirror:intfloat/e5-base-v2", "huggingface:intfloat/e5-base-v2"]),
-            ("embedding/embeddinggemma-2", &[
-                "modelscope:google/embeddinggemma-2",
-                "hf-mirror:google/embeddinggemma-2",
-                "huggingface:google/embeddinggemma-2",
-            ]),
-            ("embedding/gte-base", &["hf-mirror:thenlper/gte-base", "huggingface:thenlper/gte-base"]),
+            (
+                "asr/qwen3-asr-0.6b",
+                &[
+                    "hf-mirror:ggml-org/Qwen3-ASR-0.6B-GGUF",
+                    "huggingface:ggml-org/Qwen3-ASR-0.6B-GGUF",
+                ],
+            ),
+            (
+                "embedding/all-minilm-l6-v2",
+                &[
+                    "hf-mirror:sentence-transformers/all-MiniLM-L6-v2",
+                    "huggingface:sentence-transformers/all-MiniLM-L6-v2",
+                ],
+            ),
+            (
+                "embedding/bge-base-en-v1.5",
+                &[
+                    "hf-mirror:BAAI/bge-base-en-v1.5",
+                    "huggingface:BAAI/bge-base-en-v1.5",
+                ],
+            ),
+            (
+                "embedding/e5-base-v2",
+                &[
+                    "hf-mirror:intfloat/e5-base-v2",
+                    "huggingface:intfloat/e5-base-v2",
+                ],
+            ),
+            (
+                "embedding/embeddinggemma-2",
+                &[
+                    "modelscope:google/embeddinggemma-2",
+                    "hf-mirror:google/embeddinggemma-2",
+                    "huggingface:google/embeddinggemma-2",
+                ],
+            ),
+            (
+                "embedding/gte-base",
+                &[
+                    "hf-mirror:thenlper/gte-base",
+                    "huggingface:thenlper/gte-base",
+                ],
+            ),
             // ⚠️ **WeMM-Embedding-2B（llama.cpp 那条腿）** —— 2026-12-13 刀。
             // ⚠️ **魔搭上没有这个仓**（实测 record not found）⇒ ⇒ 只有 HF 系
             // 两行（hf-mirror 那一行由 sources_of 自动派生）。
-            ("embedding/wemm-embedding-2b", &[
-                "hf-mirror:lainsoykaf/WeMM-Embedding-2B-GGUF",
-                "huggingface:lainsoykaf/WeMM-Embedding-2B-GGUF",
-            ]),
-            ("imagegen/moss-image", &[
-                "modelscope:OpenMOSS-Team/MOSS-Image-Base",
-                "hf-mirror:OpenMOSS-Team/MOSS-Image-Base",
-                "huggingface:OpenMOSS-Team/MOSS-Image-Base",
-            ]),
-            ("llm/Qwen/Qwen3-0.6B", &["hf-mirror:Qwen/Qwen3-0.6B", "huggingface:Qwen/Qwen3-0.6B"]),
-            ("llm/Qwen/Qwen3.5-4B", &["hf-mirror:Qwen/Qwen3.5-4B", "huggingface:Qwen/Qwen3.5-4B"]),
+            (
+                "embedding/wemm-embedding-2b",
+                &[
+                    "hf-mirror:lainsoykaf/WeMM-Embedding-2B-GGUF",
+                    "huggingface:lainsoykaf/WeMM-Embedding-2B-GGUF",
+                ],
+            ),
+            (
+                "imagegen/moss-image",
+                &[
+                    "modelscope:OpenMOSS-Team/MOSS-Image-Base",
+                    "hf-mirror:OpenMOSS-Team/MOSS-Image-Base",
+                    "huggingface:OpenMOSS-Team/MOSS-Image-Base",
+                ],
+            ),
+            (
+                "llm/Qwen/Qwen3-0.6B",
+                &["hf-mirror:Qwen/Qwen3-0.6B", "huggingface:Qwen/Qwen3-0.6B"],
+            ),
+            (
+                "llm/Qwen/Qwen3.5-4B",
+                &["hf-mirror:Qwen/Qwen3.5-4B", "huggingface:Qwen/Qwen3.5-4B"],
+            ),
             ("llm/Qwen/Qwen3.8-27B", &["modelscope:Qwen/Qwen3.8-27B"]),
             (
                 "llm/Qwen/Qwen3.8-Flash-Next",
@@ -704,69 +772,225 @@ mod tests {
                     "huggingface:Qwen/Qwen3.8-Flash-Next",
                 ],
             ),
-            ("llm/chatglm-3-6b", &["hf-mirror:THUDM/chatglm3-6b", "huggingface:THUDM/chatglm3-6b"]),
-            ("llm/gemma3-1b", &[
-                "hf-mirror:litert-community/Gemma3-1B-IT",
-                "huggingface:litert-community/Gemma3-1B-IT",
-            ]),
-            ("llm/llama-3-8b", &["hf-mirror:meta-llama/Meta-Llama-3-8B", "huggingface:meta-llama/Meta-Llama-3-8B"]),
-            ("llm/microsoft/Mage-VL", &["hf-mirror:microsoft/Mage-VL", "huggingface:microsoft/Mage-VL"]),
+            (
+                "llm/chatglm-3-6b",
+                &[
+                    "hf-mirror:THUDM/chatglm3-6b",
+                    "huggingface:THUDM/chatglm3-6b",
+                ],
+            ),
+            (
+                "llm/gemma3-1b",
+                &[
+                    "hf-mirror:litert-community/Gemma3-1B-IT",
+                    "huggingface:litert-community/Gemma3-1B-IT",
+                ],
+            ),
+            (
+                "llm/llama-3-8b",
+                &[
+                    "hf-mirror:meta-llama/Meta-Llama-3-8B",
+                    "huggingface:meta-llama/Meta-Llama-3-8B",
+                ],
+            ),
+            (
+                "llm/microsoft/Mage-VL",
+                &[
+                    "hf-mirror:microsoft/Mage-VL",
+                    "huggingface:microsoft/Mage-VL",
+                ],
+            ),
             ("llm/minicpm5-1b", &["modelscope:OpenBMB/MiniCPM5-1B"]),
-            ("llm/minicpm5-2b", &[
-                "modelscope:OpenBMB/MiniCPM5-2B",
-                "hf-mirror:openbmb/MiniCPM5-2B",
-                "huggingface:openbmb/MiniCPM5-2B",
-            ]),
-            ("llm/mistral-7b", &[
-                "hf-mirror:mistralai/Mistral-7B-Instruct-v0.3",
-                "huggingface:mistralai/Mistral-7B-Instruct-v0.3",
-            ]),
-            ("llm/phi-3-mini", &["hf-mirror:microsoft/Phi-3-mini-4k-instruct", "huggingface:microsoft/Phi-3-mini-4k-instruct"]),
-            ("llm/phi-4-mini", &["hf-mirror:litert-community/Phi-4-mini-instruct", "huggingface:litert-community/Phi-4-mini-instruct"]),
-            ("llm/qwen2.5-0.5b", &[
-                "modelscope:Qwen/Qwen2.5-0.5B-Instruct",
-                "hf-mirror:Qwen/Qwen2.5-0.5B-Instruct",
-                "huggingface:Qwen/Qwen2.5-0.5B-Instruct",
-            ]),
-            ("llm/qwen2.5-1.5b", &[
-                "hf-mirror:litert-community/Qwen2.5-1.5B-Instruct",
-                "huggingface:litert-community/Qwen2.5-1.5B-Instruct",
-            ]),
-            ("llm/qwen3-0.6b", &["modelscope:Qwen/Qwen3-0.6B", "hf-mirror:Qwen/Qwen3-0.6B", "huggingface:Qwen/Qwen3-0.6B"]),
-            ("llm/tencent/WeVisOne-VL-2B", &["hf-mirror:tencent/WeVisOne-VL-2B", "huggingface:tencent/WeVisOne-VL-2B"]),
-            ("llm/tencent/WeVisOne-VL-4B", &["hf-mirror:tencent/WeVisOne-VL-4B", "huggingface:tencent/WeVisOne-VL-4B"]),
-            ("rerank/bge-reranker-base", &[
-                "modelscope:BAAI/bge-reranker-base",
-                "hf-mirror:BAAI/bge-reranker-base",
-                "huggingface:BAAI/bge-reranker-base",
-            ]),
-            ("rerank/jina-reranker-base-v2", &[
-                "hf-mirror:jinaai/jina-reranker-v2-base-multilingual",
-                "huggingface:jinaai/jina-reranker-v2-base-multilingual",
-            ]),
-            ("rerank/mxbai-rerank-base-v2", &[
-                "hf-mirror:mixedbread-ai/mxbai-rerank-base-v2",
-                "huggingface:mixedbread-ai/mxbai-rerank-base-v2",
-            ]),
-            ("tts/voxcpm-0.5b", &["hf-mirror:openbmb/VoxCPM-0.5B", "huggingface:openbmb/VoxCPM-0.5B"]),
-            ("tts/voxcpm-1.5", &["modelscope:OpenBMB/VoxCPM1.5", "hf-mirror:openbmb/VoxCPM1.5", "huggingface:openbmb/VoxCPM1.5"]),
-            ("tts/voxcpm2", &["modelscope:OpenBMB/VoxCPM2", "hf-mirror:openbmb/VoxCPM2", "huggingface:openbmb/VoxCPM2"]),
+            (
+                "llm/minicpm5-2b",
+                &[
+                    "modelscope:OpenBMB/MiniCPM5-2B",
+                    "hf-mirror:openbmb/MiniCPM5-2B",
+                    "huggingface:openbmb/MiniCPM5-2B",
+                ],
+            ),
+            (
+                "llm/mistral-7b",
+                &[
+                    "hf-mirror:mistralai/Mistral-7B-Instruct-v0.3",
+                    "huggingface:mistralai/Mistral-7B-Instruct-v0.3",
+                ],
+            ),
+            (
+                "llm/phi-3-mini",
+                &[
+                    "hf-mirror:microsoft/Phi-3-mini-4k-instruct",
+                    "huggingface:microsoft/Phi-3-mini-4k-instruct",
+                ],
+            ),
+            (
+                "llm/phi-4-mini",
+                &[
+                    "hf-mirror:litert-community/Phi-4-mini-instruct",
+                    "huggingface:litert-community/Phi-4-mini-instruct",
+                ],
+            ),
+            (
+                "llm/qwen2.5-0.5b",
+                &[
+                    "modelscope:Qwen/Qwen2.5-0.5B-Instruct",
+                    "hf-mirror:Qwen/Qwen2.5-0.5B-Instruct",
+                    "huggingface:Qwen/Qwen2.5-0.5B-Instruct",
+                ],
+            ),
+            (
+                "llm/qwen2.5-1.5b",
+                &[
+                    "hf-mirror:litert-community/Qwen2.5-1.5B-Instruct",
+                    "huggingface:litert-community/Qwen2.5-1.5B-Instruct",
+                ],
+            ),
+            (
+                "llm/qwen3-0.6b",
+                &[
+                    "modelscope:Qwen/Qwen3-0.6B",
+                    "hf-mirror:Qwen/Qwen3-0.6B",
+                    "huggingface:Qwen/Qwen3-0.6B",
+                ],
+            ),
+            (
+                "llm/tencent/WeVisOne-VL-2B",
+                &[
+                    "hf-mirror:tencent/WeVisOne-VL-2B",
+                    "huggingface:tencent/WeVisOne-VL-2B",
+                ],
+            ),
+            (
+                "llm/tencent/WeVisOne-VL-4B",
+                &[
+                    "hf-mirror:tencent/WeVisOne-VL-4B",
+                    "huggingface:tencent/WeVisOne-VL-4B",
+                ],
+            ),
+            (
+                "rerank/bge-reranker-base",
+                &[
+                    "modelscope:BAAI/bge-reranker-base",
+                    "hf-mirror:BAAI/bge-reranker-base",
+                    "huggingface:BAAI/bge-reranker-base",
+                ],
+            ),
+            (
+                "rerank/jina-reranker-base-v2",
+                &[
+                    "hf-mirror:jinaai/jina-reranker-v2-base-multilingual",
+                    "huggingface:jinaai/jina-reranker-v2-base-multilingual",
+                ],
+            ),
+            (
+                "rerank/mxbai-rerank-base-v2",
+                &[
+                    "hf-mirror:mixedbread-ai/mxbai-rerank-base-v2",
+                    "huggingface:mixedbread-ai/mxbai-rerank-base-v2",
+                ],
+            ),
+            (
+                "tts/voxcpm-0.5b",
+                &[
+                    "hf-mirror:openbmb/VoxCPM-0.5B",
+                    "huggingface:openbmb/VoxCPM-0.5B",
+                ],
+            ),
+            (
+                "tts/voxcpm-1.5",
+                &[
+                    "modelscope:OpenBMB/VoxCPM1.5",
+                    "hf-mirror:openbmb/VoxCPM1.5",
+                    "huggingface:openbmb/VoxCPM1.5",
+                ],
+            ),
+            (
+                "tts/voxcpm2",
+                &[
+                    "modelscope:OpenBMB/VoxCPM2",
+                    "hf-mirror:openbmb/VoxCPM2",
+                    "huggingface:openbmb/VoxCPM2",
+                ],
+            ),
             // ⚠️ **sherpa VITS 中文（小体积兜底档）** —— 只有 HF 侧有这个仓
             // ⇒ ⇒ 无 modelscope 行 ⇒ ⇒ 镜像双生自动补上。
-            ("tts/vits-zh-aishell3", &["hf-mirror:csukuangfj/vits-zh-aishell3", "huggingface:csukuangfj/vits-zh-aishell3"]),
+            (
+                "tts/vits-zh-aishell3",
+                &[
+                    "hf-mirror:csukuangfj/vits-zh-aishell3",
+                    "huggingface:csukuangfj/vits-zh-aishell3",
+                ],
+            ),
             // ⚠️ **sherpa 那三族**（2026-12-07 扩容）—— 同样只有 HF 侧有仓
             // ⇒ ⇒ 镜像双生自动补上。
-            ("tts/vits-melo-tts-zh_en", &["hf-mirror:csukuangfj/vits-melo-tts-zh_en", "huggingface:csukuangfj/vits-melo-tts-zh_en"]),
-            ("tts/vits-zh-hf-fanchen-C", &["hf-mirror:csukuangfj/vits-zh-hf-fanchen-C", "huggingface:csukuangfj/vits-zh-hf-fanchen-C"]),
+            (
+                "tts/vits-melo-tts-zh_en",
+                &[
+                    "hf-mirror:csukuangfj/vits-melo-tts-zh_en",
+                    "huggingface:csukuangfj/vits-melo-tts-zh_en",
+                ],
+            ),
+            (
+                "tts/vits-zh-hf-fanchen-C",
+                &[
+                    "hf-mirror:csukuangfj/vits-zh-hf-fanchen-C",
+                    "huggingface:csukuangfj/vits-zh-hf-fanchen-C",
+                ],
+            ),
             // ⚠️ **VAD** —— 仓 id 的尾巴就叫 `vad`（`csukuangfj/vad`）。
-            ("vad/silero-vad", &["hf-mirror:csukuangfj/vad", "huggingface:csukuangfj/vad"]),
-            ("vision/detr-resnet50", &["hf-mirror:facebook/detr-resnet-50", "huggingface:facebook/detr-resnet-50"]),
-            ("vision/rf-detr-base", &["hf-mirror:Roboflow/rf-detr-base", "huggingface:Roboflow/rf-detr-base"]),
-            ("vision/rf-detr-large", &["hf-mirror:Roboflow/rf-detr-large", "huggingface:Roboflow/rf-detr-large"]),
-            ("vision/rtdetr-r50", &["hf-mirror:PekingU/rtdetr_r50vd", "huggingface:PekingU/rtdetr_r50vd"]),
-            ("vision/yolov11n", &["hf-mirror:Ultralytics/YOLO11:yolo11n.pt", "huggingface:Ultralytics/YOLO11:yolo11n.pt"]),
-            ("vision/yolov8n", &["hf-mirror:Ultralytics/YOLOv8:yolov8n.pt", "huggingface:Ultralytics/YOLOv8:yolov8n.pt"]),
-            ("vision/yolov8s", &["hf-mirror:Ultralytics/YOLOv8:yolov8s.pt", "huggingface:Ultralytics/YOLOv8:yolov8s.pt"]),
+            (
+                "vad/silero-vad",
+                &["hf-mirror:csukuangfj/vad", "huggingface:csukuangfj/vad"],
+            ),
+            (
+                "vision/detr-resnet50",
+                &[
+                    "hf-mirror:facebook/detr-resnet-50",
+                    "huggingface:facebook/detr-resnet-50",
+                ],
+            ),
+            (
+                "vision/rf-detr-base",
+                &[
+                    "hf-mirror:Roboflow/rf-detr-base",
+                    "huggingface:Roboflow/rf-detr-base",
+                ],
+            ),
+            (
+                "vision/rf-detr-large",
+                &[
+                    "hf-mirror:Roboflow/rf-detr-large",
+                    "huggingface:Roboflow/rf-detr-large",
+                ],
+            ),
+            (
+                "vision/rtdetr-r50",
+                &[
+                    "hf-mirror:PekingU/rtdetr_r50vd",
+                    "huggingface:PekingU/rtdetr_r50vd",
+                ],
+            ),
+            (
+                "vision/yolov11n",
+                &[
+                    "hf-mirror:Ultralytics/YOLO11:yolo11n.pt",
+                    "huggingface:Ultralytics/YOLO11:yolo11n.pt",
+                ],
+            ),
+            (
+                "vision/yolov8n",
+                &[
+                    "hf-mirror:Ultralytics/YOLOv8:yolov8n.pt",
+                    "huggingface:Ultralytics/YOLOv8:yolov8n.pt",
+                ],
+            ),
+            (
+                "vision/yolov8s",
+                &[
+                    "hf-mirror:Ultralytics/YOLOv8:yolov8s.pt",
+                    "huggingface:Ultralytics/YOLOv8:yolov8s.pt",
+                ],
+            ),
         ];
 
         let tmp = TempDir::new().unwrap();
@@ -789,12 +1013,7 @@ mod tests {
             .collect();
         let expected: std::collections::BTreeMap<String, Vec<String>> = EXPECTED
             .iter()
-            .map(|(id, refs)| {
-                (
-                    id.to_string(),
-                    refs.iter().map(|r| r.to_string()).collect(),
-                )
-            })
+            .map(|(id, refs)| (id.to_string(), refs.iter().map(|r| r.to_string()).collect()))
             .collect();
         assert_eq!(actual, expected, "the addresses an entry offers changed");
 
@@ -886,7 +1105,11 @@ mod tests {
     fn test_catalog_org_container_never_surfaces_as_an_extra_entry() {
         use std::fs;
         let tmp = TempDir::new().unwrap();
-        let nested = tmp.path().join("llm").join("tencent").join("WeVisOne-VL-4B");
+        let nested = tmp
+            .path()
+            .join("llm")
+            .join("tencent")
+            .join("WeVisOne-VL-4B");
         fs::create_dir_all(&nested).unwrap();
         fs::write(nested.join("model.safetensors"), b"weights").unwrap();
         fs::write(nested.join("config.json"), b"{}").unwrap();
@@ -923,8 +1146,7 @@ mod tests {
             Arc::new(SourceRegistry::with_defaults()),
             CatalogConfig::default(),
         );
-        let engines: HashSet<EngineType> =
-            catalog.supported().map(|m| m.engine()).collect();
+        let engines: HashSet<EngineType> = catalog.supported().map(|m| m.engine()).collect();
         assert!(engines.contains(&EngineType::Llm));
         assert!(engines.contains(&EngineType::Tts));
         assert!(engines.contains(&EngineType::Asr));
@@ -1218,10 +1440,7 @@ mod tests {
         // 分片：量化段不在最后一段 ⇒ ⇒ 仍要报得出来。
         let tmp2 = TempDir::new().unwrap();
         std::fs::write(tmp2.path().join("model-Q4_K_M-00001-of-00002.gguf"), b"x").unwrap();
-        assert_eq!(
-            quantization_of(tmp2.path()),
-            Some("Q4_K_M".to_string())
-        );
+        assert_eq!(quantization_of(tmp2.path()), Some("Q4_K_M".to_string()));
 
         // 只有投影器 ⇒ ⇒ 说不出来（空 ＝ 不知道，不是「没有量化」）。
         let tmp3 = TempDir::new().unwrap();

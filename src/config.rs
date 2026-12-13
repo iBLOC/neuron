@@ -1199,18 +1199,8 @@ mod tests {
         // 已知取值集合必须列全（错误提示靠它）。
         let known = DeviceSelection::known_names();
         for name in [
-            "auto",
-            "cpu",
-            "nvidia",
-            "apple",
-            "vulkan",
-            "directml",
-            "openvino",
-            "npu",
-            "amd",
-            "rocm",
-            "nnapi",
-            "qnn",
+            "auto", "cpu", "nvidia", "apple", "vulkan", "directml", "openvino", "npu", "amd",
+            "rocm", "nnapi", "qnn",
         ] {
             assert!(known.contains(&name), "known_names 缺 {name}");
         }

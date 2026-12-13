@@ -82,13 +82,19 @@ pub struct ModelSource {
 impl ModelSource {
     /// An address on ModelScope: `modelscope:<repo>`.
     pub const fn modelscope(repo: &'static str) -> Self {
-        Self { source_id: "modelscope", repo }
+        Self {
+            source_id: "modelscope",
+            repo,
+        }
     }
 
     /// An address on Hugging Face: `huggingface:<repo>`. Its `hf-mirror` twin
     /// is derived, not declared.
     pub const fn huggingface(repo: &'static str) -> Self {
-        Self { source_id: "huggingface", repo }
+        Self {
+            source_id: "huggingface",
+            repo,
+        }
     }
 
     /// `huggingface:Qwen/Qwen3-0.6B` — what a client passes as `reference`
@@ -327,82 +333,52 @@ pub enum SupportedModel {
 /// `info()` 是 `const fn`，而 `&[ModelSource::modelscope("…")]`（含 `const fn` 调用）
 /// 在 `const fn` 体内**不会**被常量提升（E0716）⇒ ⇒ 先落成 `const` 项再引用。
 const SRC_QWEN2_5_0_5B: &[ModelSource] = &[
-
-                    ModelSource::modelscope("Qwen/Qwen2.5-0.5B-Instruct"),
-                    ModelSource::huggingface("Qwen/Qwen2.5-0.5B-Instruct"),
+    ModelSource::modelscope("Qwen/Qwen2.5-0.5B-Instruct"),
+    ModelSource::huggingface("Qwen/Qwen2.5-0.5B-Instruct"),
 ];
 const SRC_QWEN3_0_6B: &[ModelSource] = &[
-
-                    ModelSource::modelscope("Qwen/Qwen3-0.6B"),
-                    ModelSource::huggingface("Qwen/Qwen3-0.6B"),
+    ModelSource::modelscope("Qwen/Qwen3-0.6B"),
+    ModelSource::huggingface("Qwen/Qwen3-0.6B"),
 ];
-const SRC_MINICPM5_1B: &[ModelSource] = &[
-ModelSource::modelscope("OpenBMB/MiniCPM5-1B")
-];
+const SRC_MINICPM5_1B: &[ModelSource] = &[ModelSource::modelscope("OpenBMB/MiniCPM5-1B")];
 const SRC_MINICPM5_2B: &[ModelSource] = &[
-
-                    ModelSource::modelscope("OpenBMB/MiniCPM5-2B"),
-                    ModelSource::huggingface("openbmb/MiniCPM5-2B"),
+    ModelSource::modelscope("OpenBMB/MiniCPM5-2B"),
+    ModelSource::huggingface("openbmb/MiniCPM5-2B"),
 ];
-const SRC_LLAMA3_8B: &[ModelSource] = &[
-ModelSource::huggingface("meta-llama/Meta-Llama-3-8B")
-];
-const SRC_PHI3MINI: &[ModelSource] = &[
-ModelSource::huggingface("microsoft/Phi-3-mini-4k-instruct")
-];
-const SRC_MISTRAL7B: &[ModelSource] = &[
-ModelSource::huggingface("mistralai/Mistral-7B-Instruct-v0.3")
-];
-const SRC_CHATGLM3_6B: &[ModelSource] = &[
-ModelSource::huggingface("THUDM/chatglm3-6b")
-];
-const SRC_WHISPERBASE: &[ModelSource] = &[
-ModelSource::huggingface("openai/whisper-base")
-];
-const SRC_WHISPERTINY: &[ModelSource] = &[
-ModelSource::huggingface("openai/whisper-tiny")
-];
-const SRC_WHISPERSMALL: &[ModelSource] = &[
-ModelSource::huggingface("openai/whisper-small")
-];
-const SRC_WHISPERMEDIUM: &[ModelSource] = &[
-ModelSource::huggingface("openai/whisper-medium")
-];
-const SRC_WHISPERLARGEV3: &[ModelSource] = &[
-ModelSource::huggingface("openai/whisper-large-v3")
-];
-const SRC_SENSEVOICESMALL: &[ModelSource] = &[
-ModelSource::huggingface(
-                    "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
-                )
-];
+const SRC_LLAMA3_8B: &[ModelSource] = &[ModelSource::huggingface("meta-llama/Meta-Llama-3-8B")];
+const SRC_PHI3MINI: &[ModelSource] =
+    &[ModelSource::huggingface("microsoft/Phi-3-mini-4k-instruct")];
+const SRC_MISTRAL7B: &[ModelSource] = &[ModelSource::huggingface(
+    "mistralai/Mistral-7B-Instruct-v0.3",
+)];
+const SRC_CHATGLM3_6B: &[ModelSource] = &[ModelSource::huggingface("THUDM/chatglm3-6b")];
+const SRC_WHISPERBASE: &[ModelSource] = &[ModelSource::huggingface("openai/whisper-base")];
+const SRC_WHISPERTINY: &[ModelSource] = &[ModelSource::huggingface("openai/whisper-tiny")];
+const SRC_WHISPERSMALL: &[ModelSource] = &[ModelSource::huggingface("openai/whisper-small")];
+const SRC_WHISPERMEDIUM: &[ModelSource] = &[ModelSource::huggingface("openai/whisper-medium")];
+const SRC_WHISPERLARGEV3: &[ModelSource] = &[ModelSource::huggingface("openai/whisper-large-v3")];
+const SRC_SENSEVOICESMALL: &[ModelSource] = &[ModelSource::huggingface(
+    "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
+)];
 const SRC_BGERERANKERBASE: &[ModelSource] = &[
-
-                    ModelSource::modelscope("BAAI/bge-reranker-base"),
-                    ModelSource::huggingface("BAAI/bge-reranker-base"),
+    ModelSource::modelscope("BAAI/bge-reranker-base"),
+    ModelSource::huggingface("BAAI/bge-reranker-base"),
 ];
-const SRC_MXBAIRERANKBASEV2: &[ModelSource] = &[
-ModelSource::huggingface("mixedbread-ai/mxbai-rerank-base-v2")
-];
-const SRC_JINARERANKERBASEV2: &[ModelSource] = &[
-ModelSource::huggingface("jinaai/jina-reranker-v2-base-multilingual")
-];
-const SRC_ALLMINILML6V2: &[ModelSource] = &[
-ModelSource::huggingface("sentence-transformers/all-MiniLM-L6-v2")
-];
-const SRC_BGEBASEENV1_5: &[ModelSource] = &[
-ModelSource::huggingface("BAAI/bge-base-en-v1.5")
-];
-const SRC_E5BASEV2: &[ModelSource] = &[
-ModelSource::huggingface("intfloat/e5-base-v2")
-];
-const SRC_GTEBASE: &[ModelSource] = &[
-ModelSource::huggingface("thenlper/gte-base")
-];
+const SRC_MXBAIRERANKBASEV2: &[ModelSource] = &[ModelSource::huggingface(
+    "mixedbread-ai/mxbai-rerank-base-v2",
+)];
+const SRC_JINARERANKERBASEV2: &[ModelSource] = &[ModelSource::huggingface(
+    "jinaai/jina-reranker-v2-base-multilingual",
+)];
+const SRC_ALLMINILML6V2: &[ModelSource] = &[ModelSource::huggingface(
+    "sentence-transformers/all-MiniLM-L6-v2",
+)];
+const SRC_BGEBASEENV1_5: &[ModelSource] = &[ModelSource::huggingface("BAAI/bge-base-en-v1.5")];
+const SRC_E5BASEV2: &[ModelSource] = &[ModelSource::huggingface("intfloat/e5-base-v2")];
+const SRC_GTEBASE: &[ModelSource] = &[ModelSource::huggingface("thenlper/gte-base")];
 const SRC_EMBEDDINGGEMMA2: &[ModelSource] = &[
-
-                    ModelSource::modelscope("google/embeddinggemma-2"),
-                    ModelSource::huggingface("google/embeddinggemma-2"),
+    ModelSource::modelscope("google/embeddinggemma-2"),
+    ModelSource::huggingface("google/embeddinggemma-2"),
 ];
 /// **WeMM-Embedding-2B 的 GGUF 转换仓**（第三方非官方转换，Apache-2.0）。
 ///
@@ -412,20 +388,18 @@ const SRC_EMBEDDINGGEMMA2: &[ModelSource] = &[
 /// ⚠️ **仓里躺着两份主权重**（Q4_K_M 1,559,772,096 B ＋ Q8_0 2,551,300,032 B）
 /// ＋ 一份投影器（668,227,392 B）⇒ ⇒ 下载面用「必需文件」白名单**只取
 /// Q4_K_M 那一对**（见 `source.rs::required_files_for_model`）。
-const SRC_WEMM_EMBEDDING_2B: &[ModelSource] = &[
-ModelSource::huggingface("lainsoykaf/WeMM-Embedding-2B-GGUF")
-];
-const SRC_VOXCPM0_5B: &[ModelSource] = &[
-ModelSource::huggingface("openbmb/VoxCPM-0.5B")
-];
+const SRC_WEMM_EMBEDDING_2B: &[ModelSource] = &[ModelSource::huggingface(
+    "lainsoykaf/WeMM-Embedding-2B-GGUF",
+)];
+const SRC_VOXCPM0_5B: &[ModelSource] = &[ModelSource::huggingface("openbmb/VoxCPM-0.5B")];
 /// VoxCPM1.5 ships on both hubs with **byte-identical files** (probed
 /// 2026-12-06: `audiovae.pth` 346,023,712 B ＋ `model.safetensors`
 /// 1,603,516,600 B on each) => ⇒ ModelScope first (the house priority;
 /// measured 19.5 MB/s from here versus 0.13-0.2 MB/s through the HF
 /// mirror), then the HF mirror, then HF itself.
 const SRC_VOXCPM1_5: &[ModelSource] = &[
-ModelSource::modelscope("OpenBMB/VoxCPM1.5"),
-ModelSource::huggingface("openbmb/VoxCPM1.5")
+    ModelSource::modelscope("OpenBMB/VoxCPM1.5"),
+    ModelSource::huggingface("openbmb/VoxCPM1.5"),
 ];
 /// sherpa-onnx VITS 中文（aishell3）—— **小体积兜底档**。
 ///
@@ -433,93 +407,58 @@ ModelSource::huggingface("openbmb/VoxCPM1.5")
 /// ⚠️ **下载面只拉引擎要的那几件**（见
 /// `models::source::required_files_for_model`）⇒ ⇒ int8 onnx 39.9 MB
 /// ＋ 词表 ＋ 规则 FST ≈ **42 MB**（而不是整个仓的 822 MB）。
-const SRC_VITS_ZH_AISHELL3: &[ModelSource] = &[
-    ModelSource::huggingface("csukuangfj/vits-zh-aishell3")
-];
+const SRC_VITS_ZH_AISHELL3: &[ModelSource] =
+    &[ModelSource::huggingface("csukuangfj/vits-zh-aishell3")];
 /// sherpa-onnx 的 melo-tts（中英双语）—— 白名单只拉 int8 那一份。
-const SRC_VITS_MELO_TTS_ZH_EN: &[ModelSource] = &[
-    ModelSource::huggingface("csukuangfj/vits-melo-tts-zh_en")
-];
+const SRC_VITS_MELO_TTS_ZH_EN: &[ModelSource] =
+    &[ModelSource::huggingface("csukuangfj/vits-melo-tts-zh_en")];
 /// sherpa-onnx 的 fanchen-C（187 个说话人）。
-const SRC_VITS_ZH_HF_FANCHEN_C: &[ModelSource] = &[
-    ModelSource::huggingface("csukuangfj/vits-zh-hf-fanchen-C")
-];
+const SRC_VITS_ZH_HF_FANCHEN_C: &[ModelSource] =
+    &[ModelSource::huggingface("csukuangfj/vits-zh-hf-fanchen-C")];
 /// sherpa-onnx 的 Silero VAD —— **1.8 MB**（同仓 1.15 GB 测试媒体不下）。
-const SRC_SILERO_VAD: &[ModelSource] = &[
-    ModelSource::huggingface("csukuangfj/vad")
-];
+const SRC_SILERO_VAD: &[ModelSource] = &[ModelSource::huggingface("csukuangfj/vad")];
 const SRC_VOXCPM2: &[ModelSource] = &[
-
-                    // ModelScope spells the owner `OpenBMB`, HF `openbmb` —
-                    // the same repo.
-                    ModelSource::modelscope("OpenBMB/VoxCPM2"),
-                    ModelSource::huggingface("openbmb/VoxCPM2"),
+    // ModelScope spells the owner `OpenBMB`, HF `openbmb` —
+    // the same repo.
+    ModelSource::modelscope("OpenBMB/VoxCPM2"),
+    ModelSource::huggingface("openbmb/VoxCPM2"),
 ];
 const SRC_MOSSIMAGE: &[ModelSource] = &[
-
-                    ModelSource::modelscope("OpenMOSS-Team/MOSS-Image-Base"),
-                    ModelSource::huggingface("OpenMOSS-Team/MOSS-Image-Base"),
+    ModelSource::modelscope("OpenMOSS-Team/MOSS-Image-Base"),
+    ModelSource::huggingface("OpenMOSS-Team/MOSS-Image-Base"),
 ];
-const SRC_YOLOV8N: &[ModelSource] = &[
-ModelSource::huggingface("Ultralytics/YOLOv8:yolov8n.pt")
-];
-const SRC_YOLOV8S: &[ModelSource] = &[
-ModelSource::huggingface("Ultralytics/YOLOv8:yolov8s.pt")
-];
-const SRC_YOLOV11N: &[ModelSource] = &[
-ModelSource::huggingface("Ultralytics/YOLO11:yolo11n.pt")
-];
-const SRC_RTDETRR50: &[ModelSource] = &[
-ModelSource::huggingface("PekingU/rtdetr_r50vd")
-];
-const SRC_DETRRESNET50: &[ModelSource] = &[
-ModelSource::huggingface("facebook/detr-resnet-50")
-];
-const SRC_RFDETRBASE: &[ModelSource] = &[
-ModelSource::huggingface("Roboflow/rf-detr-base")
-];
-const SRC_RFDETRLARGE: &[ModelSource] = &[
-ModelSource::huggingface("Roboflow/rf-detr-large")
-];
-const SRC_MICROSOFT_MAGE_VL: &[ModelSource] = &[
-ModelSource::huggingface("microsoft/Mage-VL")
-];
-const SRC_GEMMA3_1B: &[ModelSource] = &[
-ModelSource::huggingface("litert-community/Gemma3-1B-IT")
-];
-const SRC_PHI4MINI: &[ModelSource] = &[
-ModelSource::huggingface("litert-community/Phi-4-mini-instruct")
-];
-const SRC_QWEN2_5_1_5B: &[ModelSource] = &[
-ModelSource::huggingface("litert-community/Qwen2.5-1.5B-Instruct")
-];
-const SRC_QWEN_QWEN3_0_6B: &[ModelSource] = &[
-ModelSource::huggingface("Qwen/Qwen3-0.6B")
-];
-const SRC_QWEN_QWEN3_5_4B: &[ModelSource] = &[
-ModelSource::huggingface("Qwen/Qwen3.5-4B")
-];
-const SRC_QWEN_QWEN3_8_27B: &[ModelSource] = &[
-ModelSource::modelscope("Qwen/Qwen3.8-27B")
-];
-const SRC_TENCENT_WEVISONE_VL_2B: &[ModelSource] = &[
-ModelSource::huggingface("tencent/WeVisOne-VL-2B")
-];
-const SRC_TENCENT_WEVISONE_VL_4B: &[ModelSource] = &[
-ModelSource::huggingface("tencent/WeVisOne-VL-4B")
-];
-const SRC_QWEN_QWEN3_8_FLASH_NEXT: &[ModelSource] = &[
-ModelSource::huggingface("Qwen/Qwen3.8-Flash-Next")
-];
+const SRC_YOLOV8N: &[ModelSource] = &[ModelSource::huggingface("Ultralytics/YOLOv8:yolov8n.pt")];
+const SRC_YOLOV8S: &[ModelSource] = &[ModelSource::huggingface("Ultralytics/YOLOv8:yolov8s.pt")];
+const SRC_YOLOV11N: &[ModelSource] = &[ModelSource::huggingface("Ultralytics/YOLO11:yolo11n.pt")];
+const SRC_RTDETRR50: &[ModelSource] = &[ModelSource::huggingface("PekingU/rtdetr_r50vd")];
+const SRC_DETRRESNET50: &[ModelSource] = &[ModelSource::huggingface("facebook/detr-resnet-50")];
+const SRC_RFDETRBASE: &[ModelSource] = &[ModelSource::huggingface("Roboflow/rf-detr-base")];
+const SRC_RFDETRLARGE: &[ModelSource] = &[ModelSource::huggingface("Roboflow/rf-detr-large")];
+const SRC_MICROSOFT_MAGE_VL: &[ModelSource] = &[ModelSource::huggingface("microsoft/Mage-VL")];
+const SRC_GEMMA3_1B: &[ModelSource] = &[ModelSource::huggingface("litert-community/Gemma3-1B-IT")];
+const SRC_PHI4MINI: &[ModelSource] = &[ModelSource::huggingface(
+    "litert-community/Phi-4-mini-instruct",
+)];
+const SRC_QWEN2_5_1_5B: &[ModelSource] = &[ModelSource::huggingface(
+    "litert-community/Qwen2.5-1.5B-Instruct",
+)];
+const SRC_QWEN_QWEN3_0_6B: &[ModelSource] = &[ModelSource::huggingface("Qwen/Qwen3-0.6B")];
+const SRC_QWEN_QWEN3_5_4B: &[ModelSource] = &[ModelSource::huggingface("Qwen/Qwen3.5-4B")];
+const SRC_QWEN_QWEN3_8_27B: &[ModelSource] = &[ModelSource::modelscope("Qwen/Qwen3.8-27B")];
+const SRC_TENCENT_WEVISONE_VL_2B: &[ModelSource] =
+    &[ModelSource::huggingface("tencent/WeVisOne-VL-2B")];
+const SRC_TENCENT_WEVISONE_VL_4B: &[ModelSource] =
+    &[ModelSource::huggingface("tencent/WeVisOne-VL-4B")];
+const SRC_QWEN_QWEN3_8_FLASH_NEXT: &[ModelSource] =
+    &[ModelSource::huggingface("Qwen/Qwen3.8-Flash-Next")];
 /// ⚠️⚠️ **Qwen3-ASR 的权威仓是上游 ggml-org/**（2026-12-07 刀）。
 ///
 /// ⚠️ **为什么不用第三方那份**：两家（unslothai/ 与 ggml-org/）的
 /// **chat_template 不同** ⇒ ⇒ 第三方那份写的是 message['role'] 下标风格
 /// ⇒ ⇒ llama.cpp 的模板引擎渲染不出来 ⇒ ⇒ 上一刀是**手写** ChatML 帧
 /// 绕过去的 ⇒ ⇒ 「能跑」≠「按上游口径跑」⇒ ⇒ 本刀只认上游那份。
-const SRC_QWEN3_ASR_0_6B: &[ModelSource] = &[
-ModelSource::huggingface("ggml-org/Qwen3-ASR-0.6B-GGUF")
-];
+const SRC_QWEN3_ASR_0_6B: &[ModelSource] =
+    &[ModelSource::huggingface("ggml-org/Qwen3-ASR-0.6B-GGUF")];
 
 /// **一枚模型的静态「架构 ＋ 向量维数」**（编译期声明）。
 ///
@@ -1145,12 +1084,10 @@ impl SupportedModel {
 /// is assembled from three upstream repos and a prep tool.
 /// `unsloth/Qwen3.8-Flash-Next-GGUF` 为什么不能一键拉：上游仓里有多套量化与分片，
 /// neuron 不替用户挑（挑错就是「下完了跑不起来」）。
-const GGUF_FLASH_NEXT_RUNTIME_ONLY_REASON: &str =
-    "upstream repo carries many GGUF quants and split shards; pull one shard set manually \
+const GGUF_FLASH_NEXT_RUNTIME_ONLY_REASON: &str = "upstream repo carries many GGUF quants and split shards; pull one shard set manually \
      and point MODEL_DIRS at its directory";
 
-const PPOCR_RUNTIME_ONLY_REASON: &str =
-    "det + rec + dict live in 3 upstream repos; `cargo run --release --example prep_onnx_refactor -- --tool ppocr` rewrites the graphs";
+const PPOCR_RUNTIME_ONLY_REASON: &str = "det + rec + dict live in 3 upstream repos; `cargo run --release --example prep_onnx_refactor -- --tool ppocr` rewrites the graphs";
 
 impl FromStr for SupportedModel {
     type Err = String;
@@ -1210,7 +1147,10 @@ mod tests {
         );
         for model in SupportedModel::ALL {
             assert!(!model.id().is_empty(), "{model:?}: empty id");
-            assert!(!model.engine_impl().is_empty(), "{model:?}: empty engine_impl");
+            assert!(
+                !model.engine_impl().is_empty(),
+                "{model:?}: empty engine_impl"
+            );
             assert_eq!(model.info().id, model.id());
         }
     }
@@ -1236,8 +1176,10 @@ mod tests {
         let caps = crate::capabilities::CapabilityCatalog::with_defaults();
         let mut cap_ids = caps.list();
         cap_ids.sort();
-        let mut enum_ids: Vec<String> =
-            SupportedModel::ALL.iter().map(|m| m.id().to_string()).collect();
+        let mut enum_ids: Vec<String> = SupportedModel::ALL
+            .iter()
+            .map(|m| m.id().to_string())
+            .collect();
         enum_ids.sort();
         assert_eq!(
             cap_ids, enum_ids,
@@ -1274,7 +1216,10 @@ mod tests {
                 );
             }
         }
-        assert!(runtime_only > 0, "no runtime-only model left? then this check is vacuous");
+        assert!(
+            runtime_only > 0,
+            "no runtime-only model left? then this check is vacuous"
+        );
     }
 
     /// ⚠️ **地址里的源必须是默认源注册表里真有的源** —— 写了一个没注册的
@@ -1298,7 +1243,10 @@ mod tests {
                 );
             }
         }
-        assert!(addresses > 40, "only {addresses} addresses — did the table shrink?");
+        assert!(
+            addresses > 40,
+            "only {addresses} addresses — did the table shrink?"
+        );
     }
 
     /// ⚠️ **多地址 = 同一个仓的多个端点，最优在前，一源一址**（判据 D1
@@ -1317,7 +1265,8 @@ mod tests {
                 ranks.push(source_rank(source.source_id));
                 repos.push(source.repo.to_ascii_lowercase());
                 assert_ne!(
-                    source.source_id, "hf-mirror",
+                    source.source_id,
+                    "hf-mirror",
                     "{}: hf-mirror rows are derived, not declared",
                     model.id()
                 );
@@ -1326,7 +1275,11 @@ mod tests {
                 ranks.windows(2).all(|w| w[0] < w[1]),
                 "{}: addresses must follow SOURCE_PRIORITY with one per source, got {:?}",
                 model.id(),
-                model.sources().iter().map(|s| s.source_id).collect::<Vec<_>>()
+                model
+                    .sources()
+                    .iter()
+                    .map(|s| s.source_id)
+                    .collect::<Vec<_>>()
             );
             repos.sort();
             repos.dedup();
@@ -1393,10 +1346,7 @@ mod tests {
         mage.sort();
         // 部署真相 ≠ 模型卡真相：模型卡写 image and video，这条实现只吃文本＋图片。
         assert_eq!(mage, vec!["image", "text"]);
-        assert_eq!(
-            SupportedModel::MiniCpm5_1B.input_modalities(),
-            vec!["text"]
-        );
+        assert_eq!(SupportedModel::MiniCpm5_1B.input_modalities(), vec!["text"]);
     }
 
     #[test]
