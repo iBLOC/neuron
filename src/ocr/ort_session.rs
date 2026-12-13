@@ -1,27 +1,36 @@
-//! onnxruntime-backed session for the PP-OCR graphs, via the `ort` crate.
+//! onnxruntime-backed session for the PP-OCR graphs, via the ort crate.
 //!
 //! Unlike tract — which bakes one compiled plan per concrete input shape and
-//! needs the [`super::paddle_runtime::TractPlanCache`] — onnxruntime runs
-//! dynamic shapes natively: one `Session` per graph serves every (h, w) the
+//! needs the super::paddle_runtime::TractPlanCache — onnxruntime runs
+//! dynamic shapes natively: one Session per graph serves every (h, w) the
 //! export declares. That removes the per-shape compile cost entirely and is
-//! why `ort` is the designated fast executor (parity + speed verified
+//! why ort is the designated fast executor (parity + speed verified
 //! against onnxruntime 1.28 / ort 2.0.0-rc.13 on 2026-10-09).
 //!
-//! `ort`'s `Session::run` takes `&mut self`, so concurrent requests would
-//! serialize on one session; the [`SessionPool`] keeps `pool_size` sessions
+//! ort's Session::run takes &mut self, so concurrent requests would
+//! serialize on one session; the SessionPool keeps pool_size sessions
 //! per graph so concurrent requests each get their own.
+//!
+//! ## EP 选择（2026-12-13 那一刀接上的）
+//!
+//! * **按配置 append EP 集合**：CPU / DirectML / OpenVINO(NPU) / CUDA-TensorRT
+//!   —— 由 crate::runtime_artifacts 的「EP 计划」决定（按设备能力算，见该模块）。
+//! * **一次只激活一个 EP 集合**：ort 是 load-dynamic，一次进程只 LoadLibrary
+//!   一份 onnxruntime.dll ⇒ ⇒ DirectML 与 CUDA 不可并存。
+//! * **换 dll 必须重启进程**：ort 的 dylib 是进程级 OnceLock（首次建 Session 时
+//!   LoadLibrary 一次）⇒ ⇒ 「运行时选档」在体验上是**下次启动生效**，不是热切换。
+//! * **EP 初始化失败 ⇒ 降一档（CPU）＋ 把失败原因原文写出来**（不许吞掉）。
 
 use std::path::Path;
 
 use ort::session::Session;
-use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
 
 use crate::llm::NeuronError;
 
 use super::paddle_runtime::OcrSession;
 
-/// Default sessions per graph when `NEURON_OCR_SESSIONS` is unset. Each
+/// Default sessions per graph when NEURON_OCR_SESSIONS is unset. Each
 /// onnxruntime session already fans out across cores intra-op, so more
 /// sessions help concurrent-request latency isolation, not raw throughput.
 pub const DEFAULT_POOL_SIZE: usize = 2;
@@ -31,27 +40,75 @@ pub struct OrtGraphSession {
 }
 
 impl OrtGraphSession {
+    /// 打开一组会话（每个图一份）。
+    ///
+    /// **先跑 EP 计划**（crate::runtime_artifacts::ep::prepare）—— 它按设备能力算出
+    /// 本机该用哪一档，并在**第一次触碰 ort 之前**把 ORT_DYLIB_PATH 定下来
+    /// （dylib 是进程级 OnceLock ⇒ 本次启动选定后不再变；要换档得重启进程）。
     pub fn open(model_path: &Path, pool_size: usize) -> Result<Self, NeuronError> {
         let pool_size = pool_size.max(1);
+        let runtime = crate::runtime_artifacts::ep::prepare()
+            .map_err(|e| NeuronError::invalid_input(format!("运行物运行时准备失败：{e}")))?;
+        for line in crate::runtime_artifacts::summary_lines(runtime) {
+            tracing::info!("[neuron] {line}");
+        }
+        let tier = runtime.plan.tier;
         let mut sessions = Vec::with_capacity(pool_size);
         for i in 0..pool_size {
-            let session = Session::builder()
-                .map_err(|e| NeuronError::invalid_input(format!("ort builder: {e}")))?
-                .with_optimization_level(GraphOptimizationLevel::Level3)
-                .map_err(|e| NeuronError::invalid_input(format!("ort optimization level: {e}")))?
-                .commit_from_file(model_path)
-                .map_err(|e| {
-                    NeuronError::invalid_input(format!(
-                        "ort load {} (is it prepped with `cargo run --release --example prep_onnx_refactor -- --tool ppocr`?): {e}",
-                        model_path.display()
-                    ))
-                })?;
+            let session = open_session(model_path, tier)?;
             tracing::debug!(graph = %model_path.display(), slot = i, "ocr: opened ort session");
             sessions.push(session);
         }
         Ok(Self {
             sessions: SessionPool::new(sessions),
         })
+    }
+}
+
+/// 按 EP 计划建一个会话。
+///
+/// EP 初始化失败（设备不在／驱动不在／dll 里没有这个 EP）⇒ **降一档到 CPU**，
+/// 并把**失败原因原文**写进日志（用户可见输出里也会带同一句）。
+fn open_session(
+    model_path: &Path,
+    tier: crate::runtime_artifacts::EpTier,
+) -> Result<Session, NeuronError> {
+    use crate::runtime_artifacts::ort_ep;
+
+    let builder = ort_ep::plain_builder()
+        .map_err(|e| NeuronError::invalid_input(format!("ort builder: {e}")))?;
+    let (mut builder, attempt) = ort_ep::attach_ep(builder, tier);
+    if let Some(reason) = attempt.reason.as_deref() {
+        tracing::warn!(
+            "ort: EP {} 初始化失败 ⇒ 降一档到 CPU（失败原因原文）：{reason}",
+            attempt.tier.label()
+        );
+    }
+    match builder.commit_from_file(model_path) {
+        Ok(session) => Ok(session),
+        Err(e) => {
+            if attempt.attached && tier != crate::runtime_artifacts::EpTier::Cpu {
+                // EP 挂上了但建会话失败 ⇒ 重建一个不带 EP 的 builder，降档到 CPU。
+                tracing::warn!(
+                    "ort: EP {} 建会话失败 ⇒ 降一档到 CPU（失败原因原文）：{e}",
+                    tier.label()
+                );
+                let mut fallback = ort_ep::plain_builder().map_err(|e2| {
+                    NeuronError::invalid_input(format!("ort fallback builder: {e2}"))
+                })?;
+                fallback
+                    .commit_from_file(model_path)
+                    .map_err(|e2| NeuronError::invalid_input(format!(
+                        "ort load {} (CPU 降档后仍失败): {e2}",
+                        model_path.display()
+                    )))
+            } else {
+                Err(NeuronError::invalid_input(format!(
+                    "ort load {} (is it prepped with cargo run --release --example prep_onnx_refactor -- --tool ppocr?): {e}",
+                    model_path.display()
+                )))
+            }
+        }
     }
 }
 
@@ -75,10 +132,10 @@ impl OcrSession for OrtGraphSession {
     }
 }
 
-/// Fixed-size checkout pool: `with` blocks until a slot is free and hands
+/// Fixed-size checkout pool: with blocks until a slot is free and hands
 /// it back on scope exit.
 ///
-/// The implementation lives in [`crate::ort_pool`] — the Ming-3.0
+/// The implementation lives in crate::ort_pool — the Ming-3.0
 /// CAM++ extractor needs the same shape, and one shape of "how do we share
 /// an ort session" is cheaper than two.
 pub(crate) use crate::ort_pool::SessionPool;
@@ -121,7 +178,7 @@ mod tests {
     #[test]
     fn pool_items_return_after_panic_scope_exit() {
         // A panicking closure must not lose the slot. with() returns the
-        // item via the guard's Drop even when f unwinds... except we run f
+        // item via the guard's Drop even if f unwinds... except we run f
         // outside the guard drop path — verify a panicked f still returns
         // the item for the next caller.
         let pool = SessionPool::new(vec![7usize]);
