@@ -22,6 +22,7 @@ neuron 在 HTTP 面上收着三件运行时契约。每一件都是**成文的�
 
 - **`release`** —— 推理一完，权重**立刻**放掉：显存当场回到设备，
   **不等进程退出**，也**不等**调度器的空闲回收。
+  （只发生在**非流式**请求上 ⇒ ⇒ 见「释放在哪儿发生」。）
 - **`resident`** —— 权重留在进程里 ⇒ ⇒ 同一模型的**二次请求不重复加载、
   不重复分配** ⇒ ⇒ 只付推理的钱。
 
@@ -77,6 +78,12 @@ neuron 在 HTTP 面上收着三件运行时契约。每一件都是**成文的�
 
 今天只有 `llm` 那一槽有主动释放这条路；别的槽会回一句「没有这条路」的错误，
 **而不是**假装释放了什么。
+
+⚠️ **账记在哪儿** —— 冷/热命中与「策略＝`release` ⇒ 立刻放掉」**只发生在非流式
+LLM 分支**（`src/server/dispatch.rs:196-228`）。**流式**请求（`stream: true`）
+的 lease 挂在响应体上、在记账块之前就返回了（`src/server/dispatch.rs:153-177`）
+⇒ ⇒ 流式请求**不进账本**，也**不触发**按策略释放 ⇒ ⇒ 账本反映的是
+**非流式**流量。
 
 ## 二、就绪探针分层
 
@@ -147,8 +154,8 @@ queued ──▶ running ──▶ succeeded
 - `cancelled` **不是错误** ⇒ ⇒ 不带错误载荷。
 - `timed_out` 与 `failed` 是**两种不同的终态**：超时多半可重试，参数错多半
   不可重试 ⇒ ⇒ 区别在**状态名**里，不在说明文字里。
-- `GET /v1/jobs/{id}/result` 在作业还在跑时回 **409**（`job_not_ready`），
-  **不是**空 200。
+- `GET /v1/jobs/{id}/result` 在作业**还没成功**时回 **409**，**不是**空 200。
+  409 有**两个形状**（`job_not_ready` / `job_failed`）⇒ ⇒ 见下面的「错误语义」。
 
 ### 错误语义
 
@@ -160,6 +167,17 @@ queued ──▶ running ──▶ succeeded
 ```
 
 服务端自己说的话**原样带出去** ⇒ ⇒ 客户端看得见「为什么失败」，而不只是一句 failed。
+
+`GET /v1/jobs/{id}/result` 的 409 有**两个形状**，含义不同
+（`src/server/contract_handlers.rs:378-408`）：
+
+| 形状 | 什么时候 | 正文 |
+|---|---|---|
+| `job_failed` | 作业落到 `failed` 终态 | `{"error":{"type":"job_failed","message":…,"job_error":{code,message,retryable}}}` |
+| `job_not_ready` | 作业处在**别的**状态（`queued` / `running` / `cancelled` / `timed_out`） | `{"error":{"type":"job_not_ready","message":"job '<id>' is <state>"}}` |
+
+`job_failed` 带的是服务端自己说的话，`job_not_ready` 带的是当前状态 ⇒ ⇒
+只认 `job_not_ready` 的客户端会**漏掉**失败那一种。
 
 ### 幂等
 

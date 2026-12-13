@@ -23,7 +23,8 @@ contract) and the HTTP wiring in `src/server/contract_handlers.rs`.
 
 - **`release`** — after inference the weights are dropped **immediately**:
   the GPU memory goes back to the device without waiting for the process to
-  exit and without waiting for the scheduler's idle recycle.
+  exit and without waiting for the scheduler's idle recycle. (Non-streaming
+  requests only — see *Where the release happens*.)
 - **`resident`** — the weights stay in the process, so the **second request for
   the same model neither reloads nor re-allocates**: it pays inference only.
 
@@ -84,6 +85,14 @@ counters that make the two paths comparable: `loads` (cold loads),
 
 Only the `llm` slot has an active-release path today; other slots answer with
 an error that says so rather than pretending to release something.
+
+⚠️ **Where the accounting happens** — the load/reuse hit is recorded, and the
+`release` policy is applied, **only on the non-streaming LLM branch**
+(`src/server/dispatch.rs:196-228`). A **streaming** request (`stream: true`)
+rides its lease on the response body and returns before that block runs
+(`src/server/dispatch.rs:153-177`) ⇒ ⇒ a streaming request **does not enter
+the ledger** and **does not trigger** the policy-driven release ⇒ ⇒ the
+ledger reflects **non-streaming traffic only**.
 
 ## 2. Readiness — layered probes
 
@@ -165,8 +174,9 @@ queued ──▶ running ──▶ succeeded
 - `timed_out` is a **different terminal state** from `failed`: a timeout is
   usually retryable, a wrong parameter is not. The distinction is in the
   state name, not in the prose.
-- `GET /v1/jobs/{id}/result` answers **409** (`job_not_ready`) while the job is
-  running — never an empty 200.
+- `GET /v1/jobs/{id}/result` answers **409** while the job has **not** succeeded —
+  never an empty 200. There are **two** 409 shapes (`job_not_ready` /
+  `job_failed`); see *Error semantics* below.
 
 ### Error semantics
 
@@ -179,6 +189,18 @@ A failed job carries `code`, `message` and `retryable`:
 
 The service's own words are passed through verbatim, so the client sees why
 the job failed instead of a bare *failed*.
+
+`GET /v1/jobs/{id}/result` has **two** 409 shapes and they mean different
+things (`src/server/contract_handlers.rs:378-408`):
+
+| shape | when | body |
+|---|---|---|
+| `job_failed` | the job reached the `failed` terminal state | `{"error":{"type":"job_failed","message":…,"job_error":{code,message,retryable}}}` |
+| `job_not_ready` | the job is in **any other** state (`queued` / `running` / `cancelled` / `timed_out`) | `{"error":{"type":"job_not_ready","message":"job '<id>' is <state>"}}` |
+
+`job_failed` carries the service's own words; `job_not_ready` carries the
+current state ⇒ ⇒ a client that only handles `job_not_ready` **misses** the
+failure case.
 
 ### Idempotency
 
