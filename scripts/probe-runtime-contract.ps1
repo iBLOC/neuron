@@ -37,6 +37,27 @@ function Get-Json([string]$uri) {
     catch { return $null }
 }
 
+# 非 2xx 也要把**正文**取回来：PS7 的 -SkipHttpErrorCheck 不抛异常，
+# 409「作业还没成功」这类口径必须能看到服务端原话，不能只看到一个 null。
+function Get-JsonRaw([string]$uri) {
+    $code = 0
+    try {
+        $body = Invoke-RestMethod -Uri ('http://127.0.0.1:{0}{1}' -f $Port, $uri) -TimeoutSec 30 -SkipHttpErrorCheck -StatusCodeVariable 'code'
+        return @{ status = $code; body = $body }
+    }
+    catch { return @{ status = -1; body = $null } }
+}
+
+function Post-JsonRaw([string]$uri, $body) {
+    $code = 0
+    $json = $body | ConvertTo-Json -Depth 12 -Compress
+    try {
+        $resp = Invoke-RestMethod -Method Post -Uri ('http://127.0.0.1:{0}{1}' -f $Port, $uri) -ContentType 'application/json' -Body $json -TimeoutSec 600 -SkipHttpErrorCheck -StatusCodeVariable 'code'
+        return @{ status = $code; body = $resp }
+    }
+    catch { return @{ status = -1; body = $null } }
+}
+
 function Post-Json([string]$uri, $body) {
     $json = $body | ConvertTo-Json -Depth 12 -Compress
     try {
@@ -125,7 +146,9 @@ try {
     Say ('[ledger-after] {0}' -f ($ledger2 | ConvertTo-Json -Depth 8 -Compress))
 
     # ---- (5) 异步作业契约 -------------------------------------------------
-    $job = Post-Json '/v1/jobs' @{ kind = 'image'; request = @{ model = 'moss-image'; prompt = 'a red square' }; idempotency_key = 'probe-key-1' }
+    $jobRaw = Post-JsonRaw '/v1/jobs' @{ kind = 'image'; request = @{ model = 'moss-image'; prompt = 'a red square' }; idempotency_key = 'probe-key-1' }
+    Say ('[job-submit] status={0}' -f $jobRaw.status)
+    $job = $jobRaw.body
     if ($null -ne $job) {
         $id = $job.job.id
         Say ('[job] submitted id={0} created={1}' -f $id, $job.created)
@@ -139,13 +162,24 @@ try {
                 break
             }
         }
-        $res = Get-Json ('/v1/jobs/{0}/result' -f $id)
-        Say ('[job-result] {0}' -f ($res | ConvertTo-Json -Depth 6 -Compress))
-        $job2 = Post-Json '/v1/jobs' @{ kind = 'image'; request = @{ model = 'moss-image'; prompt = 'a red square' }; idempotency_key = 'probe-key-1' }
-        Say ('[job-idem] {0}' -f ($job2 | ConvertTo-Json -Depth 4 -Compress))
+        $res = Get-JsonRaw ('/v1/jobs/{0}/result' -f $id)
+        Say ('[job-result] status={0} body={1}' -f $res.status, ($res.body | ConvertTo-Json -Depth 6 -Compress))
+        $job2Raw = Post-JsonRaw '/v1/jobs' @{ kind = 'image'; request = @{ model = 'moss-image'; prompt = 'a red square' }; idempotency_key = 'probe-key-1' }
+        Say ('[job-idem] status={0} body={1}' -f $job2Raw.status, ($job2Raw.body | ConvertTo-Json -Depth 4 -Compress))
     }
 }
 finally {
+    # ⚠️ cmd.exe 只是包装器：真正的服务是它拉起的 neuron_server.exe。
+    #    只杀包装器会把服务留在后台占着端口（下一趟就 bind 10048 失败）
+    #    ⇒ 从日志里的 READY 行读出真实 pid，一起收掉。
     try { $proc | Stop-Process -Force } catch { }
+    try {
+        $ready = Select-String -Path $log -Pattern 'NEURON_SERVER_READY.*pid=(\d+)' | Select-Object -First 1
+        if ($ready) {
+            $serverPid = [int]$ready.Matches[0].Groups[1].Value
+            Stop-Process -Id $serverPid -Force -ErrorAction SilentlyContinue
+            Say ('[probe] stopped the server pid {0}' -f $serverPid)
+        }
+    } catch { }
     Say '[probe] server stopped'
 }
