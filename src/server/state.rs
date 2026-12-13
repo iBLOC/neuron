@@ -98,6 +98,16 @@ pub struct ServerState {
     pub puller: Arc<crate::models::Puller>,
     pub catalog: Arc<crate::models::Catalog>,
 
+    // -- Runtime contract (three contracts, 2026-12-13) --
+    /// **驻留账本**（第一件：显存主动释放与常驻复用）。
+    pub residency: Arc<crate::runtime_contract::ResidencyLedger>,
+    /// **作业表**（第三件：异步作业契约）。
+    pub jobs: Arc<crate::runtime_contract::JobStore>,
+    /// **作业执行器**（第三件：后台任务 ＋ 打断句柄）。
+    pub job_runner: Arc<crate::server::contract_handlers::JobRunner>,
+    /// **服务启动时刻**（毫秒）—— 就绪探针 L0 的「进程活了多久」。
+    pub started_at_ms: u64,
+
     // -- Mage-VL StreamMind gate (lazy-loaded single instance) --
     #[cfg(feature = "candle")]
     pub mage_vl_gate: Arc<crate::mage_vl::http::GateRuntime>,
@@ -1404,6 +1414,10 @@ impl ServerState {
             config,
             puller,
             catalog,
+            residency: Arc::new(crate::runtime_contract::ResidencyLedger::new()),
+            jobs: Arc::new(crate::runtime_contract::JobStore::new()),
+            job_runner: crate::server::contract_handlers::JobRunner::new(),
+            started_at_ms: crate::runtime_contract::residency::now_ms(),
             #[cfg(feature = "candle")]
             mage_vl_gate: Arc::new(crate::mage_vl::http::GateRuntime::new()),
         }
@@ -1773,6 +1787,37 @@ impl crate::scheduler::ModelUnload for LlmUnloadHandle {
         let legacy = self.registry.unload(model_id);
         let canonical = usize::from(self.engines.unregister(model_id));
         legacy + canonical
+    }
+}
+
+/// **主动释放**（运行时契约 · 第一件）—— 把某个（槽 × 模型）的权重**当场**放掉。
+///
+/// ⚠️ **放不掉就说放不掉** —— 模型正在被用（调度器那边还留着租约）⇒ ⇒
+/// 返回 `Err`，**不许**假装释放成功 ⇒ ⇒ 读数面上「释放前后的差」也不会被记。
+impl crate::runtime_contract::residency::SlotReleaser for ServerState {
+    fn release(&self, slot: &str, model_id: &str) -> Result<usize, String> {
+        match slot {
+            crate::runtime_contract::residency::SLOT_LLM => {
+                let mut released = 0usize;
+                // 调度器那一档：把 resident 记账也一起清掉（它才是「权重归谁管」的真相）。
+                if self.llm_scheduler.enabled() {
+                    match self.llm_scheduler.force_evict(model_id) {
+                        Ok(true) => released += 1,
+                        // 不在调度器的 resident 表里（legacy 路径加载的）⇒ ⇒ 走下面的缓存。
+                        Ok(false) => {}
+                        // ⚠️ **正在被用** ⇒ ⇒ 放不掉（客户端该重试，不该报 bug）。
+                        Err(msg) => return Err(msg),
+                    }
+                }
+                // 权重缓存（legacy 路径）＋ canonical 引擎注册表。
+                released += self.llm_registry.unload(model_id);
+                released += usize::from(self.engines.llm.unregister(model_id));
+                Ok(released)
+            }
+            other => Err(format!(
+                "slot '{other}' has no active-release path (today only the llm slot does)"
+            )),
+        }
     }
 }
 
