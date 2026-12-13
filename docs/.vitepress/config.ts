@@ -48,7 +48,7 @@ export default defineConfig({
           { text: 'Benchmarks', link: '/benchmarks/' },
           { text: 'API', link: '/reference/api' },
           {
-            text: 'v0.1.0',
+            text: 'v0.0.1',
             items: [
               { text: 'License (Apache-2.0)', link: '/license' },
             ],
@@ -154,7 +154,7 @@ export default defineConfig({
           { text: '基准测试', link: '/zh/benchmarks/' },
           { text: 'API', link: '/zh/reference/api' },
           {
-            text: 'v0.1.0',
+            text: 'v0.0.1',
             items: [
               { text: '许可证 (Apache-2.0)', link: '/license' },
             ],

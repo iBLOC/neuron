@@ -5961,7 +5961,7 @@ dependencies = [
 
 [[package]]
 name = "neuron"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -8882,15 +8882,15 @@ dependencies = [
 
 [[package]]
 name = "synapse-languages"
-version = "0.1.0"
+version = "0.0.1"
 
 [[package]]
 name = "synapse-modalities"
-version = "0.1.0"
+version = "0.0.1"
 
 [[package]]
 name = "synapse-privacy"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "parking_lot",
  "regex",
