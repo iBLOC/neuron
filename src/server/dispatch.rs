@@ -42,6 +42,10 @@ pub async fn adapter_dispatch_at(
     path: &str,
 ) -> Result<Response, ApiError> {
     let headers = req.headers().clone();
+    // ⚠️ **驻留读数**（运行时契约 · 第一件）—— 这一格记「冷加载」还是
+    // 「命中常驻复用」⇒ ⇒ 二次请求省了多少在账上看得见。
+    let t_request = std::time::Instant::now();
+    let mut residency: Option<ResidencyObservation> = None;
 
     // Read the body into bytes (limited to 64 MiB for safety).
     let body = axum::body::to_bytes(req.into_body(), 64 * 1024 * 1024)
@@ -99,8 +103,19 @@ pub async fn adapter_dispatch_at(
                 .acquire_with_artifact(target.clone(), artifact_bytes)
                 .await
                 .map_err(ApiError::from)?;
+            // ⚠️ **驻留观测**：请求打进来之前，这一枚**在不在**权重缓存里
+            // ⇒ ⇒ 命中 ⇒ ⇒ 二次请求不重复加载、不重复分配。
+            let was_resident = llm_model_resident(&state, &target);
+            let t_load = std::time::Instant::now();
             match resolve_llm_engine_strict(&state, &target).await {
-                Ok(e) => (e, Some(lease)),
+                Ok(e) => {
+                    residency = Some(ResidencyObservation {
+                        model_id: target.clone(),
+                        was_resident,
+                        load_ms: t_load.elapsed().as_millis() as u64,
+                    });
+                    (e, Some(lease))
+                }
                 Err(err) => {
                     // The lazy load never materialised weights — hand the
                     // reservation straight back to the scheduler.
@@ -179,6 +194,37 @@ pub async fn adapter_dispatch_at(
                 let wire_body =
                     adapter.serialize_response(&CanonicalResponse::Llm(canonical_resp))?;
                 drop(lease); // release the slot after execution, before the write
+                // ⚠️ **驻留账**（第一件契约）—— 记这一次的冷/热与耗时；
+                // 策略是 `release` ⇒ ⇒ 推理完**立刻**把权重放掉（不等 idle 回收）。
+                if let Some(obs) = residency.as_ref() {
+                    let request_ms = t_request.elapsed().as_millis() as u64;
+                    if obs.was_resident {
+                        state.residency.note_reuse(
+                            crate::runtime_contract::residency::SLOT_LLM,
+                            &obs.model_id,
+                            request_ms,
+                        );
+                    } else {
+                        state.residency.note_load(
+                            crate::runtime_contract::residency::SLOT_LLM,
+                            &obs.model_id,
+                            obs.load_ms,
+                            Some(request_ms),
+                        );
+                    }
+                    if state.residency.policy(
+                        crate::runtime_contract::residency::SLOT_LLM,
+                        &obs.model_id,
+                    ) == crate::runtime_contract::residency::ResidencyPolicy::Release
+                    {
+                        let _ = crate::runtime_contract::residency::release_model(
+                            &state.residency,
+                            &state,
+                            crate::runtime_contract::residency::SLOT_LLM,
+                            &obs.model_id,
+                        );
+                    }
+                }
                 Ok(Response::builder()
                     .header("content-type", adapter.response_content_type())
                     .body(Body::from(wire_body))
@@ -488,6 +534,23 @@ fn resolve_llm_target(
         return Ok(id.clone());
     }
     Err(ApiError::NoEngineForModel(requested.to_string()))
+}
+
+/// 一次 LLM 请求的**驻留观测**（冷加载 or 命中常驻复用）。
+struct ResidencyObservation {
+    model_id: String,
+    /// 请求打进来之前，这一枚**在不在**权重缓存里。
+    was_resident: bool,
+    /// 把引擎拿到手花了多久（命中 ⇒ ≈ 0，冷加载 ⇒ 含读权重的时间）。
+    load_ms: u64,
+}
+
+/// 这一枚模型**此刻**在不在权重缓存里（⇒ ⇒ 二次请求能不能免掉加载）。
+fn llm_model_resident(
+    state: &crate::server::state::ServerState,
+    model_id: &str,
+) -> bool {
+    state.llm_registry.is_loaded(model_id) || state.engines.llm.lookup(model_id).is_some()
 }
 
 /// Engine resolution with no silent default fallback — the target is

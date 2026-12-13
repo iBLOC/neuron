@@ -231,7 +231,16 @@ impl Device {
     /// `Nvidia` requires `cuda`, `Metal` requires `metal`; `Cpu` is
     /// always available.
     pub fn available() -> Vec<Device> {
-        let out = vec![Device::Cpu];
+        // `out` is only mutated by the two pushes below, and those sit
+        // behind `cuda` / `metal` => ⇒ when **both** features are off the
+        // `mut` is genuinely redundant => ⇒ the allow is **scoped to exactly
+        // that configuration** (cfg_attr) instead of blanket-allowing it
+        // everywhere and hiding a real unused_mut in another config.
+        #[cfg_attr(
+            not(any(feature = "cuda", feature = "metal")),
+            allow(unused_mut)
+        )]
+        let mut out = vec![Device::Cpu];
         #[cfg(feature = "cuda")]
         out.push(Device::Nvidia);
         #[cfg(feature = "metal")]

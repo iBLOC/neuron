@@ -27,6 +27,7 @@ pub mod ort_pool;
 pub mod placement;
 pub mod rerank;
 pub mod runtime_artifacts;
+pub mod runtime_contract;
 pub mod scheduler;
 pub mod server;
 pub mod spk;
