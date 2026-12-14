@@ -105,7 +105,7 @@ impl CandleRerankRuntime {
     /// **加载面按注册面那份根找盘上目录**（生产入口；2026-12-07 真机撞出来的第三层）。
     ///
     /// ⚠️ **为什么必须递根进来**（而不是各腿自己读环境）：注册面（懒注册）用的是
-    /// `config.model_dirs`（端脑启动时由 `NEURON_MODELS_DIR` 指到宿主给的
+    /// `config.model_dirs`（大脑启动时由 `NEURON_MODELS_DIR` 指到宿主给的
     /// `<data_dir>/models`）⇒ ⇒ 加载面若用别的根 ⇒ ⇒ **同一个模型在两个决策里被判成
     /// 两个相反的结论** ⇒ ⇒ 「引擎注册上了、权重找不到」。
     pub async fn load_with_roots(

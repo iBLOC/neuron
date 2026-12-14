@@ -106,9 +106,9 @@ impl AsrRuntimeRegistry {
     /// 自动注册**只在下完那一刻**做一次 ⇒ ⇒ 「模型明明在盘上」却报
     /// `ModelNotRegistered` ⇒ ⇒ **失败长得像「模型没下载」**。
     ///
-    /// ⚠️ **注册形状与端脑那一面逐字同形**（`telencephalon
+    /// ⚠️ **注册形状与端脑仓那一面逐字同形**（`telencephalon
     /// src/api/neuron_public.rs`）：`DeviceSelection::Auto` ＋
-    /// `required_memory_bytes = 0`（那个数在端脑侧就是占位）⇒ ⇒ 两面
+    /// `required_memory_bytes = 0`（那个数在大脑侧就是占位）⇒ ⇒ 两面
     /// 不许各算各的预算。
     ///
     /// ⚠️ **引擎不猜** ⇒ ⇒ 从**盘上事实**推（`infer_asr_impl_from_dir`）
@@ -136,7 +136,7 @@ impl AsrRuntimeRegistry {
     /// 的兜底：**注册表是空的**（脑重启后）⇒ ⇒ 但**盘上有** ⇒ ⇒ 把它
     /// 注册上 ⇒ ⇒ 「下载完就能用」跨得过重启。
     ///
-    /// ⚠️ **为什么要单独一格**：端脑的解析序是「显式 id → 叶区覆盖 →
+    /// ⚠️ **为什么要单独一格**：大脑的解析序是「显式 id → 叶区覆盖 →
     /// 全局默认 → **第一个已注册引擎**」⇒ ⇒ **最后那一条**走的是
     /// `lazy_default_runtime()` ⇒ ⇒ **它不会去问 `runtime_for`** ⇒ ⇒
     /// 只在 miss 路径上懒注册 ⇒ ⇒ **默认那条路永远落空** ⇒ ⇒ 必须两处
@@ -393,7 +393,7 @@ impl AsrRuntimeRegistry {
         // ⚠️⚠️ **注册表是空的 ⇒ ⇒ 先看盘上有没有能装的模型**（2026-11-26）
         // ⇒ ⇒ 脑重启后「第一个已注册引擎」那一格**不许**空着 ⇒ ⇒
         // 下载好的权重跨得过重启 ⇒ ⇒ 「下载完就能用」是真的。
-        // ⇒ ⇒ 而端脑解析序的**最后一条**正是走这里 ⇒ ⇒ 它**不会**去问
+        // ⇒ ⇒ 而大脑解析序的**最后一条**正是走这里 ⇒ ⇒ 它**不会**去问
         // `runtime_for` ⇒ ⇒ 必须在这一格自己接上。
         if self.registered.lock().unwrap().is_empty() {
             let _ = self.first_downloaded_asr_model();
@@ -417,7 +417,7 @@ impl AsrRuntimeRegistry {
     /// 旧写法在**异步上下文**里 `Handle::block_on` ⇒ ⇒ **启动即 panic**
     /// （真机逐字：`panicked at src\asr\registry.rs:264:48: Cannot start a
     /// runtime from within a runtime`）⇒ ⇒ 只要注册表里有一枚模型（哪怕只是
-    /// 设了 `NEURON_ASR_RUNTIME`）⇒ ⇒ **整个端脑在 boot 时崩掉**。
+    /// 设了 `NEURON_ASR_RUNTIME`）⇒ ⇒ **整个大脑在 boot 时崩掉**。
     ///
     /// ⇒ ⇒ 改成**只返回 stub**：真正的加载走 `runtime_for()`（那是在 HTTP
     /// 处理器里、异步上下文里做的）⇒ ⇒ 与 embedding／rerank 两族同款
@@ -582,7 +582,7 @@ mod tests {
 
     /// ⚠️⚠️ **「默认引擎」那一格不许空着**（2026-11-26）—— 判据 F4-d。
     ///
-    /// ⚠️ **为什么**：端脑的解析序最后一条是「**第一个已注册引擎**」⇒ ⇒
+    /// ⚠️ **为什么**：大脑的解析序最后一条是「**第一个已注册引擎**」⇒ ⇒
     /// 它走的是 `lazy_default_runtime()` ⇒ ⇒ **不会去问 `runtime_for`**
     /// ⇒ ⇒ 只在 miss 路径懒注册 ⇒ ⇒ 默认那条路永远落空 ⇒ ⇒ 必须两处都接。
     #[test]
@@ -656,17 +656,17 @@ mod tests {
     /// ⚠️ **为什么这一格现在断言的是「不 panic」**：旧实现在这里
     /// `Handle::block_on(..)` ⇒ ⇒ 在异步上下文里调用它 ⇒ ⇒ **panic**
     /// （真机逐字：`src\asr\registry.rs:264:48 Cannot start a runtime from
-    /// within a runtime`）⇒ ⇒ 端脑 boot（**就在异步上下文里**）只要注册表里
-    /// 有一枚 ASR 引擎 ⇒ ⇒ **整个端脑在 boot 时崩掉**。
+    /// within a runtime`）⇒ ⇒ 大脑 boot（**就在异步上下文里**）只要注册表里
+    /// 有一枚 ASR 引擎 ⇒ ⇒ **整个大脑在 boot 时崩掉**。
     ///
     /// ⚠️ **与台账里「反向验证」纪律的关系**：旧判据断言「eager path 必须 panic」
     /// ⇒ ⇒ 那是**把 bug 当成契约钉住** ⇒ ⇒ 现在契约反过来：**eager path 必须不
-    /// panic，且在 runtime 内调用它不许崩端脑** ⇒ ⇒ 真加载留在请求路径上
+    /// panic，且在 runtime 内调用它不许崩大脑** ⇒ ⇒ 真加载留在请求路径上
     /// （`runtime_for`）。
     ///
     /// ⚠️ **判据不许只断言「返回了一个 stub」** ⇒ ⇒ 那太弱（返回一个能用的
     /// runtime 也满足）⇒ ⇒ 承重的那一格是「**在 runtime 内调用它不炸**」
-    /// ⇒ ⇒ 这正是端脑 boot 那一跳。
+    /// ⇒ ⇒ 这正是大脑 boot 那一跳。
     #[tokio::test]
     async fn test_default_runtime_inside_a_runtime_does_not_panic() {
         let registry = registry_with_one_engine();

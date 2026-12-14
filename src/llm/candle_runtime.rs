@@ -463,7 +463,7 @@ impl CandleLlmRuntime {
 
     /// 按**进程级真相源**（`NeuronConfig::model_roots()`）解析模型目录。
     ///
-    /// ⚠️ 那一格认 `NEURON_MODELS_DIR`（**嵌脑那一格**：端脑启动时把宿主
+    /// ⚠️ 那一格认 `NEURON_MODELS_DIR`（**嵌脑那一格**：大脑启动时把宿主
     /// 给的 `<data_dir>/models` 指到那儿）⇒ ⇒ 与 ASR 那条腿**同一口径**
     /// （那条腿早就有这个根）⇒ ⇒ 三条腿不许各说各话。
     pub fn resolve_model_path(model: &str) -> Result<PathBuf, String> {

@@ -178,7 +178,7 @@ impl MiniLmL6V2EmbeddingRuntime {
     /// **加载面按注册面那份根找盘上目录**（生产入口）。
     ///
     /// ⚠️ **为什么必须递根进来**（而不是各腿自己读环境）：注册面（懒注册）用的是
-    /// `config.model_dirs`（端脑启动时由 `NEURON_MODELS_DIR` 指到宿主给的
+    /// `config.model_dirs`（大脑启动时由 `NEURON_MODELS_DIR` 指到宿主给的
     /// `<data_dir>/models`）⇒ ⇒ 加载面若用别的根 ⇒ ⇒ **同一个模型在两个决策里
     /// 被判成两个相反的结论** ⇒ ⇒ 「引擎注册上了、权重找不到」（真机逐字：
     /// `not_implemented: set NEURON_EMBEDDING_MODEL_PATH`，而盘上明明躺着那份

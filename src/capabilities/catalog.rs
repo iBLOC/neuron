@@ -576,7 +576,7 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
         //
         // ⚠️ **定位是「它在」不是「它好」**：int8 的 VITS 比 VoxCPM2 粗
         // ⇒ ⇒ 但权重 ~42 MB（vs 1.6 GB）⇒ ⇒ 手机上装得下、秒级起 ⇒ ⇒
-        // 端脑腿挂了还有这一档能出声。
+        // 大脑腿挂了还有这一档能出声。
         //
         // ⚠️ **由 `sherpa` feature 提供**（官方绑定；onnxruntime 撑的 C++）。
         cap(
@@ -1067,8 +1067,8 @@ pub fn default_input_modalities(model_id: &str) -> Vec<&'static str> {
         .lookup(model_id)
         .map(|c| {
             // ⚠️ **引擎那套 `*_input` 枚举词 ⇒ ⇒ 归一到 canonical 词表**
-            // （唯一那份在 `synapse-modalities` ⇒ ⇒ 本仓／synapse／端脑**共用**
-            // ⇒ ⇒ **归一只有一处**）⇒ ⇒ 程序内、`/v1/models` 出仓、端脑读面
+            // （唯一那份在 `synapse-modalities` ⇒ ⇒ 本仓／synapse／大脑**共用**
+            // ⇒ ⇒ **归一只有一处**）⇒ ⇒ 程序内、`/v1/models` 出仓、大脑读面
             // **三处同一套拼法** ⇒ ⇒ 客户端只认一套词 ⇒ ⇒ 界面那一格不会空。
             //
             // ⚠️ **不是模态的词自动落空**（`tool_input` ⇒ ⇒ `None`）⇒ ⇒

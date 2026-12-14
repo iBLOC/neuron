@@ -270,7 +270,7 @@ pub enum SupportedModel {
     // ---- VAD (voice activity detection) ----
     /// `silero-vad` —— sherpa-onnx 的 Silero VAD（**1,807,522 B**）。
     ///
-    /// ⚠️ **端脑的能力词表里已经有 `vad` 这一档**（路由 `/v1/audio/vad`）
+    /// ⚠️ **大脑的能力词表里已经有 `vad` 这一档**（路由 `/v1/audio/vad`）
     /// ⇒ ⇒ 它是**补齐**不是新造 ⇒ ⇒ 与 TTS/ASR 一样是 sherpa 官方绑定。
     ///
     /// ⚠️ **同仓有 1.15 GB 的测试媒体** ⇒ ⇒ 白名单只拉那一张图 ⇒ ⇒

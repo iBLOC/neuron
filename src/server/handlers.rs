@@ -1068,8 +1068,8 @@ pub struct VadResponse {
 /// ⚠️ **multipart**（与 `/v1/audio/transcriptions` 同一形状：`file` ＋ 可选
 /// 的 `model`）⇒ ⇒ 客户端的音频上传路径可以直接复用。
 ///
-/// ⚠️ **端脑的能力词表里已经有 `vad` 这一档**（路由 `/v1/audio/vad`）
-/// ⇒ ⇒ 这一条端点是**补齐**（不是新造一档端脑没有的能力）。
+/// ⚠️ **大脑的能力词表里已经有 `vad` 这一档**（路由 `/v1/audio/vad`）
+/// ⇒ ⇒ 这一条端点是**补齐**（不是新造一档大脑没有的能力）。
 pub async fn audio_vad(
     State(state): State<ServerState>,
     mut multipart: Multipart,
@@ -1542,7 +1542,7 @@ pub async fn ocr_recognize(
     //
     // ⇒ ⇒ **为什么**：客户端**学不到**注册表里的 `model_id` ⇒ ⇒
     // `/v1/models` **只列上游目录条目**（目录里根本没有 OCR）⇒ ⇒
-    // 客户端只能打 `model: ''` ⇒ ⇒ 端脑得接住这一脚 ⇒ ⇒ 否则
+    // 客户端只能打 `model: ''` ⇒ ⇒ 大脑得接住这一脚 ⇒ ⇒ 否则
     // **探针式**的 OCR 那一支**结构性不可达**（永远 501）。
     //
     // ⇒ ⇒ **不通则已**：给了 id 就按 id 找（老行为一字未改）。

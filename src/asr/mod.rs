@@ -330,7 +330,7 @@ pub fn resolve_asr_model_dir_in(
 
 /// **模型库根**（纯函数那一半）—— `NEURON_MODEL_DIRS`（多根，平台分隔符）
 /// → `NEURON_MODEL_DIR`（单根）→ **`NEURON_MODELS_DIR`**（**嵌脑那一格**：
-/// 端脑启动时把宿主给的 `<data_dir>/models` 指到那儿）→ 默认档**排最后**。
+/// 大脑启动时把宿主给的 `<data_dir>/models` 指到那儿）→ 默认档**排最后**。
 ///
 /// ⚠️ **为什么自带一套**（2026-11-26）：neuron 的 `config.rs` 里那一格
 /// (`NeuronConfig::model_roots`) **此刻还是别的会话未提交的** ⇒ ⇒ 这一刀

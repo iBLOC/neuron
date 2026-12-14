@@ -243,7 +243,7 @@ fn test_chronos2_registry_clone_shares_its_state() {
 }
 
 /// The end-to-end consequence for the forecast capability: a model
-/// registered at runtime must reach the registry the 端脑 reads
+/// registered at runtime must reach the registry the 大脑 reads
 /// (`state.chronos2_registry`). That field used to hold a **deep
 /// clone** (`registered` was a plain `Vec`), so dynamic forecast
 /// registrations were invisible to the capability surface —

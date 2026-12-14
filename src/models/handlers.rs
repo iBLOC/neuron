@@ -89,7 +89,7 @@ pub async fn list_models(
                 "unsupported_reason": e.unsupported,
                 "capabilities": e.capabilities,
                 // ⚠️⚠️ **引擎自报的输入模态**（2026-11-24）—— **上游真值那一面
-                // 出仓** ⇒ ⇒ 消费方（端脑的读面、客户端）拿得到「这条实现
+                // 出仓** ⇒ ⇒ 消费方（大脑的读面、客户端）拿得到「这条实现
                 // 真的吃什么」⇒ ⇒ 不必再跨仓抄一份模型卡知识。
                 //
                 // ⚠️ **这一面说的是 canonical 那一套**（`text` / `image` / …）
@@ -397,7 +397,7 @@ mod tests {
 
     /// ⚠️ **`/v1/models` 出仓的是「上游真值」**（2026-11-24）—— 这一面说的
     /// 是 neuron's **引擎词**（`text_input` / `image_input` / …）⇒ ⇒ 归一后的
-    /// 客户端口径（`text` / `image`）在**端脑的 `/models/providers`** 面上。
+    /// 客户端口径（`text` / `image`）在**大脑的 `/models/providers`** 面上。
     ///
     /// ⚠️⚠️ **判据钉的是「这一列真的出了仓」** —— 那条 map 是**手拼**的
     /// ⇒ ⇒ 加了字段忘了加这一列 ⇒ ⇒ 程序内一切正常（`CatalogEntry` 带着
@@ -441,7 +441,7 @@ mod tests {
         mage.sort();
         // ⚠️ **出仓的词是 canonical 那一套**（`text` ／ `image`）⇒ ⇒ 客户端
         // 直接按这套判（`text`／`image`）⇒ ⇒ **不用自己归一** ⇒ ⇒
-        // 两张面（这一面 ／ 端脑的 `/models/providers`）**同一套拼法**。
+        // 两张面（这一面 ／ 大脑的 `/models/providers`）**同一套拼法**。
         assert_eq!(mage, vec!["image", "text"]);
         assert_eq!(
             entry_of("llm/microsoft/Mage-VL")["input_modalities_source"],

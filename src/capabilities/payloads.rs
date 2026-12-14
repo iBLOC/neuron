@@ -23,7 +23,7 @@ use super::Modality;
 /// 协议层保证收得下的五种载荷（**规范名** —— 别处都从这里取，不许各写各的）。
 ///
 /// ⚠️ **第五种是 `document`（2026-11-25 补上）** —— 上一版把它当「别的
-/// 东西」排除在外，**那个判断是错的**：端脑那侧早就在发 `file` part
+/// 东西」排除在外，**那个判断是错的**：大脑那侧早就在发 `file` part
 /// （`{"type":"file","file":{"filename","file_data"}}`）⇒ ⇒ 而且能力面里
 /// `pdf` 本来就是**一档模态** ⇒ ⇒ canonical 层也早有 `DocumentBlock` ⇒ ⇒
 /// 它是**有生产者、有模态档、只缺消费端**的那一种 ⇒ ⇒ 不许再当它不存在。
@@ -101,7 +101,7 @@ mod tests {
     /// **五种载荷**：文本／图片／音频／视频／**文档**。
     ///
     /// ⚠️ **文档是第五种**（2026-11-25 补上）—— 上一版把它排除在外，**那个
-    /// 判断是错的**：端脑早就在发 `file` part、`pdf` 本来就是一档模态、
+    /// 判断是错的**：大脑早就在发 `file` part、`pdf` 本来就是一档模态、
     /// canonical 层早有 `DocumentBlock` ⇒ ⇒ 它是**有生产者、有模态档、
     /// 只缺消费端**的那一种。
     #[test]
@@ -145,7 +145,7 @@ mod tests {
         // ⚠ **工具不是载荷** —— 工具是**另一条线**（tool_calls／tool 结果）。
         assert_eq!(payload_modality("tool"), None);
         assert_eq!(protocol_support("tool"), None);
-        // ⚠ **`pdf` 是端脑能力面那一侧的**模态词**，不是本仓的载荷规范名**
+        // ⚠ **`pdf` 是大脑能力面那一侧的**模态词**，不是本仓的载荷规范名**
         // ⇒ ⇒ 两个词汇表不许混 ⇒ ⇒ 载荷规范名只有 `document` 一个。
         assert_eq!(payload_modality("pdf"), None);
         assert_eq!(protocol_support("pdf"), None);

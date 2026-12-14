@@ -42,13 +42,13 @@ pub struct ServerState {
     pub imagegen_registry: Arc<crate::imagegen::ImageGenRuntimeRegistry>,
     // ⚠️ 音乐这一档的注册表：**唯一真源**（default_id）住在它里面。
     pub music_registry: Arc<crate::music::MusicRuntimeRegistry>,
-    // ⚠️ **VAD 是独立一档**（2026-12-07）—— 端脑的能力词表里**已经有**
+    // ⚠️ **VAD 是独立一档**（2026-12-07）—— 大脑的能力词表里**已经有**
     // `vad` 这一档（路由 `/v1/audio/vad`）⇒ ⇒ 它是**补齐**不是新造。
     pub vad_registry: Arc<crate::vad::VadRuntimeRegistry>,
 
     // -- Runtime registration locks (for dynamic model loading) --
     // These wrap the registries above to allow &mut self registration at runtime.
-    // The 端脑 uses these via register_model() to dynamically load models.
+    // The 大脑 uses these via register_model() to dynamically load models.
     pub(crate) llm_registry_lock: Arc<Mutex<LlmRuntimeRegistry>>,
     pub(crate) tts_registry_lock: Arc<Mutex<crate::tts::TtsRuntimeRegistry>>,
     pub(crate) asr_registry_lock: Arc<Mutex<crate::asr::AsrRuntimeRegistry>>,
@@ -615,9 +615,9 @@ impl ServerState {
             }
         }
         // ⚠️⚠️ **盘上 ⇒ ⇒ 自动注册**（2026-12-07；**LLM 那条腿同形**）——
-        // 脑一重启，注册表是空的 ⇒ ⇒ 端脑下发的「这一档此刻注册了哪些 id」
-        // **恒空** ⇒ ⇒ 客户端只能靠「盘上」那一层看得到它 ⇒ ⇒ 端脑自己说
-        // 「这一档没有模型」⇒ ⇒ **界面说一个地方、端脑心里是另一个**。
+        // 脑一重启，注册表是空的 ⇒ ⇒ 大脑下发的「这一档此刻注册了哪些 id」
+        // **恒空** ⇒ ⇒ 客户端只能靠「盘上」那一层看得到它 ⇒ ⇒ 大脑自己说
+        // 「这一档没有模型」⇒ ⇒ **界面说一个地方、大脑心里是另一个**。
         //
         // ⚠️ **加载仍然懒**（与 env／config 注册的那批同形）—— 这里只
         // **登记**，权重在第一次请求时才加载 ⇒ ⇒ 不在 boot 期占真内存。
@@ -643,7 +643,7 @@ impl ServerState {
         let tts_shortcut = tts_registry.lazy_default_runtime();
 
         // ---- VAD registry --------------------------------------------------
-        // ⚠️ **VAD 是独立一档**（2026-12-07）—— 端脑的能力词表里**已经有**
+        // ⚠️ **VAD 是独立一档**（2026-12-07）—— 大脑的能力词表里**已经有**
         // `vad`（路由 `/v1/audio/vad`）⇒ ⇒ 这一档是**补齐**不是新造词。
         //
         // ⚠️ **加载仍然懒**（与 TTS/ASR 那两条腿同形）—— boot 期只**登记**，
