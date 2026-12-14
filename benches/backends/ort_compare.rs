@@ -6,8 +6,9 @@
 //! detection list, up to FP32 precision).
 //!
 //! To activate the ort side of the comparison, the `ort` Cargo feature
-//! must be enabled (which is gated by upstream ort's vitis.rs compile
-//! bug; see the project's 2026-07-03 design spec for the workaround).
+//! must be enabled. ⚠ `ort` 档**已登记**（`Cargo.toml`：`ort = { version = "=2.0.0-rc.13", .. }`
+//! ＋ `ort = ["dep:ort", "ocr"]`）⇒ ⇒ 「vitis.rs 编译 bug 所以 ort 没登记」那句
+//! 2026-07-03 的旧口径**已作废**（2026-10-09 起 `dep:ort` 就在依赖面里）。
 //! When the feature is off, this module reports "not available".
 
 use criterion::Bencher;
@@ -36,16 +37,21 @@ pub fn bench_neuron_candle_once() -> u64 {
 
 #[cfg(feature = "ort")]
 pub fn bench_ort(b: &mut Bencher) {
-    use ort::Session;
+    // ⚠ ort 2.0.0-rc.13 起 `Session` **不在 crate 根**（`use ort::Session;` ⇒ E0432
+    // 「no `Session` in the root」）⇒ ⇒ 走 `ort::session::Session`。
+    use ort::session::Session;
     use std::path::PathBuf;
     use std::sync::OnceLock;
 
     static SESSION: OnceLock<Option<Session>> = OnceLock::new();
     let session = SESSION.get_or_init(|| {
         // Look for a YOLOv8 ONNX model in the standard location.
+        // ⚠ 三项必须**同型**：后三项是 `Option<PathBuf>`（环境变量可能没有）⇒ ⇒
+        // 前两项也得包 `Some(..)` ⇒ ⇒ 否则数组元素类型被推成 `PathBuf`
+        // ⇒ ⇒ 第三项 `Option<PathBuf>` 报 E0308（原来就是红的）。
         let candidates = [
-            PathBuf::from("models/yolov8n.onnx"),
-            PathBuf::from("/usr/share/neuron/models/yolov8n.onnx"),
+            Some(PathBuf::from("models/yolov8n.onnx")),
+            Some(PathBuf::from("/usr/share/neuron/models/yolov8n.onnx")),
             std::env::var("NEURON_YOLOV8_ONNX").ok().map(PathBuf::from),
         ];
         for path in candidates.into_iter().flatten() {
@@ -78,11 +84,8 @@ pub fn bench_ort(b: &mut Bencher) {
 
 #[cfg(not(feature = "ort"))]
 pub fn bench_ort(b: &mut Bencher) {
-    // The `ort` Cargo feature isn't currently registered in Cargo.toml
-    // (it's gated by upstream ort 2.0.0-rc.12's vitis.rs compile bug).
-    // To activate the real ort forward pass, add `dep:ort` to the
-    // [dependencies] section, register an `ort` feature, and re-enable
-    // the cfg(feature = "ort") block above.
+    // ⚠ `ort` 档**已登记**（见文件头）⇒ ⇒ 本分支只是「该档没开时的占位」
+    // ⇒ ⇒ 想跑真 ort 前向就带上 `--features ort`。
     let _ = b;
 }
 

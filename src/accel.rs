@@ -3027,7 +3027,15 @@ pub fn detect_ort_providers() -> Probe<Vec<String>> {
                 let mut len: core::ffi::c_int = 0;
                 let mut ptr: *mut *mut core::ffi::c_char = std::ptr::null_mut();
                 let status = unsafe { (api.GetAvailableProviders)(&mut ptr, &mut len) };
-                if !status.is_null() {
+                // ⚠ **ort-sys 2.0.0-rc.13 起 `OrtStatusPtr` 是 newtype**
+                // （逐字：`pub struct OrtStatusPtr(pub *mut OrtStatus);`，
+                // 且带 `#[must_use = "statuses must be freed with \`OrtApi::ReleaseStatus\`
+                // if they are not null"]`）⇒ ⇒ **裸指针上的 `is_null()` 不再存在**
+                // ⇒ ⇒ 判空必须走 `.0`。
+                // ⚠ 状态非空＝失败 ⇒ ⇒ 必须 `ReleaseStatus` 放掉，否则漏状态
+                // （上游那句 must_use 的提示逐字就是这件事）。
+                if !status.0.is_null() {
+                    unsafe { (api.ReleaseStatus)(status.0) };
                     return None;
                 }
                 let mut names = Vec::new();
@@ -3041,7 +3049,12 @@ pub fn detect_ort_providers() -> Probe<Vec<String>> {
                         );
                     }
                 }
-                unsafe { (api.ReleaseAvailableProviders)(ptr, len) };
+                // ⚠ 同上：`ReleaseAvailableProviders` 也回一个 `OrtStatusPtr`
+                // ⇒ ⇒ 同样要判空 ＋ 非空就 `ReleaseStatus`（否则 `unused_must_use` ＋ 漏状态）。
+                let released = unsafe { (api.ReleaseAvailableProviders)(ptr, len) };
+                if !released.0.is_null() {
+                    unsafe { (api.ReleaseStatus)(released.0) };
+                }
                 Some(names)
             }));
         match got {
