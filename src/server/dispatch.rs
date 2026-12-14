@@ -877,7 +877,7 @@ mod tests {
     }
 
     /// 一个**远端**引擎（`is_remote() == true`）—— 模拟程序化注册的云端
-    /// 供应商（端脑的 `neuron_embed::register_remote_llm` 走的就是这条）。
+    /// 供应商（大脑的 `neuron_embed::register_remote_llm` 走的就是这条）。
     struct RemoteMockEngine;
 
     #[async_trait]

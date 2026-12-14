@@ -87,7 +87,7 @@ pub mod required;
 /// ./.neuron/models` 而盘上明明有那份权重）。
 ///
 /// ⚠️ **根从哪儿来**：[`crate::config::NeuronConfig::model_roots`]（进程级
-/// 真相源；嵌脑那一格是端脑启动时指过来的 `NEURON_MODELS_DIR`）——
+/// 真相源；嵌脑那一格是大脑启动时指过来的 `NEURON_MODELS_DIR`）——
 /// 与 candle 那条腿的 `resolve_model_path` **同一份口径**，三条腿不许各说各话。
 ///
 /// ⚠️ **纯函数那一半可注入**（env 取值函数 ＋ 根列表都由调用方递）

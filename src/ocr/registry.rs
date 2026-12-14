@@ -157,7 +157,7 @@ impl OcrRuntimeRegistry {
     /// `/v1/models` **只列上游目录条目**（真机：41 条，asr／embedding／
     /// imagegen／llm／rerank／tts／vision）⇒ ⇒ **运行时注册的 OCR 模型
     /// 一个都不在里面** ⇒ ⇒ 客户端**学不到** `model_id` ⇒ ⇒ 客户端只能
-    /// 打 `model: ''` ⇒ ⇒ 端脑得接住这一脚 ⇒ ⇒ 否则**探针式**的 OCR
+    /// 打 `model: ''` ⇒ ⇒ 大脑得接住这一脚 ⇒ ⇒ 否则**探针式**的 OCR
     /// 那一支**结构性不可达**（永远 501）。
     ///
     /// ⚠️ **为什么能在这里加载**（而 `default_runtime()` 不能）：

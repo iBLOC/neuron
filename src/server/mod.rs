@@ -93,8 +93,8 @@ pub fn routes() -> Router<ServerState> {
         .route("/v1/audio/speech", post(audio_speech))
         .route("/v1/audio/speech/stream", post(audio_speech_stream))
         .route("/v1/audio/transcriptions", post(audio_transcriptions))
-        // ⚠️ **VAD 那一档**（2026-12-07）—— 端脑的能力词表里**已经有**
-        // `vad` ⇒ ⇒ 这一条路由是**补齐**（不是新造一档端脑没有的能力）。
+        // ⚠️ **VAD 那一档**（2026-12-07）—— 大脑的能力词表里**已经有**
+        // `vad` ⇒ ⇒ 这一条路由是**补齐**（不是新造一档大脑没有的能力）。
         .route("/v1/audio/vad", post(audio_vad))
         .route("/v1/audio/speaker-embeddings", post(speaker_embeddings))
         // ⚠️ 音乐生成那一档（ACE-Step）—— 端点词与能力词、类型词三处同源

@@ -1218,7 +1218,7 @@ fn test_entry_dtype_overrides_global_env() {
 // ===========================================================================
 // 刀 16 续（2026-11-26）：**模型库落点的两个真相源**
 //
-// 真机逐字（产品形态：App 内起 neuron，端脑 HTTP 面真打一次）：
+// 真机逐字（产品形态：App 内起 neuron，大脑 HTTP 面真打一次）：
 //   engine_execution_error: llm load failed for 'qwen3-0.6b': neuron_error:
 //   CandleLlmRuntime load failed: not_implemented: CandleLlmRuntime:
 //   model 'qwen3-0.6b' not found under ./.neuron/models
@@ -1297,7 +1297,7 @@ fn the_embedded_slot_is_a_root_for_the_llm_leg() {
     std::fs::write(model_dir.join("config.json"), b"{}").unwrap();
     std::fs::write(model_dir.join("tokenizer.json"), b"{}").unwrap();
     std::fs::write(model_dir.join("model.safetensors"), b"stub").unwrap();
-    // 端脑启动时把宿主给的 <data_dir>/models 指到 NEURON_MODELS_DIR ⇒ ⇒
+    // 大脑启动时把宿主给的 <data_dir>/models 指到 NEURON_MODELS_DIR ⇒ ⇒
     // 那一格必须是根 ⇒ ⇒ 加载面就找得到。
     let roots = crate::config::NeuronConfig::model_roots_from(
         |var| {

@@ -239,7 +239,7 @@ impl RerankRuntimeRegistry {
 
     /// **注册面用的那份根**（加载面必须用**同一份** ⇒ ⇒ 同源）。
     ///
-    /// ⚠️ 这一格不是装饰：端脑启动时把 `NEURON_MODELS_DIR` 指到宿主给的
+    /// ⚠️ 这一格不是装饰：大脑启动时把 `NEURON_MODELS_DIR` 指到宿主给的
     /// `<data_dir>/models` ⇒ ⇒ **这份清单与进程环境无关**
     /// ⇒ ⇒ 判据可以在不抢 env 的前提下证「两面同源」。
     pub fn model_dirs(&self) -> &[PathBuf] {
@@ -260,7 +260,7 @@ impl RerankRuntimeRegistry {
     /// 旧写法在**异步上下文**里 `Handle::block_on` ⇒ ⇒ **启动即 panic**
     /// （真机逐字：`panicked at src\rerank\registry.rs:264:48: Cannot start a
     /// runtime from within a runtime`）⇒ ⇒ 只要注册表里有一枚模型（哪怕只是
-    /// 设了 `NEURON_RERANK_RUNTIME`）⇒ ⇒ **整个端脑在 boot 时崩掉**。
+    /// 设了 `NEURON_RERANK_RUNTIME`）⇒ ⇒ **整个大脑在 boot 时崩掉**。
     ///
     /// ⇒ ⇒ 改成**只返回 stub**：真正的加载走 `runtime_for()`（HTTP 处理器里、
     /// 异步上下文里）⇒ ⇒ 与 LLM／decision／ocr／embedding 四族同款。
@@ -391,7 +391,7 @@ mod lazy_registration_tests {
     }
 
     /// ⚠️⚠️ **启动即 panic 那一格**（2026-12-07 真机读数驱动）—— 旧写法在
-    /// **异步上下文**里 `Handle::block_on` ⇒ ⇒ **panic** ⇒ ⇒ 端脑在 boot 时
+    /// **异步上下文**里 `Handle::block_on` ⇒ ⇒ **panic** ⇒ ⇒ 大脑在 boot 时
     /// 崩掉（真机逐字：`panicked at src\rerank\registry.rs:264`）。
     #[tokio::test]
     async fn test_default_runtime_does_not_panic_inside_a_runtime() {

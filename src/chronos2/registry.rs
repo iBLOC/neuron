@@ -9,9 +9,9 @@ use crate::llm::NeuronError;
 
 /// ⚠ **`registered` 与 `resources` 都住在 `Arc<Mutex<_>>` 里** ——
 /// `ServerState` 会 clone 出一份放进动态注册锁（`chronos2_registry_lock`），
-/// 处理器与端脑读的是另一份（`chronos2_registry`）。两份**必须看到同一张表**：
+/// 处理器与大脑读的是另一份（`chronos2_registry`）。两份**必须看到同一张表**：
 /// clone 一旦深拷贝 `registered` ⇒ ⇒ 运行时注册的模型落进锁里那份，
-/// 处理器与端脑那格永远看不见（「注册上了，但谁也列不出它」）。
+/// 处理器与大脑那格永远看不见（「注册上了，但谁也列不出它」）。
 /// 与其余 capability 注册表同形（见 `src/imagegen/registry_sharing_test.rs`）。
 pub struct Chronos2Registry {
     pub registered: Arc<Mutex<Vec<RegisteredChronos2>>>,
@@ -84,7 +84,7 @@ impl Chronos2Registry {
 
     /// 已注册的模型 id（族标准形状 —— asr/tts/vision/... 同名同形）。
     ///
-    /// ⚠ 端脑的 `registered.forecast` 那一格走这里 ⇒ ⇒
+    /// ⚠ 大脑的 `registered.forecast` 那一格走这里 ⇒ ⇒
     /// 动态注册（锁里那份 registry）注册上去的 id **必须**出现在
     /// 这里 —— 那一格曾在 clone 深拷贝下分叉（见 struct 文档）。
     pub fn list_registered(&self) -> Vec<String> {

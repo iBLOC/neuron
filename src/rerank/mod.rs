@@ -97,7 +97,7 @@ impl RerankImpl {
 /// ⚠️ **为什么必须共用**（2026-12-07 真机撞出来的第三层）：三条腿各写各的
 /// ⇒ ⇒ candle 那条腿**只认 env** `NEURON_RERANK_MODEL_PATH`；mxbai／jina 那
 /// 两条兜底到 `resolved_model_dir()`（桌面端的 `~/.neuron/models`）
-/// ⇒ ⇒ **手机上**（宿主把模型库放在 `<data_dir>/models`，端脑用
+/// ⇒ ⇒ **手机上**（宿主把模型库放在 `<data_dir>/models`，大脑用
 /// `NEURON_MODELS_DIR` 指过去）**三条腿全都找不到盘上那份权重**
 /// ⇒ ⇒ 而注册面（`try_register_downloaded`）扫的恰恰是 `config.model_dirs`
 /// 里的 `<root>/rerank/<id>` ⇒ ⇒ **注册面与加载面判成两个相反的结论**

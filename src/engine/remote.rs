@@ -4,7 +4,7 @@
 //!
 //! Why: neuron's local runtimes (candle / litert / mistralrs) serve
 //! weights from disk; the stack behind them had no way to expose a
-//! cloud model, which made benchmarking the production stack (端脑 +
+//! cloud model, which made benchmarking the production stack (大脑 +
 //! 丘脑 + 海马体 + neuron) against cloud-quality models impossible.
 //! This engine closes that gap: the stack keeps its OpenAI face and
 //! tool-calling round-trips verbatim (OpenAI wire on both sides).

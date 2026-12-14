@@ -244,7 +244,7 @@ pub fn openai_to_canonical(req: OpenAiChatRequest) -> Result<CanonicalRequest, S
         // ⚠️ **这是本仓的自有形状** —— OpenAI 官方的 chat 至今**没有**视频
         // part（视频走它的 Responses API）⇒ ⇒ 这里按与 `image_url` 对称的
         // 形状定义（`{"type":"video_url","video_url":{"url":…}}`）⇒ ⇒
-        // 端脑／客户端将来发视频时照这个形状走。
+        // 大脑／客户端将来发视频时照这个形状走。
         //
         // ⚠️ **不许静默丢** —— 旧版只认 `image_url`／`input_audio` ⇒ ⇒
         // 视频 part 被**整段跳过**（连 prompt 文本里都没有）⇒ ⇒
@@ -319,13 +319,13 @@ pub fn openai_to_canonical(req: OpenAiChatRequest) -> Result<CanonicalRequest, S
         }
         // Document parts: OpenAI's `file` entries become ContentBlock::Document.
         //
-        // ⚠️ **端脑早就在发这个形状**（`telencephalon/src/lobes/mod.rs` 的
+        // ⚠️ **端脑仓早就在发这个形状**（`telencephalon/src/lobes/mod.rs` 的
         // `AttachmentKind::Pdf` ⇒ `{"type":"file","file":{"filename",
         // "file_data":"data:application/pdf;base64,…"}}`）⇒ ⇒ 而这一段
         // **此前根本没解析它** ⇒ ⇒ 文档被**静默丢掉**（模型看不见那份 PDF，
         // 但回话看着完全正常）⇒ ⇒ **失败长得像成功**。
         //
-        // ⚠️ **线形照 OpenAI 官方**（不是本仓自有形状）⇒ ⇒ 与端脑那侧
+        // ⚠️ **线形照 OpenAI 官方**（不是本仓自有形状）⇒ ⇒ 与大脑那侧
         // 逐字一致 ⇒ ⇒ 不自造。
         let mut documents = Vec::new();
         if let Some(Value::Array(parts)) = &m.content {
@@ -483,7 +483,7 @@ pub fn canonical_request_to_openai_wire(req: &CanonicalLlmRequest) -> Result<Val
             MessageRole::Tool => "tool",
         };
         // Media (image / audio) travels as an OpenAI **parts array**
-        // (text first, then the attachments - the same order the 端脑
+        // (text first, then the attachments - the same order the 大脑
         // uses). A request without media keeps the plain **string**
         // shape => => nothing about the text-only path changes.
         let mut parts: Vec<Value> = Vec::new();
@@ -545,7 +545,7 @@ pub fn canonical_request_to_openai_wire(req: &CanonicalLlmRequest) -> Result<Val
                 },
                 // ⚠ **文档必须活着穿过转发** —— 旧的 `_ => {}` 会把它**静默
                 // 丢掉** ⇒ ⇒ 而**远端上游那腿正是走这条线**
-                // （`engine::remote` ⇒ ⇒ 端脑发给云供应商的 PDF 会凭空消失，
+                // （`engine::remote` ⇒ ⇒ 大脑发给云供应商的 PDF 会凭空消失，
                 // 而回话看着完全正常）⇒ ⇒ **失败长得像成功** ⇒ ⇒
                 // 出站必须是 OpenAI 官方的 `file` part ⇒ ⇒ 与入站逐字对称。
                 ContentBlock::Document(doc) => match &doc.source {
@@ -1008,7 +1008,7 @@ mod tests {
     }
 
     /// **文档必须活着穿过转发** —— 出站是 OpenAI 官方的 `file` part ⇒ ⇒
-    /// 与入站那一侧逐字对称 ⇒ ⇒ 端脑发给云供应商的 PDF 不会凭空消失。
+    /// 与入站那一侧逐字对称 ⇒ ⇒ 大脑发给云供应商的 PDF 不会凭空消失。
     #[test]
     fn a_document_block_becomes_a_file_part_on_the_wire() {
         let mut req = canonical_request_with_audio();
@@ -1094,7 +1094,7 @@ mod tests {
     }
 
     /// **文档 part（`file`）要变成 `ContentBlock::Document`** ——
-    /// 端脑早就在发这个形状 ⇒ ⇒ 而此前**根本没解析** ⇒ ⇒ 文档被
+    /// 大脑早就在发这个形状 ⇒ ⇒ 而此前**根本没解析** ⇒ ⇒ 文档被
     /// **静默丢掉**（模型看不见那份 PDF，回话却看着正常）。
     #[test]
     fn a_file_part_becomes_a_document_block() {

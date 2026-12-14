@@ -300,7 +300,7 @@ impl EmbeddingRuntimeRegistry {
     /// 旧写法在**异步上下文**里 `Handle::block_on` ⇒ ⇒ **启动即 panic**
     /// （真机逐字：`panicked at src\embedding\registry.rs:224:48: Cannot start
     /// a runtime from within a runtime`）⇒ ⇒ 只要注册表里有一枚模型（哪怕只是
-    /// 设了 `NEURON_EMBEDDING_RUNTIME`）⇒ ⇒ **整个端脑在 boot 时崩掉**。
+    /// 设了 `NEURON_EMBEDDING_RUNTIME`）⇒ ⇒ **整个大脑在 boot 时崩掉**。
     ///
     /// ⇒ ⇒ 改成**只返回 stub**：真正的加载走 `runtime_for()`（那是在 HTTP
     /// 处理器里、异步上下文里做的）⇒ ⇒ 与 LLM／decision／ocr 三族同款
@@ -401,7 +401,7 @@ mod tests {
 
     /// ⚠️⚠️ **启动即 panic 那一格**（2026-12-07 真机读数驱动）—— 旧写法在
     /// **异步上下文**里 `Handle::block_on` ⇒ ⇒ **panic** ⇒ ⇒ 一注册模型，整个
-    /// 端脑在 boot 时崩掉（真机逐字：`panicked at src\embedding\registry.rs:224`）。
+    /// 大脑在 boot 时崩掉（真机逐字：`panicked at src\embedding\registry.rs:224`）。
     ///
     /// **判据的手法**：这个测试**本身**就身处一个 tokio 运行时 ⇒ ⇒ 旧写法在
     /// 下一行就会 panic ⇒ ⇒ 这一格是承重的。
