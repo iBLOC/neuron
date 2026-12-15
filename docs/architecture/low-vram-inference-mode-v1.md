@@ -472,7 +472,7 @@ L3／L4 是**既有面**，我们只加不改（§3.5）。
 
 | # | 问题 | 我的建议 | 备选 | 后果 |
 |---|---|---|---|---|
-| **D9** | 地域判定怎么接：neuron **直接依赖** `encephalon/crates/geo-country`（跨仓 path 依赖）还是**HTTP 调端脑**？ | 直接依赖（纯函数、零依赖、可单测、无网络） | HTTP | HTTP ⇒ ⇒ neuron 就此依赖端脑在跑 ⇒ ⇒ 嵌入式用法（neuron 是 library）会破 |
+| **D9** | 地域判定怎么接：neuron **直接依赖** `encephalon/crates/geo-country`（跨仓 path 依赖）还是**HTTP 调大脑**？ | 直接依赖（纯函数、零依赖、可单测、无网络） | HTTP | HTTP ⇒ ⇒ neuron 就此依赖大脑在跑 ⇒ ⇒ 嵌入式用法（neuron 是 library）会破 |
 | **D10** | 是否**只做 NVIDIA 单线**（低显存内核的 pinned 内存要绑 CUDA 驱动）？ | 是（第一刀只做 NVIDIA；AMD／Intel 留到后面） | 同时做多后端 | 多后端 ⇒ ⇒ 第一刀人日 ×1.6 |
 | **D11** | 视频封装：自写 ISO BMFF 还是**引入 ffmpeg**？ | **自写**（本刀不引第三方依赖；MP4 容器可自写，6–12 人日） | 引 ffmpeg（更省事，但违反本刀约束且增大发行面） | 引 ffmpeg ⇒ ⇒ 需要额外授权与打包体积决策 |
 | **D12** | H3 的落点目录：新增 `EngineType::Video`（放盘目录 `models/video/`）还是复用别的轴？ | 新增 `EngineType::Video`（与「音乐能力落在能力轴」的家族先例一致） | 复用 imagegen | 复用 ⇒ ⇒ 语义混乱（视频不是图） |

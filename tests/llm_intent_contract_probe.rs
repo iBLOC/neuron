@@ -2,23 +2,23 @@
 //!
 //! ## 这条探针钉的是什么
 //!
-//! 端脑的纪律是「**意图由大脑给**」（2026-11-08）：端脑不再自己用关键词猜，
+//! agent 运行时的纪律是「**意图由大脑给**」（2026-11-08）：agent 运行时不再自己用关键词猜，
 //! 改向大脑要一次**结构化分类**（JSON 契约，9 种意图）⇒ ⇒ 大脑给不出可用意图
-//! ⇒ ⇒ 端脑明确报错，绝不回落自猜。
+//! ⇒ ⇒ 大脑明确报错，绝不回落自猜。
 //!
 //! ⇒ ⇒ 这条纪律在**云端模型**上已经量过（真云 24/24 契约内、全部忠实映射）。
 //! 但产品还有**另一条路**：**本地模型权重**（本机 `~/.neuron/models/llm/` 下
 //! 的 qwen3-0.6b 等）⇒ ⇒ 那条路上「小模型守不守得住 JSON 契约」是**未知数**
-//! ⇒ ⇒ 守不住 ⇒ ⇒ 端脑会**每一轮都明确报错**（纪律没错，但产品不可用）。
+//! ⇒ ⇒ 守不住 ⇒ ⇒ 大脑会**每一轮都明确报错**（纪律没错，但产品不可用）。
 //!
 //! ## 手法
 //!
 //! 直接用 neuron's **candle LLM 运行时**（`CandleLlmRuntime`）跑真权重
-//! ⇒ ⇒ 提示词**逐字复制**端脑 `src/lobes/intent.rs` 里的那段
+//! ⇒ ⇒ 提示词**逐字复制**大脑 `src/lobes/intent.rs` 里的那段
 //! `INTENT_SYSTEM_PROMPT`（同一份契约，同一个问题集）⇒ ⇒ 量出来的就是
-//! 「端脑那条路上，小模型会给什么」。
+//! 「大脑那条路上，小模型会给什么」。
 //!
-//! ⚠️ 端脑侧的**映射**是纯函数（云端 24/24 证明过：大脑说 A ⇒ 端脑给 A）⇒ ⇒
+//! ⚠️ agent 运行时侧的**映射**是纯函数（云端 24/24 证明过：大脑说 A ⇒ agent 运行时给 A）⇒ ⇒
 //! 这里量的是**模型侧**：契约内命中率、失败形态、必填字段完整性。
 //!
 //! ## 怎么跑
@@ -40,7 +40,7 @@ const LOCAL_MODEL: &str = "qwen3-0.6b";
 /// 每句跑几轮（默认 1 —— 本机 CPU 上单轮就要几分钟，见下）。
 const ROUNDS: usize = 1;
 
-/// 契约内的意图名（与端脑 `Intent` 变体一一对应）。
+/// 契约内的意图名（与大脑 `Intent` 变体一一对应）。
 const CONTRACT: [&str; 9] = [
     "chat",
     "task_create",
@@ -53,7 +53,7 @@ const CONTRACT: [&str; 9] = [
     "visual_task",
 ];
 
-/// ⚠️ **逐字复制**端脑 `src/lobes/intent.rs` 的 `INTENT_SYSTEM_PROMPT`
+/// ⚠️ **逐字复制**大脑 `src/lobes/intent.rs` 的 `INTENT_SYSTEM_PROMPT`
 /// ⇒ ⇒ 同一个契约 ⇒ ⇒ 两边的读数可以对照。
 const INTENT_SYSTEM_PROMPT: &str = concat!(
     "你是一个意图分类器。只输出**一个 JSON 对象**，不要任何解释、不要代码围栏、不要输出思考过程。\n",
@@ -110,7 +110,7 @@ fn model_dir() -> PathBuf {
         .join(LOCAL_MODEL)
 }
 
-/// 剥掉 ``` / ```json 围栏（与端脑 `intent.rs` 同义）。
+/// 剥掉 ``` / ```json 围栏（与大脑 `intent.rs` 同义）。
 fn strip_fence(content: &str) -> String {
     let trimmed = content.trim();
     if !trimmed.starts_with("```") {
@@ -124,7 +124,7 @@ fn strip_fence(content: &str) -> String {
 
 /// 这一轮的回答 ⇒ (意图名, 解析出来的字段)。
 ///
-/// ⚠️ 解析规则**逐字照抄**端脑 `parse_intent_json` 的容错（剥围栏、
+/// ⚠️ 解析规则**逐字照抄**大脑 `parse_intent_json` 的容错（剥围栏、
 /// 取 `intent` 字段）⇒ ⇒ 两边的「能不能解析」是同一把尺子。
 fn parse_reply(reply: &str) -> (Option<String>, Option<serde_json::Value>) {
     let cleaned = strip_fence(reply);
@@ -139,13 +139,13 @@ fn parse_reply(reply: &str) -> (Option<String>, Option<serde_json::Value>) {
 /// 回答里**带没带思考块**（`<think>` … `</think>`）。
 ///
 /// ⚠️ 小模型（qwen3-0.6b）默认**先想一段再答** ⇒ ⇒ 而生成上限很小 ⇒ ⇒ 思考
-/// 还没写完就**被截断** ⇒ ⇒ 端脑那边看到的是**一段半截的思考**，不是 JSON
+/// 还没写完就**被截断** ⇒ ⇒ 大脑那边看到的是**一段半截的思考**，不是 JSON
 /// ⇒ ⇒ 这个形状要**单独记一档**（不然读数只会显示「不是 JSON」，看不出病根）。
 fn has_think(reply: &str) -> bool {
     reply.contains("<think>") || reply.contains("</think>")
 }
 
-/// 这个意图的**必填字段**齐不齐（照端脑契约里标「必填」的那些）。
+/// 这个意图的**必填字段**齐不齐（照大脑契约里标「必填」的那些）。
 fn missing_required(kind: &str, v: &serde_json::Value) -> Vec<&'static str> {
     let text = |key: &str| v.get(key).and_then(|x| x.as_str()).unwrap_or("");
     let mut missing = Vec::new();
@@ -178,7 +178,7 @@ fn missing_required(kind: &str, v: &serde_json::Value) -> Vec<&'static str> {
     missing
 }
 
-/// 真机探针：小模型在**端脑那条意图契约**上守不守得住。
+/// 真机探针：小模型在**大脑那条意图契约**上守不守得住。
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "loads a real local model — run it explicitly"]
 async fn the_local_small_model_keeps_the_intent_contract() {

@@ -74,14 +74,14 @@ models/**/*.mnn
 |---|---|---|---|
 | **neuron server**（neuron 仓内） | `examples/neuron_server.rs:41` `NeuronConfig::from_env()`（→ `src/config.rs:433` `apply_model_dirs_env`，定义在 `src/config.rs:583`） | **已经在代码里吃 env** ⇒ 设 `NEURON_MODEL_DIRS` 就能指共享库 | **只设 env，不改代码** |
 | `shadow-desktop` | `src-tauri/src/lib.rs:230-234`（当前 `model_dir: None`，注释写明「模型库落点不覆盖」） | **不指**模型根 ⇒ 走**默认根** `$HOME/.neuron/models` | 把模型库落点改成共享的 `neuron/models`；**或者**宿主侧设 `NEURON_MODEL_DIRS`（桌面端走 `NeuronConfig::new()`，只读进程 env ⇒ 设了就吃） |
-| `shadow-mobile` | `android/…/MainActivity.kt:925-953`（把 `context.filesDir` 当 dataDir） | 用 **app 私有目录** `<filesDir>/models`（端脑侧 `set_var("NEURON_MODELS_DIR", …)`，`telencephalon/src/neuron_embed.rs:592-597`） | **不用改** —— 手机要的是私有目录，**与桌面用不同根是有意的** |
+| `shadow-mobile` | `android/…/MainActivity.kt:925-953`（把 `context.filesDir` 当 dataDir） | 用 **app 私有目录** `<filesDir>/models`（大脑侧 `set_var("NEURON_MODELS_DIR", …)`，`telencephalon/src/neuron_embed.rs:592-597`） | **不用改** —— 手机要的是私有目录，**与桌面用不同根是有意的** |
 | `telencephalon` | `src/neuron_embed.rs`（桌面 `:564-569`、移动 `:592-597`） | 桌面：走 `NeuronConfig::new()`（**只读进程 env**）⇒ 宿主设了 env 就吃；移动：私有目录 | 桌面若要**显式**指共享库：改 `:564-569` 那格显式 `with_model_dirs([…])`；否则宿主设 env 即可 |
 | `encephalon` | `src/mobile/mod.rs:499-505`（派生 `<filesDir>/models`） | 移动端派生私有目录 | **不用改**（要改成共享目录才动） |
 | `shadow`（bench harness） | `benchmark/tools/neuron-android-cells.mjs:262`、`benchmark/src/neuron_android.rs:859-862`、`scripts/check-device-embedding.mjs:84` | **已经设** `NEURON_MODEL_DIRS` ⇒ 指向**设备上**的模型根 | 要指共享库就把值换掉（注意：设备侧是设备目录，不是 PC 的共享目录） |
 | `shadow`（fixtures） | 引用 `~/.neuron/models/asr/sensevoice-small/{en,zh}.wav` 的那几处 | 指着**默认根** | 那两件 wav 在默认根里、**不在共享库里** ⇒ ⇒ 要么继续用默认根，要么把 fixture 改成显式路径 |
 
 ⇒ ⇒ **「家族统一引用这一处」目前只落地了一半** —— 设 env 的两面（neuron server、bench harness）
-**已经能用**共享库；桌面／移动／端脑**都还没有**真正指向 `neuron/models`。
+**已经能用**共享库；桌面／移动／大脑**都还没有**真正指向 `neuron/models`。
 本轮**只出改法清单，不改兄弟仓**（它们主检出有在飞改动）。
 
 **注意优先级**：`NEURON_MODEL_DIRS` 里的根**排在默认根之前**，但默认根**永远在列表里**

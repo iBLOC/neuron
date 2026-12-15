@@ -31,7 +31,7 @@ name: rust
 #
 # ⚠ synapse 是**公开仓**（`gh repo view iBLOC/synapse --json isPrivate` ⇒ false）
 #   ⇒ ⇒ 不需要 IBLOC_TOKEN（本仓没有这个 secret，也不需要新增）。
-# ⚠ **不钉 commit** —— 与端脑／大脑的 CI 同一口径（它们也不钉）；
+# ⚠ **不钉 commit** —— 与大脑的 CI 同一口径（它们也不钉）；
 #   钉版是**发行链**的要求（release.yml），不是 CI 的要求。
 
 on:

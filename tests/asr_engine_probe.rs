@@ -15,7 +15,7 @@
 //! ⇒ ⇒ **两个环境变量** ⇒ ⇒ 大脑的 ASR 面就通；**一个都没有** ⇒ ⇒
 //! `NoRegisteredModel: register at least one ASR model`。
 //!
-//! ⚠️ 真机证据（2026-11-05，桌面端真端脑 `127.0.0.1:60080`）：
+//! ⚠️ 真机证据（2026-11-05，桌面端真大脑 `127.0.0.1:60080`）：
 //! **一个 `NEURON_*` 变量都没设** ⇒ ⇒ 内嵌 neuron 的 ASR registry **空的**
 //! ⇒ ⇒ `POST /v1/audio/transcriptions` 逐字回
 //! `neuron_error: NoRegisteredModel: register at least one ASR model`。
@@ -118,7 +118,7 @@ async fn transcribe(base: &str, wav: &PathBuf) -> (u16, String) {
 }
 
 /// **大脑的 ASR 面在引擎注册后必须真出文本** ——
-/// 这是「叶区的 ASR 面能不能用」的那一格（叶区 → 端脑门 → neuron → 引擎）。
+/// 这是「叶区的 ASR 面能不能用」的那一格（叶区 → 大脑门 → neuron → 引擎）。
 #[test]
 #[ignore = "真机级探针：需要本机 ~/.neuron/models/asr 下的模型与真语音；CI 上必须显示 ignored 而不是 passed"]
 fn asr_face_returns_text_when_the_engine_is_registered() {

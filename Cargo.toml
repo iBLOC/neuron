@@ -2,7 +2,7 @@
 name = "neuron"
 version = "0.0.1"
 edition = "2024"
-# 平台地板 ＝ **1.97**（2026-12-05 全局归一）⇒ ⇒ 与海马体/端脑那条链同一条地板 ⇒ ⇒
+# 平台地板 ＝ **1.97**（2026-12-05 全局归一）⇒ ⇒ 与海马体/大脑那条链同一条地板 ⇒ ⇒
 # 依赖侧整图最高 MSRV ＝ 1.97.0（wasmtime 50 系）⇒ ⇒ 声明更低 ＝ 假承诺。
 rust-version = "1.97"
 # Android + MNN Vulkan: force-link MNN's self-registering Vulkan translation units
@@ -146,9 +146,9 @@ llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "70cd1f
 
 # ⚠️ **default-features = false**（2026-12-05）：burn 的默认档带
 # `dataset`（burn-dataset → rusqlite → libsqlite3-sys）—— 训练用的东西，
-# 推理根本不用 ⇒ ⇒ 而它一旦进端脑的 feature 图就与端脑树里**另一个**
+# 推理根本不用 ⇒ ⇒ 而它一旦进大脑的 feature 图就与大脑树里**另一个**
 # libsqlite3-sys 撞（同一个原生库两个版本不许同图）⇒ ⇒ 「voxcpm 一进
-# 端脑的 feature 图就解不了依赖」。推理只要 ndarray 后端。
+# 大脑的 feature 图就解不了依赖」。推理只要 ndarray 后端。
 burn = { version = "0.21", default-features = false, features = ["ndarray"], optional = true }
 burn-store = { version = "0.21", features = ["safetensors"], optional = true }
 hound = "3.5"
@@ -665,8 +665,8 @@ required-features = ["speaker-embedding"]
 [features]
 # ⚠⚠️ **neuron 自己不决定档**（2026-11-25 刀 9）—— 本仓的 feature 是**能力**的
 # 声明（candle／cuda／flash-attn…），而**谁能打开它们**由**渠道**决定：渠道＝
-# 大脑按宿主形态（桌面／手机／独立服务器）产出的不同产物 ⇒ ⇒ 端脑是 neuron 的
-# **唯一持有方** ⇒ ⇒ 渠道 ⇒ 端脑的档 ⇒ neuron 的档，**逐跳转发** ⇒ ⇒
+# 大脑按宿主形态（桌面／手机／独立服务器）产出的不同产物 ⇒ ⇒ 大脑是 neuron 的
+# **唯一持有方** ⇒ ⇒ 渠道 ⇒ 大脑的档 ⇒ neuron 的档，**逐跳转发** ⇒ ⇒
 # 「源码里有」与「产品里有」之间隔着的就是这条链 ⇒ ⇒ 渠道表（唯一真相）：
 # 父仓 `shadow/scripts/neuron-channels.json`；闸：
 # `shadow/scripts/check-neuron-accel-chain.mjs`（G13～G16）。

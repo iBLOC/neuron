@@ -160,7 +160,7 @@ src/
 └── runtime registry shortcuts on ServerState (llm, tts, asr, rerank, embedding, vision)
 ```
 
-`src/capabilities/modality.rs` 有五个输入面 —— `text` / `image` / `audio` / `video` / `document_input`。**对外只出 canonical 那一套**：`text` / `image` / `audio` / `video` / `pdf`。`document_input` 在归一那一步并进 `pdf`（那份词表里唯一的文档类）⇒ ⇒ 客户端只认一套拼法，不用自己归一。这份词表本身住在家族级 crate `synapse-modalities`（synapse 提交 `c2cfab8`）⇒ ⇒ neuron、synapse、端脑共用同一份。
+`src/capabilities/modality.rs` 有五个输入面 —— `text` / `image` / `audio` / `video` / `document_input`。**对外只出 canonical 那一套**：`text` / `image` / `audio` / `video` / `pdf`。`document_input` 在归一那一步并进 `pdf`（那份词表里唯一的文档类）⇒ ⇒ 客户端只认一套拼法，不用自己归一。这份词表本身住在家族级 crate `synapse-modalities`（synapse 提交 `c2cfab8`）⇒ ⇒ neuron、synapse、大脑共用同一份。
 
 ## Trait 接口
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-# 探针 —— **真机手机录音经端脑到 neuron 的 16 kHz WAV 全链路**（2026-12-08）。
+# 探针 —— **真机手机录音经大脑到 neuron 的 16 kHz WAV 全链路**（2026-12-08）。
 # ============================================================================
 #
 # ## 它量的是什么
@@ -43,7 +43,7 @@
 #   1. 设备上装的是 **DEBUGGABLE** 的 com.ibloc.shadow（否则 run-as 用不了 ⇒
 #      ⇒ 探针跑不成 ⇒ ⇒ 录音权限也继承不到）。
 #   2. 设备上要有 ASR 权重（files/models/asr/<model_id>/{model.onnx|model.int8.onnx,tokens.txt}）。
-#   3. **端脑要已启动**（脚本会冷启 App 并从 logcat 读端口 ⇒ **端口每次冷启都变**）。
+#   3. **大脑要已启动**（脚本会冷启 App 并从 logcat 读端口 ⇒ **端口每次冷启都变**）。
 
 param(
   [string]$Device = "",
@@ -109,7 +109,7 @@ if ($dbg -notmatch 'flags=\[.*DEBUGGABLE') {
 }
 Write-Host "前提   : $Pkg 是 DEBUGGABLE ✔"
 
-# ---- 冷启 App（端脑默认启动 ⇒ 端口每次都变 ⇒ 必须重读）----
+# ---- 冷启 App（大脑默认启动 ⇒ 端口每次都变 ⇒ 必须重读）----
 Write-Host "=== 冷启端脑 ==="
 & adb -s $Device logcat -c | Out-Null
 & adb -s $Device shell am force-stop $Pkg | Out-Null
@@ -117,10 +117,10 @@ Start-Sleep -Seconds 2
 & adb -s $Device shell am start -n "$Pkg/.MainActivity" | Out-Null
 Start-Sleep -Seconds 15
 $log = (& adb -s $Device logcat -d | Select-String -Pattern 'Encephalon started on port (\d+)') | Select-Object -Last 1
-if (-not $log) { Fail "logcat 里没有 'Encephalon started on port'（端脑没起来？）" }
+if (-not $log) { Fail "logcat 里没有 'Encephalon started on port'（大脑没起来？）" }
 $tel = [regex]::Match($log.ToString(), 'port (\d+)').Groups[1].Value
-if (-not $tel) { Fail "端脑端口解析不出来" }
-Write-Host "端脑面 : $tel"
+if (-not $tel) { Fail "大脑端口解析不出来" }
+Write-Host "脑面 : $tel"
 
 # ---- 权重（**只在设备上列** ⇒ 不外传）----
 $models = (& adb -s $Device shell "run-as $Pkg ls files/models/asr/") -join " "
@@ -135,7 +135,7 @@ Write-Host "设备ASR: $models"
 $probe = (& adb -s $Device shell "run-as $Pkg ls -la files/device_asr_probe") -join " "
 if ($probe -notmatch 'device_asr_probe') { Fail "探针没进 App 私有目录（run-as 失败？App 不是 DEBUGGABLE？）" }
 
-# ---- 跑探针（**设备上**录音 + **设备上**直接打端脑那一条路由）----
+# ---- 跑探针（**设备上**录音 + **设备上**直接打大脑那一条路由）----
 Write-Host "=== 真机录音 → 端脑 → neuron ==="
 #   ⚠️ **不经 sh -c** —— adb shell 会把单引号吃掉 ⇒ ⇒ 参数丢失
 #   （症状：探针跑起来了但 play: read failed ＋ ERR open files/mic.wav）。
@@ -150,14 +150,14 @@ $rate = [int]$Matches[2]
 $dur = [double]$Matches[3]
 $resp = [regex]::Match($out, '"text":"(.*?)"').Groups[1].Value
 $rspDur = [regex]::Match($out, '"duration_secs":([0-9.]+)').Groups[1].Value
-if (-not $resp) { Fail "端脑没回文本（HTTP 不 200？）" }
+if (-not $resp) { Fail "大脑没回文本（HTTP 不 200？）" }
 
 Write-Host "录到的  : $frames 帧 @ $($rate) Hz = $dur s"
-Write-Host "端脑回包: '$resp'  duration_secs=$rspDur"
+Write-Host "大脑回包: '$resp'  duration_secs=$rspDur"
 
 # ---- 判据 1：**字节没被改**（duration 守恒）----
 if ([math]::Abs([double]$rspDur - $dur) -gt 0.05) {
-  Write-Host "✖ 链路口径不成立：端脑回 duration_secs=$rspDur，录的是 $dur s ⇒ 字节被改了？" -ForegroundColor Red
+  Write-Host "✖ 链路口径不成立：大脑回 duration_secs=$rspDur，录的是 $dur s ⇒ 字节被改了？" -ForegroundColor Red
   exit 1
 }
 if ($rate -ne 16000) {
