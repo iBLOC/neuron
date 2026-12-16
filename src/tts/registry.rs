@@ -941,7 +941,7 @@ mod tests {
         let outcomes = registry.auto_register_downloaded(DeviceSelection::Auto);
         assert!(
             registry.is_registered("vits-zh-aishell3"),
-            "boot 扫盘之后注册表里必须有这一条（端脑的已注册面不许恒空）"
+            "boot 扫盘之后注册表里必须有这一条（大脑的已注册面不许恒空）"
         );
         let entry = registry
             .registered

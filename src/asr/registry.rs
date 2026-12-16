@@ -676,7 +676,7 @@ mod tests {
         .is_err();
         assert!(
             !panicked,
-            "default_runtime 在 runtime 内调用**必须不 panic**（端脑 boot 就在异步上下文里）"
+            "default_runtime 在 runtime 内调用**必须不 panic**（大脑 boot 就在异步上下文里）"
         );
     }
 

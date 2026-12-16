@@ -87,7 +87,7 @@ pub fn protocol_reason(payload: &str) -> &'static str {
         }
         "document" => {
             "文档载荷收成 ContentBlock::Document（附件，不折 JSON；\
-             线形是 OpenAI 的 file part ⇒ ⇒ 端脑那侧已经在发这个形状）；\
+             线形是 OpenAI 的 file part ⇒ ⇒ 大脑那侧已经在发这个形状）；\
              但今天**没有任何 chat 引擎声明能读文档** ⇒ ⇒ 引擎那条腿如实拒绝"
         }
         _ => "这不是协议层认的载荷",

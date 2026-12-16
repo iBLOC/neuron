@@ -6,12 +6,12 @@
 #
 #   手机麦克风（真机）→ 16 kHz 单声道 PCM16 → 44 字节 RIFF 头
 #   → base64 → POST /api/telencephalon/voice/transcribe
-#   → **端脑（telencephalon，真机上那个嵌入式大脑）** → **neuron 的 ASR runtime**
+#   → **大脑（telencephalon，真机上那个嵌入式大脑）** → **neuron 的 ASR runtime**
 #   → 文本 ＋ duration_secs
 #
 #   判据分两格：
 #   1. **链路口径**：回包 duration_secs 必须等于录出来的秒数（**字节没被改**）
-#      ⇒ ⇒ 端脑那一跳**没有做任何格式转换**（源码级：base64 解码后原样进 runtime）。
+#      ⇒ ⇒ 大脑那一跳**没有做任何格式转换**（源码级：base64 解码后原样进 runtime）。
 #   2. **内容口径**：拿主机侧**同一枚图**（sherpa/SenseVoice）转写**同一段录音**
 #      ⇒ ⇒ 与设备端那行文本**逐字相同**（跨设备同引擎同权重 ⇒ 承重的是对照）。
 #
@@ -110,7 +110,7 @@ if ($dbg -notmatch 'flags=\[.*DEBUGGABLE') {
 Write-Host "前提   : $Pkg 是 DEBUGGABLE ✔"
 
 # ---- 冷启 App（大脑默认启动 ⇒ 端口每次都变 ⇒ 必须重读）----
-Write-Host "=== 冷启端脑 ==="
+Write-Host "=== 冷启大脑 ==="
 & adb -s $Device logcat -c | Out-Null
 & adb -s $Device shell am force-stop $Pkg | Out-Null
 Start-Sleep -Seconds 2
@@ -136,7 +136,7 @@ $probe = (& adb -s $Device shell "run-as $Pkg ls -la files/device_asr_probe") -j
 if ($probe -notmatch 'device_asr_probe') { Fail "探针没进 App 私有目录（run-as 失败？App 不是 DEBUGGABLE？）" }
 
 # ---- 跑探针（**设备上**录音 + **设备上**直接打大脑那一条路由）----
-Write-Host "=== 真机录音 → 端脑 → neuron ==="
+Write-Host "=== 真机录音 → 大脑 → neuron ==="
 #   ⚠️ **不经 sh -c** —— adb shell 会把单引号吃掉 ⇒ ⇒ 参数丢失
 #   （症状：探针跑起来了但 play: read failed ＋ ERR open files/mic.wav）。
 $out = (& adb -s $Device shell "run-as $Pkg files/device_asr_probe --port $tel --play-src files/en_play.wav --out files/mic.wav --seconds $Seconds") -join "`n"

@@ -141,7 +141,7 @@ $env:NEURON_MODEL_DIRS = 'C:\Projects\iBLOC\neuron\models;C:\Users\87462\.neuron
 | **bench 探针**（shadow） | `scripts/check-device-embedding.mjs:84` | **指** | 同上 |
 | **桌面端**（shadow-desktop） | `shadow-desktop/src-tauri/src/lib.rs:230-234`（`model_dir: None`） | **不指** | 走**默认根** `$HOME/.neuron/models`（该处注释写明「模型库落点不覆盖」）⇒ ⇒ 要吃共享库：改这一格，或在宿主侧设 env |
 | **移动端**（shadow-mobile） | `shadow-mobile/android/…/MainActivity.kt:925-953` | **不指（共享库）** | dataDir＝`context.filesDir` ⇒ 大脑派生 `<filesDir>/models` ⇒ **app 私有目录**（不是共享库） |
-| **端脑**（telencephalon） | `telencephalon/src/neuron_embed.rs:564-569`（桌面）／`:592-597`（移动） | 桌面**不指**／移动**指私有目录** | 桌面走 `NeuronConfig::new()`（**只读进程 env**）⇒ ⇒ 宿主设了 `NEURON_MODEL_DIRS` 它就吃 |
+| **端脑仓**（telencephalon） | `telencephalon/src/neuron_embed.rs:564-569`（桌面）／`:592-597`（移动） | 桌面**不指**／移动**指私有目录** | 桌面走 `NeuronConfig::new()`（**只读进程 env**）⇒ ⇒ 宿主设了 `NEURON_MODEL_DIRS` 它就吃 |
 
 ⇒ ⇒ **「家族统一引用这一处」目前只落地了一半**：设 env 的两面（neuron server、bench harness）
 **已经能用**共享库；桌面／移动／大脑**都还没有**真正指向 `neuron/models` ⇒ ⇒
