@@ -602,7 +602,6 @@ pub fn download_descriptor(catalog: &Catalog) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::NeuronConfig;
     use crate::models::catalog::{Catalog, CatalogConfig};
     use crate::models::registry::Registry;
     use crate::models::source::SourceRegistry;
