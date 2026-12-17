@@ -245,6 +245,8 @@ pub(crate) async fn fetch_file_resumable(
                     if offset - last_published_at >= PROGRESS_PUBLISH_BYTES {
                         last_published_at = offset;
                         let _ = progress_tx.send(DownloadProgress {
+                            phase: super::source::DownloadPhase::Downloading,
+                            file_sha256: None,
                             bytes_downloaded: bytes_before_file + offset,
                             total_bytes,
                             current_file: display_name.to_string(),

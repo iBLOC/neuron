@@ -135,6 +135,23 @@ fn find_cli_on_path(file_name: &std::ffi::OsStr) -> Option<PathBuf> {
 
 #[async_trait]
 impl Source for HuggingFaceSource {
+    /// ⚠️ **探针**（2026-12-17「源选择 ＋ 回退」）—— 这个源上有没有这个仓。
+    async fn plan_preview(
+        &self,
+        reference: &ParsedReference,
+        preferred_weights: &[&str],
+    ) -> Result<crate::models::plan::DownloadPlan, String> {
+        self.fetch_plan(reference, preferred_weights).await
+    }
+
+    async fn probe(&self, reference: &ParsedReference) -> Result<(), String> {
+        let plan = self.fetch_plan(reference, &[]).await?;
+        if plan.is_empty() {
+            return Err("repo listing is empty".to_string());
+        }
+        Ok(())
+    }
+
     fn id(&self) -> &str {
         &self.source_id
     }
@@ -371,9 +388,19 @@ impl HuggingFaceSource {
                 .as_u64()
                 .or_else(|| entry["size"].as_u64())
                 .unwrap_or(0);
+            // ⚠️ **sha256 从 `lfs.oid` 取**（2026-12-17 那一刀）——
+            // HF 的 tree API 对 LFS 文件给 `lfs.oid`，那个值**就是**
+            // sha256（不是 git blob 的 sha1）⇒ ⇒ 大权重（真正要紧的那些）
+            // 都能校验 ⇒ ⇒ 非 LFS 的小文件（`.json`/`.txt`）没有这一列
+            // ⇒ ⇒ `None` ⇒ ⇒ **不校验**（但也不假装校验过）。
+            let sha256 = entry["lfs"]["oid"]
+                .as_str()
+                .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()))
+                .map(|s| s.to_ascii_lowercase());
             planned.push(crate::models::plan::PlannedFile {
                 path: path.to_string(),
                 size,
+                sha256,
             });
         }
         Ok(crate::models::plan::DownloadPlan::new(planned)
@@ -492,6 +519,8 @@ impl HuggingFaceSource {
                         crate::models::plan::disk::cli_on_disk_bytes(p, &watch_dir, baseline)
                             .await;
                     let _ = tx.send(DownloadProgress {
+                        phase: super::source::DownloadPhase::Downloading,
+                        file_sha256: None,
                         bytes_downloaded: done + partial,
                         total_bytes: total,
                         current_file: String::new(),
@@ -514,6 +543,8 @@ impl HuggingFaceSource {
         if let Some(p) = &plan {
             let (done, _) = crate::models::plan::disk::cli_on_disk_bytes(p, dest_dir, baseline).await;
             let _ = progress_tx.send(DownloadProgress {
+                phase: super::source::DownloadPhase::Downloading,
+                file_sha256: None,
                 bytes_downloaded: done,
                 total_bytes: total,
                 current_file: "done".to_string(),
@@ -599,6 +630,8 @@ fn parse_hf_progress_line(line: &str) -> Option<DownloadProgress> {
     let (downloaded, total) = parse_size_pair(fraction)?;
 
     Some(DownloadProgress {
+        phase: super::source::DownloadPhase::Downloading,
+        file_sha256: None,
         bytes_downloaded: downloaded,
         total_bytes: Some(total),
         current_file,

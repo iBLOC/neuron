@@ -102,7 +102,7 @@ impl ModelScopeSource {
         // ⚠️ **先收集、再按「引擎要的那套权重」过滤**（见
         // `filter_weight_files` 的口径）⇒ ⇒ 同一个仓里的**替代格式**
         // 不被拖下来；**总量按过滤后的算** ⇒ ⇒ 否则进度条在说假话。
-        let mut all_files: Vec<(String, u64)> = Vec::with_capacity(files.len());
+        let mut all_files: Vec<(String, u64, Option<String>)> = Vec::with_capacity(files.len());
         for file in files {
             // Skip directory entries (Type == "tree") — the listing
             // returns both files and folders; folders have Size 0
@@ -113,14 +113,25 @@ impl ModelScopeSource {
             }
             let filename = file["Path"].as_str().ok_or("file path not found")?;
             let size = file["Size"].as_u64().unwrap_or(0);
-            all_files.push((filename.to_string(), size));
+            // ⚠️ **sha256 逐字来自 ModelScope 的 `Sha256` 字段**（实测：那个
+            // API 对每个 blob 都给这一列）⇒ ⇒ 这一腿**每一份**文件都能校验
+            // ⇒ ⇒ 与 HF 腿同算法同语义。
+            let sha256 = file["Sha256"]
+                .as_str()
+                .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()))
+                .map(|s| s.to_ascii_lowercase());
+            all_files.push((filename.to_string(), size, sha256));
         }
         // ⚠️ **过滤 ＋ 总量按过滤后算**（见 `plan::filter_preferred`）。
         Ok((
             crate::models::plan::DownloadPlan::new(
                 all_files
                     .into_iter()
-                    .map(|(path, size)| crate::models::plan::PlannedFile { path, size })
+                    .map(|(path, size, sha256)| crate::models::plan::PlannedFile {
+                        path,
+                        size,
+                        sha256,
+                    })
                     .collect(),
             )
             // ⚠️⚠️ **「清单优先」**（2026-12-13 Ming-3.0 那一刀）—— 与 HF 腿
@@ -145,6 +156,24 @@ impl ModelScopeSource {
 
 #[async_trait]
 impl Source for ModelScopeSource {
+    /// ⚠️ **探针**（2026-12-17「源选择 ＋ 回退」）—— 这个源上有没有这个仓。
+    async fn plan_preview(
+        &self,
+        reference: &ParsedReference,
+        preferred_weights: &[&str],
+    ) -> Result<crate::models::plan::DownloadPlan, String> {
+        let (plan, _client) = self.fetch_plan(reference, preferred_weights).await?;
+        Ok(plan)
+    }
+
+    async fn probe(&self, reference: &ParsedReference) -> Result<(), String> {
+        let (plan, _client) = self.fetch_plan(reference, &[]).await?;
+        if plan.is_empty() {
+            return Err("repo listing is empty".to_string());
+        }
+        Ok(())
+    }
+
     fn id(&self) -> &str {
         "modelscope"
     }
@@ -342,6 +371,8 @@ impl ModelScopeSource {
                         crate::models::plan::disk::cli_on_disk_bytes(p, &watch_dir, baseline)
                             .await;
                     let _ = tx.send(DownloadProgress {
+                        phase: super::source::DownloadPhase::Downloading,
+                        file_sha256: None,
                         bytes_downloaded: done + partial,
                         total_bytes: total,
                         current_file: String::new(),
@@ -362,7 +393,39 @@ impl ModelScopeSource {
         }
         if let Some(p) = &plan {
             let (done, _) = crate::models::plan::disk::cli_on_disk_bytes(p, dest_dir, baseline).await;
+            // ⚠️ **CLI 那条腿也要验摘要**（2026-12-17 补）—— CLI 自己**不**
+            // ⇒ ⇒ ⇒ 校验 ⇒ ⇒ ⇒ 不验就等于「坏字节照样落盘」⇒ ⇒ ⇒ 与 HTTP
+            // ⇒ ⇒ ⇒ 腿**同一把尺子** ⇒ ⇒ ⇒ 对不上 ⇒ ⇒ ⇒ 删掉 ＋ 响亮失败。
+            for file in &p.files {
+                if let Some(expected) = &file.sha256 {
+                    let Some(on_disk) =
+                        crate::models::plan::disk::locate_plan_file(dest_dir, &file.path).await
+                    else {
+                        continue;
+                    };
+                    let actual = crate::runtime_artifacts::hash::sha256_file(&on_disk)
+                        .map_err(|e| format!("failed to hash {}: {e}", file.path))?;
+                    if !actual.eq_ignore_ascii_case(expected) {
+                        let _ = tokio::fs::remove_file(&on_disk).await;
+                        return Err(format!(
+                            "checksum mismatch for {}: expected sha256 {expected}, got {actual}",
+                            file.path
+                        ));
+                    }
+                }
+                // 验过（或压根没摘要）⇒ ⇒ ⇒ 把这一份报出去 ⇒ ⇒ ⇒ 客户端的
+                // 「落盘清单」里这一行才敢写 verified: true（没摘要 ⇒ None）。
+                let _ = progress_tx.send(DownloadProgress {
+                    phase: super::source::DownloadPhase::Downloading,
+                    file_sha256: file.sha256.clone(),
+                    bytes_downloaded: done,
+                    total_bytes: total,
+                    current_file: file.path.clone(),
+                });
+            }
             let _ = progress_tx.send(DownloadProgress {
+                phase: super::source::DownloadPhase::Downloading,
+                file_sha256: None,
                 bytes_downloaded: done,
                 total_bytes: total,
                 current_file: "done".to_string(),
@@ -424,6 +487,8 @@ fn parse_progress_line(line: &str) -> Option<DownloadProgress> {
             let progress_part = parts[1].trim();
             if let Some((done, total)) = parse_bytes(progress_part) {
                 return Some(DownloadProgress {
+                    phase: super::source::DownloadPhase::Downloading,
+                    file_sha256: None,
                     bytes_downloaded: done,
                     total_bytes: Some(total),
                     current_file: parts[0].trim().to_string(),

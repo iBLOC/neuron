@@ -1,0 +1,92 @@
+[
+  {
+    "engine": "llm",
+    "model_id": "qwen3-0.6b",
+    "backend": "candle",
+    "quantization": "f32",
+    "accel": "cpu",
+    "server_env": {
+      "NEURON_LLM_DTYPE": "f32"
+    },
+    "warmup_url": "http://127.0.0.1:8083/v1/chat/completions",
+    "warmup_body": {
+      "model": "qwen3-0.6b",
+      "messages": [
+        {
+          "role": "user",
+          "content": "只回复两个字：你好"
+        }
+      ],
+      "max_tokens": 8
+    }
+  },
+  {
+    "engine": "llm",
+    "model_id": "minicpm5-2b",
+    "backend": "candle",
+    "quantization": "bf16",
+    "accel": "cpu",
+    "server_env": {
+      "NEURON_LLM_DTYPE": "bf16"
+    },
+    "warmup_url": "http://127.0.0.1:8083/v1/chat/completions",
+    "warmup_body": {
+      "model": "minicpm5-2b",
+      "messages": [
+        {
+          "role": "user",
+          "content": "只回复两个字：你好"
+        }
+      ],
+      "max_tokens": 8
+    }
+  },
+  {
+    "engine": "embedding",
+    "model_id": "bge-base-en-v1.5",
+    "backend": "candle",
+    "quantization": "f32",
+    "accel": "cpu",
+    "warmup_url": "http://127.0.0.1:8083/v1/embeddings",
+    "warmup_body": {
+      "model": "bge-base-en-v1.5",
+      "input": "hello"
+    }
+  },
+  {
+    "engine": "embedding",
+    "model_id": "e5-base-v2",
+    "backend": "candle",
+    "quantization": "f32",
+    "accel": "cpu",
+    "warmup_url": "http://127.0.0.1:8083/v1/embeddings",
+    "warmup_body": {
+      "model": "e5-base-v2",
+      "input": "hello"
+    }
+  },
+  {
+    "engine": "embedding",
+    "model_id": "gte-base",
+    "backend": "candle",
+    "quantization": "f32",
+    "accel": "cpu",
+    "warmup_url": "http://127.0.0.1:8083/v1/embeddings",
+    "warmup_body": {
+      "model": "gte-base",
+      "input": "hello"
+    }
+  },
+  {
+    "engine": "embedding",
+    "model_id": "all-minilm-l6-v2",
+    "backend": "candle",
+    "quantization": "f32",
+    "accel": "cpu",
+    "warmup_url": "http://127.0.0.1:8083/v1/embeddings",
+    "warmup_body": {
+      "model": "all-minilm-l6-v2",
+      "input": "hello"
+    }
+  }
+]

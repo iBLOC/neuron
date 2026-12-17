@@ -79,7 +79,10 @@ pub fn is_legacy_model(id: &str) -> bool {
 /// 量化名的段（不是最后一段）⇒ ⇒ 分片也能报出档位。
 /// ⚠️ **说不出来就返回 `None`**（safetensors 那一族、或文件名里没有量化段）
 /// ⇒ ⇒ **空 ＝ 不知道**，不是「没有量化」。
-fn quantization_of(dir: &std::path::Path) -> Option<String> {
+/// ⚠️ **公开**（2026-12-17 那一刀）—— 可得面/支持面要报「盘上是哪一档」
+/// ⇒ ⇒ 这一格不能只活在目录面内部 ⇒ ⇒ 两个面读**同一个**实现 ⇒ ⇒ 不会
+/// 两处漂。
+pub fn quantization_of(dir: &std::path::Path) -> Option<String> {
     const QUANT_PREFIXES: &[&str] = &[
         "Q2", "Q3", "Q4", "Q5", "Q6", "Q8", "IQ", "TQ", "MXFP", "F16", "F32", "BF16",
     ];
@@ -118,6 +121,12 @@ pub struct SourceRef {
     /// `huggingface:Qwen/Qwen3-0.6B` — passed verbatim to the
     /// puller as `reference`.
     pub reference: String,
+    /// ⚠️ **优先级**（1 ＝ 最优先）—— 客户端照着这个次序选／回退 ⇒ ⇒ 与
+    /// 服务端回退的次序**同一个**（国内镜像优先）。
+    pub priority: u32,
+    /// ⚠️ **镜像还是上游直链**（境外直链在某些网络不可达 ⇒ ⇒ 客户端据此
+    /// 避开）。
+    pub kind: String,
 }
 
 /// One row in the `/v1/models` response: a [`SupportedModel`] paired with
@@ -210,6 +219,10 @@ fn mirror_source_ref(source: &SourceRef, sources: &SourceRegistry) -> Option<Sou
         id: "hf-mirror".to_string(),
         endpoint: mirror.base_url().map(String::from),
         reference: format!("hf-mirror:{repo}"),
+        // ⚠️ **镜像行也得带优先级与种类** —— 客户端照着它选 ⇒ ⇒ 不能有一行
+        // ⇒ ⇒ 缺这两格（否则客户端只能猜这个镜像排第几）。
+        priority: super::supported::source_priority("hf-mirror"),
+        kind: super::supported::source_kind("hf-mirror").to_string(),
     })
 }
 
@@ -265,6 +278,10 @@ impl Catalog {
                 id: source.source_id.to_string(),
                 endpoint: registered.and_then(|s| s.base_url().map(String::from)),
                 reference: source.reference(),
+                // ⚠️ **优先级与种类**（2026-12-17「源选择」那一刀）—— 客户端照着
+                // ⇒ ⇒ 这个次序选／回退 ⇒ ⇒ 与服务端回退的次序**同一个**。
+                priority: super::supported::source_priority(source.source_id),
+                kind: super::supported::source_kind(source.source_id).to_string(),
             };
 
             // ⚠️ **先算镜像行**（它要用 `source_ref` ⇒ ⇒ 得在 move 之前）。

@@ -1,0 +1,178 @@
+[
+    {
+        "model_id":  "qwen3-0.6b",
+        "tier":  "desktop-windows-x64",
+        "backend":  "candle",
+        "quantization":  "f16",
+        "disk_bytes":  1519209243,
+        "memory_peak_bytes":  1199038464,
+        "vram_peak_bytes":  1641590784,
+        "measurement":  {
+                            "device_class":  "desktop-pc",
+                            "device":  "AMD Ryzen 5 5600X 6-Core Processor / 15.9 GiB RAM",
+                            "os":  "Microsoft Windows 11 专业工作站版 10.0.26300 64 位",
+                            "ram":  "15.91 GiB (17086083072 B)",
+                            "vram":  "NVIDIA GeForce RTX 3090, 24576 MiB",
+                            "engine_impl":  "candle",
+                            "quantization":  "f16",
+                            "accel":  "gpu",
+                            "measured_at":  "2026-12-17",
+                            "duration_s":  6.619,
+                            "source":  "scripts/measure-model-resources.ps1"
+                        }
+    },
+    {
+        "model_id":  "qwen2.5-0.5b",
+        "tier":  "desktop-windows-x64",
+        "backend":  "candle",
+        "quantization":  "f16",
+        "disk_bytes":  999586347,
+        "memory_peak_bytes":  1606914048,
+        "vram_peak_bytes":  1406709760,
+        "measurement":  {
+                            "device_class":  "desktop-pc",
+                            "device":  "AMD Ryzen 5 5600X 6-Core Processor / 15.9 GiB RAM",
+                            "os":  "Microsoft Windows 11 专业工作站版 10.0.26300 64 位",
+                            "ram":  "15.91 GiB (17086083072 B)",
+                            "vram":  "NVIDIA GeForce RTX 3090, 24576 MiB",
+                            "engine_impl":  "candle",
+                            "quantization":  "f16",
+                            "accel":  "gpu",
+                            "measured_at":  "2026-12-17",
+                            "duration_s":  5.224,
+                            "source":  "scripts/measure-model-resources.ps1"
+                        }
+    },
+    {
+        "model_id":  "minicpm5-1b",
+        "tier":  "desktop-windows-x64",
+        "backend":  "candle",
+        "quantization":  "f16",
+        "disk_bytes":  2171356711,
+        "memory_peak_bytes":  1981280256,
+        "vram_peak_bytes":  2748895232,
+        "measurement":  {
+                            "device_class":  "desktop-pc",
+                            "device":  "AMD Ryzen 5 5600X 6-Core Processor / 15.9 GiB RAM",
+                            "os":  "Microsoft Windows 11 专业工作站版 10.0.26300 64 位",
+                            "ram":  "15.91 GiB (17086083072 B)",
+                            "vram":  "NVIDIA GeForce RTX 3090, 24576 MiB",
+                            "engine_impl":  "candle",
+                            "quantization":  "f16",
+                            "accel":  "gpu",
+                            "measured_at":  "2026-12-17",
+                            "duration_s":  7.952,
+                            "source":  "scripts/measure-model-resources.ps1"
+                        }
+    },
+    {
+        "model_id":  "minicpm5-2b",
+        "tier":  "desktop-windows-x64",
+        "backend":  "candle",
+        "quantization":  "f16",
+        "disk_bytes":  5043809472,
+        "memory_peak_bytes":  2967298048,
+        "vram_peak_bytes":  5735264256,
+        "measurement":  {
+                            "device_class":  "desktop-pc",
+                            "device":  "AMD Ryzen 5 5600X 6-Core Processor / 15.9 GiB RAM",
+                            "os":  "Microsoft Windows 11 专业工作站版 10.0.26300 64 位",
+                            "ram":  "15.91 GiB (17086083072 B)",
+                            "vram":  "NVIDIA GeForce RTX 3090, 24576 MiB",
+                            "engine_impl":  "candle",
+                            "quantization":  "f16",
+                            "accel":  "gpu",
+                            "measured_at":  "2026-12-17",
+                            "duration_s":  17.856,
+                            "source":  "scripts/measure-model-resources.ps1"
+                        }
+    },
+    {
+        "model_id":  "bge-base-en-v1.5",
+        "tier":  "desktop-windows-x64",
+        "backend":  "candle",
+        "quantization":  "f32",
+        "disk_bytes":  438899874,
+        "memory_peak_bytes":  1117081600,
+        "vram_peak_bytes":  236470272,
+        "measurement":  {
+                            "device_class":  "desktop-pc",
+                            "device":  "AMD Ryzen 5 5600X 6-Core Processor / 15.9 GiB RAM",
+                            "os":  "Microsoft Windows 11 专业工作站版 10.0.26300 64 位",
+                            "ram":  "15.91 GiB (17086083072 B)",
+                            "vram":  "NVIDIA GeForce RTX 3090, 24576 MiB",
+                            "engine_impl":  "candle",
+                            "quantization":  "f32",
+                            "accel":  "gpu",
+                            "measured_at":  "2026-12-17",
+                            "duration_s":  6.829,
+                            "source":  "scripts/measure-model-resources.ps1"
+                        }
+    },
+    {
+        "model_id":  "e5-base-v2",
+        "tier":  "desktop-windows-x64",
+        "backend":  "candle",
+        "quantization":  "f32",
+        "disk_bytes":  438899705,
+        "memory_peak_bytes":  1189019648,
+        "vram_peak_bytes":  236470272,
+        "measurement":  {
+                            "device_class":  "desktop-pc",
+                            "device":  "AMD Ryzen 5 5600X 6-Core Processor / 15.9 GiB RAM",
+                            "os":  "Microsoft Windows 11 专业工作站版 10.0.26300 64 位",
+                            "ram":  "15.91 GiB (17086083072 B)",
+                            "vram":  "NVIDIA GeForce RTX 3090, 24576 MiB",
+                            "engine_impl":  "candle",
+                            "quantization":  "f32",
+                            "accel":  "gpu",
+                            "measured_at":  "2026-12-17",
+                            "duration_s":  3.96,
+                            "source":  "scripts/measure-model-resources.ps1"
+                        }
+    },
+    {
+        "model_id":  "gte-base",
+        "tier":  "desktop-windows-x64",
+        "backend":  "candle",
+        "quantization":  "f32",
+        "disk_bytes":  219935320,
+        "memory_peak_bytes":  976822272,
+        "vram_peak_bytes":  236470272,
+        "measurement":  {
+                            "device_class":  "desktop-pc",
+                            "device":  "AMD Ryzen 5 5600X 6-Core Processor / 15.9 GiB RAM",
+                            "os":  "Microsoft Windows 11 专业工作站版 10.0.26300 64 位",
+                            "ram":  "15.91 GiB (17086083072 B)",
+                            "vram":  "NVIDIA GeForce RTX 3090, 24576 MiB",
+                            "engine_impl":  "candle",
+                            "quantization":  "f32",
+                            "accel":  "gpu",
+                            "measured_at":  "2026-12-17",
+                            "duration_s":  3.968,
+                            "source":  "scripts/measure-model-resources.ps1"
+                        }
+    },
+    {
+        "model_id":  "all-minilm-l6-v2",
+        "tier":  "desktop-windows-x64",
+        "backend":  "candle",
+        "quantization":  "f32",
+        "disk_bytes":  91567395,
+        "memory_peak_bytes":  498049024,
+        "vram_peak_bytes":  236470272,
+        "measurement":  {
+                            "device_class":  "desktop-pc",
+                            "device":  "AMD Ryzen 5 5600X 6-Core Processor / 15.9 GiB RAM",
+                            "os":  "Microsoft Windows 11 专业工作站版 10.0.26300 64 位",
+                            "ram":  "15.91 GiB (17086083072 B)",
+                            "vram":  "NVIDIA GeForce RTX 3090, 24576 MiB",
+                            "engine_impl":  "candle",
+                            "quantization":  "f32",
+                            "accel":  "gpu",
+                            "measured_at":  "2026-12-17",
+                            "duration_s":  2.619,
+                            "source":  "scripts/measure-model-resources.ps1"
+                        }
+    }
+]

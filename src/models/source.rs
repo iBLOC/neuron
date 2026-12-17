@@ -38,11 +38,29 @@ pub struct ParsedReference {
     pub revision: Option<String>,
 }
 
+/// ⚠️ **下载到了哪一步**（2026-12-17「进度语义要跨端一致」那一刀）——
+///
+/// ⚠️ **为什么要有这一格** —— 「校验中」这个状态**判不出来**就没法给客户端
+/// 一个统一的状态机 ⇒ ⇒ 而校验**确实占时间**（1.5 GB 的 sha256 ≈ 几秒）
+/// ⇒ ⇒ 不报这一格 ⇒ ⇒ 客户端只能看到「下载中 → 突然就完成了」⇒ ⇒
+/// ⇒ 进度条会在末尾**卡住不动**（像死了）⇒ ⇒ ⇒ 这一格把「正在校验」说清楚。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadPhase {
+    /// 正在拉字节。
+    Downloading,
+    /// 字节已收齐，正在做 sha256 校验（**校验不过 ⇒ ⇒ 坏字节不许落盘**）。
+    Verifying,
+}
+
 #[derive(Debug, Clone)]
 pub struct DownloadProgress {
     pub bytes_downloaded: u64,
     pub total_bytes: Option<u64>,
     pub current_file: String,
+    /// 这一份文件的 sha256（源给了才有 ⇒ ⇒ 「下完但没校验」要能说清）。
+    pub file_sha256: Option<String>,
+    /// 这一拍在**下载**还是在**校验**（见 [DownloadPhase]）。
+    pub phase: DownloadPhase,
 }
 
 #[async_trait]
@@ -66,6 +84,31 @@ pub trait Source: Send + Sync {
         progress_tx: UnboundedSender<DownloadProgress>,
         cancel: DownloadCtl,
     ) -> Result<(), String>;
+
+    /// ⚠️ **这个源能不能服务这个仓**（探针）—— 2026-12-17「源选择 ＋ 回退」。
+    ///
+    /// ⚠️ **默认实现＝「能」** ⇒ ⇒ 替身源（测试里的）**一行不用改** ⇒ ⇒
+    /// ⇒ 回退只发生在**真的探到不可达**的源上 ⇒ ⇒ 不会把「不知道」误当成
+    /// 「不可达」（把「不知道」当「不可达」＝把「换个源试试」变成「全都换」）。
+    async fn probe(&self, _reference: &ParsedReference) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// ⚠️ **这个源上这一枚仓的落盘清单**（含每个文件的 sha256）——
+    /// 2026-12-17「源选择：逐条带各自的 sha256」那一刀。
+    ///
+    /// ⚠️ **摘要住在源那边**（魔搭的 Sha256／HF 的 lfs.oid）⇒ ⇒ ⇒ 不触网就
+    /// ⇒ ⇒ 拿不到 ⇒ ⇒ ⇒ 所以这一面是**活的**（要触网）⇒ ⇒ ⇒ 而静态目录
+    /// ⇒ ⇒ ⇒ 里**不该**抄一份会过期的摘要。
+    ///
+    /// ⚠️ **默认实现＝「列不出来」** ⇒ ⇒ 替身源（测试里的）**一行不用改**。
+    async fn plan_preview(
+        &self,
+        _reference: &ParsedReference,
+        _preferred_weights: &[&str],
+    ) -> Result<super::plan::DownloadPlan, String> {
+        Err("this source cannot list its files".to_string())
+    }
 
     /// 拉**这个引擎要的那套权重**（默认实现 = 全拉；真正的源覆写它）。
     ///

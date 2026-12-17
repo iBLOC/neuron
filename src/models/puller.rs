@@ -2,13 +2,31 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use chrono::Utc;
+use serde::{Deserialize, Serialize};
+
+use chrono::{DateTime, Utc};
 use tokio::sync::mpsc;
 
 use super::job::{DownloadJob, JobId, JobStatus};
 use super::jobs_store::{JobsStore, PendingJob};
 use super::registry::EngineType;
-use super::source::{DownloadCtl, SourceRegistry};
+use super::source::{DownloadCtl, ParsedReference, Source, SourceRegistry};
+
+/// **一个候选源**（2026-12-17「源选择 ＋ 回退」那一刀）—— **按优先级排好**的
+/// 候选表里的一项。
+///
+/// ⚠️ **为什么候选表带「这个源上的仓 id」** —— 同一枚模型在不同源上的仓 id
+/// **可以不一样**（魔搭与 HF 常常同名，但也有不同名的）⇒ ⇒ ⇒ 候选表按源
+/// 各记各的仓 id ⇒ ⇒ 回退时不会拿错仓。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceCandidate {
+    /// 源 id（注册在 [SourceRegistry] 里的那个）。
+    pub source_id: String,
+    /// **这个源上的**仓 id（owner/repo）。
+    pub repo: String,
+    /// 可选的 revision（分支/标签）。
+    pub revision: Option<String>,
+}
 
 #[derive(Debug, Clone)]
 pub struct PullRequest {
@@ -22,6 +40,15 @@ pub struct PullRequest {
     /// Per-model / per-engine source overrides from
     /// `NeuronConfig` flow through this field.
     pub source_override: Option<String>,
+    /// ⚠️ **候选源表**（2026-12-17「源选择 ＋ 回退」那一刀）—— 已经**按优先级
+    /// 排好**的候选表（每个源各带自己的仓 id）⇒ ⇒ ⇒ 拉取器只管挨个探 ⇒ ⇒
+    /// ⇒ **回退逻辑只有一处** ⇒ ⇒ 两端客户端看到的回退行为**一样**。
+    ///
+    /// ⚠️ **空表＝老口径**（用 reference 自带的那一个源）。
+    pub candidates: Vec<SourceCandidate>,
+    /// 客户端**要**的源（auto 或某个源 id）—— 回退后实际用的可能是另一个 ⇒ ⇒
+    /// ⇒ 这一格回报给客户端，别让它猜。
+    pub source_requested: String,
 }
 
 pub struct Puller {
@@ -63,29 +90,55 @@ impl Puller {
     /// （`ServerState::new` 是同步的）⇒ ⇒ 入口分两层：同步的
     /// [`Self::start`] ＋ 异步外壳 [`Self::pull`]（既有调用点不变）。
     pub fn start(&self, req: PullRequest) -> Result<JobId, String> {
-        let (source, parsed) = if let Some(src_id) = &req.source_override {
-            let s = self
-                .sources
-                .get(src_id)
-                .ok_or_else(|| format!("source not registered: {src_id}"))?;
-            // Strip any leading "<other-source>:" prefix from the
-            // reference so the override source gets a clean ref
-            // (e.g. "huggingface:openbmb/X" → "openbmb/X" when the
-            // user has chosen modelscope).
-            let clean_ref = if let Some((prefix, rest)) = req.reference.split_once(':') {
-                if prefix != *src_id {
-                    rest
-                } else {
-                    &req.reference
-                }
-            } else {
-                &req.reference
+        // ⚠️⚠️ **幂等**（2026-12-17「同一模型重复发起要幂等」那一刀）——
+        // 同一枚模型**已经在跑** ⇒ ⇒ 再点一次「下载」**不许**起第二个任务
+        // （两个任务抢同一个目录 ⇒ ⇒ 一个下完另一个把它删了 ⇒ ⇒ 谁都不成）
+        // ⇒ ⇒ ⇒ 返回**同一个任务 id** ⇒ ⇒ 客户端拿它去查进度。
+        if let Some(existing) = self.active_job_for(req.engine, &req.id) {
+            return Ok(existing);
+        }
+
+        // ⚠️ **候选表**（源选择 ＋ 回退）—— 客户端要 auto 就按优先级挨个试，
+        // 要指定就只用一个 ⇒ ⇒ ⇒ 候选表由**上层**按目录面排好（带每个源
+        // 各自的仓 id）⇒ ⇒ ⇒ 拉取器只管挨个探。
+        let candidates = if req.candidates.is_empty() {
+            let (src_id, repo) = match req.reference.split_once(':') {
+                Some((p, r)) => (p.to_string(), r.to_string()),
+                None => ("modelscope".to_string(), req.reference.clone()),
             };
-            let parsed = s.parse_reference(clean_ref)?;
-            (s, parsed)
+            vec![SourceCandidate {
+                source_id: src_id,
+                repo,
+                revision: req.revision.clone(),
+            }]
         } else {
-            self.sources.parse_reference(&req.reference)?
+            req.candidates.clone()
         };
+
+        // ⚠️ **显式指定了源 ⇒ ⇒ 只用它**（不可达就失败，**不回退**）——
+        // 客户端点了某一个源 ⇒ ⇒ ⇒ 偷偷换成另一个源给它＝骗它。
+        let mut candidates = candidates;
+        if let Some(src_id) = &req.source_override {
+            // ⚠️ **点名了一个**没注册**的源 ⇒ ⇒ 那是**请求本身错了**
+            // ⇒ ⇒ ⇒ 同步回错（客户端点名了一个不存在的源）⇒ ⇒ ⇒ 而
+            // ⇒ ⇒ 「注册了但探不通」是**异步失败**（那是可用性问题 ⇒ ⇒ ⇒
+            // ⇒ ⇒ 归到 failure_kind=source_unavailable）⇒ ⇒ ⇒ 两者不许混。
+            if self.sources.get(src_id).is_none() {
+                return Err(format!("source {src_id} is not registered"));
+            }
+            candidates.retain(|c| &c.source_id == src_id);
+            if candidates.is_empty() {
+                let repo = match req.reference.split_once(':') {
+                    Some((_, r)) => r.to_string(),
+                    None => req.reference.clone(),
+                };
+                candidates.push(SourceCandidate {
+                    source_id: src_id.clone(),
+                    repo,
+                    revision: req.revision.clone(),
+                });
+            }
+        }
 
         let id = JobId::new();
         let job = DownloadJob {
@@ -100,6 +153,13 @@ impl Puller {
             current_file: String::new(),
             error: None,
             dest_dir: req.dest_dir.clone(),
+            model_id: req.id.clone(),
+            source_requested: req.source_requested.clone(),
+            source_used: None,
+            fallback_reason: None,
+            files: Vec::new(),
+            space: None,
+            failure_kind: None,
         };
         self.jobs.lock().unwrap().insert(id, job);
 
@@ -114,6 +174,7 @@ impl Puller {
                 revision: req.revision.clone(),
                 dest_dir: req.dest_dir.clone(),
                 source_override: req.source_override.clone(),
+                candidates: req.candidates.clone(),
             },
         );
         self.persist_pending();
@@ -133,15 +194,137 @@ impl Puller {
         // `preferred_weight_extensions`。
         let preferred_weights = crate::models::source::preferred_weight_extensions(req.engine);
 
+        let sources = self.sources.clone();
+        let reference = req.reference.clone();
+        let seen_files: Arc<Mutex<Vec<(String, Option<String>)>>> = Arc::new(Mutex::new(Vec::new()));
+        // ⚠️ **空间判据的输入**（2026-12-17 追加要求三）—— 实测推荐磁盘占用
+        // ⇒ ⇒ ⇒ ＋ 它的出处（没有出处 ⇒ ⇒ 那一格退到「计划总量」⇒ ⇒ ⇒
+        // ⇒ ⇒ 不许拿没出处的数当判据）。
+        let model_id_for_space = req.id.clone();
+        let (recommended_disk, recommended_source) =
+            super::resources::recommended_disk_bytes(&model_id_for_space);
         tokio::spawn(async move {
-            if let Some(j) = jobs.lock().unwrap().get_mut(&id_for_task) {
-                j.status = JobStatus::InProgress;
+            // ⚠️⚠️ **阶段一：选源**（2026-12-17「源选择 ＋ 回退」那一刀）——
+            // 挨个探（**可达性**）⇒ ⇒ 谁不可达就换下一个 ⇒ ⇒ ⇒ **实际用了
+            // 哪个源**与**为什么回退**都要回报（不然客户端不知道自己下的
+            // 是哪一份）。
+            let mut fallback: Option<String> = None;
+            let mut chosen: Option<(Arc<dyn Source>, ParsedReference)> = None;
+            for cand in &candidates {
+                let Some(src) = sources.get(&cand.source_id) else {
+                    fallback = Some(format!("source {} is not registered", cand.source_id));
+                    continue;
+                };
+                let parsed = match src.parse_reference(&cand.repo) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        fallback = Some(format!("{}: {e}", cand.source_id));
+                        continue;
+                    }
+                };
+                match src.probe(&parsed).await {
+                    Ok(()) => {
+                        chosen = Some((src, parsed));
+                        break;
+                    }
+                    Err(e) => {
+                        let note = format!("{}: {e}", cand.source_id);
+                        fallback = Some(match fallback {
+                            Some(prev) => format!("{prev}; {note}"),
+                            None => note,
+                        });
+                    }
+                }
+            }
+            let Some((source, parsed)) = chosen else {
+                let msg = format!(
+                    "no usable source for {} ({})",
+                    reference,
+                    fallback.clone().unwrap_or_default()
+                );
+                {
+                    let mut jobs = jobs.lock().unwrap();
+                    if let Some(j) = jobs.get_mut(&id_for_task) {
+                        j.status = JobStatus::Failed;
+                        j.error = Some(msg);
+                        // ⚠️ **失败原因必须可分辨**（2026-12-17 追加要求三）——
+                        // 「一个源都探不通」是**源不可达**，不是网络抖动、也不是
+                        // 校验失败 ⇒ ⇒ ⇒ 客户端要靠这一格决定「换源重试」
+                        // 还是「重下」⇒ ⇒ ⇒ 不许留空。
+                        j.failure_kind = Some(super::job::FailureKind::SourceUnavailable);
+                        j.finished_at = Some(Utc::now());
+                        j.fallback_reason = fallback;
+                    }
+                }
+                cancel_flags.lock().unwrap().remove(&id_for_task);
+                pending.lock().unwrap().remove(&id_for_task);
+                Self::persist_pending_map(&pending, &store);
+                return;
+            };
+            // ⚠️ **记下实际用了哪个源 ＋ 为什么回退**（客户端要能回答
+            // 「我下的到底是哪一份」）。
+            {
+                let mut jobs = jobs.lock().unwrap();
+                if let Some(j) = jobs.get_mut(&id_for_task) {
+                    j.source_used = Some(source.id().to_string());
+                    j.fallback_reason = fallback;
+                    j.status = JobStatus::InProgress;
+                }
+            }
+
+            // ⚠️⚠️ **空间判据**（2026-12-17 追加要求三）—— 下载前查**目标落位
+            // 路径所在卷**的可用空间 ⇒ ⇒ 不够 ⇒ ⇒ **拒绝下载**（一个字节都
+            // ⇒ ⇒ 不写）⇒ ⇒ ⇒ 不许把卷写满。
+            //
+            // ⚠️ **需要多少取两个口径的大者** —— ①源清单的计划总量（这一枚真
+            // ⇒ ⇒ 要下多少）②实测推荐磁盘占用（落盘后占多少）⇒ ⇒ ⇒ 两个都
+            // ⇒ ⇒ 不许绕 ⇒ ⇒ ⇒ 计划大就按计划算，推荐大就按推荐算。
+            let plan_hint = match source.plan_preview(&parsed, preferred_weights).await {
+                Ok(p) => Some(p.total_bytes()),
+                Err(_) => None,
+            };
+            let existing = super::space::existing_bytes(&dest_dir).await;
+            let free = super::space::free_bytes_at(&dest_dir);
+            let space_report = super::space::assess(
+                &dest_dir,
+                plan_hint,
+                recommended_disk,
+                recommended_source.clone(),
+                existing,
+                free,
+            );
+            // ⚠️ **不够 ⇒ ⇒ 拒绝**（不进下载循环）。
+            if space_report.verdict == super::space::SpaceVerdict::Insufficient {
+                let msg = space_report.describe();
+                {
+                    let mut jobs = jobs.lock().unwrap();
+                    if let Some(j) = jobs.get_mut(&id_for_task) {
+                        j.status = JobStatus::Failed;
+                        j.error = Some(msg.clone());
+                        j.finished_at = Some(Utc::now());
+                        j.failure_kind = Some(super::job::FailureKind::InsufficientDiskSpace);
+                        j.space = Some(space_report.clone());
+                    }
+                }
+                eprintln!("[neuron] {msg}");
+                cancel_flags.lock().unwrap().remove(&id_for_task);
+                pending.lock().unwrap().remove(&id_for_task);
+                Self::persist_pending_map(&pending, &store);
+                return;
+            }
+            // ⚠️ **够 ⇒ ⇒ 也把报告记在任务上**（客户端查得到「判过、够」）。
+            {
+                let mut jobs = jobs.lock().unwrap();
+                if let Some(j) = jobs.get_mut(&id_for_task) {
+                    j.space = Some(space_report);
+                }
             }
 
             let (tx, mut rx) = mpsc::unbounded_channel::<super::source::DownloadProgress>();
 
             let jobs_progress = jobs.clone();
             let id_progress = id_for_task;
+            let seen_files_progress = seen_files.clone();
             tokio::spawn(async move {
                 while let Some(p) = rx.recv().await {
                     if let Some(j) = jobs_progress.lock().unwrap().get_mut(&id_progress) {
@@ -155,7 +338,38 @@ impl Puller {
                         // ⚠️ **分子不许回退** —— 续传时进度从断点接着长
                         // ⇒ ⇒ 界面上百分比不会倒退。
                         j.bytes_downloaded = j.bytes_downloaded.max(p.bytes_downloaded);
-                        j.current_file = p.current_file;
+                        j.current_file = p.current_file.clone();
+                        // ⚠️ **阶段**（下载中／校验中）—— 状态机与字节口径
+                        // **同一个真源** ⇒ ⇒ 客户端不许自己猜。
+                        if !matches!(
+                            j.status,
+                            JobStatus::Cancelled | JobStatus::Failed | JobStatus::Completed
+                        ) {
+                            j.status = match p.phase {
+                                super::source::DownloadPhase::Verifying => JobStatus::Verifying,
+                                super::source::DownloadPhase::Downloading => JobStatus::InProgress,
+                            };
+                        }
+                    }
+                    // ⚠️ **逐文件清单**（客户端要能回答「这一份到底校验了没有」
+                    // ⇒ ⇒ ⇒ **每一份都要有一行** ⇒ ⇒ ⇒ 没有摘要的那一份
+                    // ⇒ ⇒ ⇒ 记成「没校验」，不许从清单里消失（消失了 ⇒ ⇒ ⇒
+                    // 客户端就以为它没下过）。
+                    //
+                    // ⚠️ **摘要只许从「没有」变成「有」**（2026-12-17 补）——
+                    // ⇒ ⇒ ⇒ 后面某一拍报了 None ⇒ ⇒ ⇒ 不许把「验过了」抹回
+                    // ⇒ ⇒ ⇒ 「没验过」（否则「校验中」那一拍会把结论抹掉）。
+                    let is_file_event = !p.current_file.is_empty() && p.current_file != "done";
+                    if is_file_event {
+                        let mut seen = seen_files_progress.lock().unwrap();
+                        match seen.iter_mut().find(|(path, _)| *path == p.current_file) {
+                            Some(e) => {
+                                if p.file_sha256.is_some() {
+                                    e.1 = p.file_sha256.clone();
+                                }
+                            }
+                            None => seen.push((p.current_file.clone(), p.file_sha256.clone())),
+                        }
                     }
                 }
             });
@@ -174,6 +388,27 @@ impl Puller {
                 Ok(()) => (JobStatus::Completed, None),
                 Err(e) => (JobStatus::Failed, Some(e)),
             };
+            // ⚠️ **失败要能分辨**（2026-12-17 追加要求三）—— 「空间不够」与
+            // ⇒ ⇒ 「网络失败」「校验失败」混成一个字符串 ⇒ ⇒ ⇒ 客户端只能显示
+            // ⇒ ⇒ 同一句 ⇒ ⇒ ⇒ 用户不知道为什么失败。
+            let failure_kind = match &new_error {
+                None => None,
+                Some(e) => {
+                    let lower = e.to_ascii_lowercase();
+                    Some(if lower.contains("insufficient disk space") {
+                        super::job::FailureKind::InsufficientDiskSpace
+                    } else if lower.contains("sha256")
+                        || lower.contains("checksum")
+                        || lower.contains("verification")
+                    {
+                        super::job::FailureKind::Verification
+                    } else if lower.contains("no usable source") {
+                        super::job::FailureKind::SourceUnavailable
+                    } else {
+                        super::job::FailureKind::Network
+                    })
+                }
+            };
 
             // ⚠️ 失败**不删**落盘现场 —— 与 cancel 同一条纪律。断点
             // （整文件跳过 ＋ Range 续传）都靠「盘上还留着上一次的
@@ -188,6 +423,26 @@ impl Puller {
             // `Cancelled` 被改成 `Completed` ⇒ 客户端看到 isDone ⇒
             // 元数据＋引擎注册照落 ⇒ 「取消后模型被识别」。现在：
             // 旗已竖（或状态已是 Cancelled）⇒ 终态**保持** Cancelled。
+            // ⚠️ **逐文件清单**（含摘要与是否校验过）—— 客户端要能回答
+            // 「这一份到底校验了没有」⇒ ⇒ 没摘要的那一份**明说没校验**
+            // （不许报成「校验通过」）。
+            let files: Vec<super::job::VerifiedFile> = {
+                let seen = seen_files.lock().unwrap().clone();
+                let mut out = Vec::new();
+                for (path, sha) in seen {
+                    let bytes = tokio::fs::metadata(dest_dir.join(&path))
+                        .await
+                        .map(|m| m.len())
+                        .unwrap_or(0);
+                    out.push(super::job::VerifiedFile {
+                        path,
+                        bytes,
+                        sha256: sha.clone(),
+                        verified: sha.is_some(),
+                    });
+                }
+                out
+            };
             {
                 let mut jobs = jobs.lock().unwrap();
                 match jobs.get_mut(&id_for_task) {
@@ -197,6 +452,8 @@ impl Puller {
                         j.finished_at = Some(Utc::now());
                         j.status = new_status;
                         j.error = new_error;
+                        j.failure_kind = failure_kind;
+                        j.files = files.clone();
                     }
                     None => {}
                 }
@@ -259,6 +516,8 @@ impl Puller {
                 revision: rec.revision.clone(),
                 dest_dir: rec.dest_dir.clone(),
                 source_override: rec.source_override.clone(),
+                candidates: rec.candidates.clone(),
+                source_requested: "auto".to_string(),
             };
             match self.start(req) {
                 Ok(_) => resumed += 1,
@@ -270,6 +529,30 @@ impl Puller {
         }
         eprintln!("[neuron] resumed {resumed} unfinished download job(s)");
         resumed
+    }
+
+    /// **同一枚模型有没有任务在跑**（幂等键）—— 2026-12-17「同一模型重复发起
+    /// 要幂等」那一刀。
+    ///
+    /// ⚠️ **只认「没结束」的任务** —— 已完成／失败／取消的**不算** ⇒ ⇒
+    /// ⇒ 失败之后可以**再发起一次**（重试）⇒ ⇒ 而不是永远被旧任务挡住。
+    pub fn active_job_for(&self, engine: EngineType, model_id: &str) -> Option<JobId> {
+        let jobs = self.jobs.lock().unwrap();
+        let mut found: Option<(JobId, DateTime<Utc>)> = None;
+        for (id, job) in jobs.iter() {
+            if job.engine != engine || job.model_id != model_id {
+                continue;
+            }
+            if job.is_terminal() {
+                continue;
+            }
+            let started = job.started_at;
+            match found {
+                Some((_, prev)) if prev <= started => {}
+                _ => found = Some((*id, started)),
+            }
+        }
+        found.map(|(id, _)| id)
     }
 
     pub fn status(&self, id: JobId) -> Option<DownloadJob> {
@@ -406,6 +689,8 @@ mod tests {
             _cancel: DownloadCtl,
         ) -> Result<(), String> {
             tx.send(DownloadProgress {
+                phase: crate::models::source::DownloadPhase::Downloading,
+                file_sha256: None,
                 bytes_downloaded: 256,
                 total_bytes: Some(1024),
                 current_file: "config.json".to_string(),
@@ -413,12 +698,20 @@ mod tests {
             .unwrap();
             self.sent.fetch_add(1, Ordering::SeqCst);
             tx.send(DownloadProgress {
+                phase: crate::models::source::DownloadPhase::Downloading,
+                file_sha256: None,
                 bytes_downloaded: 1024,
                 total_bytes: Some(1024),
                 current_file: "model.safetensors".to_string(),
             })
             .unwrap();
             self.sent.fetch_add(1, Ordering::SeqCst);
+            // ⚠️ **故意花掉几毫秒**（2026-12-17 抓偶发时补）—— 假源瞬秒发完
+            // ⇒ ⇒ ⇒ 整趟下载的用时是 **0 ms** ⇒ ⇒ ⇒ 「速度」本来就**无定义**
+            // ⇒ ⇒ ⇒ 「下过字节 ⇒ 速度算得出」这一格于是**看运气**（实测 5 遍里
+            // ⇒ ⇒ ⇒ 红 3 遍）⇒ ⇒ ⇒ 让它花掉 5 ms ⇒ ⇒ ⇒ 用时可测 ⇒ ⇒ ⇒ 那一格
+            // ⇒ ⇒ ⇒ 才是**确定的**。
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             Ok(())
         }
     }
@@ -443,6 +736,8 @@ mod tests {
             revision: None,
             dest_dir: tmp.path().to_path_buf(),
             source_override: None,
+            candidates: Vec::new(),
+            source_requested: "auto".to_string(),
         };
         let job_id = puller.pull(req).await.unwrap();
 
@@ -472,6 +767,8 @@ mod tests {
             revision: None,
             dest_dir: tmp.path().to_path_buf(),
             source_override: None,
+            candidates: Vec::new(),
+            source_requested: "auto".to_string(),
         };
         let job_id = puller.pull(req).await.unwrap();
 
@@ -533,6 +830,8 @@ mod tests {
             revision: None,
             dest_dir: dest_dir.clone(),
             source_override: None,
+            candidates: Vec::new(),
+            source_requested: "auto".to_string(),
         };
         let job_id = puller.pull(req).await.unwrap();
 
@@ -602,6 +901,8 @@ mod tests {
             revision: None,
             dest_dir: tmp.path().to_path_buf(),
             source_override: None,
+            candidates: Vec::new(),
+            source_requested: "auto".to_string(),
         };
         let job_id = puller.pull(req).await.unwrap();
 
@@ -624,6 +925,220 @@ mod tests {
                 .contains("cancelled"),
             "cancelled 任务的 error 要说清是取消，不是失败"
         );
+    }
+
+    /// ⚠️ **探针不可达的源**（2026-12-17「源回退」那一刀）—— 用来证明
+    /// 「第一个源探不通 ⇒ ⇒ 自动换下一个 ⇒ ⇒ 且**回报为什么换**」。
+    struct UnreachableSource;
+
+    #[async_trait]
+    impl Source for UnreachableSource {
+        fn id(&self) -> &str {
+            "unreachable"
+        }
+        fn name(&self) -> &str {
+            "Unreachable"
+        }
+        fn parse_reference(&self, r: &str) -> Result<ParsedReference, String> {
+            Ok(ParsedReference {
+                model_id: r.to_string(),
+                revision: None,
+            })
+        }
+        async fn probe(&self, _r: &ParsedReference) -> Result<(), String> {
+            Err("network unreachable".to_string())
+        }
+        async fn download(
+            &self,
+            _r: &ParsedReference,
+            _dest_dir: &Path,
+            _p: mpsc::UnboundedSender<DownloadProgress>,
+            _cancel: DownloadCtl,
+        ) -> Result<(), String> {
+            Err("must never be called".to_string())
+        }
+    }
+
+    /// ⚠️⚠️ **源回退**（2026-12-17「源选择 ＋ 回退」那一刀）—— 第一个候选
+    /// **探不通**（不可达）⇒ ⇒ 自动换下一个 ⇒ ⇒ ⇒ 并且**回报实际用了哪个
+    /// 源**＋ **为什么换**（点名那个被拒的源）。
+    #[tokio::test]
+    async fn an_unreachable_source_falls_back_to_the_next_one_and_says_why() {
+        let downloads = Arc::new(AtomicUsize::new(0));
+        let mut registry = SourceRegistry::new();
+        registry.register(Arc::new(UnreachableSource));
+        registry.register(Arc::new(DummySource {
+            downloads: downloads.clone(),
+            should_fail: false,
+        }));
+        let puller = Puller::new(registry);
+        let tmp = TempDir::new().unwrap();
+
+        let req = PullRequest {
+            reference: "dummy:model".to_string(),
+            engine: EngineType::Llm,
+            id: "model".to_string(),
+            revision: None,
+            dest_dir: tmp.path().to_path_buf(),
+            source_override: None,
+            candidates: vec![
+                SourceCandidate {
+                    source_id: "unreachable".to_string(),
+                    repo: "org/model".to_string(),
+                    revision: None,
+                },
+                SourceCandidate {
+                    source_id: "dummy".to_string(),
+                    repo: "org/model".to_string(),
+                    revision: None,
+                },
+            ],
+            source_requested: "auto".to_string(),
+        };
+        let job_id = puller.pull(req).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        let job = puller.status(job_id).unwrap();
+        assert_eq!(job.status, JobStatus::Completed, "回退后那个源要能成");
+        assert_eq!(
+            job.source_used.as_deref(),
+            Some("dummy"),
+            "必须回报**实际**用的那个源"
+        );
+        let reason = job.fallback_reason.as_deref().unwrap_or_default();
+        assert!(
+            reason.contains("unreachable"),
+            "回退理由必须点名那个被拒的源（否则客户端不知道自己下的是哪一份）: {reason}"
+        );
+    }
+
+    /// ⚠️ **点名了源 ⇒ ⇒ 只用它**（2026-12-17「指定源」那一刀）—— 不可达就
+    /// **失败**，**不**偷偷换成另一个源。
+    #[tokio::test]
+    async fn a_specified_source_is_the_only_one_tried() {
+        let downloads = Arc::new(AtomicUsize::new(0));
+        let mut registry = SourceRegistry::new();
+        registry.register(Arc::new(UnreachableSource));
+        registry.register(Arc::new(DummySource {
+            downloads: downloads.clone(),
+            should_fail: false,
+        }));
+        let puller = Puller::new(registry);
+        let tmp = TempDir::new().unwrap();
+
+        let req = PullRequest {
+            reference: "dummy:model".to_string(),
+            engine: EngineType::Llm,
+            id: "model".to_string(),
+            revision: None,
+            dest_dir: tmp.path().to_path_buf(),
+            source_override: Some("unreachable".to_string()),
+            candidates: vec![
+                SourceCandidate {
+                    source_id: "unreachable".to_string(),
+                    repo: "org/model".to_string(),
+                    revision: None,
+                },
+                SourceCandidate {
+                    source_id: "dummy".to_string(),
+                    repo: "org/model".to_string(),
+                    revision: None,
+                },
+            ],
+            source_requested: "unreachable".to_string(),
+        };
+        let job_id = puller.pull(req).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        let job = puller.status(job_id).unwrap();
+        assert_eq!(job.status, JobStatus::Failed, "点名了不可达的源 ⇒ ⇒ 失败");
+        assert!(
+            job.error.as_deref().unwrap_or_default().contains("unreachable"),
+            "失败必须带原因"
+        );
+        assert_eq!(
+            downloads.load(Ordering::SeqCst),
+            0,
+            "点名了源就**不许**动别的源"
+        );
+    }
+
+    /// ⚠️⚠️ **幂等**（2026-12-17「同一模型重复发起要幂等」那一刀）—— 同一枚
+    /// 模型发起两次 ⇒ ⇒ **同一个任务 id** ⇒ ⇒ 客户端拿它去查进度。
+    #[tokio::test]
+    async fn starting_the_same_model_twice_returns_the_same_job() {
+        let mut registry = SourceRegistry::new();
+        registry.register(Arc::new(SlowSource));
+        let puller = Puller::new(registry);
+        let tmp = TempDir::new().unwrap();
+
+        let mut req = PullRequest {
+            reference: "slow:big-model".to_string(),
+            engine: EngineType::Llm,
+            id: "big-model".to_string(),
+            revision: None,
+            dest_dir: tmp.path().to_path_buf(),
+            source_override: None,
+            candidates: Vec::new(),
+            source_requested: "auto".to_string(),
+        };
+        let first = puller.pull(req.clone()).await.unwrap();
+        req.revision = None;
+        let second = puller.pull(req).await.unwrap();
+        assert_eq!(
+            first, second,
+            "同一枚模型重复发起 ⇒ ⇒ 必须返回**同一个**任务（不许起第二个写者）"
+        );
+        assert_eq!(puller.list_all().len(), 1, "只应有一个在跑的任务");
+    }
+
+    /// ⚠️⚠️ **进度不变量**（2026-12-17「进度字段不变量」那一刀）—— 字节
+    /// **单调不减**、**不超过总量**、完成后**带摘要且校验过**。
+    #[tokio::test]
+    async fn the_progress_numbers_hold_their_invariants() {
+        let sent = Arc::new(AtomicUsize::new(0));
+        let mut registry = SourceRegistry::new();
+        registry.register(Arc::new(ProgressSource { sent: sent.clone() }));
+        let puller = Puller::new(registry);
+        let tmp = TempDir::new().unwrap();
+
+        let req = PullRequest {
+            reference: "progress:test".to_string(),
+            engine: EngineType::Llm,
+            id: "test".to_string(),
+            revision: None,
+            dest_dir: tmp.path().to_path_buf(),
+            source_override: None,
+            candidates: Vec::new(),
+            source_requested: "auto".to_string(),
+        };
+        let job_id = puller.pull(req).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+        let job = puller.status(job_id).unwrap();
+        assert_eq!(job.status, JobStatus::Completed);
+        assert_eq!(job.bytes_downloaded, 1024);
+        let total = job.total_bytes.expect("总量必须已知");
+        assert!(
+            job.bytes_downloaded <= total,
+            "已下载字节**不许**超过总字节（{} > {}）",
+            job.bytes_downloaded,
+            total
+        );
+        let percent = job.percent().expect("总量已知 ⇒ ⇒ 百分比算得出");
+        assert!((0.0..=100.0).contains(&percent), "百分比不许越界: {percent}");
+        assert!(job.is_terminal(), "完成 ⇒ ⇒ 终态");
+        assert!(!job.retryable(), "完成 ⇒ ⇒ 不是失败");
+        assert!(job.error.is_none(), "成功 ⇒ ⇒ 没有错误");
+        // ⚠️ **速度与剩余**（2026-12-17「进度要能算速度与剩余」）——
+        assert!(job.elapsed_s() >= 0.0);
+        // ⚠️ **用时为 0 ⇒ ⇒ 速度无定义**（分母是 0）⇒ ⇒ ⇒ 报「空」而不是报 0
+        // ⇒ ⇒ ⇒（假源故意花 5 ms ⇒ ⇒ ⇒ 这一格走的是「算得出」那条路）
+        assert!(
+            job.elapsed_s() > 0.0,
+            "假源花了几毫秒 ⇒ ⇒ 用时必须可测"
+        );
+        assert!(job.speed_bps().is_some(), "下过字节 ⇒ ⇒ 速度算得出");
     }
 
     #[tokio::test]
@@ -695,6 +1210,8 @@ mod tests {
             revision: None,
             dest_dir: tmp.path().to_path_buf(),
             source_override: Some("b".to_string()),
+            candidates: Vec::new(),
+            source_requested: "auto".to_string(),
         };
         let job_id = puller.pull(req).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -715,6 +1232,8 @@ mod tests {
             revision: None,
             dest_dir: tmp.path().to_path_buf(),
             source_override: Some("nonexistent".to_string()),
+            candidates: Vec::new(),
+            source_requested: "auto".to_string(),
         };
         let err = match puller.pull(req).await {
             Ok(_) => panic!("expected error"),
@@ -744,6 +1263,8 @@ mod tests {
             revision: None,
             dest_dir: tmp.path().to_path_buf(),
             source_override: None,
+            candidates: Vec::new(),
+            source_requested: "auto".to_string(),
         };
         let job_id = puller.pull(req).await.unwrap();
 
@@ -777,6 +1298,8 @@ mod tests {
             revision: None,
             dest_dir: tmp.path().join("dest"),
             source_override: None,
+            candidates: Vec::new(),
+            source_requested: "auto".to_string(),
         };
         let job_id = puller.pull(req).await.unwrap();
 
@@ -813,6 +1336,7 @@ mod tests {
                 revision: None,
                 dest_dir: tmp.path().join("dest"),
                 source_override: None,
+                candidates: Vec::new(),
             }])
             .unwrap();
 

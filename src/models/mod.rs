@@ -15,9 +15,16 @@ pub mod registry;
 pub mod required;
 pub mod resumable;
 pub mod source;
+pub mod space;
 
 pub mod catalog;
 pub use catalog::{Catalog, CatalogConfig, CatalogEntry};
+
+/// **两个目录面**（支持面／可得面）＋ **下载契约面**（2026-12-17 那一刀）。
+pub mod contract;
+
+/// **实测资源档**（磁盘／内存／显存）—— 可得面那几个数字的唯一来源。
+pub mod resources;
 
 pub mod supported;
 pub use supported::{ModelSource, SupportedModel, SupportedModelInfo, SOURCE_PRIORITY};

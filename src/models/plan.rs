@@ -51,6 +51,13 @@ pub struct PlannedFile {
     pub path: String,
     /// 远端字节数；`0` = 远端没报（不计入总量，但仍然要下）。
     pub size: u64,
+    /// **远端报来的 sha256**（小写 hex）—— `None` = 远端没报 ⇒ ⇒ 这一份
+    /// **下完不校验**（但**不许**假装校验过）。
+    ///
+    /// ⚠️ **出处**：ModelScope 的文件清单给 `Sha256`；HuggingFace 的 tree
+    /// API 给 `lfs.oid`（LFS 文件的 oid **就是** sha256）⇒ ⇒ 两腿同一
+    /// 个算法、同一份语义 ⇒ ⇒ 校验面不按源分叉。
+    pub sha256: Option<String>,
 }
 
 /// 一份下载计划 —— 文件清单 ＋ 总量。
@@ -164,6 +171,20 @@ impl DownloadPlan {
     }
 }
 
+/// ⚠️ **校验一份文件的 sha256**（2026-12-17 那一刀）。
+///
+/// ⚠️ **为什么下载链要带校验** —— 跨端下载（手机 4G／桌面宽带）中途被
+/// 截断／被中间设备改过 ⇒ ⇒ 「字节数对得上」**不等于**「内容对」⇒ ⇒
+/// 只有 sha256 能说清「这一份就是上游那一份」。
+///
+/// ⚠️ **返回 `Ok(false)` = 校验不过**（不是错误）⇒ ⇒ 调用方决定是删掉
+/// 重下还是直接失败 ⇒ ⇒ **不许**把「校验不过」悄悄当成「校验通过」。
+pub async fn verify_sha256(path: &std::path::Path, expected: &str) -> Result<bool, String> {
+    let actual = crate::runtime_artifacts::hash::sha256_file(path)
+        .map_err(|e| format!("failed to hash {}: {e}", path.display()))?;
+    Ok(actual.eq_ignore_ascii_case(expected))
+}
+
 /// 落盘口径 —— 三个判定共用一份实现。
 pub mod disk {
     use super::super::resumable::part_path_for;
@@ -242,6 +263,36 @@ pub mod disk {
     /// ⚠️ **为什么要有基线** —— 上一次失败留下的 `.incomplete` 还在盘上
     /// ⇒ ⇒ 若不先记下当下值，那份半截会被算成「这一次下的」⇒ ⇒
     /// 分子会**凭空跳一段** ⇒ ⇒ 百分比说假话。
+    /// **目录里现在有多少字节**（递归）—— 空间判据的「旧件」输入。
+    ///
+    /// ⚠️ **为什么要单列一个** —— 空间判据要问的是「盘上**已经**躺着多少」
+    /// ⇒ ⇒ ⇒ 那个数决定「峰值要一份还是两份」（旧件在盘上 ⇒ ⇒ 新旧并存
+    /// ⇒ ⇒ ⇒ 那段要两份）⇒ ⇒ ⇒ 所以它必须与「这一次的进度」**分开**算。
+    pub async fn dir_bytes_now(dest_dir: &Path) -> u64 {
+        let mut files: Vec<(String, u64)> = Vec::new();
+        collect_files(dest_dir, "", &mut files, 0).await;
+        files.iter().map(|(_, len)| *len).sum()
+    }
+
+    /// **计划里的那一份在盘上落在哪儿**（CLI 那条腿用）—— 计划路径是仓内
+    /// 相对路径，CLI 可能把它放在子目录里 ⇒ ⇒ ⇒ 按**后缀**找
+    /// ⇒ ⇒ ⇒ 与 `cli_on_disk_bytes` 同一把尺子 ⇒ ⇒ ⇒ 两处不会各找各的。
+    pub async fn locate_plan_file(
+        dest_dir: &Path,
+        plan_path: &str,
+    ) -> Option<std::path::PathBuf> {
+        let mut files: Vec<(String, u64)> = Vec::new();
+        collect_files(dest_dir, "", &mut files, 0).await;
+        let want = plan_path.replace('\\', "/");
+        for (rel, _) in &files {
+            let rl = rel.replace('\\', "/");
+            if rl == want || rl.ends_with(&format!("/{want}")) {
+                return Some(dest_dir.join(rel));
+            }
+        }
+        None
+    }
+
     pub async fn incomplete_bytes_now(dest_dir: &Path) -> u64 {
         let mut files: Vec<(String, u64)> = Vec::new();
         collect_files(dest_dir, "", &mut files, 0).await;
@@ -316,6 +367,8 @@ where
 
     // 开局一拍：百分比的分母先亮出来（界面不必等第一个字节）。
     let _ = progress_tx.send(DownloadProgress {
+        phase: super::source::DownloadPhase::Downloading,
+        file_sha256: None,
         bytes_downloaded: 0,
         total_bytes: Some(total),
         current_file: String::new(),
@@ -338,14 +391,50 @@ where
 
         // ⚠️ **整文件跳过** —— 盘上已有同尺寸的成品 ⇒ 不再请求。
         // （这一格就是「续传跨重试成立」的那一半：上一轮下完的文件不必再下。）
+        //
+        // ⚠️⚠️ **但「同尺寸」不等于「同一份」**（2026-12-17 那一刀）——
+        // ⇒ ⇒ **跳过之前先校验 sha256** ⇒ ⇒ 校验不过 ⇒ ⇒ **删掉重下**
+        // （不删 ⇒ ⇒ 下一次重试又会把它当「完整的」跳过 ⇒ ⇒ 坏文件永远
+        // 赖在盘上 ⇒ ⇒ 加载面才会报「权重读不出来」⇒ ⇒ 失败长得像别的
+        // 毛病）。
         if disk::is_complete(&dest_path, file.size).await {
-            done += file.size;
+            let mut skip = true;
+            // ⚠️ **这一拍是「校验中」**（2026-12-17「进度语义要跨端一致」）——
+            // 字节已在盘上，但**摘要还没验** ⇒ ⇒ 客户端那一格必须显示
+            // 「校验中」而不是「下载中」⇒ ⇒ ⇒ 阶段先报出去。
             let _ = progress_tx.send(DownloadProgress {
+                file_sha256: None,
                 bytes_downloaded: done,
                 total_bytes: Some(total),
                 current_file: file.path.clone(),
+                phase: super::source::DownloadPhase::Verifying,
             });
-            continue;
+            if let Some(expected) = &file.sha256 {
+                match verify_sha256(&dest_path, expected).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        let _ = tokio::fs::remove_file(&dest_path).await;
+                        skip = false;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            if skip {
+                done += file.size;
+                // ⚠️ **这一拍把摘要报出去**（2026-12-17 补）—— 上面刚验过
+                // （没有摘要 ⇒ 这一份**没校验** ⇒ ⇒ ⇒ 传 None）⇒ ⇒ ⇒ 客户端
+                // 的「落盘清单」才有一行能说「这一份校验了没有」⇒ ⇒ ⇒
+                // ⚠️ **只在验过之后报** ⇒ ⇒ ⇒ 摘要对不上时**不报** ⇒ ⇒ ⇒
+                // 那一份永远是「没校验」⇒ ⇒ ⇒ 不会把「没验过」说成「验过」。
+                let _ = progress_tx.send(DownloadProgress {
+                    phase: super::source::DownloadPhase::Downloading,
+                    file_sha256: file.sha256.clone(),
+                    bytes_downloaded: done,
+                    total_bytes: Some(total),
+                    current_file: file.path.clone(),
+                });
+                continue;
+            }
         }
 
         // 半截续传 —— `fetch_file_resumable` 自己从 `.part` 播种游标。
@@ -362,9 +451,46 @@ where
         )
         .await?;
         done += written;
+
+        // ⚠️⚠️ **下完立刻校验**（2026-12-17 那一刀）—— sha256 对不上 ⇒ ⇒
+        // 这一份**不是上游那一份** ⇒ ⇒ 删掉（留着会让下一次重试把它当
+        // 「完整的」跳过）⇒ ⇒ **响亮失败**，不把坏权重交给加载面。
+        // ⚠️ **这一拍也是「校验中」** —— 字节下完了 ⇒ ⇒ 要对摘要 ⇒ ⇒
+        // ⇒ 校验不过 ⇒ ⇒ **坏字节不许留在盘上**（删掉 ＋ 响亮失败）。
+        let _ = progress_tx.send(DownloadProgress {
+            file_sha256: None,
+            bytes_downloaded: done,
+            total_bytes: Some(total),
+            current_file: file.path.clone(),
+            phase: super::source::DownloadPhase::Verifying,
+        });
+        if let Some(expected) = &file.sha256 {
+            let actual = crate::runtime_artifacts::hash::sha256_file(&dest_path)
+                .map_err(|e| format!("failed to hash {}: {e}", file.path))?;
+            if !actual.eq_ignore_ascii_case(expected) {
+                let _ = tokio::fs::remove_file(&dest_path).await;
+                return Err(format!(
+                    "checksum mismatch for {}: expected sha256 {expected}, got {actual}",
+                    file.path
+                ));
+            }
+        }
+        // ⚠️ **验过之后才把摘要报出去**（2026-12-17 补）—— 这一拍之前，
+        // 摘要对不上就已经 return Err 了 ⇒ ⇒ ⇒ **走到这里就是验过了**
+        // ⇒ ⇒ ⇒ 客户端的「落盘清单」里这一行才敢写 verified: true
+        // ⇒ ⇒ ⇒ 没有摘要的那一份传 None ⇒ ⇒ ⇒ 明说「没校验」。
+        let _ = progress_tx.send(DownloadProgress {
+            phase: super::source::DownloadPhase::Downloading,
+            file_sha256: file.sha256.clone(),
+            bytes_downloaded: done,
+            total_bytes: Some(total),
+            current_file: file.path.clone(),
+        });
     }
 
     let _ = progress_tx.send(DownloadProgress {
+        phase: super::source::DownloadPhase::Downloading,
+        file_sha256: None,
         bytes_downloaded: done,
         total_bytes: Some(total),
         current_file: "done".to_string(),
@@ -458,6 +584,7 @@ mod tests {
                 .map(|(p, s)| PlannedFile {
                     path: (*p).to_string(),
                     size: *s,
+                    sha256: None,
                 })
                 .collect(),
         )

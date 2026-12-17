@@ -22,6 +22,22 @@ pub struct ListModelsQuery {
     /// Filter by source: huggingface, modelscope
     #[serde(default)]
     pub source: Option<String>,
+    /// ⚠️ **可选的落位根**（2026-12-17 追加要求三）—— 指定了就按**它**落位
+    /// ⇒ ⇒ ⇒ 空间检查也按**它**（默认目录的卷 ≠ 这个目录的卷）⇒ ⇒ ⇒
+    /// ⇒ 最终路径仍是「<root>/<engine>/<id>」⇒ ⇒ ⇒ 路径规则不变。
+    #[serde(default)]
+    pub target_dir: Option<String>,
+}
+
+
+/// **某一枚模型的源清单面**的查询参数。
+#[derive(Debug, Deserialize)]
+pub struct ModelSourcesQuery {
+    /// 模型 id（裸 id，不带引擎前缀）。
+    pub model_id: String,
+    /// 引擎族（决定要哪套权重格式 ⇒ ⇒ 影响清单与总量）。
+    #[serde(default)]
+    pub engine: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -36,7 +52,13 @@ pub struct PullBody {
     /// config-level overrides.
     #[serde(default)]
     pub source: Option<String>,
+    /// ⚠️ **可选的落位根**（2026-12-17 追加要求三）—— 指定了就按**它**落位
+    /// ⇒ ⇒ ⇒ 空间检查也按**它**（默认目录的卷 ≠ 这个目录的卷）⇒ ⇒ ⇒
+    /// ⇒ 最终路径仍是「<root>/<engine>/<id>」⇒ ⇒ ⇒ 路径规则不变。
+    #[serde(default)]
+    pub target_dir: Option<String>,
 }
+
 
 pub async fn list_models(
     State(state): State<ServerState>,
@@ -149,6 +171,151 @@ pub async fn list_models(
     })))
 }
 
+/// ⚠️ **支持面**（§GET /v1/models/supported§）—— neuron 的引擎/后端当前
+/// 真能跑的模型（含 runtime-only 与「明确不支持」那两类）。
+///
+/// ⚠️ **与 §/v1/models§ 的关系**：**只加面、不改面** ⇒ ⇒ 既有客户端不会
+/// 因这一刀崩 ⇒ ⇒ 迁移方案见
+/// §docs/reference/model-catalog-contract.md§。
+pub async fn list_supported_models(
+    State(state): State<ServerState>,
+) -> Result<Json<serde_json::Value>, ServerError> {
+    Ok(Json(crate::models::contract::supported_surface(state.catalog())))
+}
+
+/// ⚠️ **可得面**（§GET /v1/models/available§）—— 此刻真能下载或已就绪的
+/// 条目，每个条目带**实测的**磁盘/内存/显存。
+pub async fn list_available_models(
+    State(state): State<ServerState>,
+) -> Result<Json<serde_json::Value>, ServerError> {
+    Ok(Json(crate::models::contract::available_surface(state.catalog())))
+}
+
+/// ⚠️ **下载契约面**（§GET /v1/models/download§）—— 发起/进度/续传/校验/
+/// 落位规则，跨端一份。
+pub async fn describe_download(
+    State(state): State<ServerState>,
+) -> Result<Json<serde_json::Value>, ServerError> {
+    Ok(Json(crate::models::contract::download_descriptor(state.catalog())))
+}
+
+/// **某一枚模型的源清单 ＋ 各自的摘要**（2026-12-17「源选择」那一刀）。
+///
+/// ⚠️ **这一面要触网** —— 摘要（sha256）**住在源那边**（魔搭的 Sha256／
+/// HF 的 lfs.oid）⇒ ⇒ ⇒ 不触网拿不到 ⇒ ⇒ ⇒ 而静态目录里抄一份会**过期**
+/// ⇒ ⇒ ⇒（上游可以重传）⇒ ⇒ ⇒ ⇒ 所以摘要在这一面**现取**。
+///
+/// ⚠️ **顺序 ＝ 回退顺序**（国内镜像优先）⇒ ⇒ ⇒ 客户端照着这个次序选，
+/// ⇒ ⇒ ⇒ 与服务端回退的次序**同一个**。
+pub async fn list_model_sources(
+    State(state): State<ServerState>,
+    Query(q): Query<ModelSourcesQuery>,
+) -> Result<Json<serde_json::Value>, ServerError> {
+    let model_id = q.model_id.trim().to_string();
+    if model_id.is_empty() {
+        return Err(ServerError::BadRequestWithParam(
+            "model_id is required".to_string(),
+            "model_id".to_string(),
+        ));
+    }
+    let catalog = state.catalog();
+    let engine = match q.engine.as_deref() {
+        Some(e) => EngineType::parse(e)
+            .map_err(|e| ServerError::BadRequestWithParam(e, "engine".to_string()))?,
+        None => crate::models::supported::SupportedModel::ALL
+            .iter()
+            .copied()
+            .find(|m| m.id() == model_id)
+            .map(|m| m.engine())
+            .unwrap_or(EngineType::Llm),
+    };
+    let candidates = source_candidates(catalog, &model_id, "", None);
+    let preferred = crate::models::source::preferred_weight_extensions(engine);
+    let mut data: Vec<serde_json::Value> = Vec::new();
+    for c in candidates {
+        let priority = crate::models::supported::source_priority(&c.source_id);
+        let kind = crate::models::supported::source_kind(&c.source_id);
+        let Some(src) = catalog.sources().get(&c.source_id) else {
+            data.push(serde_json::json!({
+                "source_id": c.source_id,
+                "repo": c.repo,
+                "priority": priority,
+                "kind": kind,
+                "reachable": false,
+                "reason": "source is not registered",
+                "total_bytes": serde_json::Value::Null,
+                "file_count": 0,
+                "files": Vec::<serde_json::Value>::new(),
+            }));
+            continue;
+        };
+        let parsed = match src.parse_reference(&c.repo) {
+            Ok(p) => p,
+            Err(e) => {
+                data.push(serde_json::json!({
+                    "source_id": c.source_id,
+                    "repo": c.repo,
+                    "priority": priority,
+                    "kind": kind,
+                    "reachable": false,
+                    "reason": e,
+                    "total_bytes": serde_json::Value::Null,
+                    "file_count": 0,
+                    "files": Vec::<serde_json::Value>::new(),
+                }));
+                continue;
+            }
+        };
+        match src.plan_preview(&parsed, preferred).await {
+            Ok(plan) => {
+                let files: Vec<serde_json::Value> = plan
+                    .files
+                    .iter()
+                    .map(|f| {
+                        serde_json::json!({
+                            "path": f.path,
+                            "size": f.size,
+                            "sha256": f.sha256,
+                        })
+                    })
+                    .collect();
+                data.push(serde_json::json!({
+                    "source_id": c.source_id,
+                    "repo": c.repo,
+                    "priority": priority,
+                    "kind": kind,
+                    "reachable": true,
+                    "reason": serde_json::Value::Null,
+                    "total_bytes": plan.total_bytes(),
+                    "file_count": plan.files.len(),
+                    "files": files,
+                }));
+            }
+            Err(e) => {
+                data.push(serde_json::json!({
+                    "source_id": c.source_id,
+                    "repo": c.repo,
+                    "priority": priority,
+                    "kind": kind,
+                    "reachable": false,
+                    "reason": e,
+                    "total_bytes": serde_json::Value::Null,
+                    "file_count": 0,
+                    "files": Vec::<serde_json::Value>::new(),
+                }));
+            }
+        }
+    }
+    Ok(Json(serde_json::json!({
+        "object": "list",
+        "contract": "neuron.models.sources/1",
+        "model_id": model_id,
+        "engine": engine.as_str(),
+        "count": data.len(),
+        "data": data,
+    })))
+}
+
 pub async fn list_sources(
     State(state): State<ServerState>,
 ) -> Result<Json<serde_json::Value>, ServerError> {
@@ -233,6 +400,126 @@ pub async fn get_model(
     })))
 }
 
+/// **空间报告 → 面上的形状**（发起回包与进度面共用这一份 ⇒ ⇒ 两处不漂）。
+fn space_json(report: &crate::models::space::SpaceReport) -> serde_json::Value {
+    serde_json::json!({
+        "verdict": report.verdict,
+        "needed_bytes": report.needed_bytes,
+        "copies": report.copies,
+        "margin_bytes": report.margin_bytes,
+        "required_bytes": report.required_bytes,
+        "free_bytes_at_check": report.free_bytes,
+        "gap_bytes": report.gap_bytes,
+        "volume": report.volume,
+        "checked_path": report.checked_path,
+        "recommended_disk_bytes": report.recommended_disk_bytes,
+        "recommended_source": report.recommended_source,
+    })
+}
+
+/// **一个任务的完整进度面**（2026-12-17「进度查询接口」那一刀）—— 任务列表
+/// 与任务详情**共用这一份** ⇒ ⇒ 两处不可能漂。
+///
+/// ⚠️ **字节口径**：三个字节字段（bytes_downloaded／total_bytes／speed_bps）
+/// **一律是原始字节数（十进制，1 KB = 1000 B）** ⇒ ⇒ 客户端自己排版 ⇒ ⇒
+/// 两端（Android/arm64 与 Windows/x64）显示的数**同一个**。
+fn job_json(job: &super::job::DownloadJob) -> serde_json::Value {
+    serde_json::json!({
+        "job_id": job.id.0.to_string(),
+        "status": job.status,
+        "engine": job.engine.as_str(),
+        "model_id": job.model_id,
+        "reference": job.reference,
+        "bytes_downloaded": job.bytes_downloaded,
+        "total_bytes": job.total_bytes,
+        "percent": job.percent(),
+        "speed_bps": job.speed_bps(),
+        "elapsed_s": job.elapsed_s(),
+        "eta_s": job.eta_s(),
+        "current_file": job.current_file,
+        "source_requested": job.source_requested,
+        "source_used": job.source_used,
+        "fallback_reason": job.fallback_reason,
+        "target_path": job.dest_dir.to_string_lossy(),
+        "started_at": job.started_at.to_rfc3339(),
+        "finished_at": job.finished_at.map(|t| t.to_rfc3339()),
+        "error": job.error,
+        // ⚠️ **失败原因类别**（客户端据此分辨「空间不够」与「网络失败」）。
+        "failure_kind": job.failure_kind,
+        // ⚠️ **空间那一格要给「当下」的**（下载过程中的剩余空间变化）——
+        // ⇒ ⇒ 静态报告只说「下载前判过」⇒ ⇒ ⇒ 客户端还要能看「现在还剩
+        // ⇒ ⇒ 多少」⇒ ⇒ ⇒ 每次查询现采一次。
+        "space": match &job.space {
+            Some(s) => {
+                let mut v = space_json(s);
+                let live = crate::models::space::free_bytes_at(&job.dest_dir);
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert(
+                        "free_bytes".to_string(),
+                        match live {
+                            Some(f) => serde_json::json!(f),
+                            None => serde_json::Value::Null,
+                        },
+                    );
+                }
+                v
+            }
+            None => serde_json::Value::Null,
+        },
+        "retryable": job.retryable(),
+
+        "terminal": job.is_terminal(),
+        "files": job.files,
+        "byte_unit": "bytes",
+    })
+}
+
+/// **某一枚模型的候选源表**（按优先级排好）—— 2026-12-17「源选择 ＋ 回退」。
+///
+/// ⚠️ **目录面知道每个源上的仓 id** ⇒ ⇒ ⇒ 同一枚模型在魔搭与 HF 上的仓 id
+/// ⇒ ⇒ 可以不同 ⇒ ⇒ ⇒ 回退时**不会拿错仓**。
+///
+/// ⚠️ **不在目录里的 id** ⇒ ⇒ 用客户端 reference 自带的那一个源（老口径）。
+fn source_candidates(
+    catalog: &crate::models::catalog::Catalog,
+    model_id: &str,
+    reference: &str,
+    revision: Option<String>,
+) -> Vec<crate::models::puller::SourceCandidate> {
+    use crate::models::puller::SourceCandidate;
+    let mut out: Vec<SourceCandidate> = Vec::new();
+    if let Some(model) = crate::models::supported::SupportedModel::ALL
+        .iter()
+        .copied()
+        .find(|m| m.id() == model_id)
+    {
+        for s in catalog.sources_of(model) {
+            let (sid, repo) = match s.reference.split_once(':') {
+                Some((a, b)) => (a.to_string(), b.to_string()),
+                None => (s.id.clone(), s.reference.clone()),
+            };
+            out.push(SourceCandidate {
+                source_id: sid,
+                repo,
+                revision: revision.clone(),
+            });
+        }
+    }
+    if out.is_empty() {
+        let (sid, repo) = match reference.split_once(':') {
+            Some((a, b)) => (a.to_string(), b.to_string()),
+            None => ("modelscope".to_string(), reference.to_string()),
+        };
+        out.push(SourceCandidate {
+            source_id: sid,
+            repo,
+            revision,
+        });
+    }
+    out.sort_by_key(|c| crate::models::supported::source_priority(&c.source_id));
+    out
+}
+
 pub async fn pull_model(
     State(state): State<ServerState>,
     Json(body): Json<PullBody>,
@@ -251,20 +538,105 @@ pub async fn pull_model(
         ));
     }
 
-    let dest_dir = state
-        .catalog()
-        .registry()
-        .root()
-        .join(engine.as_str())
-        .join(&body.id);
+    // ⚠️ **客户端可以指定落位根**（2026-12-17 追加要求三）—— 指定了就按**它**
+    // ⇒ ⇒ ⇒ 落位 ⇒ ⇒ ⇒ 空间检查也按**它**（默认目录的卷 ≠ 它的卷）⇒ ⇒ ⇒
+    // ⇒ 最终路径仍是「<root>/<engine>/<id>」⇒ ⇒ ⇒ 路径规则不变。
+    let root = match body
+        .target_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(t) => {
+            let p = std::path::PathBuf::from(t);
+            if !p.is_absolute() {
+                return Err(ServerError::BadRequestWithParam(
+                    "target_dir must be an absolute path".to_string(),
+                    "target_dir".to_string(),
+                ));
+            }
+            p
+        }
+        None => state.catalog().registry().root().to_path_buf(),
+    };
+    let dest_dir = root.join(engine.as_str()).join(&body.id);
+
+    // ⚠️ **空间预判**（下载前）—— 够／不够／缺多少 ⇒ ⇒ 不够 ⇒ ⇒ **拒绝发起**
+    // ⇒ ⇒ ⇒ 客户端据此提示「清理磁盘或换个位置」⇒ ⇒ ⇒ 三个数都报出来。
+    let (recommended_disk, recommended_source) =
+        crate::models::resources::recommended_disk_bytes(&body.id);
+    let existing = crate::models::space::existing_bytes(&dest_dir).await;
+    let free = crate::models::space::free_bytes_at(&dest_dir);
+    let space_precheck = crate::models::space::assess(
+        &dest_dir,
+        None,
+        recommended_disk,
+        recommended_source,
+        existing,
+        free,
+    );
+    if space_precheck.verdict == crate::models::space::SpaceVerdict::Insufficient {
+        return Err(ServerError::BadRequestWithParam(
+            space_precheck.describe(),
+            "disk_space".to_string(),
+        ));
+    }
+
+
+    // ⚠️⚠️ **源选择**（2026-12-17「源选择 ＋ 回退」那一刀）—— 客户端要么说
+    // **auto**（按优先级 ＋ 可达性回退），要么**点名一个源**（那个源不可达
+    // ⇒ ⇒ **直接失败**，不许偷偷换一个给它）。
+    let mut candidates = source_candidates(
+        state.catalog(),
+        &body.id,
+        &body.reference,
+        body.revision.clone(),
+    );
+    let source_requested = match body.source.as_deref() {
+        None | Some("") | Some("auto") => "auto".to_string(),
+        Some(s) => s.to_string(),
+    };
+    if source_requested != "auto" {
+        candidates.retain(|c| c.source_id == source_requested);
+        if candidates.is_empty() {
+            return Err(ServerError::BadRequestWithParam(
+                format!(
+                    "source {} does not host model {}",
+                    source_requested, body.id
+                ),
+                "source".to_string(),
+            ));
+        }
+    }
+
+    // ⚠️ **幂等检查**（2026-12-17「同一模型重复发起要幂等」）—— 同一枚模型
+    // ⇒ ⇒ 已经在跑 ⇒ ⇒ 回包里明说「已在进行中」＋ 给同一个任务 id。
+    let already_in_progress = state.puller().active_job_for(engine, &body.id).is_some();
+    // ⚠️ **候选表也报给客户端**（它要能看见「我可能会用哪几个源」）⇒ ⇒
+    // ⇒ 顺序**就是**回退顺序（国内镜像优先）。
+    let req_candidates: Vec<serde_json::Value> = candidates
+        .iter()
+        .map(|c| {
+            serde_json::json!({
+                "source_id": c.source_id,
+                "repo": c.repo,
+                "priority": crate::models::supported::source_priority(&c.source_id),
+                "kind": crate::models::supported::source_kind(&c.source_id),
+            })
+        })
+        .collect();
 
     let req = PullRequest {
         reference: body.reference.clone(),
         engine,
         id: body.id.clone(),
         revision: body.revision.clone(),
-        dest_dir,
-        source_override: body.source.clone(),
+        // ⚠️ **克隆一份**（2026-12-17 那一刀）—— 下面回包还要把落位路径
+        // 报给客户端 ⇒ ⇒ 路径不能被 move 掉。
+        dest_dir: dest_dir.clone(),
+        source_override: None,
+        candidates,
+        source_requested: source_requested.clone(),
     };
 
     let job_id = state
@@ -280,6 +652,25 @@ pub async fn pull_model(
             "status": "pending",
             "reference": body.reference,
             "engine": engine.as_str(),
+            // ⚠️ **源选择与幂等**（2026-12-17 那一刀）—— 客户端拿这两个字段
+            // ⇒ ⇒ 知道「我下的是哪一份」与「是不是已经在下了」。
+            "source": source_requested,
+            "already_in_progress": already_in_progress,
+            "source_candidates": req_candidates,
+            // ⚠️ **落位一并回给客户端**（2026-12-17 那一刀）—— 客户端
+            // **不许自己拼路径** ⇒ ⇒ 路径由 neuron 解析 ⇒ ⇒ 两端同一套
+            // 规则（§<root>/<engine>/<id>§）⇒ ⇒ 手机端不会落到一个
+            // app 读不到的地方。
+            "target_path": dest_dir.to_string_lossy(),
+            "target_root": root.to_string_lossy(),
+            // ⚠️ **空间预判也回给客户端**（够／不够／缺多少）—— 客户端不用
+            // ⇒ ⇒ 自己猜卷 ⇒ ⇒ ⇒ 两端同一套数字口径。
+            "space_precheck": space_json(&space_precheck),
+
+            "target_writable": crate::models::contract::root_writable(
+                state.catalog().registry().root(),
+            ),
+            "path_rule": crate::models::contract::PATH_RULE,
         })),
     ))
 }
@@ -290,28 +681,9 @@ pub async fn list_pull_jobs(
     let jobs = state.puller().list_all();
     let data: Vec<serde_json::Value> = jobs
         .into_iter()
-        .map(|job| {
-            serde_json::json!({
-                "job_id": job.id.0.to_string(),
-                "status": match job.status {
-                    super::job::JobStatus::Pending => "pending",
-                    super::job::JobStatus::InProgress => "in_progress",
-                    super::job::JobStatus::Completed => "completed",
-                    super::job::JobStatus::Failed => "failed",
-                    super::job::JobStatus::Cancelled => "cancelled",
-                },
-                "reference": job.reference,
-                "engine": job.engine.as_str(),
-                "started_at": job.started_at.to_rfc3339(),
-                "finished_at": job.finished_at.map(|t| t.to_rfc3339()),
-                "bytes_downloaded": job.bytes_downloaded,
-                "total_bytes": job.total_bytes,
-                // ⚠️ **百分比**（服务端算好）⇒ ⇒ 客户端不必自己猜分母。
-                "percent": job.percent(),
-                "current_file": job.current_file,
-                "error": job.error,
-            })
-        })
+        // ⚠️ **任务面只有一份**（job_json）—— 列表与详情**共用** ⇒ ⇒
+        // ⇒ 两处不可能漂 ⇒ ⇒ 客户端解析一次就够。
+        .map(|job| job_json(&job))
         .collect();
     Ok(Json(serde_json::json!({
         "object": "list",
@@ -352,26 +724,9 @@ pub async fn pull_status(
         ServerError::BadRequestWithParam("job not found".to_string(), "job_id".to_string())
     })?;
 
-    Ok(Json(serde_json::json!({
-        "job_id": job.id.0.to_string(),
-        "status": match job.status {
-            super::job::JobStatus::Pending => "pending",
-            super::job::JobStatus::InProgress => "in_progress",
-            super::job::JobStatus::Completed => "completed",
-            super::job::JobStatus::Failed => "failed",
-            super::job::JobStatus::Cancelled => "cancelled",
-        },
-        "reference": job.reference,
-        "engine": job.engine.as_str(),
-        "started_at": job.started_at.to_rfc3339(),
-        "finished_at": job.finished_at.map(|t| t.to_rfc3339()),
-        "bytes_downloaded": job.bytes_downloaded,
-        "total_bytes": job.total_bytes,
-        // ⚠️ **百分比**（服务端算好）⇒ ⇒ 客户端不必自己猜分母。
-        "percent": job.percent(),
-        "current_file": job.current_file,
-        "error": job.error,
-    })))
+    // ⚠️ **任务面只有一份**（job_json）—— 详情与列表**共用** ⇒ ⇒ 两处不可能
+    // ⇒ ⇒ 漂 ⇒ ⇒ 客户端解析一次就够。
+    Ok(Json(job_json(&job)))
 }
 
 pub async fn delete_model(
@@ -508,6 +863,7 @@ mod tests {
                 id: "Qwen/Qwen3.8-2.4T-A95B".to_string(),
                 revision: None,
                 source: None,
+                target_dir: None,
             }),
         )
         .await
