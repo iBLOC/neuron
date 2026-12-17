@@ -1762,9 +1762,14 @@ impl ServerState {
                 reg.register(model_id, impl_id, device, required_memory_bytes, as_default)?;
             }
             _ => {
+                // ⚠️ **族词表的唯一真源**（2026-12-17）—— 这句话里那份名单
+                // 曾经是**手写的** ⇒ ⇒ 与本仓的枚举漂开 ⇒ ⇒ 脑侧也照抄了
+                // 一份漂开的 ⇒ ⇒ 整整一族在脑侧被 400 挡在门外 ⇒ ⇒ 现在改成
+                // 引用同一份 ⇒ ⇒ 本仓加族 ⇒ 这句话自己会说真话。
                 return Err(crate::llm::NeuronError::new(format!(
-                    "Unknown capability: {}. Valid: llm, tts, asr, rerank, embedding, vision, chronos2, decision, ocr, imagegen, vad, music",
-                    capability
+                    "Unknown capability: {}. Valid: {}",
+                    capability,
+                    crate::models::registry::REGISTERABLE_CAPABILITIES.join(", ")
                 )));
             }
         }

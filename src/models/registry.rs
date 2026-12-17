@@ -63,7 +63,55 @@ impl EngineType {
             Self::Music => "music",
         }
     }
+
+    /// **全部族型**（11 个）—— 供「遍历所有族」的那些面用。
+    ///
+    /// ⚠️ **为什么要有这一份**（2026-12-17）—— 大脑的 `neuron` 公开面
+    /// （注册 ＋ 推理测试）**曾经手写**一份族词白名单 ⇒ ⇒ 而那份白名单
+    /// 落后于本枚举 ⇒ ⇒ `vad`／`decision`／`ocr`／`imagegen`／`music`
+    /// 这五族在脑侧被 400 `unknown capability` 挡在门外 ⇒ ⇒ 手机上点
+    /// 「推理测试」得到的是「不认识的族」而不是「这一族没探针」。
+    /// ⇒ ⇒ 脑侧那份名单**改成引用本仓这一份** ⇒ ⇒ 本枚举加一族 ⇒ ⇒
+    /// 脑侧那条对账（`api::neuron_public` 的单测）**当场红** ⇒ ⇒ 漏不掉。
+    pub const ALL: [EngineType; 11] = [
+        EngineType::Llm,
+        EngineType::Tts,
+        EngineType::Asr,
+        EngineType::Rerank,
+        EngineType::Embedding,
+        EngineType::Vision,
+        EngineType::Decision,
+        EngineType::Ocr,
+        EngineType::ImageGen,
+        EngineType::Vad,
+        EngineType::Music,
+    ];
 }
+
+/// **注册面认得的族词**（**唯一真源**）—— 大脑的 `neuron` 公开面直接引用
+/// 这一份（`api::neuron_public::VALID_CAPABILITIES`）⇒ ⇒ 脑侧**不再手写**
+/// 一份 ⇒ ⇒ 本仓加一族 ⇒ 脑侧自动认（不再 400 `unknown capability`）。
+///
+/// ⚠️ **`chronos2` 不是 `EngineType`** —— 那一档（时序预测）有自己独立的
+/// 注册表，不占 `models/<族>/` 那一格 ⇒ ⇒ 但它**是**注册面认得的族词
+/// ⇒ ⇒ 这一份表里必须有它。
+///
+/// ⚠️ **这一份只说「认得这个词」** —— 「能不能给它发一次最小推理」是
+/// **另一件事**（脑侧另有那份探针族表 ⇒ ⇒ 认得 ≠ 有探针）。
+pub const REGISTERABLE_CAPABILITIES: &[&str] = &[
+    "llm",
+    "tts",
+    "asr",
+    "rerank",
+    "embedding",
+    "vision",
+    "decision",
+    "ocr",
+    "imagegen",
+    "vad",
+    "music",
+    "chronos2",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DownloadedModel {
@@ -657,5 +705,37 @@ mod tests {
         let models = r.list();
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].id, "real");
+    }
+
+    /// **族词表不许漏族**（2026-12-17）—— 这一份是**脑侧白名单的唯一真源**
+    /// ⇒ ⇒ 本枚举加了族而这张表没加 ⇒ ⇒ 脑侧就会把那一族挡在
+    /// 400 `unknown capability` 门外 ⇒ ⇒ 这条判据当场红。
+    #[test]
+    fn every_engine_type_is_a_registerable_capability_word() {
+        for engine in EngineType::ALL {
+            assert!(
+                REGISTERABLE_CAPABILITIES.contains(&engine.as_str()),
+                "族型 {:?}（词 {:?}）不在注册面认得的族词表里 ⇒ ⇒ 脑侧那一族会被 400 挡在门外",
+                engine,
+                engine.as_str()
+            );
+        }
+        // ⚠️ `chronos2` 不是 `EngineType`（它有自己独立的注册表）⇒ ⇒
+        // 这条**必须单独钉**：它少了，脑侧就把「时序预测」那一族挡在门外。
+        assert!(
+            REGISTERABLE_CAPABILITIES.contains(&"chronos2"),
+            "时序预测（chronos2）是注册面认得的族词 ⇒ ⇒ 不许从表里掉出去"
+        );
+    }
+
+    /// **负控：这张表不是「什么都收」** —— 不认识的词不许在里面。
+    #[test]
+    fn the_capability_word_table_is_not_a_yes_machine() {
+        for bogus in ["stt", "vad2", "", "LLM ", "image_gen"] {
+            assert!(
+                !REGISTERABLE_CAPABILITIES.contains(&bogus),
+                "表里不许有 {bogus:?} ⇒ ⇒ 脑侧会拿它当合法族词收下"
+            );
+        }
     }
 }
