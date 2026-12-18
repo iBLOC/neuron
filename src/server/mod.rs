@@ -104,6 +104,16 @@ pub fn routes() -> Router<ServerState> {
             get(crate::models::handlers::pull_status)
                 .delete(crate::models::handlers::cancel_pull_job),
         )
+        // ⚠️ **删除面**（2026-12-18 那一刀）—— 删除由 neuron 执行 ⇒ ⇒ 客户端
+        // 只调接口（不各自实现删除逻辑）⇒ ⇒ 这一面与下载面同一套原则。
+        .route(
+            "/v1/models/removal",
+            get(crate::models::handlers::describe_removal),
+        )
+        .route(
+            "/v1/models/delete",
+            post(crate::models::handlers::remove_model),
+        )
         .route(
             "/v1/models/{engine}/{id}",
             get(crate::models::handlers::get_model).delete(crate::models::handlers::delete_model),

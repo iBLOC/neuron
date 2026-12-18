@@ -33,6 +33,55 @@ pub const SUPPORTED_CONTRACT: &str = "neuron.models.supported/1";
 pub const AVAILABLE_CONTRACT: &str = "neuron.models.available/1";
 /// 下载契约面的版本。
 pub const DOWNLOAD_CONTRACT: &str = "neuron.models.download/1";
+/// **删除契约面**（§GET /v1/models/removal§）—— 2026-12-18 那一刀。
+///
+/// ⚠️ **与下载同一套原则** —— 删除由 neuron 执行 ⇒ ⇒ 客户端只调接口 ⇒ ⇒
+/// ⇒ 两端不各自实现删除逻辑（各写一套 ⇒ ⇒ 删掉的不是同一份、报出来的字节数
+/// ⇒ ⇒ 也不是同一个数）。
+pub const REMOVAL_CONTRACT: &str = "neuron.models.removal/1";
+
+/// **删除契约面** —— 客户端照着这一份实现「删除本地已装模型」。
+pub fn removal_descriptor(catalog: &Catalog) -> Value {
+    let roots: Vec<String> = catalog
+        .registry()
+        .roots()
+        .iter()
+        .map(|r| r.to_string_lossy().to_string())
+        .collect();
+    json!({
+        "object": "model_removal_contract",
+        "contract": REMOVAL_CONTRACT,
+        "endpoint": "/v1/models/delete",
+        "method": "POST",
+        "descriptor_endpoint": "/v1/models/removal",
+        "performs_deletion": "neuron",
+        "request_fields": ["id", "engine", "target_dir"],
+        "outcomes": ["deleted", "not_installed", "partial"],
+        "not_installed_semantics": "idempotent_success",
+        "rejections": [
+            {"param": "target_outside_managed_root", "reason": "the target is not inside any neuron-managed model root"},
+            {"param": "target_too_shallow", "reason": "a managed model directory is <root>/<engine>/<id>"},
+            {"param": "invalid_model_id", "reason": "the model id contains a traversal or an illegal character"},
+            {"param": "missing_target", "reason": "neither id nor target_dir was given"},
+            {"param": "target_not_a_directory", "reason": "the target exists but is not a directory"},
+            {"param": "target_not_verifiable", "reason": "the real path could not be verified against the managed roots"}
+        ],
+        "managed_roots": roots,
+        "safety_rule": "the target must be <root>/<engine>/<id> under a neuron-managed model root; anything else is refused",
+        "path_rule": PATH_RULE,
+        "report_fields": [
+            "outcome", "deleted", "engine", "model_id", "target_path", "managed_root",
+            "bytes_deleted", "file_count", "files_deleted",
+            "free_bytes_before", "free_bytes_after", "reclaimed_bytes", "error"
+        ],
+        "space": {
+            "free_bytes_before": "the volume's free bytes right before the deletion (null = unknown)",
+            "free_bytes_after": "the volume's free bytes right after the deletion (null = unknown)",
+            "reclaimed_bytes": "after minus before (null = unknown)"
+        }
+    })
+}
+
 
 /// 本机平台名（客户端据此选落位规则）。
 pub fn platform_name() -> &'static str {

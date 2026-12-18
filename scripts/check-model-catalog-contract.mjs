@@ -45,6 +45,9 @@ const PULLER_RS = resolve(REPO, "src/models/puller.rs");
 // ⇒ ⇒ ⇒ 与「摘要要报给客户端」是**两件事** ⇒ ⇒ ⇒ 都要有判据。
 const PLAN_RS = resolve(REPO, "src/models/plan.rs");
 const MODELSCOPE_RS = resolve(REPO, "src/models/modelscope.rs");
+// ⚠️ **删除面**（2026-12-18 那一刀）—— 删除必须由 neuron 执行 ⇒ ⇒ 判据在
+// ⇒ ⇒ 这一层（不是只在文档里写一句）。
+const REMOVAL_RS = resolve(REPO, "src/models/removal.rs");
 
 /** 三个开销字段 —— 契约面与实测表共用的那三个名字。 */
 export const COST_FIELDS = ["disk_bytes", "memory_peak_bytes", "vram_peak_bytes"];
@@ -65,6 +68,13 @@ export const SURFACES = {
     version: "neuron.models.download/1",
     path: "/v1/models/download",
     fn: "download_descriptor",
+  },
+  // ⚠️ **删除面**（2026-12-18 那一刀）—— 与下载同一套原则：删除由 neuron
+  // ⇒ ⇒ 执行 ⇒ ⇒ 客户端只调接口 ⇒ ⇒ 这一面也要有版本、路由与两版文档。
+  removal: {
+    version: "neuron.models.removal/1",
+    path: "/v1/models/removal",
+    fn: "removal_descriptor",
   },
 };
 
@@ -425,6 +435,114 @@ export function check(input) {
     add("src/models/puller.rs: 「一个源都探不通」没有归类成 source_unavailable ⇒ ⇒ 客户端分不出");
   }
 
+  // ---- ❼ 删除面（2026-12-18 那一刀）----
+  //
+  // ⚠️ **四条承重不变量**，每一条都要有判据（不许只写在文档里）：
+  //   ❶ **删除必须由 neuron 执行** ⇒ ⇒ 实现里真的有删盘那一动作
+  //   ❷ **越界必须拒绝** ⇒ ⇒ 守卫在、理由在（客户端据此分辨）
+  //   ❸ **未安装目标的语义明确** ⇒ ⇒ 契约面写着「幂等成功」
+  //   ❹ **删完能报出字节数与文件清单** ⇒ ⇒ 报告面与两版文档都写着
+  // ⚠️ **空间面复用既有接口** ⇒ ⇒ 删完的可用空间变化要可查 ⇒ ⇒ 但**不许另写
+  // 一套卷空间查询**（那会与下载面漂 ⇒ ⇒ 两端读到的数不是同一个）。
+  if (!input.removalRs) {
+    add(
+      "src/models/removal.rs: 缺这一层 ⇒ ⇒ 删除不是 neuron 执行（客户端只能自己删 ⇒ ⇒ 两端各写一套）"
+    );
+  } else {
+    for (const needle of [
+      "remove_dir_all", // ❶ 真的删盘
+      "resolve_removal_target", // ❷ 安全闸
+      "outside_managed_root", // ❷ 越界理由
+      "target_too_shallow", // ❷ 形状不对
+      "not_installed", // ❸ 没装 ⇒ 幂等成功
+      "bytes_deleted", // ❹ 字节数
+      "files_deleted", // ❹ 文件清单
+      "space::free_bytes_at", // ❹ 空间面复用既有接口
+    ]) {
+      if (!input.removalRs.includes(needle)) {
+        add("src/models/removal.rs: 缺 " + needle + "（删除面的承重件）");
+      }
+    }
+    // ⚠️ **不许另写一套卷空间查询**（那会与下载面漂 ⇒ ⇒ 两端读到的数不是同一个）。
+    for (const forbidden of ["GetDiskFreeSpaceExW", "statvfs", "f_bavail"]) {
+      if (input.removalRs.includes(forbidden)) {
+        add(
+          "src/models/removal.rs: 自己写了一套卷空间查询（" +
+            forbidden +
+            "）⇒ ⇒ 必须复用 space::free_bytes_at（下载面与删除面读同一个数）"
+        );
+      }
+    }
+  }
+  // ⚠️ **删除动作必须挂在 HTTP 面上**（neuron 执行 ⇒ ⇒ 客户端有路可调）。
+  if (!input.routerRs.includes('"/v1/models/delete"')) {
+    add("src/server/mod.rs: 没有注册 /v1/models/delete（删除面）");
+  }
+  if (!input.handlersRs.includes("remove_model")) {
+    add("src/models/handlers.rs: 没有 remove_model（删除动作没有处理器）");
+  }
+  if (!input.handlersRs.includes("RemovalOutcome")) {
+    add("src/models/handlers.rs: 删除处理器没有用 RemovalOutcome（结论那一格不许手搓）");
+  }
+  // ⚠️ **拒绝理由必须可分辨**（客户端要分辨「越界」与「没装」）。
+  for (const param of [
+    "target_outside_managed_root",
+    "invalid_model_id",
+    "target_too_shallow",
+  ]) {
+    if (!input.contractRs.includes(param)) {
+      add("src/models/contract.rs: 删除契约面缺拒绝理由 " + param);
+    }
+    if (!input.doc.includes(param)) {
+      add("docs/reference/model-catalog-contract.md: 缺拒绝理由 " + param);
+    }
+    if (!input.docZh.includes(param)) {
+      add("docs/zh/reference/model-catalog-contract.md: 缺拒绝理由 " + param);
+    }
+  }
+  // ⚠️ **报告面与两版文档不许漂**（字节数／文件清单／空间三格）。
+  for (const k of [
+    "bytes_deleted",
+    "file_count",
+    "files_deleted",
+    "free_bytes_before",
+    "free_bytes_after",
+    "reclaimed_bytes",
+    "outcome",
+    "not_installed_semantics",
+  ]) {
+    if (!input.contractRs.includes(k)) {
+      add("src/models/contract.rs: 删除契约面缺 " + k);
+    }
+    if (!input.doc.includes(k)) {
+      add("docs/reference/model-catalog-contract.md: 删除面缺 " + k);
+    }
+    if (!input.docZh.includes(k)) {
+      add("docs/zh/reference/model-catalog-contract.md: 删除面缺 " + k);
+    }
+  }
+  // ⚠️ **「删除由 neuron 执行」这句话要写进两版文档**（客户端照着实现 ⇒ ⇒
+  // ⇒ 不许有一端以为「自己删」）。
+  if (!input.doc.includes("neuron performs the deletion")) {
+    add(
+      "docs/reference/model-catalog-contract.md: 没有写「neuron performs the deletion」（客户端不许自己删盘上的文件）"
+    );
+  }
+  if (!input.docZh.includes("删除由 neuron 执行")) {
+    add(
+      "docs/zh/reference/model-catalog-contract.md: 没有写「删除由 neuron 执行」（客户端不许自己删盘上的文件）"
+    );
+  }
+  // ⚠️ **删除面也要有契约版本与路径**（文档 ↔ 代码不许漂）。
+  for (const needle of ["neuron.models.removal/1", "/v1/models/delete"]) {
+    if (!input.doc.includes(needle)) {
+      add("docs/reference/model-catalog-contract.md: 没有写 " + needle + "（删除面）");
+    }
+    if (!input.docZh.includes(needle)) {
+      add("docs/zh/reference/model-catalog-contract.md: 没有写 " + needle + "（删除面）");
+    }
+  }
+
   // ---- 兼容策略：`/v1/models` 的语义不许被这一刀改掉 ----
   if (!input.routerRs.includes('"/v1/models", get(crate::models::handlers::list_models)')) {
     add("src/server/mod.rs: `/v1/models` 的既有注册被动了 ⇒ ⇒ 兼容策略破功");
@@ -447,6 +565,7 @@ export function run() {
     pullerRs: read(PULLER_RS) ?? "",
     planRs: read(PLAN_RS) ?? "",
     modelscopeRs: read(MODELSCOPE_RS) ?? "",
+    removalRs: read(REMOVAL_RS) ?? "",
   };
   const missing = [];
   if (!existsSync(PROFILES)) missing.push(PROFILES);
@@ -460,6 +579,7 @@ export function run() {
   if (!existsSync(PULLER_RS)) missing.push(PULLER_RS);
   if (!existsSync(PLAN_RS)) missing.push(PLAN_RS);
   if (!existsSync(MODELSCOPE_RS)) missing.push(MODELSCOPE_RS);
+  if (!existsSync(REMOVAL_RS)) missing.push(REMOVAL_RS);
   if (missing.length) {
     return { violations: ["缺文件: " + missing.join(", ")] };
   }
@@ -480,6 +600,7 @@ export function selftest() {
     pullerRs: readFileSync(PULLER_RS, "utf8"),
     planRs: readFileSync(PLAN_RS, "utf8"),
     modelscopeRs: readFileSync(MODELSCOPE_RS, "utf8"),
+    removalRs: readFileSync(REMOVAL_RS, "utf8"),
   };
   const cases = [];
 
@@ -624,6 +745,100 @@ export function selftest() {
     const contract = base.contractRs.replaceAll("verifying", "verifing");
     cases.push({
       name: "状态机少一格",
+      expect: 1,
+      got: check({ ...base, contractRs: contract }).length,
+    });
+  }
+
+  // ⚠️ **删除面那一组变异探针**（2026-12-18 那一刀）—— 每一格都必须是
+  // 「改坏 ⇒ ⇒ 闸红」，否则这一组判据就是摆设。
+  {
+    const router = base.routerRs.replace('"/v1/models/delete"', '"/v1/models/remove_typo"');
+    cases.push({
+      name: "删除路由被删",
+      expect: 1,
+      got: check({ ...base, routerRs: router }).length,
+    });
+  }
+  {
+    const removal = base.removalRs.replaceAll("remove_dir_all", "noop_delete");
+    cases.push({
+      name: "删除动作被掏空",
+      expect: 1,
+      got: check({ ...base, removalRs: removal }).length,
+    });
+  }
+  {
+    const removal = base.removalRs.replaceAll("resolve_removal_target", "locate_target");
+    cases.push({
+      name: "越界守卫被改名",
+      expect: 1,
+      got: check({ ...base, removalRs: removal }).length,
+    });
+  }
+  {
+    const contract = base.contractRs.replaceAll(
+      "not_installed_semantics",
+      "missing_target_semantics"
+    );
+    cases.push({
+      name: "未安装语义被删",
+      expect: 1,
+      got: check({ ...base, contractRs: contract }).length,
+    });
+  }
+  {
+    const contract = base.contractRs.replaceAll("bytes_deleted", "removed_bytes");
+    cases.push({
+      name: "字节数那一格被删",
+      expect: 1,
+      got: check({ ...base, contractRs: contract }).length,
+    });
+  }
+  {
+    const doc = base.doc.replaceAll("bytes_deleted", "removed_bytes");
+    cases.push({
+      name: "文档缺删除字段",
+      expect: 1,
+      got: check({ ...base, doc }).length,
+    });
+  }
+  {
+    const docZh = base.docZh.replaceAll("bytes_deleted", "removed_bytes");
+    cases.push({
+      name: "中文文档缺删除字段",
+      expect: 1,
+      got: check({ ...base, docZh }).length,
+    });
+  }
+  {
+    const removal =
+      base.removalRs.replaceAll("space::free_bytes_at", "local_free_bytes") +
+      "\n// statvfs\n";
+    cases.push({
+      name: "空间面另写一套",
+      expect: 1,
+      got: check({ ...base, removalRs: removal }).length,
+    });
+  }
+  {
+    const contract = base.contractRs.replaceAll(
+      "target_outside_managed_root",
+      "target_beyond_managed_root"
+    );
+    cases.push({
+      name: "越界理由被改名",
+      expect: 1,
+      got: check({ ...base, contractRs: contract }).length,
+    });
+  }
+  {
+    const contract = base.contractRs.replaceAll(
+      "neuron.models.removal/1",
+      "neuron.models.removal/2"
+    );
+    cases.push({
+      name: "删除面版本被改",
       expect: 1,
       got: check({ ...base, contractRs: contract }).length,
     });

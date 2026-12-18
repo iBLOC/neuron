@@ -395,3 +395,166 @@ async fn the_legacy_model_list_still_answers() {
     assert!(j.get("supported_count").is_some());
     assert!(j.get("available_count").is_some());
 }
+
+// ══════════════════════════════════════════════════════════════════════
+// 删除面（2026-12-18 那一刀）—— HTTP 级判据
+// ══════════════════════════════════════════════════════════════════════
+
+/// ⚠️ **POST 也要能发**（删除是写操作 ⇒ ⇒ 不是 GET ⇒ ⇒ 客户端得能调）。
+async fn post_json(
+    router: axum::Router,
+    uri: &str,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let resp = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_vec(&body).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 32 * 1024 * 1024)
+        .await
+        .unwrap();
+    let json = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    (status, json)
+}
+
+/// ⚠️ **删除由 neuron 执行，且要报出实际删掉了什么** —— 字节数、文件清单、
+/// 目录本身都不许留。
+#[tokio::test]
+async fn removing_an_installed_model_is_done_by_neuron_and_reports_what_went_away() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path().join("llm").join("tiny-model");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("model.safetensors"), b"0123456789").unwrap();
+    std::fs::write(dir.join("tokenizer.json"), b"abc").unwrap();
+
+    let (status, j) = post_json(
+        router_with(tmp.path()),
+        "/v1/models/delete",
+        serde_json::json!({"engine": "llm", "id": "tiny-model"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["contract"], "neuron.models.removal/1");
+    assert_eq!(j["outcome"], "deleted");
+    assert_eq!(j["deleted"], true);
+    // ⚠️ **字节数那一格不许缺**（客户端要自己排版 ⇒ ⇒ 服务端给准数）。
+    assert_eq!(j["bytes_deleted"], 13);
+    assert_eq!(j["file_count"], 2);
+    let files = j["files_deleted"].as_array().expect("文件清单必须是数组");
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().any(|f| f == "model.safetensors"));
+    assert!(files.iter().any(|f| f == "tokenizer.json"));
+    assert!(!dir.exists(), "目录本身也要删掉（不留空壳）");
+    // ⚠️ **空间变化要可查**（删前／删后／差值三格）。
+    assert!(j.get("free_bytes_before").is_some());
+    assert!(j.get("free_bytes_after").is_some());
+    assert!(j.get("reclaimed_bytes").is_some());
+}
+
+/// ⚠️ **本来就没装 ⇒ ⇒ 幂等成功**（不是错误）⇒ ⇒ 客户端重试安全。
+#[tokio::test]
+async fn removing_a_model_that_is_not_installed_is_an_idempotent_success() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (status, j) = post_json(
+        router_with(tmp.path()),
+        "/v1/models/delete",
+        serde_json::json!({"engine": "llm", "id": "never-installed"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["outcome"], "not_installed");
+    assert_eq!(j["deleted"], false);
+    assert_eq!(j["bytes_deleted"], 0);
+    assert_eq!(j["file_count"], 0);
+    assert!(j["files_deleted"].as_array().unwrap().is_empty());
+}
+
+/// ⚠️ **越界必须拒绝，而且一个字节都不许动** —— 这是删除面的安全承重。
+#[tokio::test]
+async fn a_target_outside_the_managed_roots_is_refused_and_nothing_is_deleted() {
+    let root = tempfile::TempDir::new().unwrap();
+    let outside = tempfile::TempDir::new().unwrap();
+    let keep = outside.path().join("keep.txt");
+    std::fs::write(&keep, b"precious").unwrap();
+
+    let (status, j) = post_json(
+        router_with(root.path()),
+        "/v1/models/delete",
+        serde_json::json!({"target_dir": outside.path().to_string_lossy()}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(j["error"]["param"], "target_outside_managed_root");
+    assert!(
+        keep.exists(),
+        "越界 ⇒ ⇒ 目录外的文件一个字节都不许动"
+    );
+}
+
+/// ⚠️ **路径穿越必须拒绝**（id 里的 .. 想逃出受管根）。
+#[tokio::test]
+async fn a_traversal_in_the_model_id_is_refused() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (status, j) = post_json(
+        router_with(tmp.path()),
+        "/v1/models/delete",
+        serde_json::json!({"engine": "llm", "id": "../escape"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(j["error"]["param"], "invalid_model_id");
+}
+
+/// ⚠️ **删除面自己也要有契约版本与语义**（客户端照着它实现）。
+#[tokio::test]
+async fn the_removal_face_states_that_neuron_performs_the_deletion() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (status, j) = get_json(router_with(tmp.path()), "/v1/models/removal").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["contract"], "neuron.models.removal/1");
+    assert_eq!(j["performs_deletion"], "neuron");
+    assert_eq!(j["not_installed_semantics"], "idempotent_success");
+    let outcomes = j["outcomes"].as_array().expect("outcomes 必须是数组");
+    assert!(outcomes.iter().any(|o| o == "deleted"));
+    assert!(outcomes.iter().any(|o| o == "not_installed"));
+    assert!(outcomes.iter().any(|o| o == "partial"));
+}
+
+/// ⚠️ **注册面不许被动** —— 删掉盘上那一份之后，**支持面照旧**报这一枚
+/// （只是盘上事实那一列翻过去）⇒ ⇒ 客户端不会以为「neuron 不支持这一族」。
+#[tokio::test]
+async fn deleting_the_weights_does_not_touch_the_registration_surface() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path().join("llm").join("minicpm5-2b");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("model.safetensors"), b"0123456789").unwrap();
+
+    let (status, _) = post_json(
+        router_with(tmp.path()),
+        "/v1/models/delete",
+        serde_json::json!({"engine": "llm", "id": "minicpm5-2b"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!dir.exists());
+
+    let (_, sup) = get_json(router_with(tmp.path()), "/v1/models/supported").await;
+    let ids: Vec<&str> = sup["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["id"].as_str())
+        .collect();
+    assert!(
+        ids.iter().any(|id| id.contains("minicpm5-2b")),
+        "删掉盘上那一份之后，支持面照旧要报这一枚 ⇒ ⇒ 注册面不许被动"
+    );
+}

@@ -7,13 +7,14 @@ title: 模型目录与下载契约
 > **这是两端客户端照着实现的契约。** neuron 是「有哪些模型」与「怎么把它们取回来」
 > 的**唯一真源**；客户端**不许**再各自维护一张模型表。
 
-三个面，同一个服务：
+四个面，同一个服务：
 
 | 面 | 路径 | 回答什么 |
 |---|---|---|
 | **支持面** | `GET /v1/models/supported` | neuron's 引擎/后端**当前真能跑**的模型 —— 含**下不了**的那些。 |
 | **可得面** | `GET /v1/models/available` | **此刻真能拿到**的条目（可下载或已就绪），每条带**实测的**磁盘/内存/显存开销。 |
 | **下载契约面** | `GET /v1/models/download` | 下载怎么发起、进度怎么读、断点怎么续、校验怎么做、**字节落在哪儿**。 |
+| **删除契约面** | `GET /v1/models/removal` | 已装的模型怎么被**删掉**（**由 neuron 删**），以及删除**实际**删掉了什么。 |
 
 ## 包含关系
 
@@ -36,7 +37,9 @@ neuron 的 HTTP 服务**自己不做鉴权**。桌面端的大脑把它挂在一
 | 桌面大脑挂载 | `X-Admin-Token: <token>` | **不是** `Authorization: Bearer` —— 带 Bearer 会 401。token 在 `%APPDATA%\shadow\admin.key`。 |
 | Android（进程内） | *无* | 大脑与 neuron 同一个进程，没有网络跳。 |
 
-三个面都是**只读**、无副作用 ⇒ ⇒ 可以在每次 App 回到前台时放心调。
+三个目录面都是**只读**、无副作用 ⇒ ⇒ 可以在每次 App 回到前台时放心调。
+**删除面是例外**：它描述的是一次写（删除由 `POST /v1/models/delete` 执行 ⇒ ⇒
+客户端自己不许删）。
 
 ---
 
@@ -426,6 +429,117 @@ HuggingFace 的 `lfs.oid`）。文件走完后重算 sha256 并比对；不一�
 **错误。** 不支持的模型在**下载之前**就被拒（连原因一起）⇒ ⇒ 2.4 TB 那枚
 永远不会被拉下来。未知源、未知模型、拉取失败、取消，各自在作业上报出来，
 作业消息就是真相 —— 半截留在盘上。
+
+---
+
+## 面四 —— 删除契约面（删掉已装的模型）
+
+`GET /v1/models/removal` 描述这一面；`POST /v1/models/delete` 执行删除。
+
+**删除由 neuron 执行。** 盘上那些字节是 neuron 的事：客户端只管发请求，neuron
+把已装的那一份删掉，并**如实回报**到底删掉了什么。客户端**不许**自己删模型文件
+—— 手机与桌面端各写一套 ⇒ ⇒ 删掉的不是同一份东西、报出来的字节数也不是同一个数。
+
+### 请求
+
+`POST /v1/models/delete`，JSON 正文：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `id` | string，可选 | 模型 id。**可以带引擎前缀**（`llm/tencent/WeVisOne-VL-2B` —— 目录面给的就是这个形状）。 |
+| `engine` | string，可选 | 引擎（id 里没带前缀时给）。 |
+| `target_dir` | string，可选 | 要删的落位目录。**仍必须在 neuron 管的落位根之内** ⇒ ⇒ 目录外的路径一律拒绝。 |
+
+给 `id`（带引擎）或 `target_dir`，二选一。
+
+### 结论
+
+| `outcome` | 含义 | HTTP |
+|---|---|---|
+| `deleted` | 已装的那一份删掉了。 | 200 |
+| `not_installed` | **本来就没装** ⇒ ⇒ 这是**幂等成功**、不是错误 ⇒ ⇒ 客户端可以安全重试。 | 200 |
+| `partial` | 删到一半失败 ⇒ ⇒ 已经删掉的那些**如实报出来**（`bytes_deleted`／`files_deleted`），`error` 说明原因。 | 500 |
+
+### 删的是什么
+
+只删受管根底下**那个模型目录**里的东西：权重 **＋** 同一个目录里的配套文件
+（`tokenizer.json`、投影器 `mmproj`、`config.json` …）。**注册面不动** —— 目录面
+照旧报「支持」这一枚；只是盘上没有了 ⇒ ⇒ 盘上事实那一列自然翻过去。
+
+### 安全边界
+
+删之前，neuron 先确认目标**确实是**受管的模型目录 —— `<root>/<engine>/<id>`，
+至少在受管根下面两层。其余的一律**拒绝并报明确原因**，**一个字节都不动**：
+
+| `param` | 什么时候 |
+|---|---|
+| `target_outside_managed_root` | 目标不在任何受管落位根之内（含逃出根的路径穿越）。 |
+| `target_too_shallow` | 目标是引擎层，不是模型目录。 |
+| `invalid_model_id` | 模型 id 里有路径穿越或非法字符。 |
+| `missing_target` | 既没给 `id` 也没给 `target_dir`。 |
+| `target_not_a_directory` | 目标存在，但不是目录。 |
+| `target_not_verifiable` | 真实路径核不出来 ⇒ ⇒ **判不了不放行**。 |
+
+### 删完的空间
+
+回包带着删除**前**与**后**那一刻的卷可用空间，以及两者的差
+（`free_bytes_before`／`free_bytes_after`／`reclaimed_bytes`）⇒ ⇒ 走的是
+**下载面那一个**卷空间查询 ⇒ ⇒ 同一个数、同一份实现、两端同口径。
+
+### 这一面本身
+
+`GET /v1/models/removal` 把上面这些以机器可读的形式给出：
+
+<!-- fields:removal -->
+| 字段 | 类型 | 含义 | 空值语义 |
+|---|---|---|---|
+| `object` | string | 恒为 `"model_removal_contract"`。 | 不为空 |
+| `contract` | string | 契约版本，`neuron.models.removal/1`。 | 不为空 |
+| `endpoint` | string | 动作端点，`/v1/models/delete`。 | 不为空 |
+| `method` | string | `POST`。 | 不为空 |
+| `descriptor_endpoint` | string | 这一面自己的路径，`/v1/models/removal`。 | 不为空 |
+| `performs_deletion` | string | 恒为 `"neuron"` —— 客户端自己不许删文件。 | 不为空 |
+| `request_fields` | array | 正文里的字段：`id`、`engine`、`target_dir`。 | 不为空 |
+| `outcomes` | array | `deleted`、`not_installed`、`partial`。 | 不为空 |
+| `not_installed_semantics` | string | 恒为 `"idempotent_success"` —— 本来就没装是成功，不是错误。 | 不为空 |
+| `rejections` | array | 每一条拒绝理由：`param` ＋ `reason`。 | 不为空 |
+| `param` | string | 机器可读的拒绝参数名（`rejections` 每行一个）。 | 不为空 |
+| `reason` | string | 人话版的拒绝原因。 | 不为空 |
+| `managed_roots` | array | 这一版会找的受管落位根（绝对路径）。 | 不为空 |
+| `safety_rule` | string | 一句话说清边界。 | 不为空 |
+| `path_rule` | string | `<model_root>/<engine>/<id>`。 | 不为空 |
+| `report_fields` | array | 删除报告带的那些字段。 | 不为空 |
+| `space` | object | 删除前后那一刻的卷可用空间。 | 不为空 |
+| `free_bytes_before` | number | 删除前那一刻的卷可用空间。 | `null` ＝ 判不了 |
+| `free_bytes_after` | number | 删除后那一刻的卷可用空间。 | `null` ＝ 判不了 |
+| `reclaimed_bytes` | number | after 减 before。 | `null` ＝ 判不了 |
+<!-- /fields -->
+
+### 例子
+
+```json
+{
+  "object": "model_removal_report",
+  "contract": "neuron.models.removal/1",
+  "outcome": "deleted",
+  "deleted": true,
+  "engine": "llm",
+  "model_id": "tencent/WeVisOne-VL-2B",
+  "target_path": "C:\\Users\\me\\.neuron\\models\\llm\\tencent\\WeVisOne-VL-2B",
+  "managed_root": "C:\\Users\\me\\.neuron\\models",
+  "bytes_deleted": 1519209873,
+  "file_count": 11,
+  "files_deleted": ["config.json", "model.safetensors", "model.safetensors.index.json"],
+  "free_bytes_before": 789801426944,
+  "free_bytes_after": 791320636817,
+  "reclaimed_bytes": 1519209873,
+  "error": null
+}
+```
+
+旧的 `DELETE /v1/models/{engine}/{id}` 还在、也还是删那个目录 —— 这一刀**没动**
+它（兼容策略）⇒ ⇒ 它回 `204 No Content`、什么也不报 ⇒ ⇒ **想知道删掉了什么，
+就用删除面**。
 
 ---
 

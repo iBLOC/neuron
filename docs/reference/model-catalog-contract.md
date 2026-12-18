@@ -8,13 +8,14 @@ title: Model Catalog & Download Contract
 > single source of truth for *which models exist* and *how to fetch them*.
 > Clients must not keep their own model tables.
 
-Three faces, one server:
+Four faces, one server:
 
 | Face | Path | What it answers |
 |---|---|---|
 | **Supported** | `GET /v1/models/supported` | Which models neuron's engines/backends can actually run — including the ones you **cannot download**. |
 | **Available** | `GET /v1/models/available` | Which models you can get *right now* (downloadable or already on disk), each with **measured** disk/memory/VRAM cost. |
 | **Download contract** | `GET /v1/models/download` | How a download is started, reported, resumed, verified, and **where the bytes land**. |
+| **Removal contract** | `GET /v1/models/removal` | How an installed model is **deleted** — by neuron — and what the deletion actually removed. |
 
 ## Inclusion relationship
 
@@ -41,7 +42,9 @@ mounted deployment must send the token header the mount expects:
 | Android (in-process) | *none* | The brain and neuron share the process; there is no network hop. |
 
 The catalog faces are **read-only** and carry no side effects; treat them as
-safe to call on every app foreground.
+safe to call on every app foreground. **The removal face is the exception**:
+it describes a write (the deletion is carried out by `POST
+/v1/models/delete`, never by the client).
 
 ---
 
@@ -606,6 +609,127 @@ before anything is downloaded (so a 2.4 TB model is never pulled). An
 unknown source id, an unknown model id, a failed transfer and a cancellation
 are each reported on the job, and the job message is the truth — the
 partials stay on disk.
+
+---
+
+## Face 4 — Removal contract (delete an installed model)
+
+`GET /v1/models/removal` describes the face; `POST /v1/models/delete` performs
+the deletion.
+
+**neuron performs the deletion.** The bytes on disk are neuron's business:
+the client asks, neuron removes the installed copy and reports what actually
+went away. A client must not delete model files itself — a second
+implementation on the phone and on the desktop would delete different things
+and report different byte counts.
+
+### Request
+
+`POST /v1/models/delete` with a JSON body:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string, optional | The model id. It may carry the engine prefix (`llm/tencent/WeVisOne-VL-2B`) — the shape the catalog hands out. |
+| `engine` | string, optional | The engine, when the id does not carry the prefix. |
+| `target_dir` | string, optional | The landing directory to delete. **It must still be inside a neuron-managed model root** — a path outside is refused. |
+
+Give either `id` (with the engine) or `target_dir`.
+
+### Outcome
+
+| `outcome` | Meaning | HTTP |
+|---|---|---|
+| `deleted` | The installed copy was removed. | 200 |
+| `not_installed` | **There was nothing there.** This is an **idempotent success**, not an error — a client may retry safely. | 200 |
+| `partial` | The deletion failed halfway. What was already removed is still reported truthfully (`bytes_deleted`, `files_deleted`), and `error` says why. | 500 |
+
+### What gets deleted
+
+Only the model directory under a managed root: the weights **and** the
+companion files that live in that same directory (`tokenizer.json`, the
+projector `mmproj`, `config.json`, …). The **registration surface is not
+touched** — the catalog keeps reporting the model as *supported*; it simply
+has no on-disk copy any more, so the on-disk column flips by itself.
+
+### The safety boundary
+
+Before anything is removed, neuron confirms the target really is a managed
+model directory — `<root>/<engine>/<id>`, at least two levels below a
+neuron-managed root. Anything else is **refused with a reason**, and not one
+byte is touched:
+
+| `param` | When |
+|---|---|
+| `target_outside_managed_root` | The target is not inside any neuron-managed model root (including a traversal that escapes it). |
+| `target_too_shallow` | The target is the engine layer, not a model directory. |
+| `invalid_model_id` | The model id contains a traversal or an illegal character. |
+| `missing_target` | Neither `id` nor `target_dir` was given. |
+| `target_not_a_directory` | The target exists but is not a directory. |
+| `target_not_verifiable` | The real path could not be verified against the managed roots — **not verifiable is not a pass**. |
+
+### The space afterwards
+
+The report carries the volume's free bytes **before** and **after** the
+deletion plus the difference (`free_bytes_before`, `free_bytes_after`,
+`reclaimed_bytes`), read through the **same** volume query the download face
+uses — one number, one implementation, both platforms.
+
+### The face itself
+
+`GET /v1/models/removal` returns the machine-readable form of everything
+above:
+
+<!-- fields:removal -->
+| Field | Type | Meaning | Empty-value semantics |
+|---|---|---|---|
+| `object` | string | Always `"model_removal_contract"`. | never empty |
+| `contract` | string | Contract version, `neuron.models.removal/1`. | never empty |
+| `endpoint` | string | The action endpoint, `/v1/models/delete`. | never empty |
+| `method` | string | `POST`. | never empty |
+| `descriptor_endpoint` | string | This face's own path, `/v1/models/removal`. | never empty |
+| `performs_deletion` | string | Always `"neuron"` — the client never deletes files itself. | never empty |
+| `request_fields` | array | The body fields: `id`, `engine`, `target_dir`. | never empty |
+| `outcomes` | array | `deleted`, `not_installed`, `partial`. | never empty |
+| `not_installed_semantics` | string | Always `"idempotent_success"` — a target that was not there is a success, not an error. | never empty |
+| `rejections` | array | One entry per refusal: `param` + `reason`. | never empty |
+| `param` | string | The machine-readable refusal parameter (one per row of `rejections`). | never empty |
+| `reason` | string | The human-readable refusal reason. | never empty |
+| `managed_roots` | array | The neuron-managed roots this build searches, absolute paths. | never empty |
+| `safety_rule` | string | The boundary in one sentence. | never empty |
+| `path_rule` | string | `<model_root>/<engine>/<id>`. | never empty |
+| `report_fields` | array | The fields the removal report carries. | never empty |
+| `space` | object | The volume's free bytes before and after the deletion. | never empty |
+| `free_bytes_before` | number | The volume's free bytes right before the deletion. | `null` = unknown |
+| `free_bytes_after` | number | The volume's free bytes right after the deletion. | `null` = unknown |
+| `reclaimed_bytes` | number | after minus before. | `null` = unknown |
+<!-- /fields -->
+
+### Example
+
+```json
+{
+  "object": "model_removal_report",
+  "contract": "neuron.models.removal/1",
+  "outcome": "deleted",
+  "deleted": true,
+  "engine": "llm",
+  "model_id": "tencent/WeVisOne-VL-2B",
+  "target_path": "C:\\Users\\me\\.neuron\\models\\llm\\tencent\\WeVisOne-VL-2B",
+  "managed_root": "C:\\Users\\me\\.neuron\\models",
+  "bytes_deleted": 1519209873,
+  "file_count": 11,
+  "files_deleted": ["config.json", "model.safetensors", "model.safetensors.index.json"],
+  "free_bytes_before": 789801426944,
+  "free_bytes_after": 791320636817,
+  "reclaimed_bytes": 1519209873,
+  "error": null
+}
+```
+
+The legacy `DELETE /v1/models/{engine}/{id}` still exists and still removes
+the directory — it is unchanged by this work (compatibility). It answers
+`204 No Content` and reports nothing, so **use the removal face** when you
+want to know what was deleted.
 
 ---
 

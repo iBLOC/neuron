@@ -745,6 +745,90 @@ pub async fn delete_model(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// **删除已安装模型的请求体**（2026-12-18 那一刀）—— 「按模型 id 或落位目录定位」。
+#[derive(Debug, Default, Deserialize)]
+pub struct RemoveModelBody {
+    /// 模型 id（**可以带引擎前缀**，例如 `llm/tencent/WeVisOne-VL-2B` —— 目录面
+    /// 给的就是这个形状）⇒ ⇒ 客户端不必再单独报一遍引擎。
+    #[serde(default)]
+    pub id: Option<String>,
+    /// 引擎（id 里没带前缀时必填）。
+    #[serde(default)]
+    pub engine: Option<String>,
+    /// 落位目录（给了就按它定位；**但仍必须在 neuron 管的落位目录内** ⇒ ⇒
+    /// 目录外的路径一律拒绝）。
+    #[serde(default)]
+    pub target_dir: Option<String>,
+}
+
+/// **删除本地已装模型**（2026-12-18 那一刀）—— **neuron 执行删除**（客户端
+/// 不许自己删盘上的文件）。
+///
+/// ⚠️ **结论在 `outcome` 里**（`deleted`／`not_installed`／`partial`）⇒ ⇒
+/// 「本来就没装」是**幂等成功**、不是错误 ⇒ ⇒ 客户端可以安全重试。
+pub async fn remove_model(
+    State(state): State<ServerState>,
+    Json(body): Json<RemoveModelBody>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ServerError> {
+    let roots = state.catalog().registry().roots().to_vec();
+    let engine = match body
+        .engine
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(e) => Some(
+            EngineType::parse(e)
+                .map_err(|err| ServerError::BadRequestWithParam(err, "engine".to_string()))?,
+        ),
+        None => None,
+    };
+    let target_dir = body
+        .target_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from);
+    let target = crate::models::removal::resolve_removal_target(
+        &roots,
+        engine,
+        body.id.as_deref(),
+        target_dir.as_deref(),
+    )
+    .map_err(|e| ServerError::BadRequestWithParam(e.describe(), e.param().to_string()))?;
+    let report = crate::models::removal::remove_installed_model(&target).await;
+    let status = match report.outcome {
+        crate::models::removal::RemovalOutcome::Partial => StatusCode::INTERNAL_SERVER_ERROR,
+        _ => StatusCode::OK,
+    };
+    Ok((
+        status,
+        Json(serde_json::json!({
+            "object": "model_removal_report",
+            "contract": crate::models::contract::REMOVAL_CONTRACT,
+            "outcome": report.outcome,
+            "deleted": report.deleted,
+            "engine": report.engine,
+            "model_id": report.model_id,
+            "target_path": report.target_path,
+            "managed_root": report.managed_root,
+            "bytes_deleted": report.bytes_deleted,
+            "file_count": report.file_count,
+            "files_deleted": report.files_deleted,
+            "free_bytes_before": report.free_bytes_before,
+            "free_bytes_after": report.free_bytes_after,
+            "reclaimed_bytes": report.reclaimed_bytes,
+            "error": report.error,
+        })),
+    ))
+}
+
+/// **删除契约面**（§GET /v1/models/removal§）—— 客户端照着这一份实现删除。
+pub async fn describe_removal(State(state): State<ServerState>) -> Json<serde_json::Value> {
+    Json(crate::models::contract::removal_descriptor(state.catalog()))
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
