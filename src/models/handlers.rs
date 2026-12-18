@@ -914,9 +914,19 @@ mod tests {
         );
         // ⚠️ fits 是**同一把尺**上两数一比（估算对预算）—— 大模型在本机
         // 判「装不下」也是**如实**（不判机器相关，判「两数出自同源」）。
+        // ⚠️ **2026-12-17 那一刀**：required 不再是出厂表那个 derived 值
+        // （16.0 GB ＝ 参数量×f32×1.3 的旧账），而是**这条腿真会物化的那一档**
+        // —— mage_vl 属 candle 族 ⇒ 盘上 2 字节/参数 ⇒ 最省的无损档 bf16 ⇒
+        // 3.0B×2 字节 = 6 GB 权重，×1.3 开销 = 7.8 GB。
         assert_eq!(
             mage["memory"]["required_bytes"].as_u64(),
-            Some(state.llm_scheduler.estimate_for("microsoft/Mage-VL")),
+            Some(7_800_000_000),
+            "required 必须是这条腿真会物化的那一档（bf16 权重 × 开销）"
+        );
+        assert!(
+            mage["memory"]["required_bytes"].as_u64().unwrap()
+                < state.llm_scheduler.estimate_for("microsoft/Mage-VL"),
+            "新口径不许比出厂表那笔 f32 旧账更贵（16.0 GB）"
         );
         assert_eq!(
             mage["memory"]["fits"].as_bool(),

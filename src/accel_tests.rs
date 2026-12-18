@@ -2208,3 +2208,30 @@ fn mistralrs_isq_budget_fits_flash_next_on_a_128gb_host() {
         s.reasons
     );
 }
+
+/// **还没下载的模型 —— 按「这条腿会怎么物化」推算它会占多少常驻字节。**
+///
+/// ⚠️ **这一格钉的是「每条腿自己的规则」** —— 以前一律按 f32 算 ⇒ ⇒
+/// 对 mistralrs 腿（ISQ 量化）**高估 3～5 倍** ⇒ ⇒ 把跑得动的模型判成装不下。
+#[test]
+fn synthetic_resident_bytes_prices_each_leg_by_its_own_rule() {
+    // mistralrs 腿 ⇒ ISQ q4 ⇒ 每参数 0.5 字节 ＋ 10% 量化元数据。
+    assert_eq!(
+        synthetic_resident_bytes(Some("mistralrs"), 4.0, Some(4)),
+        Some(2_200_000_000),
+    );
+    // candle 腿 ⇒ 盘上 2 字节/参数 ⇒ 最省的无损档（bf16）一个字节都不丢。
+    assert_eq!(
+        synthetic_resident_bytes(Some("candle"), 4.0, None),
+        Some(8_000_000_000),
+    );
+    // candle 自带的家族实现（mage_vl 那一族）⇒ 同一条腿，同一档。
+    assert_eq!(
+        synthetic_resident_bytes(Some("mage_vl"), 3.0, None),
+        Some(6_000_000_000),
+    );
+    // 别的腿（体积由盘上文件决定 ⇒ 还没下载判不了）⇒ ⇒ **不猜**（None）。
+    assert_eq!(synthetic_resident_bytes(Some("llamacpp"), 4.0, None), None);
+    // 连腿都判不出来 ⇒ ⇒ 不猜。
+    assert_eq!(synthetic_resident_bytes(None, 4.0, None), None);
+}

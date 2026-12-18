@@ -28,6 +28,21 @@ pub fn total_memory_bytes() -> u64 {
     platform::total()
 }
 
+/// **现在可用**的物理内存（字节）—— 与 [`total_memory_bytes`] **不是同一件事**。
+///
+/// ⚠️ **为什么账本要这一栏**（2026-12-17 那一刀）—— 「装得下吗」问的是
+/// 「**现在**能不能塞进去」⇒ ⇒ 手机上系统本身 ＋ 别的 App 已经吃掉一大半
+/// ⇒ ⇒ 用**总量**当预算 ⇒ ⇒ 策略说「装得下」⇒ ⇒ 真加载 ⇒ ⇒ **被 OOM killer
+/// 收割**（真机逐字 `oom_reaper: reaped process 25746 (dtype_probe)`）。
+/// 真机读数：rk3566 `MemTotal` 1.91 GiB 而 `MemAvailable` 1.04 GiB（差 54%）；
+/// LX04（2026-12-17 实测）`MemTotal` 996,892 kB 而 `MemAvailable` 431,472 kB
+/// ⇒ ⇒ 差 **57%** ⇒ ⇒ **总量×0.8 是真正可用的 1.85 倍**。
+///
+/// ⚠️ **0 ＝ 没测到**（不是「可用 0」）⇒ ⇒ 上层据此回落，**不许**把 0 当真值。
+pub fn available_memory_bytes() -> u64 {
+    platform::available()
+}
+
 #[derive(Default, Clone, Copy)]
 struct Snapshot {
     rss_bytes: u64,
@@ -69,6 +84,24 @@ mod platform {
             for line in content.lines() {
                 let mut parts = line.split_whitespace();
                 if parts.next() == Some("MemTotal:")
+                    && let Some(kb) = parts.next().and_then(|v| v.parse::<u64>().ok())
+                {
+                    return kb * 1024;
+                }
+            }
+        }
+        0
+    }
+
+    /// **MemAvailable**（内核自己算的「还能分配多少」）⇒ ⇒ 与总量**不是同一件事**。
+    ///
+    /// ⚠️ **为什么不是 MemFree** —— `MemFree` 不含可回收的 page cache 与 slab
+    /// ⇒ ⇒ 它**低估**可用量 ⇒ ⇒ 内核的 `MemAvailable` 才是同一口径。
+    pub fn available() -> u64 {
+        if let Ok(content) = std::fs::read_to_string("/proc/meminfo") {
+            for line in content.lines() {
+                let mut parts = line.split_whitespace();
+                if parts.next() == Some("MemAvailable:")
                     && let Some(kb) = parts.next().and_then(|v| v.parse::<u64>().ok())
                 {
                     return kb * 1024;
@@ -128,6 +161,12 @@ mod platform {
         }
         0
     }
+
+    /// ⚠️ **macOS 这一栏「测不到」**（`host_statistics64` 没接）⇒ ⇒ 返回 0
+    /// ⇒ ⇒ 上层回落**总量口径**（不是 0 预算）⇒ ⇒ 与 accel 层同一口径。
+    pub fn available() -> u64 {
+        0
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -163,6 +202,20 @@ mod platform {
         }
         0
     }
+
+    /// `ullAvailPhys` ＝「现在可用」⇒ ⇒ 与 accel 层同一口径（三平台同语义）。
+    pub fn available() -> u64 {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        unsafe {
+            let mut status: MEMORYSTATUSEX = std::mem::zeroed();
+            status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+            if GlobalMemoryStatusEx(&mut status) != 0 {
+                return status.ullAvailPhys as u64;
+            }
+        }
+        0
+    }
+
 }
 
 #[cfg(not(any(
@@ -176,6 +229,10 @@ mod platform {
 
     pub fn read(_s: &mut Snapshot) {}
     pub fn total() -> u64 {
+        0
+    }
+    /// 测不到 ⇒ 0（上层回落总量口径）。
+    pub fn available() -> u64 {
         0
     }
 }

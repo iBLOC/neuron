@@ -35,6 +35,7 @@
 //! （两者都从 sm80 起）⇒ ⇒ 这个模块按卡判，`compute_cap == None` 时
 //! **不乱判**（与显存同一条纪律：测不到就说测不到）。
 
+use crate::capabilities::catalog::CANDLE_HOSTED_MODEL_FAMILIES;
 use crate::config::DeviceSelection;
 use crate::llm::LlmImpl;
 use std::process::Command;
@@ -765,6 +766,59 @@ pub fn runtime_weight_bytes(
     materialized_bytes(model, dtype)
 }
 
+/// **还没下载的模型 —— 按「这条腿会怎么物化」推算它会占多少常驻字节。**
+///
+/// ⚠️ **为什么要有这一栏**（2026-12-17 那一刀）—— 目录面要回答「这台机器装不装
+/// 得下这一条」，而**还没下载**的模型**没有盘上事实** ⇒ ⇒ 以前只能拿
+/// 「参数量×f32×1.3」推算 ⇒ ⇒ 对 **mistralrs 腿**（ISQ 量化）**高估 3～5 倍**
+/// ⇒ ⇒ 把本来跑得动的模型判成「装不下」（真机：手机那 9 条「本机装不下」里
+/// 有 3 条是 mistralrs 腿）。
+///
+/// ⚠️ **口径**（与运行时**同一个**定价函数 [`runtime_weight_bytes`]）：
+/// · **mistralrs 腿** ⇒ ISQ 量化（默认 q4）⇒ 每参数 ≈ 0.5 字节 ＋ 10% 量化元数据；
+/// · **candle 族**（含 candle 自带的家族实现）⇒ 盘上是 2 字节/参数 ⇒
+///   **最省的无损档是 bf16** ⇒ 每参数 2 字节（运行时默认 f32，但**装不下时会
+///   无损落 bf16** ⇒ ⇒ 「装得下吗」该看的是这一档）；
+/// · **别的腿**（GGUF／tflite／mnn）⇒ 体积由**盘上文件**决定 ⇒ ⇒
+///   **还没下载判不了** ⇒ ⇒ 返回 None（让调用方回落到参考表，**不猜**）。
+///
+/// ⚠️ **这一栏回答的是「跑不跑得动」** —— 报**最省的无损档**；运行时在内存够的
+/// 时候会用 f32（占更多）⇒ ⇒ 那不影响「跑不跑得动」的结论。
+pub fn synthetic_resident_bytes(
+    engine_impl: Option<&str>,
+    params_billion: f64,
+    isq_bits: Option<u8>,
+) -> Option<u64> {
+    let engine = engine_impl?;
+    let facts = ModelFacts {
+        model_id: "synthetic".to_string(),
+        arch: "unknown".to_string(),
+        // ⚠️ safetensors 仓的惯例是 bf16/f16 ⇒ 每参数 2 字节（盘上事实为准）。
+        weight_bytes: (params_billion * 1e9 * 2.0) as u64,
+        format: WeightFormat::Safetensors,
+        on_disk_bytes: Some(2),
+    };
+    if engine == "mistralrs" {
+        // ISQ 量化 ⇒ 体积由位宽决定（dtype 不影响这一档的体积）。
+        return Some(runtime_weight_bytes(
+            &facts,
+            DTypeChoice::F32,
+            true,
+            isq_bits,
+        ));
+    }
+    if engine == "candle" || CANDLE_HOSTED_MODEL_FAMILIES.contains(&engine) {
+        // 最省的无损档（盘上 2 字节/参数 ⇒ 落回 bf16 一个字节都不丢）。
+        return Some(runtime_weight_bytes(
+            &facts,
+            DTypeChoice::BF16,
+            false,
+            None,
+        ));
+    }
+    None
+}
+
 /// 用户**显式**要的（旋钮）—— 策略先听用户的，再谈自动。
 ///
 /// 「自动」的意思是「**用户没说话**」，不是「**可以不听用户的**」。
@@ -953,6 +1007,20 @@ pub fn plan_with(
     req: &StrategyRequest,
 ) -> Result<RuntimePlan, String> {
     let facts = ModelFacts::from_dir(dir).map_err(|e| format!("读不出模型事实：{e}"))?;
+    plan_from_facts(caps, facts, req)
+}
+
+/// **同一把尺，换一份事实** —— 事实可以来自盘上（[`plan_with`]），
+/// 也可以是「还没下载」时按参数量**合成**的那一份。
+///
+/// ⚠️ **为什么要抽出这一层**（2026-12-17 那一刀）—— 「这条模型会占多少」这个问题
+/// **只有一个定价函数**（[`runtime_weight_bytes`]）⇒ ⇒ 盘上有事实就按事实算，
+/// 没事实就按参数量合成一份**同口径**的事实 ⇒ ⇒ **两处不许各算各的**。
+pub fn plan_from_facts(
+    caps: &HostCapabilities,
+    facts: ModelFacts,
+    req: &StrategyRequest,
+) -> Result<RuntimePlan, String> {
     let strategy = resolve_strategy(caps, &facts, req);
     let Some(engine) = strategy.engine else {
         let why = if strategy.unavailable.is_empty() {

@@ -259,6 +259,18 @@ impl Catalog {
     /// least one download address, in declaration order. Runtime-only models
     /// (no address) are not listed — `/v1/models` shows those once their
     /// weights are on disk.
+    /// **这条模型归哪条腿**（目录面那一列 `engine_impl`）⇒ ⇒ 定价时认得出它。
+    ///
+    /// ⚠️ **为什么要有这一栏**（2026-12-17 那一刀）—— 「还没下载的模型会占多少」
+    /// 那条推算**按腿的物化规则**算（mistralrs 的 ISQ 量化 vs candle 族的
+    /// f32/bf16）⇒ ⇒ 必须知道它归哪条腿 ⇒ ⇒ 而**腿**是目录面那一列
+    /// ⇒ ⇒ 不许另抄一份名单。
+    pub fn engine_impl_of(&self, model_id: &str) -> Option<&'static str> {
+        self.supported()
+            .find(|model| model.id() == model_id)
+            .map(|model| model.engine_impl())
+    }
+
     pub fn supported(&self) -> impl Iterator<Item = SupportedModel> {
         SupportedModel::ALL
             .iter()

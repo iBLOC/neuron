@@ -254,6 +254,26 @@ pub enum LlmImpl {
 }
 
 impl LlmImpl {
+    /// **这条腿的名字** —— 与目录面的 `engine_impl` **同一套词**
+    /// ⇒ ⇒ 定价时认得出它（mistralrs 的 ISQ 量化／candle 族的物化口径）。
+    pub fn engine_name(&self) -> &'static str {
+        match self {
+            #[cfg(feature = "candle")]
+            LlmImpl::Candle => "candle",
+            #[cfg(feature = "litert")]
+            LlmImpl::Litert => "litert",
+            #[cfg(feature = "mistralrs")]
+            LlmImpl::MistralRs => "mistralrs",
+            #[cfg(feature = "llamacpp")]
+            LlmImpl::LlamaCpp => "llamacpp",
+            #[cfg(feature = "mnn")]
+            LlmImpl::Mnn => "mnn",
+            LlmImpl::Stub => "stub",
+        }
+    }
+}
+
+impl LlmImpl {
     pub fn as_str(&self) -> &'static str {
         match self {
             #[cfg(feature = "candle")]

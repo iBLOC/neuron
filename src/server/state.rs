@@ -1427,17 +1427,57 @@ impl ServerState {
         &self.catalog
     }
 
+    /// **这条模型会占多少常驻字节** —— **一把尺，三处共用**：
+    /// ① 目录面（客户端「需要 ~X GB」那一列）／② 调度器准入闸／③ 注册面。
+    ///
+    /// ⚠️ **判定顺序**（2026-12-17 那一刀）：
+    /// · **盘上有** ⇒ ⇒ 策略层的**计划数**（跟着降档走 ⇒ ⇒ 与运行时真会物化的
+    ///   那一档一致）；
+    /// · **还没下载** ⇒ ⇒ 用「参数量 ＋ 这条腿的物化规则」**合成**一份
+    ///   （mistralrs 的 ISQ 量化／candle 族的无损 bf16）⇒ ⇒ 不再拿
+    ///   「参数量×f32」把所有腿一律按**最贵的那一档**算；
+    /// · **判不了**（没有腿／没有参数量）⇒ ⇒ None ⇒ ⇒ 调用方沿用参考表。
+    pub fn llm_resident_weight_bytes(&self, model_id: &str) -> Option<u64> {
+        if let Some(bytes) = self.llm_registry.resident_bytes_from_disk(model_id) {
+            return Some(bytes);
+        }
+        let engine = self
+            .llm_registry
+            .engine_for(model_id)
+            .map(str::to_string)
+            .or_else(|| {
+                self.catalog()
+                    .engine_impl_of(model_id)
+                    .map(str::to_string)
+            });
+        let params = self.llm_scheduler.params_billion(model_id)?;
+        crate::accel::synthetic_resident_bytes(
+            engine.as_deref(),
+            params,
+            crate::accel::requested_mistralrs_isq_bits(),
+        )
+    }
+
     /// **内存账本判读**（客户端置灰用）—— **与运行时真拒同源**：
     ///
     /// · `llm` ⇒ 调度器的估算（[`ModelScheduler::estimate_for`]：同一份
     ///   profile 表、同一平台档——排队时 `TooLarge` 用的就是它）对它的
-    ///   预算（`MemTotal × 0.8`）。
+    ///   预算（**min(总量×0.8, 现在可用)**——见 `scheduler::derive_budget`）。
     /// · `tts` ⇒ 家族预算（[`TtsRuntimeRegistry::family_budget`]：boot
     ///   注册 / 懒注册同一批数字）对 CPU 账本余量（Android 上
     ///   `MemTotal × 0.6`，与 `register`/加载时**同一份** `ResourceTracker`）。
     /// · 其余档 / 家族的 feature 没编进这一版 ⇒ **`None` ＝ 不判**
     ///   （「不判」≠「判成装得下」⇒ ⇒ 消费方对 `None` 不许置灰）。
-    pub fn memory_fit_for(&self, catalog_id: &str, capabilities: &[String]) -> Option<MemoryFit> {
+    ///
+    /// ⚠️ **签名不许变**（2026-12-17 那一刀）—— 脑仓 `neuron_embed.rs` 在调它
+    /// ⇒ ⇒ 加参数会把**另一个仓**编译打断 ⇒ ⇒ 腿（`engine_impl`）由 neuron
+    /// **自己**从目录解析（[`ServerState::llm_resident_weight_bytes`] 里的
+    /// 目录兜底那一腿）⇒ ⇒ 调用方不用知道腿这一件事。
+    pub fn memory_fit_for(
+        &self,
+        catalog_id: &str,
+        capabilities: &[String],
+    ) -> Option<MemoryFit> {
         // 目录 id 是「能力/原始 id」⇒ ⇒ 切第一刀（与调度器/注册表键的裸名对齐）。
         let bare = catalog_id
             .split_once('/')
@@ -1445,9 +1485,11 @@ impl ServerState {
             .unwrap_or(catalog_id);
         let has = |want: &str| capabilities.iter().any(|c| c.eq_ignore_ascii_case(want));
         if has("llm") {
-            // Same ruler as the admission gate: the engine's real on-disk
-            // weight bytes when it knows them, the profile table otherwise.
-            let artifact_bytes = self.llm_registry.weight_bytes_on_disk(bare);
+            // Same ruler as the admission gate: the **real resident bytes**
+            // when they can be known (on disk ⇒ the strategy plan; not yet
+            // downloaded ⇒ synthesized from the parameter count and the
+            // engine's own materialization rule), the profile table otherwise.
+            let artifact_bytes = self.llm_resident_weight_bytes(bare);
             let required = self
                 .llm_scheduler
                 .estimate_for_with_artifact(bare, artifact_bytes);
@@ -1942,5 +1984,75 @@ mod tests {
             !fit.fits,
             "900B 参数量的估算超过任何机器预算 ⇒ fits=false（判读自身的假案）"
         );
+    }
+
+    /// ⚠️⚠️ **目录面那一列的新读数**（2026-12-17 那一刀）—— **还没下载**的
+    /// 模型按「这条腿**会怎么物化**」算 ⇒ ⇒ 每条腿的数字**被钉死** ⇒ ⇒ 以后
+    /// 谁改定价，这条当场红。
+    ///
+    /// ⚠️ **模型目录用空的临时目录** ⇒ ⇒ 「盘上有没有」这件事**不靠这台机器**
+    /// （开发机上可能已经下过某枚模型 ⇒ ⇒ 那一格会走「盘上事实」那条路 ⇒ ⇒
+    /// 数字就不是同一个 ⇒ ⇒ 判据不许**机器相关**）。
+    ///
+    /// ⚠️ 这批数字是**实测**出来的（2026-12-17 同一台机上前后两列的读数）：
+    /// mistralrs 腿（ISQ q4）从 20.8／140.4／10.4 GB 落到 **2.86／19.3／1.43 GB**；
+    /// candle 族（最省无损档 bf16）从 32.2／41.6／37.7／16.0 GB 落到
+    /// **16.1／20.8／18.9／7.8 GB**。
+    #[test]
+    fn the_memory_fit_column_prices_each_leg_by_its_own_rule() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = NeuronConfig::default();
+        config.model_dirs = vec![dir.path().to_path_buf()];
+        let state = ServerState::new(config);
+        let required = |id: &str| -> u64 {
+            state
+                .memory_fit_for(&format!("llm/{id}"), &["llm".to_string()])
+                .expect("llm 档有判读 ⇒ Some")
+                .required_bytes
+        };
+        // mistralrs 腿（ISQ q4）：参数量 × 2 字节（盘上 bf16）→ q4 量化 ＋10%
+        // 量化元数据 → ×1.3 开销。
+        assert_eq!(required("Qwen/Qwen3.5-4B"), 2_860_000_000);
+        assert_eq!(required("tencent/WeVisOne-VL-2B"), 1_430_000_000);
+        assert_eq!(required("Qwen/Qwen3.8-27B"), 19_305_000_000);
+        // candle 族：盘上 2 字节/参数 ⇒ 最省无损档 bf16 → ×1.3 开销。
+        assert_eq!(required("minicpm5-2b"), 6_552_000_000);
+        assert_eq!(required("chatglm-3-6b"), 16_120_000_000);
+        assert_eq!(required("llama-3-8b"), 20_800_000_000);
+        assert_eq!(required("mistral-7b"), 18_850_000_000);
+        // candle 自带的家族实现（mage_vl）⇒ 同一条腿，同一档。
+        assert_eq!(required("microsoft/Mage-VL"), 7_800_000_000);
+    }
+
+    /// **LLM 臂（mistralrs 腿）**：required 必须按**这条腿真会物化的那一档**算
+    /// —— ISQ 量化（默认 q4）⇒ ⇒ 参数量 × 0.5 字节 ＋ 10% 量化元数据，×1.3 开销。
+    ///
+    /// ⚠️ **旧口径**（参数量 × f32 × 1.3）会把 4B 算成 **20.8 GB** ⇒ ⇒ 把这条
+    /// **跑得动**的模型判成「装不下」⇒ ⇒ 这一格钉的就是那个差别。
+    ///
+    /// ⚠️ 这一格钉的是**整条链**（目录 id ⇒ 腿 ⇒ 参数量 ⇒ 合成权重 ⇒ 开销）；
+    /// 每条腿的**具体定价**钉在 `accel_tests.rs`（不依赖环境变量）。
+    #[test]
+    fn test_memory_fit_llm_arm_prices_the_mistralrs_leg_by_its_own_rule() {
+        let state = ServerState::new(NeuronConfig::default());
+        let fit = state
+            .memory_fit_for("llm/Qwen/Qwen3.5-4B", &["llm".to_string()])
+            .expect("llm 档有判读 ⇒ Some");
+        let expected_weight = crate::accel::synthetic_resident_bytes(
+            Some("mistralrs"),
+            4.0,
+            crate::accel::requested_mistralrs_isq_bits(),
+        )
+        .expect("mistralrs 腿能定价");
+        assert_eq!(
+            fit.required_bytes,
+            (expected_weight as f64 * 1.3) as u64,
+            "required 必须是这条腿的合成权重 × 开销（与出厂表那 1.3 同一把尺）"
+        );
+        assert!(
+            fit.required_bytes <= 20_800_000_000,
+            "旧口径（f32 一律算）是 20.8 GB ⇒ ⇒ 新口径不许比它更贵"
+        );
+        assert_eq!(fit.budget_bytes, state.llm_scheduler.budget_bytes());
     }
 }
