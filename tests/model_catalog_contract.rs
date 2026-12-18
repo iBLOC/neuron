@@ -1,0 +1,397 @@
+//! **模型目录契约的 HTTP 级判据**（2026-12-17 那一刀）。
+//!
+//! ⚠️ **为什么要有这一层** —— `src/models/contract.rs` 里的判据钉的是**函数**
+//! 的行为 ⇒ ⇒ 这一层钉的是**HTTP 面上真正出的东西** ⇒ ⇒ 路由没注册、
+//! 处理器接错了、字段名写错了 ⇒ ⇒ 这一层会红。
+//!
+//! ⚠️ **三条承重不变量**：
+//! ❶ **可得面 ⊆ 支持面**（客户端先问支持、再问可得，两份清单不许矛盾）。
+//! ❷ **可得面每条都带开销那一格**，且**数字要么有出处、要么显式为空**
+//!    （绝不许是 0，绝不许是估值）。
+//! ❸ **既有 `/v1/models` 照旧可用**（兼容策略不许破功）。
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use tower::util::ServiceExt;
+
+use neuron_lib::config::NeuronConfig;
+use neuron_lib::server::create_router;
+
+async fn get_json(router: axum::Router, uri: &str) -> (StatusCode, serde_json::Value) {
+    let resp = router
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(uri)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 32 * 1024 * 1024)
+        .await
+        .unwrap();
+    let json = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    (status, json)
+}
+
+fn router_with(tmp: &std::path::Path) -> axum::Router {
+    let cfg = NeuronConfig::default().with_model_dirs(vec![tmp.to_path_buf()]);
+    create_router(cfg)
+}
+
+/// ⚠️ **三个新面都要 200 且带契约版本** —— 客户端靠 `contract` 判「这一版我
+/// 认识」⇒ ⇒ 版本号必须在那儿。
+#[tokio::test]
+async fn the_three_catalog_faces_answer_with_a_contract_version() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (s, j) = get_json(router_with(tmp.path()), "/v1/models/supported").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(j["contract"], "neuron.models.supported/1");
+    assert_eq!(j["object"], "list");
+    assert!(j["count"].as_u64().unwrap() > 0, "支持面不该是空的");
+
+    let (s, j) = get_json(router_with(tmp.path()), "/v1/models/available").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(j["contract"], "neuron.models.available/1");
+    assert_eq!(j["object"], "list");
+
+    let (s, j) = get_json(router_with(tmp.path()), "/v1/models/download").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(j["contract"], "neuron.models.download/1");
+}
+
+/// ⚠️ **可得面必须是支持面的真子集** —— 这是两面的承重关系。
+#[tokio::test]
+async fn the_available_face_is_a_subset_of_the_supported_face() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (_, sup) = get_json(router_with(tmp.path()), "/v1/models/supported").await;
+    let (_, avail) = get_json(router_with(tmp.path()), "/v1/models/available").await;
+
+    let sup_ids: Vec<String> = sup["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["id"].as_str().unwrap().to_string())
+        .collect();
+    for e in avail["data"].as_array().unwrap() {
+        let id = e["id"].as_str().unwrap();
+        assert!(
+            sup_ids.iter().any(|s| s == id),
+            "可得面里的 {id} 不在支持面里 ⇒ ⇒ 两面不一致"
+        );
+    }
+}
+
+/// ⚠️ **可得面每条都要带开销那一格，且数字与出处同进同出** —— 这是
+/// 「不许拿估值冒充实测」在**接口这一层**的钉子。
+#[tokio::test]
+async fn every_available_entry_carries_the_resource_slot_with_provenance() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (_, j) = get_json(router_with(tmp.path()), "/v1/models/available").await;
+    for e in j["data"].as_array().unwrap() {
+        let id = e["id"].as_str().unwrap();
+        assert!(e.get("resources").is_some(), "{id}: 缺 resources 那一格");
+        assert!(e.get("measured_tiers").is_some(), "{id}: 缺 measured_tiers");
+        assert!(e.get("unmeasured_tiers").is_some(), "{id}: 缺 unmeasured_tiers");
+        // 落位那一格也得在 ⇒ ⇒ 客户端不必自己拼路径。
+        assert!(e["download"].get("target_path").is_some(), "{id}: 缺 target_path");
+        assert_eq!(e["download"]["path_rule"], "<model_root>/<engine>/<id>");
+
+        for p in e["resources"].as_array().unwrap() {
+            let has_num = p["disk_bytes"].is_number()
+                || p["memory_peak_bytes"].is_number()
+                || p["vram_peak_bytes"].is_number();
+            let has_prov = p["measurement"].is_object();
+            assert_eq!(
+                has_num, has_prov,
+                "{id}: 数字与出处必须同时在 / 同时不在（数字={has_num} 出处={has_prov}）"
+            );
+            if has_prov {
+                assert!(p["measurement"]["source"].is_string(), "{id}: 实测没有出处");
+                assert!(p["measurement"]["measured_at"].is_string(), "{id}: 实测没有日期");
+                // CPU 档不许有显存数字（那一格必须是空，不是 0）。
+                if p["measurement"]["accel"] == "cpu" {
+                    assert!(
+                        p["vram_peak_bytes"].is_null(),
+                        "{id}: CPU 档带显存数字 ⇒ ⇒ 那一格必须是 null"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// ⚠️⚠️ **下载契约面必须把「进度 ＋ 源选择 ＋ 幂等 ＋ 取消 ＋ 重试」说全**
+/// —— 2026-12-17「客户端不再各自实现下载功能」那一刀的承重判据。
+#[tokio::test]
+async fn the_download_contract_covers_progress_source_selection_and_the_lifecycle() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (s, j) = get_json(router_with(tmp.path()), "/v1/models/download").await;
+    assert_eq!(s, StatusCode::OK);
+    for key in [
+        "progress",
+        "source_selection",
+        "idempotency",
+        "cancel",
+        "retry",
+        "readiness",
+    ] {
+        assert!(j.get(key).is_some(), "下载契约面缺 {key} 那一格");
+    }
+    // ⚠️ **进度字段逐个点名** —— 客户端照着这几格实现 ⇒ ⇒ 少一格客户端就
+    // ⇒ ⇒ 少一块显示。
+    for key in [
+        "bytes_downloaded",
+        "total_bytes",
+        "percent",
+        "speed_bps",
+        "elapsed_s",
+        "eta_s",
+        "status",
+        "terminal",
+        "source_used",
+        "fallback_reason",
+        "error",
+        "retryable",
+        "files",
+        "byte_unit",
+        "poll_interval_ms",
+    ] {
+        assert!(j["progress"].get(key).is_some(), "进度面缺 {key}");
+    }
+    // ⚠️ **状态机那六个**（跨端一致的那一套）。
+    let states = j["progress"]["status"].as_str().unwrap();
+    for st in [
+        "pending",
+        "in_progress",
+        "verifying",
+        "completed",
+        "failed",
+        "cancelled",
+    ] {
+        assert!(states.contains(st), "状态机缺 {st}: {states}");
+    }
+    // ⚠️ **字节口径写清** —— 十进制字节 ⇒ ⇒ 两端显示的数**同一个**。
+    assert!(j["progress"]["byte_unit"].as_str().unwrap().contains("bytes"));
+    // ⚠️ **源选择的两个入口**（auto ＋ 点名）都要在。
+    assert!(j["source_selection"].get("auto").is_some());
+    assert!(j["source_selection"].get("specified").is_some());
+    assert!(j["source_selection"].get("fallback").is_some());
+    // ⚠️ **幂等与并发**也要在（客户端据此决定要不要再点一次）。
+    assert!(j["idempotency"].get("behaviour").is_some());
+    assert!(j["idempotency"].get("concurrency").is_some());
+}
+
+/// ⚠️ **源清单面**（2026-12-17「源选择」那一刀）—— 每一枚模型的候选源，
+/// **带优先级与种类**，每一条都带可达性与摘要。
+#[tokio::test]
+async fn the_source_list_face_ranks_the_candidates_and_reports_the_digests() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (s, j) = get_json(
+        router_with(tmp.path()),
+        "/v1/models/sources?model_id=qwen3-0.6b",
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(j["contract"], "neuron.models.sources/1");
+    let data = j["data"].as_array().unwrap();
+    assert!(!data.is_empty(), "源清单面不该是空的");
+    // ⚠️ **优先级必须排好** —— 1 ＝ 最优先 ⇒ ⇒ 客户端照这个次序选 ⇒ ⇒
+    // ⇒ 与服务端回退的次序**同一个**。
+    let mut prev = 0u64;
+    for e in data {
+        assert!(e["source_id"].is_string(), "候选源缺 source_id");
+        assert!(e["priority"].is_u64(), "候选源缺 priority");
+        assert!(e["kind"].is_string(), "候选源缺 kind");
+        assert!(e["reachable"].is_boolean(), "候选源缺 reachable");
+        assert!(e["files"].is_array(), "候选源缺 files");
+        let p = e["priority"].as_u64().unwrap();
+        assert!(p >= prev, "源清单面必须按优先级排好（{p} < {prev}）");
+        prev = p;
+    }
+}
+
+/// ⚠️ **点名了一个不托管该模型的源 ⇒ ⇒ 响亮拒绝**（不许偷换）——
+/// 2026-12-17「指定源」那一刀。
+#[tokio::test]
+async fn naming_a_source_that_does_not_host_the_model_is_refused() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let router = router_with(tmp.path());
+    let body = serde_json::json!({
+        "reference": "modelscope:Qwen/Qwen3-0.6B",
+        "engine": "llm",
+        "id": "qwen3-0.6b",
+        "source": "not-a-real-source"
+    });
+    let resp = router
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/models/pull")
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::BAD_REQUEST,
+        "点名了一个不托管该模型的源 ⇒ ⇒ 必须响亮拒绝（不许偷换）"
+    );
+}
+
+/// ⚠️ **OCR 必须在支持面里显式出现，并写明不可下载的原因** —— 用户点名的
+/// 那一格（「OCR 这类 runtime-only 能力要在支持面里显式出现，并写明不可下载
+/// 的原因」）。
+#[tokio::test]
+async fn ocr_shows_up_in_the_supported_face_with_its_runtime_only_reason() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (_, j) = get_json(router_with(tmp.path()), "/v1/models/supported").await;
+    let ocr: Vec<&serde_json::Value> = j["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["engine"] == "ocr")
+        .collect();
+    assert!(!ocr.is_empty(), "OCR 不在支持面里 ⇒ ⇒ 用户看不到「支持但下不了」");
+    for e in &ocr {
+        assert_eq!(e["supported"], true);
+        assert_eq!(e["downloadable"], false);
+        let reason = e["runtime_only_reason"].as_str().unwrap_or("");
+        assert!(!reason.is_empty(), "OCR 行没有不可下载的原因");
+    }
+}
+
+/// ⚠️ **下载契约面必须把落位规则与校验算法写清楚** —— 两端客户端照着它实现。
+#[tokio::test]
+async fn the_download_face_states_the_landing_rule_and_the_checksum_policy() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (_, j) = get_json(router_with(tmp.path()), "/v1/models/download").await;
+    assert_eq!(j["target"]["rule"], "<model_root>/<engine>/<id>");
+    assert!(j["target"]["platform_notes"]["android-arm64"].is_string());
+    assert_eq!(j["checksum"]["algorithm"], "sha256");
+    assert_eq!(j["endpoints"]["start"]["path"], "/v1/models/pull");
+    assert_eq!(j["endpoints"]["start"]["method"], "POST");
+    assert_eq!(j["endpoints"]["status"]["path"], "/v1/models/pull/{job_id}");
+    assert_eq!(j["endpoints"]["cancel"]["method"], "DELETE");
+}
+
+/// ⚠️⚠️ **空间判据**（2026-12-17 追加要求三）—— 三条承重：
+///   ❶ 空间不够 ⇒ ⇒ **拒绝**（不许下到一半才失败）；
+///   ❷ **缺口数字必须报出来**（需要多少／现在多少／缺多少）；
+///   ❸ 失败原因必须**可分辨**（空间 ≠ 网络 ≠ 校验）。
+#[test]
+fn the_disk_space_judge_refuses_a_short_volume_and_reports_the_gap() {
+    use neuron_lib::models::space::{assess, judge, SpaceVerdict, DISK_SAFETY_MARGIN_BYTES};
+
+    // ⚠️ **够** ⇒ ⇒ 够（余量算进了分母）。
+    let (v, required, gap) = judge(Some(10_000_000_000), 1_000_000_000, 1);
+    assert_eq!(v, SpaceVerdict::Sufficient);
+    assert_eq!(required, 1_000_000_000 + DISK_SAFETY_MARGIN_BYTES);
+    assert_eq!(gap, Some(0));
+
+    // ⚠️ **不够** ⇒ ⇒ 不够 ＋ **缺口**。
+    let (v, required, gap) = judge(Some(1_000_000_000), 4_000_000_000, 1);
+    assert_eq!(v, SpaceVerdict::Insufficient);
+    assert_eq!(gap, Some(required - 1_000_000_000));
+
+    // ⚠️ **判不了** ⇒ ⇒ 既不是够也不是不够（不许当成够）。
+    let (v, _, gap) = judge(None, 4_000_000_000, 1);
+    assert_eq!(v, SpaceVerdict::Unknown);
+    assert_eq!(gap, None);
+
+    // ⚠️ **报告要带三个数**（客户端直接显示那一句）。
+    let report = assess(
+        std::path::Path::new("/models/llm/x"),
+        Some(4_000_000_000),
+        None,
+        None,
+        0,
+        Some(1_000_000_000),
+    );
+    let d = report.describe();
+    assert!(d.contains("insufficient disk space"), "{d}");
+    assert!(d.contains("short by"), "{d}");
+    assert!(!report.is_enough());
+}
+
+/// ⚠️ **旧件在盘上 ⇒ ⇒ 峰值按两份算**（最坏情形，不许按一份算）。
+#[test]
+fn the_peak_counts_two_copies_when_an_old_one_is_on_disk() {
+    use neuron_lib::models::space::{copies_for, required_bytes};
+    assert_eq!(copies_for(0), 1);
+    assert_eq!(copies_for(1024), 2);
+    assert!(
+        required_bytes(1000, 2) > required_bytes(1000, 1),
+        "旧件在盘上 ⇒ ⇒ 分母必须更大"
+    );
+}
+
+/// ⚠️ **失败原因类别必须可分辨**（线上的那四个词不许混成一个）。
+#[test]
+fn the_failure_kinds_are_distinguishable_on_the_wire() {
+    use neuron_lib::models::job::FailureKind;
+    for (kind, expected) in [
+        (FailureKind::InsufficientDiskSpace, "\"insufficient_disk_space\""),
+        (FailureKind::Network, "\"network\""),
+        (FailureKind::Verification, "\"verification\""),
+        (FailureKind::SourceUnavailable, "\"source_unavailable\""),
+        (FailureKind::Other, "\"other\""),
+    ] {
+        assert_eq!(serde_json::to_string(&kind).unwrap(), expected);
+    }
+}
+
+/// ⚠️ **下载契约面必须把空间判据写给两端**（含两端的 API 语义）——
+/// 两端客户端照着它实现 ⇒ ⇒ 少一格客户端就少一块显示。
+#[tokio::test]
+async fn the_download_contract_states_the_disk_space_rule_for_both_platforms() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (s, j) = get_json(router_with(tmp.path()), "/v1/models/download").await;
+    assert_eq!(s, StatusCode::OK);
+    let ds = &j["disk_space"];
+    assert!(ds.get("margin_bytes").is_some(), "空间判据缺余量");
+    assert!(ds.get("required_bytes").is_some(), "空间判据缺「需要多少」");
+    assert!(ds.get("gap_bytes").is_some(), "空间判据缺「缺多少」");
+    assert!(ds.get("volume").is_some(), "空间判据缺「查哪个卷」");
+    assert!(ds["free_bytes_api"]["windows"]
+        .as_str()
+        .unwrap()
+        .contains("GetDiskFreeSpaceExW"));
+    assert!(ds["free_bytes_api"]["android"].as_str().unwrap().contains("statvfs"));
+    // ⚠️ **进度面要带空间与失败类别**。
+    assert!(j["progress"].get("space").is_some(), "进度面缺 space");
+    assert!(j["progress"].get("failure_kind").is_some(), "进度面缺 failure_kind");
+    // ⚠️ **发起面能指定落位根**（那一格决定查哪个卷）。
+    assert!(j["endpoints"]["start"]["body"].get("target_dir").is_some());
+}
+
+/// ⚠️ **可得面每个条目的下载格里都带空间口径** —— 客户端照着它实现。
+#[tokio::test]
+async fn every_available_entry_carries_the_space_check_slot() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (_, j) = get_json(router_with(tmp.path()), "/v1/models/available").await;
+    for e in j["data"].as_array().unwrap() {
+        let id = e["id"].as_str().unwrap();
+        let sc = &e["download"]["space_check"];
+        assert!(sc.get("margin_bytes").is_some(), "{id}: 缺 space_check");
+        assert!(sc.get("required_bytes_formula").is_some(), "{id}: 缺判据公式");
+        assert!(sc.get("volume").is_some(), "{id}: 缺「查哪个卷」");
+    }
+}
+
+/// ⚠️ **兼容策略**：既有 `/v1/models` **照旧 200 且形状不变** ⇒ ⇒ 既有客户端
+/// 不会因这一刀崩。
+#[tokio::test]
+async fn the_legacy_model_list_still_answers() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (s, j) = get_json(router_with(tmp.path()), "/v1/models").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(j["object"], "list");
+    assert!(j.get("data").is_some());
+    assert!(j.get("supported_count").is_some());
+    assert!(j.get("available_count").is_some());
+}

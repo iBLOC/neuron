@@ -36,6 +36,8 @@ __pycache__/
 /models/*
 !/models/README.md
 !/models/manifest/
+# 实测资源档（可得面那几个数字的出处）—— 进仓（它不是权重本体）
+!/models/resources/
 # 兜底：任何深度下的权重件（防新目录名绕过上面的白名单）
 models/**/*.gguf
 models/**/*.safetensors

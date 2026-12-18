@@ -65,6 +65,29 @@ use crate::capabilities::ModelCapabilities;
 /// then the HF mirror, then huggingface.co. Sources not listed sort last.
 pub const SOURCE_PRIORITY: &[&str] = &["modelscope", "hf-mirror", "huggingface"];
 
+/// **源的优先级**（1 = 最优先）—— 目录面（源清单）与拉取器（回退次序）**共用
+/// 这一份** ⇒ ⇒ 两处不可能各写一份 ⇒ ⇒ 客户端看到的次序与服务端回退的
+/// 次序**同一个**。
+///
+/// ⚠️ **国内镜像优先**（用户口径：优先使用国内镜像源）⇒ ⇒ 魔搭 → HF 镜像 →
+/// ⇒ ⇒ 上游直链（境外直链在某些网络不可达 ⇒ ⇒ 排最后）。
+pub fn source_priority(source_id: &str) -> u32 {
+    SOURCE_PRIORITY
+        .iter()
+        .position(|s| *s == source_id)
+        .map(|i| i as u32 + 1)
+        .unwrap_or(u32::MAX / 2)
+}
+
+/// 这个源是**镜像**还是**上游直链**（客户端据此决定要不要避开境外直链）。
+pub fn source_kind(source_id: &str) -> &'static str {
+    match source_id {
+        "huggingface" => "upstream",
+        "modelscope" | "hf-mirror" => "mirror",
+        _ => "custom",
+    }
+}
+
 /// One download address of a model: the source that serves it and the
 /// repository on that source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]

@@ -1,0 +1,667 @@
+#!/usr/bin/env node
+// [neuron:catalog] 模型目录契约闸。
+//
+// 闸的是**三件事**：
+//
+//   ❶ **开销字段要么有实测出处、要么显式标未实测** —— 可得面里那三个
+//      数字（磁盘／内存／显存）**只认同类真机实测** ⇒ ⇒ 这一条是整个
+//      那一刀的核心不变量：没有 measurement 的那一档 **三个数必须全空**
+//      （不许填 0、不许填估值）；有 measurement 的那一档 **磁盘与内存
+//      必填**；**显存只在 GPU 档出现**（CPU 档那一格必须是空，不是 0）。
+//
+//   ❷ **目录不变量** —— 档位必须是已知档位（客户端才取得到）、同一个
+//      「模型×档位×后端×量化」不许有两组数字（客户端才知道该取哪一组）、
+//      每一组数字都必须有出处（device／os／ram／vram／measured_at／source）。
+//
+//   ❸ **接口契约不许漂** —— 文档里写的路径、契约版本、字段名，必须与
+//      代码里真正出的东西一致 ⇒ ⇒ 文档改了而代码没改 ⇒ ⇒ 闸红；代码加了
+//      字段而文档没写 ⇒ ⇒ 闸红 ⇒ ⇒ 两端客户端照着文档实现不会踩空。
+//
+// 用法：
+//   node scripts/check-model-catalog-contract.mjs
+//   node scripts/check-model-catalog-contract.mjs --selftest   # 证明这闸能红
+//
+// 退出码：0 = 全绿，1 = 有违规（逐条报出来），2 = 用法错。
+
+import { readFileSync, existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = resolve(HERE, "..");
+
+const PROFILES = resolve(REPO, "models/resources/resource-profiles.json");
+const RESOURCES_RS = resolve(REPO, "src/models/resources.rs");
+const CONTRACT_RS = resolve(REPO, "src/models/contract.rs");
+const ROUTER_RS = resolve(REPO, "src/server/mod.rs");
+const DOC = resolve(REPO, "docs/reference/model-catalog-contract.md");
+// ⚠️ **中文版也要在闸里**（2026-12-17 补）—— 两版文档是**两份实现指引**
+// ⇒ ⇒ 照中文版实现的那一端客户端照样会踩空 ⇒ ⇒ ⇒ 两版不许漂。
+const DOC_ZH = resolve(REPO, "docs/zh/reference/model-catalog-contract.md");
+const SPACE_RS = resolve(REPO, "src/models/space.rs");
+const HANDLERS_RS = resolve(REPO, "src/models/handlers.rs");
+const PULLER_RS = resolve(REPO, "src/models/puller.rs");
+// ⚠️ **摘要那一格也要在闸里**（2026-12-17 补）—— 「sha256 不符 ⇒ 不许落盘」
+// ⇒ ⇒ ⇒ 与「摘要要报给客户端」是**两件事** ⇒ ⇒ ⇒ 都要有判据。
+const PLAN_RS = resolve(REPO, "src/models/plan.rs");
+const MODELSCOPE_RS = resolve(REPO, "src/models/modelscope.rs");
+
+/** 三个开销字段 —— 契约面与实测表共用的那三个名字。 */
+export const COST_FIELDS = ["disk_bytes", "memory_peak_bytes", "vram_peak_bytes"];
+
+/** 三张面 + 它们的契约版本。 */
+export const SURFACES = {
+  supported: {
+    version: "neuron.models.supported/1",
+    path: "/v1/models/supported",
+    fn: "supported_surface",
+  },
+  available: {
+    version: "neuron.models.available/1",
+    path: "/v1/models/available",
+    fn: "available_surface",
+  },
+  download: {
+    version: "neuron.models.download/1",
+    path: "/v1/models/download",
+    fn: "download_descriptor",
+  },
+};
+
+function read(p) {
+  if (!existsSync(p)) return null;
+  return readFileSync(p, "utf8");
+}
+
+/** 从 `src/models/resources.rs` 里读出**已知档位**（唯一的真相源）。 */
+export function knownTiers(resourcesSrc) {
+  const m = resourcesSrc.match(/KNOWN_TIERS:\s*&\[&str\]\s*=\s*&\[([^\]]*)\]/);
+  if (!m) return [];
+  return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+}
+
+/**
+ * 从资源表源里抽出**一条实测档**真正会出的字段名。
+ *
+ * ⚠️ **为什么单独抽**（2026-12-17 补）—— 可得面每一行的 `resources[]` 是
+ * `ResourceProfile` 结构体序列化出来的 ⇒ ⇒ **那些字段名不在契约函数的
+ * json! 里** ⇒ ⇒ ⇒ 只查 json! 的键 ⇒ ⇒ ⇒ 文档把 `vram_peak_bytes` 改名
+ * 都没人管 ⇒ ⇒ ⇒ 这一格补上。
+ */
+export function resourceFieldNames(resourcesSrc) {
+  const names = new Set();
+  for (const struct of ["ResourceProfile", "Measurement"]) {
+    const m = resourcesSrc.match(new RegExp("pub struct " + struct + "\\s*\\{([\\s\\S]*?)\\n\\}"));
+    if (!m) continue;
+    for (const f of m[1].matchAll(/pub\s+([a-z_][a-z0-9_]*)\s*:/g)) names.add(f[1]);
+  }
+  return [...names];
+}
+
+/** 从契约源里抽出某一个面**真正会出的**字段名**（json! 的键）。 */
+export function surfaceKeys(contractSrc, fnName) {
+  const start = contractSrc.indexOf("pub fn " + fnName);
+  if (start < 0) return null;
+  let depth = 0;
+  let began = false;
+  let end = contractSrc.length;
+  for (let i = start; i < contractSrc.length; i++) {
+    const ch = contractSrc[i];
+    if (ch === "{") {
+      depth++;
+      began = true;
+    } else if (ch === "}") {
+      depth--;
+      if (began && depth === 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  const body = contractSrc.slice(start, end);
+  const keys = new Set();
+  for (const m of body.matchAll(/"([a-z_][a-z0-9_]*)"\s*:/g)) keys.add(m[1]);
+  return [...keys];
+}
+
+/** 从文档里抽出某一面**声明的字段表**。 */
+export function docFields(docSrc, surface) {
+  const re = new RegExp(
+    "<!--\\s*fields:" + surface + "\\s*-->([\\s\\S]*?)<!--\\s*/fields\\s*-->"
+  );
+  const m = docSrc.match(re);
+  if (!m) return null;
+  const fields = new Set();
+  for (const line of m[1].split(/\r?\n/)) {
+    if (!line.trim().startsWith("|")) continue;
+    const cells = line.split("|").map((c) => c.trim());
+    if (cells.length < 2) continue;
+    const first = cells[1];
+    if (!/^`[a-z_][a-z0-9_]*`$/.test(first)) continue;
+    fields.add(first.slice(1, -1));
+  }
+  return [...fields];
+}
+
+/**
+ * 核心检查 —— 纯函数（吃文本，出违规清单）⇒ ⇒ 自检能拿改坏的样本喂它。
+ */
+export function check(input) {
+  const violations = [];
+  const add = (msg) => violations.push(msg);
+
+  // ---- ❶❷ 实测记录表 ----
+  let profiles = null;
+  try {
+    profiles = JSON.parse(input.profilesJson);
+  } catch (e) {
+    add("models/resources/resource-profiles.json: 解析失败 — " + e.message);
+    profiles = null;
+  }
+
+  const tiers = knownTiers(input.resourcesRs);
+  // ⚠️ **实测档那一格的字段名**（可得面每行的 resources[] 元素）⇒ ⇒ 文档
+  // 改名 ⇒ ⇒ 闸必须红 ⇒ ⇒ 客户端照着改名后的文档实现就踩空。
+  const resFieldNames = resourceFieldNames(input.resourcesRs);
+  if (tiers.length === 0) {
+    add("src/models/resources.rs: 读不出 KNOWN_TIERS（档位清单是唯一的真相源）");
+  }
+
+  if (profiles) {
+    if (profiles.schema !== "neuron.resource-profiles/1") {
+      add(
+        "models/resources/resource-profiles.json: schema 不是 neuron.resource-profiles/1（实际 " +
+          JSON.stringify(profiles.schema) +
+          "）"
+      );
+    }
+    const list = Array.isArray(profiles.profiles) ? profiles.profiles : [];
+    if (list.length === 0) {
+      add("models/resources/resource-profiles.json: 一条实测都没有 ⇒ ⇒ 这一层等于没做");
+    }
+    const seen = new Set();
+    for (const p of list) {
+      const where = p.model_id + "/" + p.tier + "/" + p.backend;
+      if (tiers.length && !tiers.includes(p.tier)) {
+        add(where + ": 档位不在 KNOWN_TIERS 里（" + tiers.join(" / ") + "）");
+      }
+      const nums = COST_FIELDS.filter((f) => typeof p[f] === "number");
+      if (!p.measurement) {
+        if (nums.length) {
+          add(where + ": 没有 measurement 却带数字（" + nums.join(", ") + "）⇒ ⇒ 违反「没出处就没数字」");
+        }
+      } else {
+        for (const f of ["disk_bytes", "memory_peak_bytes"]) {
+          if (typeof p[f] !== "number") add(where + ": 有 measurement 却缺 " + f + " ⇒ ⇒ 记录写漏了");
+        }
+        const accel = String(p.measurement.accel || "").toLowerCase();
+        if (accel === "gpu") {
+          if (typeof p.vram_peak_bytes !== "number") {
+            add(where + ": GPU 档却缺 vram_peak_bytes ⇒ ⇒ 记录写漏了");
+          }
+        } else if (accel === "cpu") {
+          if (typeof p.vram_peak_bytes === "number") {
+            add(
+              where +
+                ": CPU 档带了 vram_peak_bytes（" +
+                p.vram_peak_bytes +
+                "）⇒ ⇒ 这一档根本没有显存分配 ⇒ ⇒ 那一格必须为空"
+            );
+          }
+        } else {
+          add(where + ": measurement.accel 必须是 cpu 或 gpu（实际 " + JSON.stringify(accel) + "）");
+        }
+        for (const f of ["disk_bytes", "memory_peak_bytes"]) {
+          if (p[f] === 0) add(where + ": " + f + " 是 0 ⇒ ⇒ 那是「没测」，不许当「占用为零」");
+        }
+        for (const f of ["device", "os", "ram", "vram", "measured_at", "source", "engine_impl", "quantization"]) {
+          if (!p.measurement[f]) {
+            add(where + ": measurement 缺 " + f + " ⇒ ⇒ 出处不完整");
+          }
+        }
+      }
+      // ⚠️ **键里带 accel**（2026-12-17 实测后补）—— 同一台机器上 CPU 跑
+      // 与 GPU 跑是两组数字（档位相同）⇒ ⇒ 不带 accel 就会出现两组
+      // ⇒ ⇒ 客户端不知道取哪一组。
+      const accel = String((p.measurement && p.measurement.accel) || "");
+      const key = [p.model_id, p.tier, p.backend, p.quantization || "", accel].join("|");
+      if (seen.has(key)) add(where + ": 重复的实测档 ⇒ ⇒ 客户端不知道该取哪一组");
+      seen.add(key);
+    }
+  }
+
+  // ---- ❸ 契约不许漂（代码 ↔ 文档）----
+  for (const [name, spec] of Object.entries(SURFACES)) {
+    // ⚠️ **带引号地找**（2026-12-17 补）—— 否则 "/v1/models/available_typo"
+    // 里仍**含有** "/v1/models/available" 这个子串 ⇒ ⇒ ⇒ 路由被改坏而闸不红。
+    if (!input.routerRs.includes('"' + spec.path + '"')) {
+      add("src/server/mod.rs: 没有注册 " + spec.path + "（" + name + " 面）");
+    }
+    if (!input.contractRs.includes(spec.version)) {
+      add("src/models/contract.rs: 没有 " + spec.version + "（" + name + " 面）");
+    }
+    if (!input.doc.includes(spec.path)) {
+      add("docs/reference/model-catalog-contract.md: 没有写 " + spec.path);
+    }
+    if (!input.doc.includes(spec.version)) {
+      add("docs/reference/model-catalog-contract.md: 没有写 " + spec.version);
+    }
+    const codeKeys = surfaceKeys(input.contractRs, spec.fn);
+    if (codeKeys === null) {
+      add("src/models/contract.rs: 找不到函数 " + spec.fn + "（" + name + " 面）");
+      continue;
+    }
+    const docF = docFields(input.doc, name);
+    if (docF === null) {
+      add(
+        "docs/reference/model-catalog-contract.md: " +
+          name +
+          " 面没有 <!-- fields:" +
+          name +
+          " --> 围起来的字段表 ⇒ ⇒ 闸读不到契约"
+      );
+      continue;
+    }
+    for (const k of codeKeys) {
+      if (!docF.includes(k)) {
+        add(
+          "docs/reference/model-catalog-contract.md: " +
+            name +
+            " 面的字段表缺 " +
+            k +
+            "（代码里会出这一列）⇒ ⇒ 文档落后于代码"
+        );
+      }
+    }
+    // ⚠️ **中文版同样要全**（两份都是实现指引 ⇒ ⇒ 漂了就有一端踩空）。
+    const docFZh = docFields(input.docZh, name);
+    if (docFZh === null) {
+      add(
+        "docs/zh/reference/model-catalog-contract.md: " +
+          name +
+          " 面没有 <!-- fields:" +
+          name +
+          " --> 围起来的字段表 ⇒ ⇒ 照中文版实现的那一端会踩空"
+      );
+      continue;
+    }
+    for (const k of codeKeys) {
+      if (!docFZh.includes(k)) {
+        add(
+          "docs/zh/reference/model-catalog-contract.md: " +
+            name +
+            " 面的字段表缺 " +
+            k +
+            "（代码里会出这一列）⇒ ⇒ 中文版落后于代码"
+        );
+      }
+    }
+    // ⚠️ **可得面那一行的实测档字段**（resources[] 元素 ⇒ ⇒ 来自
+    // resources.rs 的结构体 ⇒ ⇒ 不在上面的 json! 键里）⇒ ⇒ 单独查一遍。
+    if (name === "available" && resFieldNames.length) {
+      for (const k of resFieldNames) {
+        if (!docF.includes(k)) {
+          add(
+            "docs/reference/model-catalog-contract.md: available 面的字段表缺 " +
+              k +
+              "（可得面每行都会出这一列）⇒ ⇒ 文档落后于代码"
+          );
+        }
+        if (!docFZh.includes(k)) {
+          add(
+            "docs/zh/reference/model-catalog-contract.md: available 面的字段表缺 " +
+              k +
+              "（可得面每行都会出这一列）⇒ ⇒ 中文版落后于代码"
+          );
+        }
+      }
+    }
+  }
+
+  // ---- ❹ 源清单面 ＋ 进度状态机（客户端照着实现 ⇒ ⇒ 文档必须写全）----
+  if (!input.routerRs.includes('"/v1/models/sources"')) {
+    add("src/server/mod.rs: 没有注册 /v1/models/sources（源清单面）");
+  }
+  for (const needle of ["neuron.models.sources/1", "/v1/models/sources"]) {
+    if (!input.doc.includes(needle)) {
+      add("docs/reference/model-catalog-contract.md: 没有写 " + needle + "（源清单面）");
+    }
+  }
+  // ⚠️ **状态机那六个**（跨端一致）—— 代码与文档必须**都**写着。
+  for (const st of [
+    "pending",
+    "in_progress",
+    "verifying",
+    "completed",
+    "failed",
+    "cancelled",
+  ]) {
+    if (!input.contractRs.includes(st)) {
+      add("src/models/contract.rs: 进度面缺状态 " + st);
+    }
+    if (!input.doc.includes(st)) {
+      add("docs/reference/model-catalog-contract.md: 进度面缺状态 " + st);
+    }
+  }
+
+  // ---- ❺ 空间判据（下载前查**目标卷**的剩余空间）----
+  //
+  // ⚠️ **这一格不许只写在文档里** —— 客户端看到的承诺必须与代码里的判据
+  // ⇒ ⇒ 同一份（余量是常量、不足必拒、缺口必报、失败原因可分辨）。
+  if (!input.spaceRs) {
+    add("src/models/space.rs: 缺这一层 ⇒ ⇒ 下载前没有空间判据");
+  } else {
+    for (const needle of [
+      "DISK_SAFETY_MARGIN_BYTES",
+      "SpaceVerdict",
+      "Insufficient",
+      "Unknown",
+      "gap_bytes",
+    ]) {
+      if (!input.spaceRs.includes(needle)) {
+        add("src/models/space.rs: 缺 " + needle + "（空间判据的承重件）");
+      }
+    }
+    // ⚠️ **余量必须是常量**（不许散落成魔法数）⇒ ⇒ 还要判它是个数。
+    if (!/DISK_SAFETY_MARGIN_BYTES:\s*u64\s*=\s*[0-9_]+/.test(input.spaceRs)) {
+      add("src/models/space.rs: 读不出安全余量常量（DISK_SAFETY_MARGIN_BYTES 必须是个数）");
+    }
+  }
+  // ⚠️ **空间不够 ⇒ ⇒ 发起面必须拒绝**（而不是下到一半才失败）。
+  if (!input.handlersRs.includes("SpaceVerdict::Insufficient")) {
+    add("src/models/handlers.rs: 发起面没有「空间不够 ⇒ 拒绝」的判据");
+  }
+  if (!input.handlersRs.includes('"disk_space"')) {
+    add("src/models/handlers.rs: 空间不足的错误参数名不是 disk_space");
+  }
+  // ⚠️ **失败原因必须可分辨**（空间 / 网络 / 校验 / 源 三者不许混成一个串）。
+  for (const k of ["InsufficientDiskSpace", "Network", "Verification", "SourceUnavailable"]) {
+    if (!input.pullerRs.includes(k)) {
+      add("src/models/puller.rs: 缺失败原因类别 " + k);
+    }
+  }
+  for (const wire of ["insufficient_disk_space", "source_unavailable"]) {
+    if (!input.contractRs.includes(wire)) {
+      add("src/models/contract.rs: 下载契约面缺失败原因 " + wire);
+    }
+    if (!input.doc.includes(wire)) {
+      add("docs/reference/model-catalog-contract.md: 缺失败原因 " + wire);
+    }
+  }
+  // ⚠️ **跨端口径写清**（Windows 与 Android 的可用空间语义不许互相套用）。
+  for (const needle of [
+    "GetDiskFreeSpaceExW",
+    "statvfs",
+    "f_bavail",
+    "gap_bytes",
+    "target_dir",
+  ]) {
+    if (!input.doc.includes(needle)) {
+      add(
+        "docs/reference/model-catalog-contract.md: 空间判据缺 " +
+          needle +
+          "（两端客户端照着实现 ⇒ ⇒ 文档不许省）"
+      );
+    }
+  }
+
+  // ---- ❻ 摘要那一格（2026-12-17 补）——
+  //
+  // ⚠️ **三件事都要有判据**：
+  //   ❶ **对不上 ⇒ 不许落盘**（校验不过 ⇒ ⇒ 删掉 ＋ 响亮失败）
+  //   ❷ **摘要要报给客户端**（落盘清单里那一行才敢写 verified: true）
+  //   ❸ **CLI 兜底那条腿也要验**（CLI 自己不验 ⇒ ⇒ 不验＝坏字节照样落盘）
+  // ⇒ ⇒ ⇒ 三件都不许只写在文档里。
+  if (!input.planRs.includes("checksum mismatch")) {
+    add("src/models/plan.rs: 没有「摘要对不上 ⇒ 响亮失败」⇒ ⇒ 坏字节会落盘");
+  }
+  if (!input.planRs.includes("file_sha256: file.sha256.clone()")) {
+    add("src/models/plan.rs: 进度事件没有带上逐文件摘要 ⇒ ⇒ 客户端的落盘清单是空的");
+  }
+  if (!input.modelscopeRs.includes("checksum mismatch")) {
+    add("src/models/modelscope.rs: CLI 兜底那条腿没有验摘要 ⇒ ⇒ 那一腿坏字节会落盘");
+  }
+  if (!input.pullerRs.includes("FailureKind::SourceUnavailable")) {
+    add("src/models/puller.rs: 「一个源都探不通」没有归类成 source_unavailable ⇒ ⇒ 客户端分不出");
+  }
+
+  // ---- 兼容策略：`/v1/models` 的语义不许被这一刀改掉 ----
+  if (!input.routerRs.includes('"/v1/models", get(crate::models::handlers::list_models)')) {
+    add("src/server/mod.rs: `/v1/models` 的既有注册被动了 ⇒ ⇒ 兼容策略破功");
+  }
+
+  return violations;
+}
+
+/** 跑一遍真实的盘上文件。 */
+export function run() {
+  const input = {
+    profilesJson: read(PROFILES) ?? "",
+    resourcesRs: read(RESOURCES_RS) ?? "",
+    contractRs: read(CONTRACT_RS) ?? "",
+    routerRs: read(ROUTER_RS) ?? "",
+    doc: read(DOC) ?? "",
+    docZh: read(DOC_ZH) ?? "",
+    spaceRs: read(SPACE_RS) ?? "",
+    handlersRs: read(HANDLERS_RS) ?? "",
+    pullerRs: read(PULLER_RS) ?? "",
+    planRs: read(PLAN_RS) ?? "",
+    modelscopeRs: read(MODELSCOPE_RS) ?? "",
+  };
+  const missing = [];
+  if (!existsSync(PROFILES)) missing.push(PROFILES);
+  if (!existsSync(RESOURCES_RS)) missing.push(RESOURCES_RS);
+  if (!existsSync(CONTRACT_RS)) missing.push(CONTRACT_RS);
+  if (!existsSync(ROUTER_RS)) missing.push(ROUTER_RS);
+  if (!existsSync(DOC)) missing.push(DOC);
+  if (!existsSync(DOC_ZH)) missing.push(DOC_ZH);
+  if (!existsSync(SPACE_RS)) missing.push(SPACE_RS);
+  if (!existsSync(HANDLERS_RS)) missing.push(HANDLERS_RS);
+  if (!existsSync(PULLER_RS)) missing.push(PULLER_RS);
+  if (!existsSync(PLAN_RS)) missing.push(PLAN_RS);
+  if (!existsSync(MODELSCOPE_RS)) missing.push(MODELSCOPE_RS);
+  if (missing.length) {
+    return { violations: ["缺文件: " + missing.join(", ")] };
+  }
+  return { violations: check(input) };
+}
+
+/** 自检 —— 证明这闸**有牙**。 */
+export function selftest() {
+  const base = {
+    profilesJson: readFileSync(PROFILES, "utf8"),
+    resourcesRs: readFileSync(RESOURCES_RS, "utf8"),
+    contractRs: readFileSync(CONTRACT_RS, "utf8"),
+    routerRs: readFileSync(ROUTER_RS, "utf8"),
+    doc: readFileSync(DOC, "utf8"),
+    docZh: readFileSync(DOC_ZH, "utf8"),
+    spaceRs: readFileSync(SPACE_RS, "utf8"),
+    handlersRs: readFileSync(HANDLERS_RS, "utf8"),
+    pullerRs: readFileSync(PULLER_RS, "utf8"),
+    planRs: readFileSync(PLAN_RS, "utf8"),
+    modelscopeRs: readFileSync(MODELSCOPE_RS, "utf8"),
+  };
+  const cases = [];
+
+  cases.push({ name: "基线（原样）", expect: 0, got: check(base).length });
+
+  {
+    const p = JSON.parse(base.profilesJson);
+    if (p.profiles.length) {
+      const m = JSON.parse(JSON.stringify(p));
+      m.profiles[0].measurement = null;
+      m.profiles[0].disk_bytes = 123;
+      cases.push({
+        name: "没出处却带数字",
+        expect: 1,
+        got: check({ ...base, profilesJson: JSON.stringify(m) }).length,
+      });
+    }
+  }
+  {
+    const p = JSON.parse(base.profilesJson);
+    const m = JSON.parse(JSON.stringify(p));
+    const cpu = m.profiles.find(
+      (x) => x.measurement && String(x.measurement.accel).toLowerCase() === "cpu"
+    );
+    if (cpu) {
+      cpu.vram_peak_bytes = 1024;
+      cases.push({
+        name: "CPU 档带显存数字",
+        expect: 1,
+        got: check({ ...base, profilesJson: JSON.stringify(m) }).length,
+      });
+    }
+  }
+  {
+    const p = JSON.parse(base.profilesJson);
+    const m = JSON.parse(JSON.stringify(p));
+    const gpu = m.profiles.find(
+      (x) => x.measurement && String(x.measurement.accel).toLowerCase() === "gpu"
+    );
+    if (gpu) {
+      delete gpu.vram_peak_bytes;
+      cases.push({
+        name: "GPU 档缺显存数字",
+        expect: 1,
+        got: check({ ...base, profilesJson: JSON.stringify(m) }).length,
+      });
+    }
+  }
+  {
+    const p = JSON.parse(base.profilesJson);
+    const m = JSON.parse(JSON.stringify(p));
+    if (m.profiles.length) {
+      m.profiles[0].tier = "desktop-linux-x86";
+      cases.push({
+        name: "未知档位",
+        expect: 1,
+        got: check({ ...base, profilesJson: JSON.stringify(m) }).length,
+      });
+    }
+  }
+  {
+    const doc = base.doc.replace(/\| `vram_peak_bytes` \|/g, "| `vram_peak_bytes_renamed` |");
+    cases.push({ name: "文档缺字段", expect: 1, got: check({ ...base, doc }).length });
+  }
+  {
+    // ⚠️ **中文版缺字段 ⇒ ⇒ 闸必须红**（两版都是实现指引 ⇒ ⇒ 漂了就有一端踩空）。
+    const docZh = base.docZh.replace(/\| `vram_peak_bytes` \|/g, "| `vram_peak_bytes_renamed` |");
+    cases.push({
+      name: "中文文档缺字段",
+      expect: 1,
+      got: check({ ...base, docZh }).length,
+    });
+  }
+  {
+    const router = base.routerRs.replace("/v1/models/available", "/v1/models/available_typo");
+    cases.push({ name: "路由被删", expect: 1, got: check({ ...base, routerRs: router }).length });
+  }
+  {
+    const router = base.routerRs.replace("/v1/models/sources", "/v1/models/sources_typo");
+    cases.push({
+      name: "源清单面路由被删",
+      expect: 1,
+      got: check({ ...base, routerRs: router }).length,
+    });
+  }
+  {
+    // ⚠️ **空间那一格被改坏 ⇒ ⇒ 闸必须红**（余量常量没了 / 拒绝路径没了）。
+    const space = base.spaceRs.replace("DISK_SAFETY_MARGIN_BYTES", "SAFETY_MARGIN");
+    cases.push({
+      name: "空间余量常量被改名",
+      expect: 1,
+      got: check({ ...base, spaceRs: space }).length,
+    });
+  }
+  {
+    const handlers = base.handlersRs.replace(
+      "SpaceVerdict::Insufficient",
+      "SpaceVerdict::Sufficient"
+    );
+    cases.push({
+      name: "空间不足不再拒绝",
+      expect: 1,
+      got: check({ ...base, handlersRs: handlers }).length,
+    });
+  }
+  {
+    const doc = base.doc.replace(/insufficient_disk_space/g, "space_problem");
+    cases.push({
+      name: "文档缺失败原因",
+      expect: 1,
+      got: check({ ...base, doc }).length,
+    });
+  }
+  {
+    // ⚠️ **全量替换**（2026-12-17 补）—— 只替第一处 ⇒ ⇒ 注释里那个先被替掉
+    // ⇒ ⇒ 真键还在 ⇒ ⇒ ⇒ 闸不红 ⇒ ⇒ ⇒ 这一格必须全替。
+    // ⚠️ **摘要那一格被改坏 ⇒ ⇒ 闸必须红**（不报摘要／源不可达不分类）。
+    // ⚠️ **全量替换** —— 那两个词在文件里**各有两处**（跳过路径 ＋ 下载
+    // ⇒ ⇒ ⇒ 路径）⇒ ⇒ ⇒ 只替第一处 ⇒ ⇒ ⇒ 判据照样绿 ⇒ ⇒ ⇒ 这闸没牙。
+    const plan = base.planRs.replaceAll(
+      "file_sha256: file.sha256.clone()",
+      "file_sha256: None"
+    );
+    cases.push({
+      name: "进度事件不报摘要",
+      expect: 1,
+      got: check({ ...base, planRs: plan }).length,
+    });
+  }
+  {
+    const puller = base.pullerRs.replaceAll(
+      "FailureKind::SourceUnavailable",
+      "FailureKind::Network"
+    );
+    cases.push({
+      name: "源不可达不分类",
+      expect: 1,
+      got: check({ ...base, pullerRs: puller }).length,
+    });
+  }
+  {
+    const contract = base.contractRs.replaceAll("verifying", "verifing");
+    cases.push({
+      name: "状态机少一格",
+      expect: 1,
+      got: check({ ...base, contractRs: contract }).length,
+    });
+  }
+
+  let failed = 0;
+  for (const c of cases) {
+    const ok = c.expect === 0 ? c.got === 0 : c.got > 0;
+    if (!ok) failed++;
+    console.log(
+      (ok ? "  ✔ " : "  ✘ ") +
+        c.name +
+        " — 期望 " +
+        (c.expect === 0 ? "绿" : "红") +
+        "，实得违规 " +
+        c.got +
+        " 条"
+    );
+  }
+  if (failed) {
+    console.error("自检失败：" + failed + " 个用例没有按预期判色 ⇒ ⇒ 这闸没有牙");
+    return 1;
+  }
+  console.log("自检通过：" + cases.length + " 个用例全部按预期判色");
+  return 0;
+}
+
+const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isMain) {
+  if (process.argv.includes("--selftest")) {
+    process.exit(selftest());
+  }
+  const { violations } = run();
+  if (violations.length) {
+    console.error("模型目录契约闸：红（" + violations.length + " 条）");
+    for (const v of violations) console.error("  ✘ " + v);
+    process.exit(1);
+  }
+  console.log("模型目录契约闸：绿");
+  process.exit(0);
+}

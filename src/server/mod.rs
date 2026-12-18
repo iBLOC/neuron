@@ -69,6 +69,32 @@ pub fn routes() -> Router<ServerState> {
             get(crate::server::capabilities::llm_capabilities),
         )
         .route("/v1/models", get(crate::models::handlers::list_models))
+        // ⚠️ **两个目录面 + 一个下载契约面**（2026-12-17 那一刀）——
+        // ⚠️ **只加面、不改面** ⇒ ⇒ §/v1/models§ 的语义**一字未动**
+        // ⇒ ⇒ 既有客户端不会崩 ⇒ ⇒ 迁移方案见
+        // §docs/reference/model-catalog-contract.md§。
+        //
+        // ⚠️ **路由不冲突**：这三个是 §/v1/models§ 后面**一段**路径，而
+        // §/v1/models/{engine}/{id}§ 是**两段** ⇒ ⇒ matchit 分得开。
+        .route(
+            "/v1/models/supported",
+            get(crate::models::handlers::list_supported_models),
+        )
+        .route(
+            "/v1/models/available",
+            get(crate::models::handlers::list_available_models),
+        )
+        .route(
+            "/v1/models/download",
+            get(crate::models::handlers::describe_download),
+        )
+        // ⚠️ **源清单面**（2026-12-17「源选择」那一刀）—— 每一枚模型的
+        // ⇒ ⇒ **可选源列表**（带优先级 ＋ 各自的 sha256）⇒ ⇒ ⇒ 客户端
+        // ⇒ ⇒ 照着它选源。
+        .route(
+            "/v1/models/sources",
+            get(crate::models::handlers::list_model_sources),
+        )
         .route(
             "/v1/models/pull",
             post(crate::models::handlers::pull_model).get(crate::models::handlers::list_pull_jobs),

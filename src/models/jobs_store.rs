@@ -44,6 +44,11 @@ pub struct PendingJob {
     pub dest_dir: PathBuf,
     #[serde(default)]
     pub source_override: Option<String>,
+    /// ⚠️ **候选源表**（2026-12-17「源选择 ＋ 回退」）—— 跨重启续跑要复原
+    /// **同一套候选** ⇒ ⇒ 否则重启后可能换一个源下 ⇒ ⇒ ⇒ 客户端看到
+    /// 「用的源不一样了」却没人解释。
+    #[serde(default)]
+    pub candidates: Vec<super::puller::SourceCandidate>,
 }
 
 /// 任务表 —— 一个 JSON 文件（**可选**：没有落点就整层不做事）。
@@ -126,6 +131,7 @@ mod tests {
             revision: None,
             dest_dir: PathBuf::from("/models/llm/qwen3-0.6b"),
             source_override: None,
+            candidates: Vec::new(),
         }
     }
 

@@ -28,6 +28,9 @@ fn upstream_repo_files() -> Vec<PlannedFile> {
     let f = |p: &str, s: u64| PlannedFile {
         path: p.to_string(),
         size: s,
+        // ⚠️ **摘要**（2026-12-17）—— 源给了才有 ⇒ ⇒ 这一族按「没摘要」记
+        // ⇒ ⇒ 判定落进「下完但不校验」那一格（不许报成校验通过）。
+        sha256: None,
     };
     vec![
         f("campplus.onnx", 28_303_423),
