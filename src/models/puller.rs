@@ -716,6 +716,30 @@ mod tests {
         }
     }
 
+    /// ⚠️ **等任务到终态**（2026-12-18 抓时序脆弱时补）—— 旧写法是
+    /// 「固定睡 200 ms ⇒ ⇒ 立刻断言终态」⇒ ⇒ **机器一忙就不够**
+    /// ⇒ ⇒ ⇒ 任务还在跑 ⇒ ⇒ ⇒ 断言「完成」就红 ⇒ ⇒ ⇒ 那是**假红**
+    /// （实测：一次合线复跑里 2～7 条一起红 ⇒ ⇒ ⇒ 全是这一族）。
+    /// ⇒ ⇒ ⇒ 改成**轮询到终态**（有上限）⇒ ⇒ ⇒ 断言的强度一点没降
+    /// （仍然要求它真的落到那个终态）。
+    async fn wait_terminal(puller: &Puller, job_id: JobId, timeout_ms: u64) -> DownloadJob {
+        let step = std::time::Duration::from_millis(10);
+        let mut waited = std::time::Duration::ZERO;
+        loop {
+            let Some(job) = puller.status(job_id) else {
+                panic!("任务从表里消失了（等不到状态 ⇒ ⇒ 这一格判不了）");
+            };
+            if job.is_terminal() {
+                return job;
+            }
+            if waited.as_millis() as u64 >= timeout_ms {
+                panic!("任务在 {timeout_ms} ms 内没到终态（等不到终态 ⇒ ⇒ 这一格判不了）");
+            }
+            tokio::time::sleep(step).await;
+            waited += step;
+        }
+    }
+
     #[tokio::test]
     async fn test_puller_starts_job_and_completes() {
         let downloads = Arc::new(AtomicUsize::new(0));
@@ -741,9 +765,7 @@ mod tests {
         };
         let job_id = puller.pull(req).await.unwrap();
 
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-
-        let job = puller.status(job_id).unwrap();
+        let job = wait_terminal(&puller, job_id, 10_000).await;
         assert_eq!(job.status, JobStatus::Completed);
         assert_eq!(downloads.load(Ordering::SeqCst), 1);
     }
@@ -772,9 +794,7 @@ mod tests {
         };
         let job_id = puller.pull(req).await.unwrap();
 
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-
-        let job = puller.status(job_id).unwrap();
+        let job = wait_terminal(&puller, job_id, 10_000).await;
         assert_eq!(job.status, JobStatus::Failed);
         assert!(job.error.is_some());
     }
@@ -835,9 +855,7 @@ mod tests {
         };
         let job_id = puller.pull(req).await.unwrap();
 
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-
-        let job = puller.status(job_id).unwrap();
+        let job = wait_terminal(&puller, job_id, 10_000).await;
         assert_eq!(job.status, JobStatus::Failed);
 
         // The partial survives the failure — a retry resumes from it
@@ -911,8 +929,7 @@ mod tests {
         assert!(puller.cancel(job_id), "an in-flight job must cancel");
 
         // 让后台任务走完收尾（旧实现在这里把 Cancelled 写回 Completed）。
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        let job = puller.status(job_id).unwrap();
+        let job = wait_terminal(&puller, job_id, 10_000).await;
         assert_eq!(
             job.status,
             JobStatus::Cancelled,
@@ -996,9 +1013,7 @@ mod tests {
             source_requested: "auto".to_string(),
         };
         let job_id = puller.pull(req).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-
-        let job = puller.status(job_id).unwrap();
+        let job = wait_terminal(&puller, job_id, 10_000).await;
         assert_eq!(job.status, JobStatus::Completed, "回退后那个源要能成");
         assert_eq!(
             job.source_used.as_deref(),
@@ -1048,9 +1063,7 @@ mod tests {
             source_requested: "unreachable".to_string(),
         };
         let job_id = puller.pull(req).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-
-        let job = puller.status(job_id).unwrap();
+        let job = wait_terminal(&puller, job_id, 10_000).await;
         assert_eq!(job.status, JobStatus::Failed, "点名了不可达的源 ⇒ ⇒ 失败");
         assert!(
             job.error.as_deref().unwrap_or_default().contains("unreachable"),
@@ -1113,9 +1126,7 @@ mod tests {
             source_requested: "auto".to_string(),
         };
         let job_id = puller.pull(req).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-
-        let job = puller.status(job_id).unwrap();
+        let job = wait_terminal(&puller, job_id, 10_000).await;
         assert_eq!(job.status, JobStatus::Completed);
         assert_eq!(job.bytes_downloaded, 1024);
         let total = job.total_bytes.expect("总量必须已知");
@@ -1214,8 +1225,7 @@ mod tests {
             source_requested: "auto".to_string(),
         };
         let job_id = puller.pull(req).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        let job = puller.status(job_id).unwrap();
+        let job = wait_terminal(&puller, job_id, 10_000).await;
         assert_eq!(job.status, JobStatus::Completed);
         assert_eq!(count_a.load(Ordering::SeqCst), 0);
         assert_eq!(count_b.load(Ordering::SeqCst), 1);
@@ -1269,9 +1279,7 @@ mod tests {
         let job_id = puller.pull(req).await.unwrap();
 
         // Wait for the spawned task to drain the channel + finish.
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-
-        let job = puller.status(job_id).unwrap();
+        let job = wait_terminal(&puller, job_id, 10_000).await;
         assert_eq!(job.status, JobStatus::Completed);
         assert_eq!(job.bytes_downloaded, 1024);
         assert_eq!(job.total_bytes, Some(1024));
@@ -1349,8 +1357,19 @@ mod tests {
 
         let resumed = puller.resume_pending();
         assert_eq!(resumed, 1, "表里那条未完成任务必须被续跑");
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        let jobs = puller.list_all();
+        // ⚠️ **轮询到终态**（不许固定睡眠去赛跑）—— 见 wait_terminal 的说明。
+        let mut waited = 0u64;
+        let jobs = loop {
+            let jobs = puller.list_all();
+            if jobs.len() == 1 && jobs[0].is_terminal() {
+                break jobs;
+            }
+            if waited >= 10_000 {
+                panic!("续跑的任务在 10 s 内没到终态（等不到终态 ⇒ ⇒ 这一格判不了）");
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            waited += 10;
+        };
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].status, JobStatus::Completed);
     }
