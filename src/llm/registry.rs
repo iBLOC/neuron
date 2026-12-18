@@ -337,6 +337,55 @@ impl LlmRuntimeRegistry {
     /// set vs an MNN four-piece directory). The scheduler asks for the
     /// number through this one door, so the admission gate and the
     /// client-facing fit check cannot drift apart.
+    /// **这条模型在盘上真正会占多少常驻字节** —— **策略层算出来的那一档**。
+    ///
+    /// ⚠️ **为什么不是「盘上文件大小」**（2026-12-17 那一刀）—— 盘上文件是**权重**
+    /// （bf16／量化），而运行时**物化**成的那一档可能**更小**（candle 落 bf16）
+    /// 或**小很多**（mistralrs 的 ISQ 量化）⇒ ⇒ 要用**策略层的计划数**
+    /// （它跟着降档走 ⇒ ⇒ 与运行时真会物化的那一档一致）。
+    ///
+    /// ⚠️ **GGUF 走老口径** —— llamacpp 那条腿的盘上字节**已经是**量化后的体积
+    /// （且把 mmproj 排除在外）⇒ ⇒ 先试它。
+    pub fn resident_bytes_from_disk(&self, model_id: &str) -> Option<u64> {
+        if let Some(bytes) = self.weight_bytes_on_disk(model_id) {
+            return Some(bytes);
+        }
+        let dir = self.safetensors_dir_for(model_id)?;
+        let facts = crate::accel::ModelFacts::from_dir(&dir).ok()?;
+        if facts.weight_bytes == 0 {
+            return None;
+        }
+        let caps = crate::accel::HostCapabilities::detect_cached();
+        let req = crate::accel::StrategyRequest {
+            device: match self.config.device {
+                crate::config::DeviceSelection::Auto => None,
+                d => Some(d),
+            },
+            dtype: crate::accel::requested_dtype(),
+            flash_attn: crate::accel::requested_flash_attn(),
+            mistralrs_isq_bits: crate::accel::requested_mistralrs_isq_bits(),
+        };
+        let plan = crate::accel::plan_from_facts(caps, facts, &req).ok()?;
+        Some(plan.required_bytes)
+    }
+
+    /// **这条模型在盘上的 safetensors 目录** —— 与注册面找的是**同一处**
+    /// ⇒ ⇒ 不许各找各的（否则「注册说在 A 目录、账本说在 B 目录」）。
+    fn safetensors_dir_for(&self, model_id: &str) -> Option<std::path::PathBuf> {
+        self.config
+            .model_dirs
+            .iter()
+            .map(|dir| dir.join("llm").join(model_id))
+            .find(|candidate| candidate.join("model.safetensors").is_file())
+    }
+
+    /// **这条模型归哪条腿** —— 已注册的那一条（注册表是真相）；没注册 ⇒ None。
+    pub fn engine_for(&self, model_id: &str) -> Option<&'static str> {
+        let registered = self.registered.lock().unwrap();
+        let impl_id = registered.iter().find(|r| r.model_id == model_id)?.impl_id;
+        Some(impl_id.engine_name())
+    }
+
     pub fn weight_bytes_on_disk(&self, model_id: &str) -> Option<u64> {
         let impl_id = {
             let registered = self.registered.lock().unwrap();

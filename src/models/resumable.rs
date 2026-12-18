@@ -492,8 +492,24 @@ mod tests {
             .await
         });
 
-        // Give the first chunks time to land, then pull the flag.
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        // ⚠️ **等 part 文件真的落盘再取消**（2026-12-17 那一刀）—— 原来固定
+        // 睡 300 ms ⇒ ⇒ 机器一忙（编译／IO 抢）它就会在**第一块还没落盘**时
+        // 取消 ⇒ ⇒ 「part 文件不存在」⇒ ⇒ 这一格**自己会骗人**（有时红有时绿）。
+        // 现在改成**轮询到落盘为止** ⇒ ⇒ 确定性。
+        let part = part_path_for(&dest);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            if let Ok(meta) = tokio::fs::metadata(&part).await
+                && meta.len() >= 4
+            {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the staging file must land within 20s: {part:?}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
         cancel.cancel();
 
         let result = handle.await.unwrap();
@@ -506,7 +522,6 @@ mod tests {
             !dest.exists(),
             "the final name must never appear for an interrupted download"
         );
-        let part = part_path_for(&dest);
         let staged = tokio::fs::read(&part).await.unwrap();
         assert_eq!(
             staged, b"ABCD",
