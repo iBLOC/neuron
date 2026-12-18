@@ -73,9 +73,13 @@ use crate::capabilities::Capability;
 pub struct SchedulerConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// Memory budget for resident model weights. `0` = derive from
-    /// total RAM (80%), floored at 12 GiB when the probe is
-    /// unavailable.
+    /// **容量上限**（静态）：resident 权重最多占多少机器内存。
+    ///
+    /// `0` = 自动 ⇒ 总量×0.8（总量测不到 ⇒ 12 GiB 兜底常量）。
+    /// 显式给了 ⇒ 用这个数当上限，**不掺活读**（运维说了算）。
+    ///
+    /// ⚠️ **上限 ≠ 预算** —— 真正的**预算**（＝此刻还能再装多少）是
+    /// [`ModelScheduler::budget_bytes`]：min(上限−我们占着的, 现在可用)。
     #[serde(default)]
     pub budget_bytes: u64,
     /// Residents with no leases and no queued demand are evicted
@@ -308,21 +312,97 @@ pub struct ModelScheduler {
     unload: Arc<dyn ModelUnload>,
     state: Mutex<SchedulerState>,
     reaper_started: AtomicBool,
+    /// 预算是不是**自动推**的 —— 显式配置 ⇒ ⇒ 不掺活读（运维说了算）。
+    auto_budget: bool,
+    /// 「现在可用」的活读 ＋ 它是什么时候读的（缓存用）——
+    /// `None` ＝ **还没读过**（⚠️ 不是「读到 0」）。
+    available: Mutex<Option<AvailableReading>>,
     /// Set right after `Arc::new` in [`Self::new`]; leases upgrade it
     /// so they can release themselves on drop without the scan path
     /// needing an `Arc<Self>` receiver.
     self_weak: std::sync::OnceLock<std::sync::Weak<ModelScheduler>>,
 }
 
+/// **「现在可用」的活读 ＋ 它是什么时候读的** —— 一秒内多次问同一个数，
+/// 免得目录面每一行都去读一次 `/proc/meminfo`。
+#[derive(Clone, Copy)]
+struct AvailableReading {
+    at: Instant,
+    value: u64,
+}
+
+/// **预算＝min(总量×0.8, 现在可用)** —— 两个上限**同时**成立。
+///
+/// ⚠️ **为什么不再是「总量×0.8」**（2026-12-17 那一刀）—— 「装得下吗」问的是
+/// **「现在能不能塞进去」** ⇒ ⇒ 手机上系统本身 ＋ 别的 App 已经吃掉一大半
+/// ⇒ ⇒ 用**总量**当预算 ⇒ ⇒ 策略说「装得下」⇒ ⇒ 真加载 ⇒ ⇒ **被 OOM killer
+/// 收割**（真机逐字 `oom_reaper: reaped process 25746 (dtype_probe)`）。
+/// 真机读数：rk3566 `MemTotal` 1.91 GiB 而 `MemAvailable` 1.04 GiB（差 54%）；
+/// LX04（2026-12-17 实测）`MemTotal` 996,892 kB 而 `MemAvailable` 431,472 kB
+/// ⇒ ⇒ 差 **57%** ⇒ ⇒ **总量×0.8 是当时真正可用的 1.85 倍**。
+///
+/// ⚠️ **两个上限各管一件事**：总量那一栏管「别把机器榨干」（留 20% 给系统），
+///   可用那一栏管「此刻真的塞得进去」⇒ ⇒ **取小的那个**。
+///
+/// ⚠️ **回落顺序**：可用 ⇒ ⇒ 总量×0.8 ⇒ ⇒ 12 GiB 兜底常量。
+///   · 「可用测不到」（0）⇒ ⇒ 沿用旧的总量口径（**不是** 0 预算）；
+///   · 「总量也测不到」⇒ ⇒ 12 GiB 兜底常量（那是**常量不是测量**，沿用旧口径）。
+pub fn derive_budget(total: u64, available: u64) -> u64 {
+    if total == 0 {
+        return capacity_bytes(0);
+    }
+    effective_budget(capacity_bytes(total), 0, available)
+}
+
+/// **机器容量上限**（静态）—— 总量×0.8（留 20% 给系统）；总量测不到 ⇒ ⇒
+/// 12 GiB 兜底常量（那是**常量不是测量**，沿用旧口径）。
+pub fn capacity_bytes(total: u64) -> u64 {
+    const FLOOR: u64 = 12 * 1024 * 1024 * 1024;
+    if total == 0 {
+        return FLOOR;
+    }
+    total / 100 * 80
+}
+
+/// **此刻真能给模型多少**（字节）—— **一把尺**：目录判读（客户端「本机预算
+/// Y GB」）与运行时准入闸**同吃这一个数** ⇒ ⇒ 界面与运行时不会分叉。
+///
+/// · `cap` —— 机器容量上限（[`capacity_bytes`]，或运维显式配的那个数）；
+/// · `resident` —— 我们自己此刻占着的（估计值）；
+/// · `available_now` —— 系统此刻说的「还能给多少」（**0 ＝ 测不到**）。
+///
+/// ⚠️ **为什么减的是 `cap` 而不是 `available_now`** —— 「现在可用」里**已经**
+/// 扣掉我们自己占的那部分 ⇒ ⇒ 再减一次就是**双算** ⇒ ⇒ 预算会比 reality 更小
+/// （手机上表现为「明明刚加载完模型，预算就只剩几百 MB」）。
+pub fn effective_budget(cap: u64, resident: u64, available_now: u64) -> u64 {
+    let room = cap.saturating_sub(resident);
+    if available_now == 0 {
+        return room;
+    }
+    room.min(available_now)
+}
+
+/// **我们自己此刻占着的（估计值）** —— 不含正在被驱逐的那些（它们正在还回来）。
+fn resident_bytes(st: &SchedulerState) -> u64 {
+    st.residents
+        .values()
+        .filter(|r| !r.evicting)
+        .map(|r| r.est_bytes)
+        .sum()
+}
+
 impl ModelScheduler {
     /// Build a scheduler. `budget_bytes == 0` derives the budget from
-    /// total RAM (80%, 12 GiB floor when the probe can't tell).
+    /// **min(总内存×0.8, 现在可用)** (12 GiB floor when neither probe can tell).
     pub fn new(
         capability: Capability,
         config: SchedulerConfig,
         profiles: Arc<MemoryProfileStore>,
         unload: Arc<dyn ModelUnload>,
     ) -> Arc<Self> {
+        // ⚠️ **「显式 vs 自动」必须在 resolve 之前看** —— resolve 之后 0 就变成
+        // 容量上限了 ⇒ ⇒ 那时分不出「运维配的」与「自动推的」。
+        let auto_budget = config.budget_bytes == 0;
         let config = Self::resolve_budget(config);
         let arc = Arc::new(Self {
             capability,
@@ -331,6 +411,8 @@ impl ModelScheduler {
             unload,
             state: Mutex::new(SchedulerState::default()),
             reaper_started: AtomicBool::new(false),
+            auto_budget,
+            available: Mutex::new(None),
             self_weak: std::sync::OnceLock::new(),
         });
         let _ = arc.self_weak.set(Arc::downgrade(&arc));
@@ -339,12 +421,9 @@ impl ModelScheduler {
 
     fn resolve_budget(mut config: SchedulerConfig) -> SchedulerConfig {
         if config.budget_bytes == 0 {
-            let total = mem_probe::total_memory_bytes();
-            config.budget_bytes = if total > 0 {
-                total / 100 * 80
-            } else {
-                12 * 1024 * 1024 * 1024
-            };
+            // ⚠️ 这里只定**容量上限**（静态）⇒ ⇒ 「此刻还能装多少」是
+            // [`Self::budget_bytes`]（活读），不是这个数。
+            config.budget_bytes = capacity_bytes(mem_probe::total_memory_bytes());
         }
         config
     }
@@ -353,8 +432,44 @@ impl ModelScheduler {
         self.config.enabled
     }
 
+    /// **预算 ＝ 此刻还能再装多少**（min(容量上限−我们占着的, 现在可用)）
+    /// —— **显示与准入同源**：目录面（客户端「本机预算 Y GB」）与运行时准入闸
+    /// 同吃这一个数 ⇒ ⇒ 「界面说装得下、运行时却拒」（或反过来）**不许发生**。
     pub fn budget_bytes(&self) -> u64 {
-        self.config.budget_bytes
+        let resident = {
+            let st = self.state.lock().unwrap();
+            resident_bytes(&st)
+        };
+        self.budget_with_resident(resident)
+    }
+
+    /// **预算 ＝ min(容量上限−我们占着的, 现在可用)** —— 与 [`Self::budget_bytes`]
+    /// 同一个数；**自己不碰状态锁**（调用方可能已经拿着它 —— 状态锁不可重入）。
+    fn budget_with_resident(&self, resident: u64) -> u64 {
+        effective_budget(self.config.budget_bytes, resident, self.available_now())
+    }
+
+    /// **「现在可用」的活读**（0 ＝ 测不到 ⇒ ⇒ 上层沿用容量口径）。
+    ///
+    /// ⚠️ **1 秒缓存** —— 目录面一次要问几十行 ⇒ ⇒ 每行读一次
+    /// `/proc/meminfo` 是白花的 syscall ⇒ ⇒ 一秒内复用上一次读数。
+    /// ⚠️ **显式预算 ⇒ 不掺活读**（运维配的那个数就是那个数）。
+    fn available_now(&self) -> u64 {
+        if !self.auto_budget {
+            return 0;
+        }
+        let mut cache = self.available.lock().unwrap();
+        if let Some(reading) = cache.as_ref()
+            && reading.at.elapsed() < Duration::from_secs(1)
+        {
+            return reading.value;
+        }
+        let value = mem_probe::available_memory_bytes();
+        *cache = Some(AvailableReading {
+            at: Instant::now(),
+            value,
+        });
+        value
     }
 
     /// **目录判读用的估算** —— 与排队时的 [`Self::estimate`] **同一把尺**
@@ -362,6 +477,15 @@ impl ModelScheduler {
     /// 与调度器真拒的 `required_bytes` 是同一个数，不许两处各算各的。
     pub fn estimate_for(&self, model_id: &str) -> u64 {
         self.estimate(model_id)
+    }
+
+    /// **这条模型的参数量（十亿）** —— 出厂表里写着就取表里的，否则从 id 解析。
+    ///
+    /// ⚠️ **为什么要有这一栏** —— 「还没下载的模型会占多少」那条**推算**要用它
+    /// ⇒ ⇒ 参数量**只能**从表里或 id 里拿（盘上还没有文件）⇒ ⇒ 这里必须是
+    /// **与定价同一个口径**（不许另写一份解析）。
+    pub fn params_billion(&self, model_id: &str) -> Option<f64> {
+        self.profiles.params_billion(model_id)
     }
 
     /// Same estimate, but with the engine's **real on-disk weight bytes**
@@ -503,6 +627,12 @@ impl ModelScheduler {
             )
         };
 
+        // ⚠️ **此刻真装得下的那一格**（活读）—— 与目录面（客户端「本机预算」
+        // Y GB）同吃 [`Self::budget_with_resident`] ⇒ ⇒ 界面与运行时同源。
+        let room_now = |st: &SchedulerState| -> u64 {
+            self.budget_with_resident(resident_bytes(st))
+        };
+
         // Pass 2 — load without eviction, FIFO.
         let mut i = 0;
         while i < st.waiting.len() {
@@ -524,7 +654,10 @@ impl ModelScheduler {
                 ));
                 continue;
             }
-            if est <= free(st) {
+            // ⚠️ **两格都要过**：容量装得下（free）**且** 此刻真装得下（room_now）。
+            // 后者不够 ⇒ ⇒ **排队等**（不拒）：别的 App 让出内存、或我们把闲置的
+            // 模型驱逐掉之后，它就装得下了 ⇒ ⇒ 这一格是「等」，不是「拒」。
+            if est <= free(st) && est <= room_now(st) {
                 st.residents.insert(
                     model.clone(),
                     Resident {
@@ -776,13 +909,8 @@ impl ModelScheduler {
             capability: self.capability.as_str().to_string(),
             enabled: self.config.enabled,
             platform: self.config.effective_platform().to_string(),
-            budget_bytes: self.config.budget_bytes,
-            resident_bytes: st
-                .residents
-                .values()
-                .filter(|r| !r.evicting)
-                .map(|r| r.est_bytes)
-                .sum(),
+            budget_bytes: self.budget_with_resident(resident_bytes(&st)),
+            resident_bytes: resident_bytes(&st),
             residents,
             queue: st.waiting.iter().map(|w| w.model_id.clone()).collect(),
             stats: st.stats.clone(),
@@ -1419,10 +1547,56 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(cfg.budget_bytes, 777, "explicit budget untouched");
-        // Zero budget resolves to something plausible on any machine
-        // (80% of real RAM, or the 12 GiB floor if the probe fails).
+        // Zero budget resolves to the **capacity cap**（静态）＝ 总量×0.8
+        //（总量测不到 ⇒ 12 GiB 兜底常量）。
+        //
+        // ⚠️ **上限 ≠ 预算** —— 「此刻还能再装多少」是活读的那一格
+        // （[`ModelScheduler::budget_bytes`]）⇒ ⇒ 这一格钉**上限**，不钉预算。
+        let total = mem_probe::total_memory_bytes();
         let cfg = ModelScheduler::resolve_budget(SchedulerConfig::default());
-        assert!(cfg.budget_bytes >= 12 * 1024 * 1024 * 1024);
+        assert_eq!(cfg.budget_bytes, capacity_bytes(total));
+        assert!(cfg.budget_bytes > 0, "容量上限不许是 0");
+    }
+
+    /// **一把尺**：预算 ＝ min(容量上限−我们占着的, 现在可用)。
+    #[test]
+    fn effective_budget_takes_the_smaller_of_the_two_rooms() {
+        // 容量装得下、此刻也装得下 ⇒ ⇒ 取小的那个。
+        assert_eq!(effective_budget(8_000_000_000, 0, 3_000_000_000), 3_000_000_000);
+        assert_eq!(effective_budget(8_000_000_000, 0, 7_000_000_000), 7_000_000_000);
+        // 我们占着 3 GB ⇒ ⇒ 容量那一栏先减掉我们 ⇒ 5 GB。
+        assert_eq!(
+            effective_budget(8_000_000_000, 3_000_000_000, 7_000_000_000),
+            5_000_000_000
+        );
+        // ⚠️ 「现在可用」测不到（0）⇒ ⇒ 沿用容量口径（**不是** 0 预算）。
+        assert_eq!(
+            effective_budget(8_000_000_000, 3_000_000_000, 0),
+            5_000_000_000
+        );
+    }
+
+    /// **预算（活读的那一格）不许超过「现在可用」** —— 这一格是「此刻塞不进去
+    /// 就是塞不进去」的落地处 ⇒ ⇒ 目录面与准入闸因此同源。
+    #[test]
+    fn budget_bytes_is_the_live_room_not_the_capacity() {
+        let unload = TestUnload::new();
+        let profiles = test_profiles(&[]);
+        // 预算 0 ⇒ 自动 ⇒ 才走活读那一格。
+        let sched = scheduler(0, profiles, unload);
+        let cap = sched.config.budget_bytes;
+        let room = sched.budget_bytes();
+        assert!(room > 0, "预算不许是 0（那会把每一条模型都判成装不下）");
+        assert!(room <= cap, "预算不许超过容量上限：{room} > {cap}");
+        let available = mem_probe::available_memory_bytes();
+        if available > 0 {
+            // ⚠️ 「现在可用」是**活数** ⇒ ⇒ 两次读之间可能漂 ⇒ ⇒ 给 64 MiB
+            // 的漂移额度，但**上限那一栏不许松**。
+            assert!(
+                room <= available + 64 * 1024 * 1024,
+                "预算不许超过「现在可用」（此刻塞不进去就是塞不进去）：{room} > {available}"
+            );
+        }
     }
 
     #[test]
@@ -1441,11 +1615,42 @@ mod tests {
         // 平台键现在是**探测**出来的 ⇒ ⇒ 断言对着探测值，而不是写死
         // "cpu"（在 CUDA build 上它该是 "cuda"）。
         assert_eq!(st.platform, crate::accel::detected_platform_key());
-        assert_eq!(st.budget_bytes, 1_000_000_000);
+        // ⚠️ **状态面板报的是「此刻还能再装多少」**（同一把尺）—— 显式预算
+        // 1 GB 而我们占着 123 MB ⇒ ⇒ 还能装 877 MB ⇒ ⇒ 报 877 MB（**不是**
+        // 1 GB）⇒ ⇒ 与目录面、准入闸三处同源。
+        assert_eq!(st.budget_bytes, sched.budget_bytes());
+        assert_eq!(st.budget_bytes, 1_000_000_000 - 123_000_000);
         assert_eq!(st.resident_bytes, 123_000_000);
         let json = serde_json::to_string(&st).unwrap();
         assert!(json.contains("resident_bytes"));
         assert!(json.contains("\"active_leases\":1"));
         drop(lease);
+    }
+
+    // -- 预算口径（2026-12-17 那一刀）---------------------------------------
+
+    /// **预算取两个上限里小的那个** —— 总量×0.8（别把机器榨干）
+    /// 与「现在可用」（此刻真的塞得进去）⇒ ⇒ **取小的那个**。
+    ///
+    /// ⚠️ **为什么有第二个上限** —— 真机读数：LX04 `MemTotal` 996,892 kB 而
+    /// `MemAvailable` 431,472 kB（差 **57%**）⇒ ⇒ 只按总量算 ⇒ ⇒ 预算＝真正
+    /// 可用的 **1.85 倍** ⇒ ⇒ 策略说「装得下」⇒ ⇒ 真加载 ⇒ ⇒ 被 OOM 收割。
+    #[test]
+    fn budget_takes_the_smaller_of_the_total_cap_and_the_available_now() {
+        // 总量 8 GB、现在可用 3 GB ⇒ ⇒ 3 GB（可用这一栏说了算）。
+        assert_eq!(derive_budget(8_000_000_000, 3_000_000_000), 3_000_000_000);
+        // 总量 8 GB、现在可用 7 GB ⇒ ⇒ 6.4 GB（总量×0.8 封顶）。
+        assert_eq!(derive_budget(8_000_000_000, 7_000_000_000), 6_400_000_000);
+    }
+
+    /// **回落顺序**：可用测不到（0）⇒ ⇒ 沿用旧的总量×0.8；总量也测不到 ⇒ ⇒
+    /// 12 GiB 兜底常量。**0 是「没测到」，不是「可用 0」** ⇒ ⇒ 不许把 0
+    /// 当真值（那会把预算打成 0 ⇒ ⇒ 一条模型都判装不下）。
+    #[test]
+    fn budget_falls_back_when_a_probe_cannot_tell() {
+        assert_eq!(derive_budget(8_000_000_000, 0), 6_400_000_000);
+        assert_eq!(derive_budget(0, 0), 12 * 1024 * 1024 * 1024);
+        // 总量测不到 ⇒ ⇒ 12 GiB 兜底（**不**拿「可用」冒充总量）。
+        assert_eq!(derive_budget(0, 3_000_000_000), 12 * 1024 * 1024 * 1024);
     }
 }

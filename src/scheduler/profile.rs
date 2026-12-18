@@ -159,6 +159,21 @@ impl MemoryProfileStore {
         self.estimate_with_artifact(model_id, platform, None)
     }
 
+    /// **这条模型的参数量（十亿）** —— 出厂表里写着就取表里的，否则从 id 解析。
+    ///
+    /// ⚠️ **为什么要有这一栏** —— 「还没下载的模型会占多少」那条**推算**要用它
+    /// ⇒ ⇒ 参数量**只能**从表里或 id 里拿（盘上还没有文件）⇒ ⇒ 这里必须是
+    /// **与定价同一个口径**（不许另写一份解析）⇒ ⇒ 否则两处会漂。
+    pub fn params_billion(&self, model_id: &str) -> Option<f64> {
+        let inner = self.inner.lock().unwrap();
+        if let Some(entry) = inner.models.get(model_id)
+            && let Some(p) = entry.params_billion
+        {
+            return Some(p);
+        }
+        parse_params_billion(model_id)
+    }
+
     pub fn estimate_with_artifact(
         &self,
         model_id: &str,
@@ -516,5 +531,18 @@ mod tests {
                 .join("observed_profiles.json")
         );
         assert!(default_overrides_path(&[]).is_none());
+    }
+
+    /// **参数量：先查表，再从 id 解析，都没有就「没有」** ——
+    /// 「还没下载的模型会占多少」那条推算要靠它 ⇒ ⇒ 两处不许各写一份解析。
+    #[test]
+    fn test_params_billion_prefers_the_table_then_the_id() {
+        let store = MemoryProfileStore::embedded();
+        // 表里写着 2.52（不是 id 里的 2.0）⇒ ⇒ 取表里的。
+        assert_eq!(store.params_billion("minicpm5-2b"), Some(2.52));
+        // 表里没有 ⇒ ⇒ 从 id 解析（Qwen3.5-4B ⇒ 4.0）。
+        assert_eq!(store.params_billion("Qwen/Qwen3.5-4B"), Some(4.0));
+        // 两处都没有 ⇒ ⇒ 没有参数量（**不许猜** ⇒ ⇒ 回落参考表）。
+        assert_eq!(store.params_billion("voxcpm2"), None);
     }
 }

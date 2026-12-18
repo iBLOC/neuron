@@ -95,9 +95,12 @@ pub async fn adapter_dispatch_at(
             (resolve_llm_engine_strict(&state, &target).await?, None)
         } else {
             // The engine that will serve this model knows the real size of
-            // its weights (GGUF => the file on disk) => give the scheduler
-            // that number, so a quantized model is not priced like f32.
-            let artifact_bytes = state.llm_registry.weight_bytes_on_disk(&target);
+            // its weights (GGUF => the file on disk; safetensors => the
+            // strategy plan, which follows the dtype downgrade) => give the
+            // scheduler that number, so a quantized model is not priced like
+            // f32. **Same door as the client-facing fit check** => the grey-out
+            // and the refusal can never disagree.
+            let artifact_bytes = state.llm_resident_weight_bytes(&target);
             let lease = state
                 .llm_scheduler
                 .acquire_with_artifact(target.clone(), artifact_bytes)
@@ -749,9 +752,20 @@ mod tests {
             .unwrap()
     }
 
+    /// **这些判据考的是租约生命周期，不是预算政策** ⇒ ⇒ 预算**显式钉死**。
+    ///
+    /// ⚠️ **为什么必须显式**（2026-12-17 那一刀）—— 自动预算现在是**活读**
+    /// 的「此刻还能装多少」⇒ ⇒ 不显式钉死的话，这台机器此刻还剩多少内存就会
+    /// 决定判据红不红 ⇒ ⇒ 那是在**考机器**，不是在考代码。
+    fn state_with_budget(budget_bytes: u64) -> crate::server::state::ServerState {
+        let mut config = crate::config::NeuronConfig::default();
+        config.scheduler.budget_bytes = budget_bytes;
+        crate::server::state::ServerState::new(config)
+    }
+
     #[tokio::test]
     async fn test_scheduled_non_stream_releases_lease_after_response() {
-        let state = crate::server::state::ServerState::new(crate::config::NeuronConfig::default());
+        let state = state_with_budget(16 * 1024 * 1024 * 1024);
         state.engines.llm.register(
             "mock-model".into(),
             Arc::new(MockEngine {
@@ -823,7 +837,7 @@ mod tests {
     /// 这条立刻变绿（又变成 200）。
     #[tokio::test]
     async fn a_named_model_that_does_not_exist_is_not_answered_by_another_model() {
-        let state = crate::server::state::ServerState::new(crate::config::NeuronConfig::default());
+        let state = state_with_budget(16 * 1024 * 1024 * 1024);
         state.engines.llm.register(
             "qwen2.5-0.5b".into(),
             Arc::new(NamedEngine { id: "qwen2.5-0.5b" }),
@@ -850,7 +864,7 @@ mod tests {
     /// 正确行为是答 `qwen2.5-0.5b` ⇒ ⇒ 关掉前缀容错，这一条立刻变红。
     #[tokio::test]
     async fn the_catalog_style_prefixed_id_finds_the_bare_registered_engine() {
-        let state = crate::server::state::ServerState::new(crate::config::NeuronConfig::default());
+        let state = state_with_budget(16 * 1024 * 1024 * 1024);
         state.engines.llm.register(
             "zzz-other".into(),
             Arc::new(NamedEngine { id: "zzz-other" }),
@@ -962,7 +976,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_scheduled_stream_holds_lease_until_body_consumed() {
-        let state = crate::server::state::ServerState::new(crate::config::NeuronConfig::default());
+        let state = state_with_budget(16 * 1024 * 1024 * 1024);
         let (engine, gate_tx) = MockEngine::gated();
         state.engines.llm.register("mock-model".into(), engine);
 
