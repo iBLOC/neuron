@@ -12,6 +12,8 @@ pub mod modelscope;
 pub mod plan;
 pub mod puller;
 pub mod registry;
+/// **删除面**（2026-12-18 那一刀）—— 删除由 neuron 执行，客户端只调接口。
+pub mod removal;
 pub mod required;
 pub mod resumable;
 pub mod source;
