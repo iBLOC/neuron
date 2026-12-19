@@ -138,6 +138,18 @@ pub struct Candidate {
     /// 这一格没测到的项目与原因。
     #[serde(default)]
     pub notes: Vec<String>,
+    /// 正确性判定（`pass`／`fail`／…）—— 落选的那些也带。
+    #[serde(default)]
+    pub correctness: Option<String>,
+    /// 这一格的读数出自**哪一轮 run**。
+    #[serde(default)]
+    pub source_run: Option<String>,
+    /// 那一轮用的 neuron 源码 commit。
+    #[serde(default)]
+    pub neuron_commit: Option<String>,
+    /// 那一轮的引擎版本（**逐候选**记 —— 不同轮可能不是同一版引擎）。
+    #[serde(default)]
+    pub engines: BTreeMap<String, String>,
 }
 
 /// 权重件身份。
@@ -148,7 +160,8 @@ pub struct WeightIdentity {
     /// sha256 前缀（16 位十六进制）。
     #[serde(default)]
     pub sha256_prefix: Option<String>,
-    /// 字节数。
+    /// 字节数（**没记录就是 0** —— 例如那一格压根没记权重件身份）。
+    #[serde(default)]
     pub bytes: u64,
     /// 量化档（`q4_k_m` / `bf16` / …）。
     #[serde(default)]
@@ -186,7 +199,9 @@ pub struct VersionStamp {
 /// 平台戳。
 #[derive(Debug, Clone, Deserialize)]
 pub struct PlatformStamp {
+    #[serde(default)]
     pub os: String,
+    #[serde(default)]
     pub arch: String,
     #[serde(default)]
     pub logical_cpus: Option<usize>,
@@ -196,13 +211,20 @@ pub struct PlatformStamp {
     /// 加速器（**只作展示**）。
     #[serde(default)]
     pub accelerator: Option<String>,
+    /// **产出那一轮的设备原样**（serial／机型／SoC／ABI／供电状态…）⇒ ⇒ 客户端能
+    /// 自己判断「这台机是不是同一台」。
+    #[serde(default)]
+    pub device: Option<Value>,
 }
 
 /// neuron 构建戳。
 #[derive(Debug, Clone, Deserialize)]
 pub struct NeuronStamp {
+    #[serde(default)]
     pub version: String,
-    /// 构建指纹（build.rs 算的）。
+    /// 构建指纹（build.rs 算的）—— **产出时没记就是空串** ⇒ ⇒ 判「是否过期」时
+    /// 走 `neuron_build_unknown` 那条（**判不了**，不是「变了」）。
+    #[serde(default)]
     pub build_fingerprint: String,
     /// 档（debug／release）。
     #[serde(default)]
@@ -210,6 +232,12 @@ pub struct NeuronStamp {
     /// 编进来的 feature。
     #[serde(default)]
     pub features: Vec<String>,
+    /// **产出那一轮用的 neuron 源码 commit**（bench 记的）⇒ ⇒ 人可读的版本戳。
+    #[serde(default)]
+    pub commit: Option<String>,
+    /// 产出那一轮 neuron 工作树是不是脏的。
+    #[serde(default)]
+    pub dirty: Option<bool>,
 }
 
 /// 模型戳。
@@ -223,12 +251,17 @@ pub struct ModelStamp {
 #[derive(Debug, Clone, Deserialize)]
 pub struct BenchStamp {
     /// 数据层 schema 版本。
+    #[serde(default)]
     pub schema: String,
-    /// 那一轮 run 的 id。
+    /// 那一轮 run 的 id（**产出这一条的那一轮**）。
+    #[serde(default)]
     pub run_id: String,
     /// 产出者。
     #[serde(default)]
     pub harness: Option<String>,
+    /// 表级 run id（统一表那一轮）—— 与上面那一轮 run 是两回事。
+    #[serde(default)]
+    pub table_run_id: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -331,6 +364,7 @@ pub fn recommendation_json(state: &ServerState, query: &RecommendationQuery) -> 
             { "kind": "neuron_build_changed", "detail": "构建指纹变了（引擎版本变了必然落在这里）⇒ 这条推荐需重测" },
             { "kind": "platform_changed", "detail": "平台（os／arch／逻辑核数）变了 ⇒ 这条推荐不适用于本机" },
             { "kind": "weight_changed", "detail": "推荐用的那份权重件字节数变了 ⇒ 结论需重测" },
+            { "kind": "neuron_build_unknown", "detail": "产出时没有记录构建指纹 ⇒ 判不了是否已过期 ⇒ 需重测确认" },
         ],
         "notes": [
             "推荐只从**有真读数**的候选里选 ⇒ ⇒ 一个候选都没有时这一档没有推荐（不许假绿）",
@@ -363,6 +397,10 @@ fn candidate_json(c: &Candidate) -> Value {
         "tok_per_s_p50": c.tok_per_s_p50,
         "peak_rss_bytes": c.peak_rss_bytes,
         "notes": c.notes,
+        "correctness": c.correctness,
+        "source_run": c.source_run,
+        "neuron_commit": c.neuron_commit,
+        "engines": c.engines,
     })
 }
 
@@ -384,6 +422,7 @@ fn stamp_json(s: &VersionStamp) -> Value {
             "logical_cpus": s.platform.logical_cpus,
             "cpu_model": s.platform.cpu_model,
             "accelerator": s.platform.accelerator,
+            "device": s.platform.device,
         },
         "channel": s.channel,
         "neuron": {
@@ -391,6 +430,8 @@ fn stamp_json(s: &VersionStamp) -> Value {
             "build_fingerprint": s.neuron.build_fingerprint,
             "profile": s.neuron.profile,
             "features": s.neuron.features,
+            "commit": s.neuron.commit,
+            "dirty": s.neuron.dirty,
         },
         "engines": s.engines,
         "model": {
@@ -400,6 +441,7 @@ fn stamp_json(s: &VersionStamp) -> Value {
         "bench": {
             "schema": s.bench.schema,
             "run_id": s.bench.run_id,
+            "table_run_id": s.bench.table_run_id,
             "harness": s.bench.harness,
         },
     })
@@ -441,12 +483,19 @@ pub fn assess_staleness(entry: &RecommendationEntry, state: &ServerState) -> (bo
     let mut reasons: Vec<Value> = Vec::new();
 
     let current_fp = env!("NEURON_BUILD_FINGERPRINT");
-    if entry.version_stamp.neuron.build_fingerprint != current_fp {
+    let recorded_fp = entry.version_stamp.neuron.build_fingerprint.trim();
+    if recorded_fp.is_empty() {
+        // ⚠️ **产出时没记构建指纹** ⇒ ⇒ **判不了**是否已过期 ⇒ ⇒ 既不是「变了」
+        // 也不是「没变」⇒ ⇒ 记成 `neuron_build_unknown`（**需重测才能确认**）。
+        reasons.push(json!({
+            "kind": "neuron_build_unknown",
+            "detail": "产出这一条时**没有记录构建指纹** ⇒ ⇒ 判不了当前是否已过期 ⇒ ⇒ 需重测确认",
+        }));
+    } else if recorded_fp != current_fp {
         reasons.push(json!({
             "kind": "neuron_build_changed",
             "detail": format!(
-                "产出时构建指纹 {} ≠ 当前 {} ⇒ ⇒ 这一条需重测",
-                entry.version_stamp.neuron.build_fingerprint, current_fp
+                "产出时构建指纹 {recorded_fp} ≠ 当前 {current_fp} ⇒ ⇒ 这一条需重测"
             ),
         }));
     }
@@ -590,6 +639,7 @@ mod tests {
                     logical_cpus: None,
                     cpu_model: None,
                     accelerator: None,
+                    device: None,
                 },
                 channel: "desktop-cpu".into(),
                 neuron: NeuronStamp {
@@ -597,6 +647,8 @@ mod tests {
                     build_fingerprint: "not-the-current-one".into(),
                     profile: None,
                     features: Vec::new(),
+                    commit: None,
+                    dirty: None,
                 },
                 engines: BTreeMap::new(),
                 model: ModelStamp {
@@ -614,6 +666,7 @@ mod tests {
                     schema: "s".into(),
                     run_id: "r".into(),
                     harness: None,
+                    table_run_id: None,
                 },
             },
             notes: Vec::new(),
@@ -657,6 +710,7 @@ mod tests {
                     logical_cpus: None,
                     cpu_model: None,
                     accelerator: None,
+                    device: None,
                 },
                 channel: "desktop-cpu".into(),
                 neuron: NeuronStamp {
@@ -664,6 +718,8 @@ mod tests {
                     build_fingerprint: env!("NEURON_BUILD_FINGERPRINT").into(),
                     profile: None,
                     features: Vec::new(),
+                    commit: None,
+                    dirty: None,
                 },
                 engines: BTreeMap::new(),
                 model: ModelStamp {
@@ -681,6 +737,7 @@ mod tests {
                     schema: "s".into(),
                     run_id: "r".into(),
                     harness: None,
+                    table_run_id: None,
                 },
             },
             notes: Vec::new(),
@@ -689,5 +746,123 @@ mod tests {
         let (stale, reasons) = assess_staleness(&entry, &state);
         assert!(stale);
         assert!(reasons.iter().any(|r| r["kind"] == "platform_changed"));
+    }
+
+    /// 造一条样本推荐（**版本戳可调**）⇒ ⇒ 过期判定的单测不用重复抄字面量。
+    fn sample_entry(fingerprint: &str) -> RecommendationEntry {
+        RecommendationEntry {
+            id: "windows:desktop-cpu:x".into(),
+            platform: "windows".into(),
+            channel: "desktop-cpu".into(),
+            model: "x".into(),
+            capability: "llm".into(),
+            recommended: RecommendedOption {
+                backend: "candle".into(),
+                accel: "device=cpu".into(),
+                weight: WeightIdentity {
+                    artifact_id: "x".into(),
+                    sha256_prefix: None,
+                    bytes: 1,
+                    quantization: None,
+                    dtype: None,
+                    lookup: None,
+                },
+                reason: "r".into(),
+                evidence_cell: None,
+            },
+            candidates: Vec::new(),
+            version_stamp: VersionStamp {
+                platform: PlatformStamp {
+                    os: std::env::consts::OS.to_string(),
+                    arch: std::env::consts::ARCH.to_string(),
+                    logical_cpus: None,
+                    cpu_model: None,
+                    accelerator: None,
+                    device: None,
+                },
+                channel: "desktop-cpu".into(),
+                neuron: NeuronStamp {
+                    version: "0.1.0".into(),
+                    build_fingerprint: fingerprint.into(),
+                    profile: None,
+                    features: Vec::new(),
+                    commit: None,
+                    dirty: None,
+                },
+                engines: BTreeMap::new(),
+                model: ModelStamp {
+                    id: "x".into(),
+                    weight: WeightIdentity {
+                        artifact_id: "x".into(),
+                        sha256_prefix: None,
+                        bytes: 1,
+                        quantization: None,
+                        dtype: None,
+                        lookup: None,
+                    },
+                },
+                bench: BenchStamp {
+                    schema: "s".into(),
+                    run_id: "r".into(),
+                    harness: None,
+                    table_run_id: None,
+                },
+            },
+            notes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_empty_recorded_fingerprint_is_unknown_not_changed() {
+        let entry = sample_entry("");
+        let state = crate::server::ServerState::new(crate::config::NeuronConfig::default());
+        let (stale, reasons) = assess_staleness(&entry, &state);
+        assert!(stale, "判不了 ⇒ ⇒ 不能说成「当前有效」");
+        assert!(
+            reasons.iter().any(|r| r["kind"] == "neuron_build_unknown"),
+            "空指纹必须记成「判不了」"
+        );
+        assert!(
+            !reasons.iter().any(|r| r["kind"] == "neuron_build_changed"),
+            "空指纹**不是**「变了」⇒ ⇒ 不许那样说"
+        );
+    }
+
+    #[test]
+    fn the_face_shape_carries_contract_entries_and_staleness() {
+        let state = crate::server::ServerState::new(crate::config::NeuronConfig::default());
+        let json = recommendation_json(&state, &RecommendationQuery::default());
+        assert_eq!(json["contract"], RECOMMENDATION_CONTRACT);
+        assert_eq!(json["schema"], RECOMMENDATION_SCHEMA);
+        let entries = json["entries"].as_array().expect("entries 必须是数组");
+        assert!(!entries.is_empty(), "面上必须有条目（内嵌快照里是真读数）");
+        for e in entries {
+            assert!(e["id"].is_string(), "每一条都要有 id");
+            assert!(e["status"].is_string(), "每一条都要有 status");
+            assert!(e["stale_reasons"].is_array(), "每一条都要能说清为什么过期");
+            assert!(e["recommended"]["backend"].is_string(), "每一条都要点名推荐的后端");
+            assert!(
+                e["version_stamp"]["neuron"]["commit"].is_string(),
+                "每一条都要带产出那一轮的 neuron commit"
+            );
+        }
+    }
+
+    #[test]
+    fn the_embedded_snapshot_carries_real_readings() {
+        let a = embedded_artifact();
+        assert!(!a.entries.is_empty(), "内嵌快照不许是空的（空＝没有真读数）");
+        for e in &a.entries {
+            assert!(
+                e.candidates.iter().any(|c| c.tok_per_s_p50.is_some()),
+                "{}：推荐档必须至少有一个候选带真读数",
+                e.id
+            );
+            assert!(
+                e.version_stamp.neuron.commit.is_some(),
+                "{}：版本戳必须带产出那一轮的 neuron commit",
+                e.id
+            );
+        }
     }
 }

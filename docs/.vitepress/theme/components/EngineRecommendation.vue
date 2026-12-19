@@ -10,7 +10,7 @@
  * 不给一张空表，也不给一行编出来的推荐。
  */
 import { computed } from 'vue'
-import { loadRecommendation, renderRecommendationTable } from '../data/recommendation'
+import { loadRecommendation, renderRecommendationStamps, renderRecommendationTable } from '../data/recommendation'
 
 const props = defineProps({
   locale: { type: String, default: 'en' },
@@ -21,6 +21,7 @@ const ZH = props.locale === 'zh'
 const artifact = loadRecommendation()
 const entries = computed(() => (artifact && artifact.entries) || [])
 const html = computed(() => renderRecommendationTable(artifact))
+const stamps = computed(() => renderRecommendationStamps(artifact))
 </script>
 
 <template>
@@ -42,11 +43,16 @@ const html = computed(() => renderRecommendationTable(artifact))
       </p>
       <!-- eslint-disable-next-line vue/no-v-html — 由本仓的数据渲染器生成，表格结构固定 -->
       <div class="table" v-html="html"></div>
+      <details class="stamps">
+        <summary>{{ ZH ? '版本戳（每一档的产出出处）' : 'Version stamps (where each entry came from)' }}</summary>
+        <!-- eslint-disable-next-line vue/no-v-html — 由本仓的数据渲染器生成，表格结构固定 -->
+        <div class="table" v-html="stamps"></div>
+      </details>
       <p class="note">
         {{
           ZH
-            ? '每一档都带版本戳（引擎／模型／平台／构建指纹）⇒ ⇒ 版本更新后能识别「这条推荐已过期、需重测」。完整条目（含落选候选的读数与版本戳）见 docs/benchmarks/data/recommendations/recommendations.json。'
-            : 'Every entry carries a version stamp (engine / model / platform / build fingerprint) ⇒ ⇒ a version bump is detectable as "stale, needs re-measure". The full entries (including the losing candidates\' readings and the stamps) are in docs/benchmarks/data/recommendations/recommendations.json.'
+            ? '每一档都带版本戳（引擎版本／模型权重件／平台／构建指纹）⇒ ⇒ 版本更新后能识别「这条推荐已过期、需重测」。⚠️ 构建指纹为空＝那一轮 bench 没记录 ⇒ ⇒ 面上报「判不了是否过期」，既不说变了也不说没变。完整条目（含落选候选的读数与逐候选版本戳）见 docs/benchmarks/data/recommendations/recommendations.json。'
+            : 'Every entry carries a version stamp (engine versions / weight artifact / platform / build fingerprint) ⇒ ⇒ a version bump is detectable as "stale, needs re-measure". ⚠️ An empty build fingerprint means that run never recorded one ⇒ ⇒ the face reports "cannot tell whether it is still valid" — neither changed nor unchanged. The full entries (including the losing candidates\' readings and the per-candidate stamps) are in docs/benchmarks/data/recommendations/recommendations.json.'
         }}
       </p>
     </template>

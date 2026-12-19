@@ -38,6 +38,7 @@ title: 基准测试
 页面上**没有一个手写的数字**。它背后的矩阵是统一表（546 格那一套）；完整规格见
 [规格](../reference/benchmark-multi-engine-spec.md)，既有设施的取证（带文件路径行号）见
 [取证](../architecture/2026-12-20-neuron-multiencine-benchmark-forensics.md)。
+**测了什么、没测成什么、为什么**见[第一刀报告](./engine-recommendation-v1.md)。
 
 ## 设备快照表 —— 全平台一张表
 

@@ -48,6 +48,8 @@ number**. The matrix behind it is the unified table (546 cells); the full
 specification is in [the spec](../reference/benchmark-multi-engine-spec.md), and
 the forensics (what already existed, with file:line citations) is in
 [the forensics](../architecture/2026-12-20-neuron-multiencine-benchmark-forensics.md).
+**What was measured, what was not, and why** is in
+[the first-cut report](./engine-recommendation-v1.md).
 
 ## Device snapshot table — every platform in one table
 
