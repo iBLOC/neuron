@@ -178,11 +178,13 @@ members' `reason` ⇒ ⇒ the client shows neuron's sentence **verbatim**.
 - `docs/reference/model-catalog-contract.md` + the Chinese twin (face 5 and
   its field table).
 
-**Untouched** (⇒ ⇒ **zero overlap** with the in-flight pull-progress cut):
+**Implementation files untouched** (⇒ ⇒ **zero implementation overlap** with the in-flight pull-progress cut):
 
 `src/models/contract.rs`, `src/models/handlers.rs`, `src/models/puller.rs`,
 `src/models/job.rs`, `src/models/jobs_store.rs`, `src/models/plan.rs`,
 `src/models/source.rs`.
+
+⚠️ **But four shared files overlap** (that cut has landed in local main as `4b5af28`): both contract docs ＋ `scripts/check-model-catalog-contract.mjs` ＋ `tests/model_catalog_contract.rs` ⇒ ⇒ a trial merge shows **two mechanical conflicts** (each cut appended its own block at the end of the file) ⇒ ⇒ this branch **merges local main in** (`--no-ff`) and **resolves both by hand** (both blocks kept) ⇒ ⇒ **merging this branch into main is now conflict-free**.
 
 ⚠️ **The only shared file is `src/server/mod.rs`** — the route added here sits
 about 15 lines away from the pull routes and is **not** in that neighbourhood.

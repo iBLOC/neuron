@@ -174,11 +174,15 @@ models[]  条目：{ id, model_id, engine, engine_impl, type, category, state, r
 - **改** `docs/reference/model-catalog-contract.md` ＋
   `docs/zh/reference/model-catalog-contract.md`（面五 ＋ 字段表）。
 
-**没动**（⇒ ⇒ 与「pull 进度诊断」那一刀**零重叠**）：
+**实现文件没动**（⇒ ⇒ 与「桌面端下载进度」那一刀**实现文件零重叠**）：
 
 `src/models/contract.rs`、`src/models/handlers.rs`、`src/models/puller.rs`、
 `src/models/job.rs`、`src/models/jobs_store.rs`、`src/models/plan.rs`、
 `src/models/source.rs`。
+
+⚠️ **但那四个共享文件重叠**（那一刀已并入 local main `4b5af28`）：两版契约文档 ＋ `scripts/check-model-catalog-contract.mjs` ＋ `tests/model_catalog_contract.rs` ⇒ ⇒ 试合实测**两处机械冲突**（两刀都在文件末尾各加了一段）⇒ ⇒ 本分支**已把 local main 合进来**（`--no-ff`）并**手工解掉那两处**（两段都留）⇒ ⇒ **现在合进 main 零冲突**。
+
+
 
 ⚠️ **唯一的共享文件是 `src/server/mod.rs`** —— 本刀在 `/v1/models/available`
 之后加的那一条路由，与 pull 路由那一段**相隔约 15 行**，且**不在** pull 路径附近。

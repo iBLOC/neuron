@@ -402,6 +402,12 @@ export function check(input) {
     if (!input.doc.includes(st)) {
       add("docs/reference/model-catalog-contract.md: 进度面缺状态 " + st);
     }
+    // ⚠️ **中文版也要齐**（2026-12-19 补）—— 两版文档都是**实现指引**
+    // ⇒ ⇒ 照中文版实现的那一端客户端照样会踩空 ⇒ ⇒ ⇒ 状态机不许只在
+    // ⇒ ⇒ 英文版里写全。
+    if (!input.docZh.includes(st)) {
+      add("docs/zh/reference/model-catalog-contract.md: 进度面缺状态 " + st);
+    }
   }
 
   // ---- ❺ 空间判据（下载前查**目标卷**的剩余空间）----
@@ -698,6 +704,46 @@ export function check(input) {
     }
     if (!input.docZh.includes(needle)) {
       add("docs/zh/reference/model-catalog-contract.md: 没有写 " + needle + "（类型/分类面）");
+    }
+  }
+
+  // ⚠️⚠️ **进度面那几格必须钉住**（2026-12-19「桌面端下载模型没有进度」
+  // ⇒ ⇒ 那一刀）—— 客户端的规矩是「算不出就不画」⇒ ⇒ ⇒ 服务端这一格
+  // ⇒ ⇒ 缺了 ⇒ ⇒ 界面上就是**一根都没有的进度条**⇒ ⇒ ⇒ 这一层要钉住
+  // ⇒ ⇒ 「总量／百分比／速度」这几件事（文档那几格由上面的「面 ↔ 文档」
+  // ⇒ ⇒ 那条通用判据管着 ⇒ ⇒ 这里只钉**代码这一侧不许删**）。
+  for (const k of [
+    "bytes_downloaded",
+    "total_bytes",
+    "percent",
+    "speed_bps",
+    "elapsed_s",
+    "eta_s",
+    "current_file",
+  ]) {
+    if (!input.contractRs.includes('"' + k + '"')) {
+      add("src/models/contract.rs: 进度契约面缺 " + k + "（客户端照着它画进度条）");
+    }
+  }
+  // ⚠️⚠️ **客户端的义务要写进两版文档**（这一句是这一刀的产物 ⇒ ⇒
+  // ⇒ 客户端照着实现才不会把「校验中」当成终态 ⇒ ⇒ ⇒ 那一格是**实测**
+  // ⇒ ⇒ ⇒ 出来的：1.4 GB 的模型在 99.06% 那一格会**整段冻住**）。
+  for (const needle of ["not a terminal state", "never a fake percentage"]) {
+    if (!input.doc.includes(needle)) {
+      add(
+        "docs/reference/model-catalog-contract.md: 没有写「" +
+          needle +
+          "」那句（客户端照着实现才不会把「校验中」当成终态）"
+      );
+    }
+  }
+  for (const needle of ["不是终态", "绝不编百分比"]) {
+    if (!input.docZh.includes(needle)) {
+      add(
+        "docs/zh/reference/model-catalog-contract.md: 没有写「" +
+          needle +
+          "」那句（客户端照着实现才不会把「校验中」当成终态）"
+      );
     }
   }
 
@@ -1014,6 +1060,35 @@ export function selftest() {
       name: "删除面版本被改",
       expect: 1,
       got: check({ ...base, contractRs: contract }).length,
+    });
+  }
+  {
+    // ⚠️ **进度那一个字段被改名 ⇒ ⇒ 闸必须红**（客户端照着文档实现 ⇒ ⇒
+    // ⇒ ⇒ 改了名而闸不红 ⇒ ⇒ 有一端客户端就踩空 ⇒ ⇒ ⇒ 进度条那一格）。
+    const contract = base.contractRs.replaceAll('"percent"', '"pct"');
+    cases.push({
+      name: "进度字段被改名",
+      expect: 1,
+      got: check({ ...base, contractRs: contract }).length,
+    });
+  }
+  {
+    // ⚠️ **英文文档丢了「校验中不是终态」那句 ⇒ ⇒ 闸必须红**（那一格是
+    // ⇒ ⇒ 这一刀的产物 ⇒ ⇒ 客户端照着实现才不会把进度条撤掉）。
+    const doc = base.doc.replaceAll("not a terminal state", "is a terminal state");
+    cases.push({
+      name: "英文文档丢了「校验中不是终态」那句",
+      expect: 1,
+      got: check({ ...base, doc }).length,
+    });
+  }
+  {
+    // ⚠️ **中文文档丢了同一句 ⇒ ⇒ 闸必须红**（两版都是实现指引）。
+    const docZh = base.docZh.replaceAll("不是终态", "就是终态");
+    cases.push({
+      name: "中文文档丢了「校验中不是终态」那句",
+      expect: 1,
+      got: check({ ...base, docZh }).length,
     });
   }
 
