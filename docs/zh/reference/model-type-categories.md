@@ -53,11 +53,14 @@ generated_at    <RFC 3339>
 client_rule     「客户端不许从 capabilities / engine 派生类型与分类」
 type_axis       { description, local_only: true, count }
 category_axis   { description, count }
+architecture_axis{ description, count, vocabulary, filter_param, match }
 types[]         每个**非空**本地类型一条（顺序＝ EngineType 的枚举顺序）
 categories[]    闭集取值表里的**每一族**一条（**六族全在**）
+architectures[] 每个架构词元一条（**筛选项清单**）
 model_types     { 目录 id → 类型 id }        （只有有本地类型的 id 在里面）
 model_categories{ 目录 id → {category, type, state, reason} }
-counts          { types, categories, models }
+model_architectures{ 目录 id → 它的架构词元 }
+counts          { types, categories, models, architectures }
 ```
 
 每个 `types[]` / `categories[]` 条目的形状：
@@ -80,6 +83,56 @@ models[]  条目：{ id, model_id, engine, engine_impl, type, category, state, r
 |---|---|---|---|
 | **类型轴** | `types[]` | 这是哪一类模型（`llm` / `asr` / `ocr` / …） | 本地模型页一档一个类型 |
 | **分类轴** | `categories[]` | 它在本地处于什么状态 | 判这一族该不该进本地模型页；不该进时按原话显示原因 |
+| **架构轴** | `architectures[]` | 哪一族／什么权重格式 | **筛选**下拉 —— 不是 tab |
+
+## 架构轴与架构筛选
+
+用户的追问是：
+
+> 模型支持的架构在模型列表返回不可以吗 接口支持架构筛选不就可以了
+
+**两半现在都是真的** —— 而**缺的是后一半**：
+
+- **返回**：支持面与可得面的**每一行**都带 `architecture`（声明的权重架构）
+  **与** `architectures`（能被筛到的词元集合）。
+- **筛选**：两张面都吃 `?architecture=<词元>`。
+
+| 项 | 值 |
+|---|---|
+| **参数** | `GET /v1/models/supported` 与 `GET /v1/models/available` 上的 `?architecture=<词元>` |
+| **命中口径** | 对这一行的 `architectures` 列表做**大小写不敏感的精确匹配** |
+| **多个值** | 逗号分隔 ＝ 或（`?architecture=bert,whisper`） |
+| **未知值** | **200 ＋ 空清单** —— 不报错（与老面 `?engine=` 同一口径） |
+| **回声** | `filter.architecture`（没筛时是 `null`） |
+| **计数** | `count` 永远等于 `data` 的长度 |
+
+⚠️ **词表是两个已声明来源的并集** —— 声明的权重架构（`architecture`：只有仓里有据
+可查的那几枚）**与**模型族标签（`families`：每一行都有）。两者都是**静态声明**，
+因为目录面不加载权重；运行时那一面从 GGUF 头读回真值，**对不上时以运行时读回
+为准**。
+
+⚠️ **没有声明架构的行永远不命中。** 它的 `architectures` 是**空数组** —— 「没
+声明」不是「有一个叫 null 的架构」。
+
+### 第三根轴 —— `architectures[]`
+
+这一面把**词表本身**也发布出来 ⇒ ⇒ 客户端照着 neuron's 数据渲染筛选项，
+**不许自己硬编一份列表**：
+
+| 字段 | 含义 |
+|---|---|
+| `architectures[]` | 每个词元一条：`id`、`label`、`count`、`local_count`、`models[]` |
+| `local_count` | 这个词元下**本地**的有几条 —— 客户端靠它判断这个值要不要在本地模型页摆出来 |
+| `model_architectures` | 查找表：目录 id → 它的词元列表 |
+
+⚠️ **架构轴替代不了类型轴。** 按 `qwen3` 筛会把 chat、ASR、embedding 混在
+一起 —— 用户问「我有哪些 embedding 模型」问的正是类型轴。而那三条云端条目
+**没有权重架构**（`architecture` 是 `null` —— 它们连权重都没有）⇒ ⇒ 「架构」
+这一维**永远说不清**它们为什么本地跑不了，那一句只有分类面有。
+
+⚠️ **真机上恰好只有一个词元的 `local_count == 0`** —— 就是 `qwen3.8`，它
+底下四条 ＝ 三条云端 ＋ 一条 2.4T「硬件不够」⇒ ⇒ 客户端按架构筛本地模型页时，
+**长不出「Cloud」那一档**。
 
 ## 类型取值表
 
@@ -160,21 +213,29 @@ models[]  条目：{ id, model_id, engine, engine_impl, type, category, state, r
 
 ## 读数（真起服务）
 
-neuron **真起进程** ＋ **真 HTTP**（§cargo run --example neuron_server§）：
+neuron **真起进程** ＋ **真 HTTP**（`cargo run --example neuron_server`）：
 
 | 项 | 读数 |
 |---|---|
-| §GET /health§ | 200 §{"status":"healthy","service":"neuron"}§ |
-| §GET /v1/models/categories§ | 200 ｜ §contract=neuron.models.categories/1§ ｜ §object=model_categories§ |
-| §counts§ | §{types: 9, categories: 6, models: 60}§ |
+| `GET /health` | 200 `{"status":"healthy","service":"neuron"}` |
+| `GET /v1/models/categories` | 200 ｜ `contract=neuron.models.categories/1` ｜ `object=model_categories` |
+| `counts` | `{types: 9, categories: 6, models: 60}` |
 | 类型轴 | **9 档**：llm 19／tts 7／asr 9／rerank 3／embedding 6／vision 7／ocr 3／imagegen 1／vad 1 |
-| **类型轴里有没有「cloud」** | **没有**（§TYPE_AXIS_HAS_CLOUD = 0§） |
+| **类型轴里有没有「cloud」** | **没有**（`TYPE_AXIS_HAS_CLOUD = 0`） |
 | **云端族出现在本地类型里的条目数** | **0** |
-| §cloud_only§ | §local=false§ ｜ count=**3** ｜ §reason§ ＝ neuron's 原话逐字 |
-| §hardware_insufficient§ | §local=false§ ｜ count=**1** ｜ §reason§ ＝ neuron's 原话逐字 |
-| §architecture_unsupported§ | §local=false§ ｜ count=**0**（取值表里先立着） |
-| 那三条云端条目在面上 | §type=null§、§engine=null§、§engine_impl=cloud§、§category=cloud_only§ |
-| 支持面（对照） | 那三行仍是**旧形状**：§capabilities=["cloud"]§、§engine="cloud"§ ⇒ ⇒ 那**不是**模型类型 ⇒ ⇒ 客户端不许拿它当档位词 |
+| `cloud_only` | `local=false` ｜ count=**3** ｜ `reason` ＝ neuron's 原话逐字 |
+| `hardware_insufficient` | `local=false` ｜ count=**1** ｜ `reason` ＝ neuron's 原话逐字 |
+| `architecture_unsupported` | `local=false` ｜ count=**0**（取值表里先立着） |
+| 那三条云端条目在面上 | `type=null`、`engine=null`、`engine_impl=cloud`、`category=cloud_only` |
+| **架构轴** | `counts={types: 9, categories: 6, models: 60, architectures: 47}` ｜ **47** 枚词元 |
+| `?architecture=bert`（支持面） | **5** 条 —— 严格的 `architecture` 声明只覆盖其中 4 条（`rerank/mxbai-rerank-base-v2` 是靠家族标签筛到的） |
+| `?architecture=BERT` | **逐字同一条清单**（大小写不敏感） |
+| `?architecture=bert,whisper` | **10** 条（逗号 ＝ 或） |
+| `?architecture=no-such-architecture` | **200** ｜ `count=0` ｜ 空清单 ｜ 回声原值 —— **不报错** |
+| `?architecture=qwen3`（可得面） | **2** 条 |
+| `local_count == 0` 的词元 | **恰好一个**：`qwen3.8`（count=4 —— 三条 `cloud_only` ＋ 一条 `hardware_insufficient`） |
+| 那三条云端条目的架构 | `architecture=null` ｜ `architectures=["qwen3.8"]` —— **没有权重架构**（它们连权重都没有） |
+| 支持面（对照） | 那三行仍是**旧形状**：`capabilities=["cloud"]`、`engine="cloud"` ⇒ ⇒ 那**不是**模型类型 ⇒ ⇒ 客户端不许拿它当档位词 |
 
 ⚠️ **客户端那一端还没切** ⇒ ⇒ **界面上那一档「Cloud」真的消失，仍欠一次客户端侧的真读数**。
 
@@ -183,22 +244,32 @@ neuron **真起进程** ＋ **真 HTTP**（§cargo run --example neuron_server§
 **动了**：
 
 - **新增** `src/models/category.rs`（分类内核 ＋ 这一面的处理器）。
+- **新增** `src/models/architecture.rs`（架构词表内核 ＋ 筛选 ＋ 两个带筛选的
+  处理器）。
 - **改** `src/models/mod.rs`（加 `pub mod category;`）。
 - **改** `src/capabilities/catalog.rs`（加 `UnsupportedCategory` 枚举 ＋
   `UnsupportedModel.category` 字段 ＋ 四条目的 `category:`）。
 - **改** `src/server/mod.rs`（在 `/v1/models/available` 之后注册
-  `/v1/models/categories`）。
+  `/v1/models/categories`；两张目录面改指 `src/models/architecture.rs` 里的
+  **带筛选**处理器）。
+- **改** `src/models/contract.rs`（支持面／可得面**每一行**加 `architectures`）
+  —— 这一刀**唯一碰到的既有实现文件**。
 - **改** `tests/model_catalog_contract.rs`（追加六条 HTTP 级判据）。
 - **改** `scripts/check-model-catalog-contract.mjs`（新面 ＋ 规则 ❽ ＋ 十条
   变异探针）。
 - **改** `docs/reference/model-catalog-contract.md` ＋
   `docs/zh/reference/model-catalog-contract.md`（面五 ＋ 字段表）。
 
-**实现文件没动**（⇒ ⇒ 与「桌面端下载进度」那一刀**实现文件零重叠**）：
+⚠️ **上一刀（类型/分类面）的实现文件没动**（⇒ ⇒ 与「桌面端下载进度」那一刀
+**实现文件零重叠**）：`src/models/contract.rs`、`src/models/handlers.rs`、
+`src/models/puller.rs`、`src/models/job.rs`、`src/models/jobs_store.rs`、
+`src/models/plan.rs`、`src/models/source.rs`。
 
-`src/models/contract.rs`、`src/models/handlers.rs`、`src/models/puller.rs`、
-`src/models/job.rs`、`src/models/jobs_store.rs`、`src/models/plan.rs`、
-`src/models/source.rs`。
+⚠️ **但这一刀（架构筛选）碰了 `src/models/contract.rs`** —— 只**加**每行的
+`architectures`（既有字段一字未动）⇒ ⇒ 既有客户端照旧可用。
+
+⚠️ **`src/models/handlers.rs` 仍然没碰** —— 它的「明确不支持」那几行是**旧
+形状**（`capabilities` 写的是 `engine_impl`），本刀**不改**。
 
 ⚠️ **但那四个共享文件重叠**（那一刀已并入 local main `4b5af28`）：两版契约文档 ＋ `scripts/check-model-catalog-contract.mjs` ＋ `tests/model_catalog_contract.rs` ⇒ ⇒ 试合实测**两处机械冲突**（两刀都在文件末尾各加了一段）⇒ ⇒ 本分支**已把 local main 合进来**（`--no-ff`）并**手工解掉那两处**（两段都留）⇒ ⇒ **现在合进 main 零冲突**。
 

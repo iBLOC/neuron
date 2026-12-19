@@ -53,6 +53,9 @@ const REMOVAL_RS = resolve(REPO, "src/models/removal.rs");
 const CATEGORY_RS = resolve(REPO, "src/models/category.rs");
 // ⚠️ **「明确不支持」那一族的分类声明**（分类与 neuron's 原话同源的地方）。
 const CAPABILITIES_RS = resolve(REPO, "src/capabilities/catalog.rs");
+// ⚠️ **架构轴与架构筛选**（2026-12-19「架构筛选」那一刀）—— 架构词表的
+// 真相源 ＋ 支持面／可得面的 `?architecture=` 筛选。
+const ARCHITECTURE_RS = resolve(REPO, "src/models/architecture.rs");
 
 /** 三个开销字段 —— 契约面与实测表共用的那三个名字。 */
 export const COST_FIELDS = ["disk_bytes", "memory_peak_bytes", "vram_peak_bytes"];
@@ -747,6 +750,89 @@ export function check(input) {
     }
   }
 
+  // ---- ❾ 架构轴与架构筛选（2026-12-19「架构筛选」那一刀）----
+  //
+  // ⚠️ **五条承重不变量**（每一条都要有判据，不许只写在文档里）：
+  //   ❶ **筛选由 neuron 执行** ⇒ ⇒ 服务端那一段不许被掏空（客户端不自己筛）
+  //   ❷ **「没说」不许被当成「有」** ⇒ ⇒ 没有架构值的行**永远不命中**
+  //   ❸ **未知架构 ⇒ 200 空清单**（不报错）—— 与老面同一口径
+  //   ❹ **三根轴都在** ⇒ ⇒ 架构轴不许被删
+  //   ❺ **架构轴不许冒充类型轴** ⇒ ⇒ 分档那一维仍然是类型轴
+  if (!input.architectureRs) {
+    add(
+      "src/models/architecture.rs: 缺这一层 ⇒ ⇒ 架构筛选只能由客户端自己派生（两端各筛各的 ⇒ ⇒ 口径会漂）"
+    );
+  } else {
+    for (const needle of [
+      "architecture_tokens",
+      "matches_architecture",
+      "parse_architecture_filter",
+      "apply_architecture_filter",
+      "ARCHITECTURE_PARAM",
+      "ARCHITECTURE_VOCABULARY",
+      "ARCHITECTURE_MATCH_RULE",
+      "list_supported_models_filtered",
+      "list_available_models_filtered",
+    ]) {
+      if (!input.architectureRs.includes(needle)) {
+        add("src/models/architecture.rs: 缺 " + needle + "（架构筛选的承重件）");
+      }
+    }
+    // ⚠️ **「没说」不许被当成「有」** —— 没有架构值的行必须**永不命中**
+    // （「没声明」不是「有一个叫 null 的架构」）。
+    if (!input.architectureRs.includes("unwrap_or(false)")) {
+      add(
+        'src/models/architecture.rs: 没有「没有架构值 ⇒ 永不命中」那条兜底 ⇒ ⇒ 「没说」的条目会被筛进来'
+      );
+    }
+    // ⚠️ **命中口径要写出来**（客户端照着它解释命中）。
+    if (!input.architectureRs.includes("never matches")) {
+      add(
+        "src/models/architecture.rs: 命中口径里没有「never matches」那句（客户端照着它解释命中）"
+      );
+    }
+  }
+  // ⚠️ **两张目录面都要吃这个筛选** ⇒ ⇒ 路由必须指向带筛选的处理器。
+  for (const handler of [
+    "list_supported_models_filtered",
+    "list_available_models_filtered",
+  ]) {
+    if (!input.routerRs.includes(handler)) {
+      add("src/server/mod.rs: 路由没有指向 " + handler + "（这一面不吃架构筛选）");
+    }
+  }
+  // ⚠️ **每一行都要带词元**（筛不了 ⇒ ⇒ 客户端拿不到可筛的值）。
+  if (!input.contractRs.includes('"architectures"')) {
+    add(
+      'src/models/contract.rs: 支持面／可得面没有 "architectures" 那一格 ⇒ ⇒ 客户端筛不了'
+    );
+  }
+  // ⚠️ **第三根轴**（架构轴）不许被删 ⇒ ⇒ 客户端不用自己派生筛选项。
+  for (const needle of ["architecture_axis", "model_architectures", "local_count"]) {
+    if (!input.categoryRs || !input.categoryRs.includes(needle)) {
+      add("src/models/category.rs: 缺 " + needle + "（架构轴的承重件）");
+    }
+  }
+  // ⚠️ **两版文档都要写清筛选语义**（客户端照着实现 ⇒ ⇒ 漂了就有一端踩空）。
+  for (const needle of ["?architecture="]) {
+    if (!input.doc.includes(needle)) {
+      add("docs/reference/model-catalog-contract.md: 没有写 " + needle + "（架构筛选的参数）");
+    }
+    if (!input.docZh.includes(needle)) {
+      add("docs/zh/reference/model-catalog-contract.md: 没有写 " + needle + "（架构筛选的参数）");
+    }
+  }
+  if (!input.doc.includes("200 with an empty list")) {
+    add(
+      "docs/reference/model-catalog-contract.md: 没有写「200 with an empty list」那句（未知架构 ⇒ 空清单，不报错）"
+    );
+  }
+  if (!input.docZh.includes("空清单")) {
+    add(
+      "docs/zh/reference/model-catalog-contract.md: 没有写「空清单」那句（未知架构 ⇒ 空清单，不报错）"
+    );
+  }
+
   // ---- 兼容策略：`/v1/models` 的语义不许被这一刀改掉 ----
   if (!input.routerRs.includes('"/v1/models", get(crate::models::handlers::list_models)')) {
     add("src/server/mod.rs: `/v1/models` 的既有注册被动了 ⇒ ⇒ 兼容策略破功");
@@ -772,6 +858,7 @@ export function run() {
     removalRs: read(REMOVAL_RS) ?? "",
     categoryRs: read(CATEGORY_RS) ?? "",
     capabilitiesRs: read(CAPABILITIES_RS) ?? "",
+    architectureRs: read(ARCHITECTURE_RS) ?? "",
   };
   const missing = [];
   if (!existsSync(PROFILES)) missing.push(PROFILES);
@@ -788,6 +875,7 @@ export function run() {
   if (!existsSync(REMOVAL_RS)) missing.push(REMOVAL_RS);
   if (!existsSync(CATEGORY_RS)) missing.push(CATEGORY_RS);
   if (!existsSync(CAPABILITIES_RS)) missing.push(CAPABILITIES_RS);
+  if (!existsSync(ARCHITECTURE_RS)) missing.push(ARCHITECTURE_RS);
   if (missing.length) {
     return { violations: ["缺文件: " + missing.join(", ")] };
   }
@@ -820,6 +908,7 @@ export function selftest() {
     removalRs: readFileSync(REMOVAL_RS, "utf8"),
     categoryRs: readFileSync(CATEGORY_RS, "utf8"),
     capabilitiesRs: readFileSync(CAPABILITIES_RS, "utf8"),
+    architectureRs: readFileSync(ARCHITECTURE_RS, "utf8"),
   };
   const cases = [];
 
@@ -1187,6 +1276,96 @@ export function selftest() {
       name: "类型面没有实现",
       expect: 1,
       got: check({ ...base, categoryRs: category }).length,
+    });
+  }
+  // ⚠️ **架构轴与架构筛选那一组变异探针**（2026-12-19「架构筛选」那一刀）
+  // ⇒ ⇒ 每一格都必须是「改坏 ⇒ ⇒ 闸红」，否则这一组判据就是摆设。
+  {
+    const architecture = base.architectureRs.replaceAll(
+      "apply_architecture_filter",
+      "apply_filter"
+    );
+    cases.push({
+      name: "架构筛选那一段被掏空",
+      expect: 1,
+      got: check({ ...base, architectureRs: architecture }).length,
+    });
+  }
+  {
+    const router = base.routerRs.replaceAll(
+      "list_supported_models_filtered",
+      "list_supported_models"
+    );
+    cases.push({
+      name: "路由不再指向带筛选的处理器",
+      expect: 1,
+      got: check({ ...base, routerRs: router }).length,
+    });
+  }
+  {
+    const category = base.categoryRs.replaceAll("architecture_axis", "arch_axis");
+    cases.push({
+      name: "架构轴被删",
+      expect: 1,
+      got: check({ ...base, categoryRs: category }).length,
+    });
+  }
+  {
+    // ⚠️ **「没说」的条目被当成有 ⇒ ⇒ 会被筛进来**（那一族明明没有架构）。
+    const architecture = base.architectureRs.replaceAll(
+      "unwrap_or(false)",
+      "unwrap_or(true)"
+    );
+    cases.push({
+      name: "「没说」的条目也会命中",
+      expect: 1,
+      got: check({ ...base, architectureRs: architecture }).length,
+    });
+  }
+  {
+    const contract = base.contractRs.replaceAll('"architectures"', '"arch"');
+    cases.push({
+      name: "两面的词元字段被删",
+      expect: 1,
+      got: check({ ...base, contractRs: contract }).length,
+    });
+  }
+  {
+    const doc = base.doc.replaceAll("?architecture=", "?arch=");
+    cases.push({
+      name: "英文文档缺筛选语义",
+      expect: 1,
+      got: check({ ...base, doc }).length,
+    });
+  }
+  {
+    const docZh = base.docZh.replaceAll("?architecture=", "?arch=");
+    cases.push({
+      name: "中文文档缺筛选语义",
+      expect: 1,
+      got: check({ ...base, docZh }).length,
+    });
+  }
+  {
+    const architecture = base.architectureRs.replaceAll(
+      "architecture_tokens",
+      "arch_tokens"
+    );
+    cases.push({
+      name: "架构词表算法被改名",
+      expect: 1,
+      got: check({ ...base, architectureRs: architecture }).length,
+    });
+  }
+  {
+    const architecture = base.architectureRs.replaceAll(
+      "never matches",
+      "may match"
+    );
+    cases.push({
+      name: "命中口径被改写",
+      expect: 1,
+      got: check({ ...base, architectureRs: architecture }).length,
     });
   }
   let failed = 0;

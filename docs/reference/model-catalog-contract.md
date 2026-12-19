@@ -73,6 +73,7 @@ misread as "not downloaded yet" or "just needs a different loader".
 |---|---|---|---|
 | `object` | string | Always `"list"`. | never empty |
 | `contract` | string | Contract version, `neuron.models.supported/1`. | never empty |
+| `filter` | object | Echo of the filter this response applied: `{architecture}`. | never empty (`architecture` is `null` when nothing was filtered) |
 | `generated_at` | string | RFC 3339 timestamp of this response. | never empty |
 | `count` | number | Number of entries in `data`. | never empty |
 | `data` | array | The entries. | never empty |
@@ -87,6 +88,7 @@ misread as "not downloaded yet" or "just needs a different loader".
 | `supports_streaming` | boolean | Whether the implementation streams. | never empty |
 | `supports_tools` | boolean | Whether the implementation supports tool calls. | never empty |
 | `architecture` | string | Architecture / weight-format family. | `null` = not declared |
+| `architectures` | array\<string\> | The **filterable** architecture tokens of this entry: the declared `architecture` plus the model-family tags (`families`). These are the values `?architecture=` matches against. | empty = not declared — such an entry never matches any architecture filter |
 | `dimensions` | number | Embedding dimensions (vector families only). | `null` = not applicable |
 | `quantization` | string | The quantization tier **as found on disk**. | `null` = the disk cannot tell / nothing on disk |
 | `supported` | boolean | Whether neuron can serve it. | never empty |
@@ -103,6 +105,32 @@ misread as "not downloaded yet" or "just needs a different loader".
 | `size_bytes` | number | Bytes occupied by the model directory. | `null` = not on disk |
 | `file_count` | number | Files in the model directory. | `null` = not on disk |
 <!-- /fields -->
+
+### Filtering by architecture
+
+Both directory faces accept one query parameter:
+
+| Parameter | Meaning | Match | Unknown value |
+|---|---|---|---|
+| `architecture` | One architecture token, or several separated by commas (OR). | Case-insensitive **exact** match against the entry's `architectures` list. | **200 with an empty list** — never an error (the same rule as the legacy `?engine=` on `/v1/models`). |
+
+The response echoes what was applied in `filter.architecture` (`null` when
+nothing was filtered), and `count` always matches the length of `data`.
+
+⚠️ **An entry with no declared architecture never matches.** `architectures`
+is empty for such an entry, and "not declared" is not "an architecture named
+null" — the filter never invents a match.
+
+⚠️ **The vocabulary is the union of two declared sources**: the declared
+weight architecture (`architecture` — only the handful of models the repo
+can vouch for) and the model-family tags (`families` — every entry has
+those). Both are static declarations, because the catalog face does not
+load weights; the runtime truth is read back from the GGUF header by the
+loading face, and the loading face wins when the two disagree.
+
+The token vocabulary itself is published on the type/category face
+(`architectures[]` with `count` and `local_count`), so a client renders the
+filter options from neuron's data instead of hard-coding a list.
 
 ### Example
 
@@ -190,6 +218,7 @@ measurement. Concretely:
 |---|---|---|---|
 | `object` | string | Always `"list"`. | never empty |
 | `contract` | string | Contract version, `neuron.models.available/1`. | never empty |
+| `filter` | object | Echo of the filter this response applied: `{architecture}`. | never empty (`architecture` is `null` when nothing was filtered) |
 | `generated_at` | string | RFC 3339 timestamp of this response. | never empty |
 | `count` | number | Number of entries in `data`. | never empty |
 | `data` | array | The entries. | never empty |
@@ -200,6 +229,7 @@ measurement. Concretely:
 | `capabilities` | array\<string\> | Capability slots. | never empty |
 | `input_modalities` | array\<string\> | Canonical input modalities. | **empty = "not declared"** |
 | `architecture` | string | Architecture family. | `null` = not declared |
+| `architectures` | array\<string\> | The **filterable** architecture tokens of this entry: the declared `architecture` plus the model-family tags. These are the values `?architecture=` matches against. | empty = not declared — such an entry never matches any architecture filter |
 | `quantization` | string | Quantization tier as found on disk. | `null` = not on disk / not derivable |
 | `state` | string | `downloaded` (already on disk) or `downloadable` (can be fetched). | never empty |
 | `on_disk` | boolean | Whether the weights are present. | never empty |
@@ -236,6 +266,17 @@ measurement. Concretely:
 | `tier` | string | Device tier of this profile. | never empty |
 | `backend` | string | Backend of this profile. | never empty |
 <!-- /fields -->
+
+### Filtering by architecture
+
+The available face takes the **same** `?architecture=` parameter as the
+supported face, with the same matching rule and the same echo in
+`filter.architecture` — one implementation, two faces, one number. The
+`count` always matches the length of `data`.
+
+⚠️ The available face only holds entries that can be downloaded or are
+already on disk, so an explicitly-unsupported entry (the cloud-only family)
+is never in it — filtering by architecture returns nothing for those.
 
 ### Example
 
@@ -804,7 +845,15 @@ neuron's own sentence:
 | `categories` | array | One entry per category of the closed vocabulary — **all six**, even when a family currently holds nothing. | never empty |
 | `model_types` | object | Lookup: catalog id → type id. Only ids that have a local type appear. | never empty (may be an empty object) |
 | `model_categories` | object | Lookup: catalog id → {category, type, state, reason}. | never empty (may be an empty object) |
-| `counts` | object | {types, categories, models} — how many of each. | never empty |
+| `counts` | object | {types, categories, models, architectures} — how many of each. | never empty |
+| `architecture_axis` | object | The architecture axis (its `description`, `count`, `vocabulary`, `filter_param`, `match`). | never empty |
+| `architectures` | array | One entry per architecture token — the values a client can filter by. | never empty (may be an empty array) |
+| `model_architectures` | object | Lookup: catalog id → its architecture tokens. | never empty (may be an empty object) |
+| `architecture` | string / null | The declared weight architecture of the entry. | null = not declared |
+| `local_count` | number | How many of this architecture's entries are **local** — the client uses it to decide whether the token is worth offering on the local-models page. | never empty |
+| `vocabulary` | string | What an architecture token is, in one sentence. | never empty |
+| `filter_param` | string | The query parameter the filter uses (`architecture`). | never empty |
+| `match` | string | How a filter value is matched against a token. | never empty |
 | `description` | string | What the axis answers, in one sentence. | never empty |
 | `local_only` | boolean | `true` on the type axis: only local types are listed there. | never empty |
 | `count` | number | How many entries the axis / the category holds. | never empty |
@@ -822,6 +871,28 @@ neuron's own sentence:
 | `category` | string | The availability category of the entry (see the table below). | never empty |
 | `state` | string / null | `downloaded` / `downloadable` / `runtime_only`. `null` when the entry has no local state. | null = no local state |
 <!-- /fields -->
+
+### The architecture axis (the filter dimension)
+
+The face carries **three** axes, and each one answers a different question:
+
+| Axis | Question | Used for |
+|---|---|---|
+| `types[]` | What kind of model is this? (`llm` / `asr` / `embedding` / …) | the **tabs** of the local-models page |
+| `categories[]` | Can it run or download locally — and if not, why? | the "why not" reason, in neuron's own words |
+| `architectures[]` | Which family / weight format? | the **filter** |
+
+⚠️ **The architecture axis does not replace the type axis.** Filtering by
+`qwen3` mixes chat, ASR and embedding models — a user asking "which
+embedding models?" is asking the type axis. And the three cloud-only
+entries have **no weight architecture** (`architecture` is `null` — they
+have no weights at all), so "architecture" can never tell a client *why*
+they cannot run locally; only the category axis carries that sentence.
+
+Each token carries `count` (how many entries carry it) and `local_count`
+(how many of those are local). A client that only shows local models uses
+`local_count` to decide whether the token is worth offering — the cloud-only
+family sits under a token whose `local_count` is `0`.
 
 ### The category vocabulary (closed set)
 

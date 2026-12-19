@@ -76,13 +76,17 @@ pub fn routes() -> Router<ServerState> {
         //
         // ⚠️ **路由不冲突**：这三个是 §/v1/models§ 后面**一段**路径，而
         // §/v1/models/{engine}/{id}§ 是**两段** ⇒ ⇒ matchit 分得开。
+        // ⚠️ **架构筛选**（2026-12-19「架构筛选」那一刀）—— 这两面吃
+        // §?architecture=§（大小写不敏感的精确匹配；逗号分隔 ＝ 或）⇒ ⇒
+        // 客户端不用把整张面拉下来自己筛 ⇒ ⇒ 而「筛选」与「分档」是**两件
+        // 事**：分档那一维仍然由类型面回答。
         .route(
             "/v1/models/supported",
-            get(crate::models::handlers::list_supported_models),
+            get(crate::models::architecture::list_supported_models_filtered),
         )
         .route(
             "/v1/models/available",
-            get(crate::models::handlers::list_available_models),
+            get(crate::models::architecture::list_available_models_filtered),
         )
         // ⚠️ **类型/分类面**（2026-12-19 那一刀）—— 「模型类型」与
         // 「为什么下不了」由 neuron 给 ⇒ ⇒ 客户端**不许**再从

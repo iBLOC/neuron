@@ -58,11 +58,14 @@ generated_at     <RFC 3339>
 client_rule      "the client must NOT derive types or categories from capabilities / engine"
 type_axis        { description, local_only: true, count }
 category_axis    { description, count }
+architecture_axis{ description, count, vocabulary, filter_param, match }
 types[]          one entry per **non-empty** local type (order = EngineType order)
 categories[]     one entry per category of the closed vocabulary — **all six**
+architectures[]  one entry per architecture token (the filter vocabulary)
 model_types      { catalog id → type id }
 model_categories { catalog id → {category, type, state, reason} }
-counts           { types, categories, models }
+model_architectures { catalog id → its architecture tokens }
+counts           { types, categories, models, architectures }
 ```
 
 Each `types[]` / `categories[]` entry:
@@ -84,6 +87,64 @@ models[]  entries: { id, model_id, engine, engine_impl, type, category, state, r
 |---|---|---|---|
 | **Type** | `types[]` | Which kind of model is this | One tab per type on the local-models page |
 | **Category** | `categories[]` | What state is it in locally | Whether the family belongs on the local-models page at all, and neuron's reason when it does not |
+| **Architecture** | `architectures[]` | Which family / weight format | The **filter** dropdown — not a tab |
+
+## The architecture axis and the architecture filter
+
+The follow-up question was:
+
+> the supported architecture could just be returned in the model list, and the
+> interface could support filtering by architecture
+
+**Both halves are now true** — and the second half was the missing one:
+
+- **returned**: every entry of the supported face and the available face
+  carries `architecture` (the declared weight architecture) **and**
+  `architectures` (the filterable token set).
+- **filterable**: both faces accept `?architecture=<token>`.
+
+| Item | Value |
+|---|---|
+| **Parameter** | `?architecture=<token>` on `GET /v1/models/supported` and `GET /v1/models/available` |
+| **Match** | case-insensitive **exact** match against the entry's `architectures` list |
+| **Several values** | comma-separated = OR (`?architecture=bert,whisper`) |
+| **Unknown value** | **200 with an empty list** — never an error (the same rule as the legacy `?engine=`) |
+| **Echo** | `filter.architecture` (`null` when nothing was filtered) |
+| **Count** | `count` always equals the length of `data` |
+
+⚠️ **The vocabulary is the union of two declared sources** — the declared
+weight architecture (`architecture`: only the handful of models the repo can
+vouch for) **and** the model-family tags (`families`: every entry has those).
+Both are static declarations, because the catalog face does not load weights;
+the runtime truth is read back from the GGUF header by the loading face, and
+the loading face wins when the two disagree.
+
+⚠️ **An entry with no declared architecture never matches.** Its
+`architectures` list is empty, and "not declared" is not "an architecture
+named null".
+
+### The third axis — `architectures[]`
+
+The face publishes the token vocabulary itself, so a client renders the filter
+options from neuron's data instead of hard-coding a list:
+
+| Field | Meaning |
+|---|---|
+| `architectures[]` | One entry per token: `id`, `label`, `count`, `local_count`, `models[]` |
+| `local_count` | How many of that token's entries are **local** — the client uses it to decide whether the token is worth offering on the local-models page |
+| `model_architectures` | Lookup: catalog id → its token list |
+
+⚠️ **The architecture axis does not replace the type axis.** Filtering by
+`qwen3` mixes chat, ASR and embedding models — a user asking "which
+embedding models?" is asking the type axis. And the three cloud-only entries
+have **no weight architecture** (`architecture` is `null` — they have no
+weights at all), so "architecture" can never tell a client *why* they cannot
+run locally; only the category axis carries that sentence.
+
+⚠️ **On the real server exactly one token has `local_count == 0`** — and it
+is `qwen3.8`, whose four members are the three cloud-only entries plus the
+2.4T hardware-insufficient one ⇒ ⇒ a client that filters the local-models
+page by architecture cannot grow a "Cloud" tab out of it.
 
 ## The type vocabulary
 
@@ -178,6 +239,14 @@ neuron **really running** ( `cargo run --example neuron_server` ):
 | `hardware_insufficient` | `local=false` ｜ count=**1** ｜ `reason` = neuron's wording, verbatim |
 | `architecture_unsupported` | `local=false` ｜ count=**0** (the vocabulary declares it) |
 | Those three cloud entries on the face | `type=null`, `engine=null`, `engine_impl=cloud`, `category=cloud_only` |
+| **Architecture axis** | `counts={types: 9, categories: 6, models: 60, architectures: 47}` ｜ **47** tokens |
+| `?architecture=bert` (supported) | **5** entries — the strict `architecture` declaration covers only 4 of them (`rerank/mxbai-rerank-base-v2` is found through its family tags) |
+| `?architecture=BERT` | the **same** list, item for item (case-insensitive) |
+| `?architecture=bert,whisper` | **10** entries (comma = OR) |
+| `?architecture=no-such-architecture` | **200** ｜ `count=0` ｜ empty list ｜ echo = the value sent — **not an error** |
+| `?architecture=qwen3` (available) | **2** entries |
+| Tokens with `local_count == 0` | **exactly one**: `qwen3.8` (count=4 — three `cloud_only` + one `hardware_insufficient`) |
+| The three cloud entries | `architecture=null` ｜ `architectures=["qwen3.8"]` — **no weight architecture** (they have no weights) |
 | Supported face (for contrast) | those three rows keep the **old shape**: `capabilities=["cloud"]`, `engine="cloud"` ⇒ ⇒ that is **not** a model type ⇒ ⇒ clients must not use it as a tab word |
 
 ⚠️ **The clients have not switched yet** ⇒ ⇒ **the "Cloud" tab actually disappearing from the UI still needs a client-side reading**.
@@ -187,11 +256,17 @@ neuron **really running** ( `cargo run --example neuron_server` ):
 **Touched**:
 
 - **new** `src/models/category.rs` (the classification kernel + the handler).
+- **new** `src/models/architecture.rs` (the architecture vocabulary kernel,
+  the filter, and the two filtered handlers).
 - `src/models/mod.rs` (one `pub mod category;`).
 - `src/capabilities/catalog.rs` (the `UnsupportedCategory` enum,
   `UnsupportedModel.category`, and the four `category:` declarations).
 - `src/server/mod.rs` (the `/v1/models/categories` route, registered right
-  after `/v1/models/available`).
+  after `/v1/models/available`; the two directory faces now point at the
+  **filtered** handlers in `src/models/architecture.rs`).
+- `src/models/contract.rs` (every supported/available entry carries
+  `architectures`) — the only pre-existing implementation file this cut
+  touches.
 - `tests/model_catalog_contract.rs` (six HTTP-level judgements appended).
 - `scripts/check-model-catalog-contract.mjs` (the new face, rule ❽ and ten
   mutation probes).
