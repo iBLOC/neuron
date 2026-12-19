@@ -1,0 +1,11 @@
+{
+  "schema": "neuron.engine-recommendation/1",
+  "generated_at": "2026-12-20T00:00:00Z",
+  "generator": "pending — 本刀的第一版读数尚未落进这一份快照",
+  "source_table": {
+    "schema": "shadow.neuron-unified-table/1",
+    "path": "shadow/benchmark/suites/neuron-unified-table.json",
+    "note": "推荐从统一表（546 格那一套）派生 ⇒ ⇒ 唯一事实源仍是那一张表。"
+  },
+  "entries": []
+}

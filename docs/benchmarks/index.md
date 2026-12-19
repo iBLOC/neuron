@@ -22,6 +22,33 @@ the raw files. If a number on that table disagrees with the snapshot, **the
 snapshot wins**.
 :::
 
+## Best-engine recommendation (v1)
+
+Which engine should this machine use for a given model? **neuron answers that** —
+the recommendation is owned by neuron and served through
+`GET /v1/engines/recommendation`; clients read it, they never derive it.
+
+<EngineRecommendation />
+
+**How to read it.** One row per *platform × channel × model family*. The
+recommended option is the one with the highest median tok/s among the
+candidates that have **real readings**; every losing candidate keeps its own
+readings, so the choice can be checked. Each entry carries a **version stamp**
+(engine versions / model version / platform / build fingerprint) ⇒ ⇒ when a
+version moves, the entry is recognisable as stale and needs a re-measure.
+
+⚠️ **Platform conclusions stay separate** — a Windows CUDA row and an Android
+QNN row are different rows and are never folded into one "GPU tier".
+
+**Where the data lives.** The table above is rendered from the committed
+artifact `docs/benchmarks/data/recommendations/recommendations.json`
+(schema `neuron.engine-recommendation/1`) ⇒ ⇒ the docs build does not depend on
+the shadow repository being present, and the page carries **no hand-written
+number**. The matrix behind it is the unified table (546 cells); the full
+specification is in [the spec](../reference/benchmark-multi-engine-spec.md), and
+the forensics (what already existed, with file:line citations) is in
+[the forensics](../architecture/2026-12-20-neuron-multiencine-benchmark-forensics.md).
+
 ## Device snapshot table — every platform in one table
 
 The benchmark page is **no longer paginated by platform**. Mobile and desktop
