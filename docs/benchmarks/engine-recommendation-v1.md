@@ -16,7 +16,7 @@
 | item | state |
 |---|---|
 | the recommendation **face** | **implemented** — `GET /v1/engines/recommendation` (contract `neuron.models.engine-recommendation/1`) |
-| the recommendation **artifact** | **produced from real readings** — 6 entries, schema `neuron.engine-recommendation/1` |
+| the recommendation **artifact** | **produced from real readings** — **4** entries, schema `neuron.engine-recommendation/1` |
 | the desktop **CPU** first cut (same model, two engines, on this host) | **not obtained** — see §5 |
 | the **Android** leg | real readings exist and are **already in** the table |
 | the **Windows CUDA** leg | one real reading exists (Mage-VL) ⇒ ⇒ a one-candidate entry |
@@ -37,6 +37,12 @@ device and its own neuron commit:
 | `20261207-rust-rerun-v6` | `android` | Samsung Z Fold 5 — SM-F946U, Qualcomm SM8550 (kalama), Android 15, arm64-v8a | `257c313a` | 11 (llama.cpp legs + 2 candle legs) |
 | `20261208-mnn-rerun-v8` | `android` | same device | `5712b166` | 4 (MNN tiers: cpu / npu / opencl / vulkan) |
 | `mage-vl-gpu` | `windows` | `DESKTOP-AS53Q9L` (RTX 3090 24 GiB) | `68c8c8c4` | 1 (candle + CUDA) |
+
+The 16 rows split by **correctness**: **11 rows answered correctly**
+(`correctness.verdict = pass`) and **5 rows ran but answered wrong**
+(`mismatch` — the output did not contain the expected answer) ⇒ ⇒ a row that
+answers wrongly is **not** recommendable ⇒ ⇒ it stays visible in the candidate
+table with its verdict, but it never wins.
 
 ⇒ ⇒ **the version stamp is not decoration**: every entry names the exact
 neuron commit that produced its readings, so a later neuron build can tell
@@ -74,16 +80,27 @@ the table and every reading live in those two files, which are written by the
 generator (`shadow/scripts/gen-neuron-recommendation.mjs`) from the unified
 table. The docs page renders the same artifact.
 
-### 4.1 What is in it (6 entries, by id)
+### 4.1 What is in it (4 entries, by id)
 
 | entry id | candidates | note |
 |---|---|---|
-| `android:mobile-android:qwen2.5-0.5b` | 4 | llama.cpp q4_k_m wins; the candle leg and the other quantisation tiers keep their own readings |
+| `android:mobile-android:qwen2.5-0.5b` | 4 | llama.cpp q4_k_m wins; the candle leg and the other quantisation tiers keep their own readings. The q4_0 leg answered wrongly ⇒ ⇒ it is **not** recommendable, and it is not the winner |
 | `android:mobile-android:qwen2.5-1.5b` | 5 | MNN cpu wins; the NPU / OpenCL / Vulkan tiers are `partial` (they fell back) and stay visible as such |
-| `android:mobile-android:qwen3-0.6b` | 3 | llama.cpp q8_0 wins over the bfloat16 candle leg and the bf16 llama.cpp leg |
 | `android:mobile-android:minicpm5-2b` | 2 | llama.cpp q8_0 wins over the f16 leg |
-| `android:mobile-android:qwen3.5-4b` | 1 | **one candidate only** ⇒ ⇒ "this family has one runnable option", **not** "it beat the others" |
-| `windows:desktop-gpu:microsoft/Mage-VL` | 1 | **one candidate only** ⇒ ⇒ same caveat |
+| `windows:desktop-gpu:microsoft/Mage-VL` | 1 | **one candidate only** ⇒ ⇒ "this family has one runnable option", **not** "it beat the others" |
+
+### 4.1.1 Two families that have readings but get **no** recommendation
+
+| family | what was measured | why there is no recommendation |
+|---|---|---|
+| `android:mobile-android:qwen3-0.6b` | 3 rows with real readings (candle bfloat16, llama.cpp bf16, llama.cpp q8_0) | **every** one of them answered wrongly (`correctness.verdict = mismatch` — the output did not contain the expected answer) ⇒ ⇒ nothing in that family is recommendable ⇒ ⇒ **no entry**, not a slow one |
+| `android:mobile-android:qwen3.5-4b` | 1 row with a real reading (llama.cpp q8_0) | same — it ran and answered wrongly ⇒ ⇒ **no entry** |
+
+⇒ ⇒ these two are **not** "not measured" — they *were* measured and they *failed*.
+That is a different statement from a missing reading, and the artifact keeps
+them apart: a family with no qualifying candidate gets **no entry at all**,
+while a family with no reading gets no entry for a different reason (no
+readings ⇒ no candidate ⇒ no recommendation).
 
 ### 4.2 How to read a row
 
@@ -97,6 +114,9 @@ table. The docs page renders the same artifact.
   (spec rule 2) — e.g. the llama.cpp q4_k_m leg beating the candle bfloat16
   leg is a statement about *those two weight artifacts*, not about llama.cpp
   versus candle.
+- **A candidate that answered wrongly is never recommended.** It stays in the
+  candidate table with its verdict (`mismatch`), but it does not enter the
+  ranking ⇒ ⇒ "fast but wrong" can never become a recommendation.
 - **A `partial` candidate stays `partial`** — an acceleration tier that fell
   back to the CPU is labelled with the fallback reason, not promoted to
   "available".

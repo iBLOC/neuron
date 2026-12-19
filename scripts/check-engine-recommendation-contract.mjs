@@ -111,6 +111,9 @@ export function checkSelectable(files) {
     }
     const win = cands.find((c) => c.cell_id === (e.recommended || {}).evidence_cell);
     if (!win) bad.push("❷ " + id + "：推荐的那一格不在候选表里");
+    if (win && ["mismatch", "fail", "error"].includes(String(win.correctness))) {
+      bad.push("❷ " + id + "：推荐的那一格没答对（correctness=" + win.correctness + "）");
+    }
     for (const c of cands) {
       if (c.availability === "unavailable" && typeof c.tok_per_s_p50 === "number") {
         bad.push("❷ " + id + "：不可用的候选却带着速度读数（" + c.cell_id + "）");
@@ -283,6 +286,17 @@ export function selftest(files) {
           e.candidates[0].availability = "unavailable";
           e.candidates[0].tok_per_s_p50 = 12.34;
         }
+      }),
+  });
+
+  probes.push({
+    name: "推荐的那一格被改成答错",
+    expect: (f) => checkSelectable(f).length > 0,
+    mutate: () =>
+      withArtifact(files, (a) => {
+        const e = a.entries[0];
+        const win = e && e.candidates && e.candidates.find((c) => c.cell_id === (e.recommended || {}).evidence_cell);
+        if (win) win.correctness = "mismatch";
       }),
   });
 
