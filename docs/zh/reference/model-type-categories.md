@@ -158,6 +158,26 @@ models[]  条目：{ id, model_id, engine, engine_impl, type, category, state, r
 - 不许改写 neuron's 原话（`reason` 逐字透出）。
 - 不许在类型面读失败时把整页画成「没有模型」（失败长得像成功/像「什么都没有」）。
 
+## 读数（真起服务）
+
+neuron **真起进程** ＋ **真 HTTP**（§cargo run --example neuron_server§）：
+
+| 项 | 读数 |
+|---|---|
+| §GET /health§ | 200 §{"status":"healthy","service":"neuron"}§ |
+| §GET /v1/models/categories§ | 200 ｜ §contract=neuron.models.categories/1§ ｜ §object=model_categories§ |
+| §counts§ | §{types: 9, categories: 6, models: 60}§ |
+| 类型轴 | **9 档**：llm 19／tts 7／asr 9／rerank 3／embedding 6／vision 7／ocr 3／imagegen 1／vad 1 |
+| **类型轴里有没有「cloud」** | **没有**（§TYPE_AXIS_HAS_CLOUD = 0§） |
+| **云端族出现在本地类型里的条目数** | **0** |
+| §cloud_only§ | §local=false§ ｜ count=**3** ｜ §reason§ ＝ neuron's 原话逐字 |
+| §hardware_insufficient§ | §local=false§ ｜ count=**1** ｜ §reason§ ＝ neuron's 原话逐字 |
+| §architecture_unsupported§ | §local=false§ ｜ count=**0**（取值表里先立着） |
+| 那三条云端条目在面上 | §type=null§、§engine=null§、§engine_impl=cloud§、§category=cloud_only§ |
+| 支持面（对照） | 那三行仍是**旧形状**：§capabilities=["cloud"]§、§engine="cloud"§ ⇒ ⇒ 那**不是**模型类型 ⇒ ⇒ 客户端不许拿它当档位词 |
+
+⚠️ **客户端那一端还没切** ⇒ ⇒ **界面上那一档「Cloud」真的消失，仍欠一次客户端侧的真读数**。
+
 ## 本刀的边界
 
 **动了**：

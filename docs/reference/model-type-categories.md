@@ -162,6 +162,26 @@ members' `reason` ⇒ ⇒ the client shows neuron's sentence **verbatim**.
 - Do not paint the whole page as "no models" when the type face cannot be
   read (a failure that looks like success is worse than an open error).
 
+## Readings (real server, real HTTP)
+
+neuron **really running** ( `cargo run --example neuron_server` ):
+
+| Item | Reading |
+|---|---|
+| `GET /health` | 200 `{"status":"healthy","service":"neuron"}` |
+| `GET /v1/models/categories` | 200 ｜ `contract=neuron.models.categories/1` ｜ `object=model_categories` |
+| `counts` | `{types: 9, categories: 6, models: 60}` |
+| Type axis | **9 families**: llm 19／tts 7／asr 9／rerank 3／embedding 6／vision 7／ocr 3／imagegen 1／vad 1 |
+| **Is "cloud" in the type axis** | **no** (`TYPE_AXIS_HAS_CLOUD = 0`) |
+| **Cloud-family entries inside any local type** | **0** |
+| `cloud_only` | `local=false` ｜ count=**3** ｜ `reason` = neuron's wording, verbatim |
+| `hardware_insufficient` | `local=false` ｜ count=**1** ｜ `reason` = neuron's wording, verbatim |
+| `architecture_unsupported` | `local=false` ｜ count=**0** (the vocabulary declares it) |
+| Those three cloud entries on the face | `type=null`, `engine=null`, `engine_impl=cloud`, `category=cloud_only` |
+| Supported face (for contrast) | those three rows keep the **old shape**: `capabilities=["cloud"]`, `engine="cloud"` ⇒ ⇒ that is **not** a model type ⇒ ⇒ clients must not use it as a tab word |
+
+⚠️ **The clients have not switched yet** ⇒ ⇒ **the "Cloud" tab actually disappearing from the UI still needs a client-side reading**.
+
 ## Boundaries of this cut
 
 **Touched**:
