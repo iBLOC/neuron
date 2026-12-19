@@ -449,6 +449,26 @@ source reports no size) — and then `percent` and `eta_s` are `null` too,
 never a made-up number. All byte fields are **raw byte counts, decimal**
 (1 KB = 1000 B); the client formats them.
 
+#### What the client owes the job while it is in flight
+
+**`verifying` is not a terminal state** — the bytes are all down, but the
+digests are still being checked. A client **must** keep the job row on
+screen and **must** keep polling for as long as the status is `pending`,
+`in_progress` **or** `verifying`; only `completed`, `failed` and `cancelled`
+mean "done".
+
+This is spelled out because it was measured (2026-12-19): a client that
+filters `verifying` out of its "active jobs" list drops the task row **and
+its progress bar** the moment the digest check starts. For a 1.4 GB model
+that is the whole last stretch of the download, and the percentage sits
+frozen at 99.06% for as long as the sha256 runs. The server does report
+`verifying` — the bar disappears on the client side.
+
+**never a fake percentage** — when `total_bytes` is `null` the server
+returns `percent: null`; the client then shows "N bytes received" and
+**no** bar. A bar built out of "bytes so far" alone would say "almost
+done" while only the first megabyte is down.
+
 ### Choosing a source
 
 `GET /v1/models/sources?model_id=<id>` lists every candidate source for a
