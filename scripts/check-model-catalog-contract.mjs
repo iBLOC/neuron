@@ -48,6 +48,11 @@ const MODELSCOPE_RS = resolve(REPO, "src/models/modelscope.rs");
 // ⚠️ **删除面**（2026-12-18 那一刀）—— 删除必须由 neuron 执行 ⇒ ⇒ 判据在
 // ⇒ ⇒ 这一层（不是只在文档里写一句）。
 const REMOVAL_RS = resolve(REPO, "src/models/removal.rs");
+// ⚠️ **类型/分类面**（2026-12-19 那一刀）—— 模型类型与可用性分类的唯一
+// 真相源。⚠️ **这一面的实现故意不住在 contract.rs** ⇒ ⇒ 不碰下载面那一段。
+const CATEGORY_RS = resolve(REPO, "src/models/category.rs");
+// ⚠️ **「明确不支持」那一族的分类声明**（分类与 neuron's 原话同源的地方）。
+const CAPABILITIES_RS = resolve(REPO, "src/capabilities/catalog.rs");
 
 /** 三个开销字段 —— 契约面与实测表共用的那三个名字。 */
 export const COST_FIELDS = ["disk_bytes", "memory_peak_bytes", "vram_peak_bytes"];
@@ -75,6 +80,17 @@ export const SURFACES = {
     version: "neuron.models.removal/1",
     path: "/v1/models/removal",
     fn: "removal_descriptor",
+  },
+  // ⚠️ **类型/分类面**（2026-12-19 那一刀）—— 「模型类型」与「为什么下不了」
+  // ⇒ ⇒ 客户端不再从 capabilities ＋ engine 自行派生档位（那个派生把
+  // engine_impl: cloud 变成了一档「Cloud」）。
+  categories: {
+    version: "neuron.models.categories/1",
+    path: "/v1/models/categories",
+    fn: "categories_surface",
+    // ⚠️ **这一面的实现住在 category.rs**（不是 contract.rs）⇒ ⇒ 闸要从
+    // **那个文件**读字段名。
+    rs: "category",
   },
 };
 
@@ -132,6 +148,36 @@ export function surfaceKeys(contractSrc, fnName) {
   const keys = new Set();
   for (const m of body.matchAll(/"([a-z_][a-z0-9_]*)"\s*:/g)) keys.add(m[1]);
   return [...keys];
+}
+
+/**
+ * **去掉 Rust 的行注释与文档注释** ⇒ ⇒ 只留**代码**。
+ *
+ * ⚠️ **为什么需要它** —— 「代码里不许出现某个字面量」这一类判据，注释里
+ * **说明**那个字面量（解释它是什么）不算违规。
+ */
+export function stripRustComments(src) {
+  return src
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\/\/.*$/, ""))
+    .join("\n");
+}
+
+/**
+ * 读出一个分类的 `local` 标记（true／false／null＝读不出来）。
+ *
+ * ⚠️ **为什么按常量名找** —— 分类元信息表里写的是**常量名**
+ * （`id: CLOUD_ONLY`）⇒ ⇒ 先由「常量 ⇒ 线上取值」把两者对上，再在那一块
+ * 里找 `local:` ⇒ ⇒ 客户端靠这一格决定「这一族进不进本地模型页」。
+ */
+export function categoryLocalFlag(categorySrc, id) {
+  const m = categorySrc.match(new RegExp('pub const ([A-Z_]+): &str = "' + id + '";'));
+  if (!m) return null;
+  const idx = categorySrc.indexOf("id: " + m[1]);
+  if (idx < 0) return null;
+  const block = categorySrc.slice(idx, idx + 600);
+  const f = block.match(/local:\s*(true|false)/);
+  return f ? f[1] === "true" : null;
 }
 
 /** 从文档里抽出某一面**声明的字段表**。 */
@@ -242,13 +288,17 @@ export function check(input) {
 
   // ---- ❸ 契约不许漂（代码 ↔ 文档）----
   for (const [name, spec] of Object.entries(SURFACES)) {
+    // ⚠️ **每一面的实现住在哪个文件**（类型面住在 category.rs，其余住在
+    // contract.rs）⇒ ⇒ 闸要读对文件，否则字段名读出来是空的。
+    const srcPath = spec.rs === "category" ? "src/models/category.rs" : "src/models/contract.rs";
+    const srcText = spec.rs === "category" ? (input.categoryRs ?? "") : input.contractRs;
     // ⚠️ **带引号地找**（2026-12-17 补）—— 否则 "/v1/models/available_typo"
     // 里仍**含有** "/v1/models/available" 这个子串 ⇒ ⇒ ⇒ 路由被改坏而闸不红。
     if (!input.routerRs.includes('"' + spec.path + '"')) {
       add("src/server/mod.rs: 没有注册 " + spec.path + "（" + name + " 面）");
     }
-    if (!input.contractRs.includes(spec.version)) {
-      add("src/models/contract.rs: 没有 " + spec.version + "（" + name + " 面）");
+    if (!srcText.includes(spec.version)) {
+      add(srcPath + ": 没有 " + spec.version + "（" + name + " 面）");
     }
     if (!input.doc.includes(spec.path)) {
       add("docs/reference/model-catalog-contract.md: 没有写 " + spec.path);
@@ -256,9 +306,9 @@ export function check(input) {
     if (!input.doc.includes(spec.version)) {
       add("docs/reference/model-catalog-contract.md: 没有写 " + spec.version);
     }
-    const codeKeys = surfaceKeys(input.contractRs, spec.fn);
+    const codeKeys = surfaceKeys(srcText, spec.fn);
     if (codeKeys === null) {
-      add("src/models/contract.rs: 找不到函数 " + spec.fn + "（" + name + " 面）");
+      add(srcPath + ": 找不到函数 " + spec.fn + "（" + name + " 面）");
       continue;
     }
     const docF = docFields(input.doc, name);
@@ -543,6 +593,114 @@ export function check(input) {
     }
   }
 
+  // ---- ❽ 类型/分类面（2026-12-19「模型类型分类面」那一刀）----
+  //
+  // ⚠️ **四条承重不变量**（每一条都要有判据，不许只写在文档里）：
+  //   ❶ **云端 API 那一族被正确归类** ⇒ ⇒ `cloud_only` ＋ `local: false`
+  //   ❷ **类型面里不许出现 engine_impl 的值当类型** ⇒ ⇒ 客户端不会再造出
+  //      一档「Cloud」
+  //   ❸ **每一族都要带 neuron's 原话** ⇒ ⇒ 客户端不许自己编一句
+  //   ❹ **取值表是闭集** ⇒ ⇒ 多一档少一档客户端就不认识那一档
+  if (!input.categoryRs) {
+    add(
+      "src/models/category.rs: 缺这一层 ⇒ ⇒ 模型类型只能由客户端自己派生（两端各派生各的 ⇒ ⇒ 口径会漂）"
+    );
+  } else {
+    for (const needle of [
+      "neuron.models.categories/1",
+      "categories_surface",
+      "describe_categories",
+      "model_types",
+      "model_categories",
+      "local_ready",
+      "local_downloadable",
+      "local_runtime_only",
+      "cloud_only",
+      "hardware_insufficient",
+      "architecture_unsupported",
+    ]) {
+      if (!input.categoryRs.includes(needle)) {
+        add("src/models/category.rs: 缺 " + needle + "（类型面的承重件）");
+      }
+    }
+    // ⚠️ **类型面不许出现 engine_impl 的值当类型** —— 「cloud」是
+    // engine_impl，**不是**模型类型（那一档就是这么长出来的）。
+    //
+    // ⚠️ **只看代码**（注释与测试模块不算）⇒ ⇒ 文档里说明「cloud 是什么」
+    // 不算违规，测试里断言 engine_impl == "cloud" 也不算违规。
+    const categoryCore = input.categoryRs.split("#[cfg(test)]")[0];
+    if (/"cloud"/.test(stripRustComments(categoryCore))) {
+      add(
+        'src/models/category.rs: 出现了字面量 "cloud" ⇒ ⇒ 那是 engine_impl，不是模型类型' +
+          "（类型面里出现它 ⇒ ⇒ 客户端又会造出一档「Cloud」）"
+      );
+    }
+    // ⚠️ **每一族的 local 标记**（客户端靠它决定「这一族进不进本地模型页」）。
+    for (const [id, want] of [
+      ["local_ready", true],
+      ["local_downloadable", true],
+      ["local_runtime_only", true],
+      ["cloud_only", false],
+      ["hardware_insufficient", false],
+      ["architecture_unsupported", false],
+    ]) {
+      const flag = categoryLocalFlag(input.categoryRs, id);
+      if (flag === null) {
+        add("src/models/category.rs: 分类 " + id + " 的 local 标记读不出来");
+      } else if (flag !== want) {
+        add(
+          "src/models/category.rs: 分类 " +
+            id +
+            " 的 local 标记必须是 " +
+            want +
+            "（实际 " +
+            flag +
+            "）⇒ ⇒ 客户端会把它装错档"
+        );
+      }
+    }
+  }
+  // ⚠️ **「明确不支持」那一族的分类声明**（分类与 neuron's 原话**同源**）。
+  if (!input.capabilitiesRs) {
+    add("src/capabilities/catalog.rs: 读不到 ⇒ ⇒ 分类声明查不了");
+  } else {
+    const cloudDecl = (
+      input.capabilitiesRs.match(/category:\s*UnsupportedCategory::CloudOnly/g) || []
+    ).length;
+    const hwDecl = (
+      input.capabilitiesRs.match(/category:\s*UnsupportedCategory::HardwareInsufficient/g) || []
+    ).length;
+    if (cloudDecl !== 3) {
+      add(
+        "src/capabilities/catalog.rs: 有 " +
+          cloudDecl +
+          " 条被声明成 CloudOnly（应当是 3 条：qwen3.8-max / -flash / -max-prime）"
+      );
+    }
+    if (hwDecl !== 1) {
+      add(
+        "src/capabilities/catalog.rs: 有 " +
+          hwDecl +
+          " 条被声明成 HardwareInsufficient（应当是 1 条：Qwen/Qwen3.8-2.4T-A95B）"
+      );
+    }
+    // ⚠️ **原话不许被改写** —— 「没有开放权重」这一句是 neuron's 自己的话。
+    if (!input.capabilitiesRs.includes("no open weights")) {
+      add(
+        "src/capabilities/catalog.rs: 云端那一族的原话（no open weights）不见了 ⇒ ⇒ 理由被改写了"
+      );
+    }
+  }
+  // ⚠️ **两版文档都要写全**（客户端照着实现 ⇒ ⇒ 一端缺字段就是那一端踩空）。
+  for (const needle of ["/v1/models/categories", "neuron.models.categories/1"]) {
+    if (!input.doc.includes(needle)) {
+      add("docs/reference/model-catalog-contract.md: 没有写 " + needle + "（类型/分类面）");
+    }
+    if (!input.docZh.includes(needle)) {
+      add("docs/zh/reference/model-catalog-contract.md: 没有写 " + needle + "（类型/分类面）");
+    }
+  }
+
   // ---- 兼容策略：`/v1/models` 的语义不许被这一刀改掉 ----
   if (!input.routerRs.includes('"/v1/models", get(crate::models::handlers::list_models)')) {
     add("src/server/mod.rs: `/v1/models` 的既有注册被动了 ⇒ ⇒ 兼容策略破功");
@@ -566,6 +724,8 @@ export function run() {
     planRs: read(PLAN_RS) ?? "",
     modelscopeRs: read(MODELSCOPE_RS) ?? "",
     removalRs: read(REMOVAL_RS) ?? "",
+    categoryRs: read(CATEGORY_RS) ?? "",
+    capabilitiesRs: read(CAPABILITIES_RS) ?? "",
   };
   const missing = [];
   if (!existsSync(PROFILES)) missing.push(PROFILES);
@@ -580,10 +740,21 @@ export function run() {
   if (!existsSync(PLAN_RS)) missing.push(PLAN_RS);
   if (!existsSync(MODELSCOPE_RS)) missing.push(MODELSCOPE_RS);
   if (!existsSync(REMOVAL_RS)) missing.push(REMOVAL_RS);
+  if (!existsSync(CATEGORY_RS)) missing.push(CATEGORY_RS);
+  if (!existsSync(CAPABILITIES_RS)) missing.push(CAPABILITIES_RS);
   if (missing.length) {
     return { violations: ["缺文件: " + missing.join(", ")] };
   }
   return { violations: check(input) };
+}
+
+/**
+ * **在某个锚点之后**改第一处 —— 变异探针要精确命中那一块。
+ */
+export function scopedReplace(src, anchor, needle, replacement) {
+  const i = src.indexOf(anchor);
+  if (i < 0) return src;
+  return src.slice(0, i) + src.slice(i).replace(needle, replacement);
 }
 
 /** 自检 —— 证明这闸**有牙**。 */
@@ -601,6 +772,8 @@ export function selftest() {
     planRs: readFileSync(PLAN_RS, "utf8"),
     modelscopeRs: readFileSync(MODELSCOPE_RS, "utf8"),
     removalRs: readFileSync(REMOVAL_RS, "utf8"),
+    categoryRs: readFileSync(CATEGORY_RS, "utf8"),
+    capabilitiesRs: readFileSync(CAPABILITIES_RS, "utf8"),
   };
   const cases = [];
 
@@ -844,6 +1017,103 @@ export function selftest() {
     });
   }
 
+
+  // ⚠️ **类型/分类面那一组变异探针**（2026-12-19 那一刀）—— 每一格都
+  // 必须是「改坏 ⇒ ⇒ 闸红」，否则这一组判据就是摆设。
+  {
+    const router = base.routerRs.replace("/v1/models/categories", "/v1/models/categories_typo");
+    cases.push({
+      name: "类型面路由被删",
+      expect: 1,
+      got: check({ ...base, routerRs: router }).length,
+    });
+  }
+  {
+    // ⚠️ **云端那一族被改名** ⇒ ⇒ 取值表少一档 ⇒ ⇒ 闸必须红。
+    const category = base.categoryRs.replaceAll("cloud_only", "cloudish");
+    cases.push({
+      name: "云端族被改名",
+      expect: 1,
+      got: check({ ...base, categoryRs: category }).length,
+    });
+  }
+  {
+    // ⚠️ **云端那一族被标成本地** ⇒ ⇒ 客户端会把它装进本地模型页 ⇒ ⇒ 红。
+    const category = scopedReplace(
+      base.categoryRs,
+      "id: CLOUD_ONLY",
+      "local: false",
+      "local: true"
+    );
+    cases.push({
+      name: "云端族被标成本地",
+      expect: 1,
+      got: check({ ...base, categoryRs: category }).length,
+    });
+  }
+  {
+    const category = base.categoryRs.replaceAll(
+      "neuron.models.categories/1",
+      "neuron.models.categories/2"
+    );
+    cases.push({
+      name: "类型面版本被改",
+      expect: 1,
+      got: check({ ...base, categoryRs: category }).length,
+    });
+  }
+  {
+    const doc = base.doc.replaceAll("/v1/models/categories", "/v1/models/typ");
+    cases.push({
+      name: "文档缺类型面",
+      expect: 1,
+      got: check({ ...base, doc }).length,
+    });
+  }
+  {
+    const docZh = base.docZh.replaceAll("/v1/models/categories", "/v1/models/typ");
+    cases.push({
+      name: "中文文档缺类型面",
+      expect: 1,
+      got: check({ ...base, docZh }).length,
+    });
+  }
+  {
+    // ⚠️ **云端族的原话被改写** ⇒ ⇒ 客户端显示的理由就不是 neuron's 了。
+    const capabilities = base.capabilitiesRs.replaceAll("no open weights", "no weights");
+    cases.push({
+      name: "云端族原话被改写",
+      expect: 1,
+      got: check({ ...base, capabilitiesRs: capabilities }).length,
+    });
+  }
+  {
+    // ⚠️ **engine_impl 的值当类型** ⇒ ⇒ 「Cloud」那一档又长出来了。
+    const category = base.categoryRs.replace(      "pub const CATEGORY_META",      '\nconst CLOUD_TYPE: &str = "cloud";\npub const CATEGORY_META'    );
+    cases.push({
+      name: "engine_impl 当类型",
+      expect: 1,
+      got: check({ ...base, categoryRs: category }).length,
+    });
+  }
+  {
+    // ⚠️ **查找表被删** ⇒ ⇒ 客户端只能自己从条目反查分类。
+    const category = base.categoryRs.replaceAll("model_categories", "model_classification");
+    cases.push({
+      name: "分类查找表被删",
+      expect: 1,
+      got: check({ ...base, categoryRs: category }).length,
+    });
+  }
+  {
+    // ⚠️ **这一面没有实现** ⇒ ⇒ 路由会 404 ⇒ ⇒ 闸必须红。
+    const category = base.categoryRs.replaceAll("categories_surface", "category_surface");
+    cases.push({
+      name: "类型面没有实现",
+      expect: 1,
+      got: check({ ...base, categoryRs: category }).length,
+    });
+  }
   let failed = 0;
   for (const c of cases) {
     const ok = c.expect === 0 ? c.got === 0 : c.got > 0;

@@ -84,6 +84,15 @@ pub fn routes() -> Router<ServerState> {
             "/v1/models/available",
             get(crate::models::handlers::list_available_models),
         )
+        // ⚠️ **类型/分类面**（2026-12-19 那一刀）—— 「模型类型」与
+        // 「为什么下不了」由 neuron 给 ⇒ ⇒ 客户端**不许**再从
+        // §capabilities§ ＋ §engine§ 自行派生档位（那个派生把
+        // §engine_impl: "cloud"§ 变成了一档「Cloud」）。
+        // ⇒ ⇒ 这一面**只装本地类型** ⇒ ⇒ 结构上长不出「Cloud」那一档。
+        .route(
+            "/v1/models/categories",
+            get(crate::models::category::describe_categories),
+        )
         .route(
             "/v1/models/download",
             get(crate::models::handlers::describe_download),

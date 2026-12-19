@@ -25,6 +25,9 @@ pub use catalog::{Catalog, CatalogConfig, CatalogEntry};
 /// **两个目录面**（支持面／可得面）＋ **下载契约面**（2026-12-17 那一刀）。
 pub mod contract;
 
+/// **类型/分类面**（2026-12-19 那一刀）—— 模型类型与可用性分类的唯一来源。
+pub mod category;
+
 /// **实测资源档**（磁盘／内存／显存）—— 可得面那几个数字的唯一来源。
 pub mod resources;
 

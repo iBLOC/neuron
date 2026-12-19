@@ -88,6 +88,23 @@ pub fn engine_impl_kind(engine_impl: &str) -> EngineImplKind {
 /// ⚠️ **放在 capabilities 而不是 models** —— `models` 已经依赖
 /// `capabilities`，反向引用会成环；而且这张表本身是「能力事实」，
 /// 不是「可下载清单」。
+/// **「明确不支持」那一族的分类** —— 分类**声明在理由旁边**
+/// ⇒ ⇒ 原话与分类**同源**（不会各说各的：一句说「只有云端」，另一句写
+/// 「机器放不下」）。
+///
+/// ⚠️ **线上取值在 `src/models/category.rs`**（类型/分类面是分类的唯一
+/// 真相源）⇒ ⇒ 这里只声明**类别**，不声明线上字符串。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnsupportedCategory {
+    /// **仅云端 API** —— 没有开放权重，neuron 也没有对应的 adapter
+    /// ⇒ ⇒ 本地根本没有加载路径。
+    CloudOnly,
+    /// **硬件不够** —— 有开放权重，但单台机器放不下。
+    HardwareInsufficient,
+    /// **架构不支持** —— neuron's 引擎层没有这个架构。
+    ArchitectureUnsupported,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct UnsupportedModel {
     /// 客户端使用的模型 id（与 `/v1/models` 的 `id` 去掉引擎前缀后一致）。
@@ -96,6 +113,8 @@ pub struct UnsupportedModel {
     pub engine_impl: &'static str,
     /// 模型族。
     pub family: &'static str,
+    /// **它归哪一档**（类型/分类面那一格）—— 声明在理由旁边。
+    pub category: UnsupportedCategory,
     /// 为什么 neuron 不能服务它（面向用户，必须能独立读懂）。
     pub reason: &'static str,
 }
@@ -110,6 +129,7 @@ pub const UNSUPPORTED_MODELS: &[UnsupportedModel] = &[
         id: "Qwen/Qwen3.8-2.4T-A95B",
         engine_impl: "mistralrs",
         family: "qwen3.8",
+        category: UnsupportedCategory::HardwareInsufficient,
         reason: "Open weights exist, but no single host can serve them: ~2.4T total / \
                  ~95B active parameters means bf16 ≈4.8 TB (FP8 ≈2.4 TB, NVFP4 ≈1.2 TB). \
                  neuron has no tensor/pipeline/expert parallelism or multi-node serving. \
@@ -119,6 +139,7 @@ pub const UNSUPPORTED_MODELS: &[UnsupportedModel] = &[
         id: "qwen3.8-max",
         engine_impl: "cloud",
         family: "qwen3.8",
+        category: UnsupportedCategory::CloudOnly,
         reason: "Cloud API model only — no open weights, and neuron ships no Qwen Cloud \
                  adapter, so there is no local loader path at all.",
     },
@@ -126,6 +147,7 @@ pub const UNSUPPORTED_MODELS: &[UnsupportedModel] = &[
         id: "qwen3.8-flash",
         engine_impl: "cloud",
         family: "qwen3.8",
+        category: UnsupportedCategory::CloudOnly,
         reason: "Cloud API model only — no open weights, and neuron ships no Qwen Cloud \
                  adapter, so there is no local loader path at all.",
     },
@@ -133,6 +155,7 @@ pub const UNSUPPORTED_MODELS: &[UnsupportedModel] = &[
         id: "qwen3.8-max-prime",
         engine_impl: "cloud",
         family: "qwen3.8",
+        category: UnsupportedCategory::CloudOnly,
         reason: "Cloud API model only — no open weights, and neuron ships no Qwen Cloud \
                  adapter, so there is no local loader path at all.",
     },

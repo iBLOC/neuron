@@ -7,7 +7,7 @@ title: 模型目录与下载契约
 > **这是两端客户端照着实现的契约。** neuron 是「有哪些模型」与「怎么把它们取回来」
 > 的**唯一真源**；客户端**不许**再各自维护一张模型表。
 
-四个面，同一个服务：
+五个面，同一个服务：
 
 | 面 | 路径 | 回答什么 |
 |---|---|---|
@@ -15,6 +15,7 @@ title: 模型目录与下载契约
 | **可得面** | `GET /v1/models/available` | **此刻真能拿到**的条目（可下载或已就绪），每条带**实测的**磁盘/内存/显存开销。 |
 | **下载契约面** | `GET /v1/models/download` | 下载怎么发起、进度怎么读、断点怎么续、校验怎么做、**字节落在哪儿**。 |
 | **删除契约面** | `GET /v1/models/removal` | 已装的模型怎么被**删掉**（**由 neuron 删**），以及删除**实际**删掉了什么。 |
+| **类型/分类面** | `GET /v1/models/categories` | 每个条目**是什么类型的模型**，以及——**本地跑不了也下不了时**——**为什么**，用的是 neuron's 原话。 |
 
 ## 包含关系
 
@@ -543,6 +544,89 @@ HuggingFace 的 `lfs.oid`）。文件走完后重算 sha256 并比对；不一�
 
 ---
 
+## 面五 —— 类型/分类面
+
+`GET /v1/models/categories`
+
+这一面回答的是「**这是哪一类模型**，以及——**本地跑不了也下不了时**——**为什么**」。
+它存在的原因是：客户端从前**自己派生**档位 —— 把支持面／可得面里的
+`capabilities` 与 `engine` 两个字段的词**并起来**当档位。那条派生是**错的**：
+支持面里那三条**仅云端 API** 的条目，在同一格里带着 `engine_impl: "cloud"`
+⇒ ⇒ 客户端于是长出一档「**Cloud**」—— 它**根本不是模型类型**，却摆在**本地模型**页上，
+底下压着三条**本地既跑不了也下不了**的条目。
+
+**两根轴，客户端各用一根：**
+
+| 轴 | 字段 | 回答什么 | 客户端拿它做什么 |
+|---|---|---|---|
+| **类型轴** | `types[]` | **这是哪一类模型**（`llm` / `asr` / `ocr` / …） | 本地模型页一档一个类型。 |
+| **分类轴** | `categories[]` | **它在本地处于什么状态**（已就绪／可下载／仅运行时／仅云端／硬件不够／架构不支持） | 判这一族**该不该**进本地模型页；不该进时，按 neuron's 原话显示原因。 |
+
+⚠️ **类型轴只装本地类型。** 它由 `EngineType` 推出来 ⇒ ⇒ `engine_impl` 的值
+（`cloud`）**结构上进不来** ⇒ ⇒ 那一档「Cloud」再也长不出来。仅云端 API 那一族
+住在**分类轴**上、带 `local: false` ⇒ ⇒ 这就是客户端把它**挡在**本地模型页之外的
+信号（放「供应商接入」页，还是放「本地跑不了」区，由客户端自己决定 —— neuron 只给
+分类与理由，**不指定客户端的页面**）。
+
+⚠️ **每一族都带 neuron's 原话。** 分类的 `reason` 就是它那些成员的 `reason`
+（成员一致时），每个成员自己也带一条 —— 云端那一族的原话逐字是：
+
+> Cloud API model only — no open weights, and neuron ships no Qwen Cloud
+> adapter, so there is no local loader path at all.
+
+<!-- fields:categories -->
+| 字段 | 类型 | 含义 | 空值语义 |
+|---|---|---|---|
+| `object` | string | 恒为 `"model_categories"`。 | 不为空 |
+| `contract` | string | 契约版本，`neuron.models.categories/1`。 | 不为空 |
+| `generated_at` | string | 本次响应的 RFC 3339 时间戳。 | 不为空 |
+| `client_rule` | string | 客户端必须遵守的那条：类型与分类**不许**从 `capabilities` / `engine` 派生。 | 不为空 |
+| `type_axis` | object | 类型轴（含它的 `description` / `local_only` / `count`）。 | 不为空 |
+| `category_axis` | object | 分类轴（含它的 `description` / `count`）。 | 不为空 |
+| `types` | array | 每个**非空**本地类型一条，按 `EngineType` 顺序。 | 不为空（空根时可以是空数组） |
+| `categories` | array | 闭集取值表里的**每一族**一条 —— **六族全在**（某族此刻没成员也在）。 | 不为空 |
+| `model_types` | object | 查找表：目录 id → 类型 id。只有**有**本地类型的 id 在里面。 | 不为空（可以是空对象） |
+| `model_categories` | object | 查找表：目录 id → {category, type, state, reason}。 | 不为空（可以是空对象） |
+| `counts` | object | {types, categories, models} —— 各多少条。 | 不为空 |
+| `description` | string | 这一轴回答什么，一句话。 | 不为空 |
+| `local_only` | boolean | 类型轴上恒为 `true`：那儿**只装**本地类型。 | 不为空 |
+| `count` | number | 这一轴／这一族有多少条。 | 不为空 |
+| `id` | string | 类型 id（`llm`）或分类 id（`cloud_only`）。 | 不为空 |
+| `label` | string | 显示标签。客户端可映射到自己的 i18n，映射不上就用 `id` 原词。 | 不为空 |
+| `kind` | string | `local` / `cloud_api` / `unsupported` —— 这一族的性质。 | 不为空 |
+| `local` | boolean | **这一族算不算本地模型。** `cloud_only` / `hardware_insufficient` / `architecture_unsupported` 恒为 `false`。 | 不为空 |
+| `criteria` | string | 这一族怎么判出来的，一句话。 | 不为空 |
+| `reason` | string / null | neuron's 原话（成员理由一致时）。没有可解释的事时为 `null`。 | null ＝ 没有可解释的事 |
+| `models` | array | 这一类型／这一族下的条目。 | 不为空（可以是空数组） |
+| `model_id` | string | 裸模型 id（不带引擎前缀）。 | 不为空 |
+| `engine` | string / null | 引擎槽位（`llm` / `asr` / …）。「明确不支持」那一族是 `null` —— `cloud` 是 `engine_impl`，不是槽位。 | null ＝ 没有引擎槽位 |
+| `engine_impl` | string | 引擎实现（`candle` / `llamacpp` / `cloud` / …），原样透出。 | 盘上有、但不在下载清单里的条目可能是空 |
+| `type` | string / null | 这一条的类型。「明确不支持」那一族是 `null`。 | null ＝ 没有本地类型 |
+| `category` | string | 这一条的可用性分类（见下表）。 | 不为空 |
+| `state` | string / null | `downloaded` / `downloadable` / `runtime_only`。没有本地状态时是 `null`。 | null ＝ 没有本地状态 |
+<!-- /fields -->
+
+### 分类取值表（闭集）
+
+| 分类 | `local` | 含义 | 判定依据 |
+|---|---|---|---|
+| `local_ready` | `true` | 本地能跑，权重已经在受管根里。 | 盘上事实。 |
+| `local_downloadable` | `true` | 本地能跑，且有公开的下载源。 | 有下载源且不在盘上。 |
+| `local_runtime_only` | `true` | 本地能跑，但**没有一键下载**的办法。 | 没有下载源；条目带 neuron's `runtime_only_reason`。 |
+| `cloud_only` | `false` | **仅云端 API** —— 没有开放权重，neuron 也没有 adapter。 | 能力目录里的 `UnsupportedCategory::CloudOnly`。 |
+| `hardware_insufficient` | `false` | 有开放权重，但单台机器放不下。 | `UnsupportedCategory::HardwareInsufficient`。 |
+| `architecture_unsupported` | `false` | neuron's 引擎层没有这个架构的加载器。 | `UnsupportedCategory::ArchitectureUnsupported`。 |
+
+⚠️ **取值表是闭集** —— 客户端遇到不认识的分类要**原样显示**，不许塞进「其他」。
+`count == 0` 表示这一族**存在**但此刻没有条目（分类轴六族全列；类型轴只列当下有成员的
+类型 ⇒ ⇒ 不会画出一档空的 tab）。
+
+### 错误语义
+
+这一面**只读**，且**不会因为某一条模型而失败**：没有查询参数、没有请求体、
+单条模型**不会** 404。客户端读不到它时，可得面照旧可用 —— 两面是**各自独立**的
+路由与契约。
+
 ## 静态表与运行时可推导的边界
 
 | 事实 | 来自哪儿 | 能不能运行时推导 |
@@ -552,7 +636,7 @@ HuggingFace 的 `lfs.oid`）。文件走完后重算 sha256 并比对；不一�
 | 某模型为什么没有地址 | 同一个枚举（`runtime_only_reason`） | **不能** —— 那是关于上游布局与 prep 工具的陈述。 |
 | 哪个后端服务它 | 枚举（`engine_impl`） | 部分能 —— 注册表知道**现在注册了什么**，枚举知道**可能是什么**。 |
 | 能力样式、输入/输出模态、流式、工具 | 能力目录（`src/capabilities/catalog.rs`） | 部分能 —— 这些是编译期声明，不是运行时探针。 |
-| 架构、向��维数 | `src/models/supported.rs` | **不能** —— 静态声明，**故意**做到不加载权重也能说。 |
+| 架构、向量维数 | `src/models/supported.rs` | **不能** —— 静态声明，**故意**做到不加载权重也能说。 |
 | 量化档 | **权重自己**（文件名） | **能** —— 从盘上读。 |
 | 权重在不在、多大、几个文件 | 盘上注册表 | **能** —— 扫出来。 |
 | 这台设备装不装得下 | 运行时的准入闸（`memory_fit_for`） | **能** —— 按本机预算算。 |
