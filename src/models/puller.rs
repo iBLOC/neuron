@@ -325,7 +325,7 @@ impl Puller {
             let jobs_progress = jobs.clone();
             let id_progress = id_for_task;
             let seen_files_progress = seen_files.clone();
-            tokio::spawn(async move {
+            let progress_task = tokio::spawn(async move {
                 while let Some(p) = rx.recv().await {
                     if let Some(j) = jobs_progress.lock().unwrap().get_mut(&id_progress) {
                         // ⚠️ **总量不许被「不知道」覆盖** —— 计划层算出的
@@ -380,6 +380,16 @@ impl Puller {
             let result = source
                 .download_filtered(&parsed, &dest_dir, tx, preferred_weights, cancel)
                 .await;
+
+            // ⚠️⚠️ **进度事件必须先落进任务表**（2026-12-19「桌面端看不到进度」
+            // ⇒ ⇒ 那一刀）—— 终态是**最后**写的那一格 ⇒ ⇒ 若不等进度消费者
+            // ⇒ ⇒ 收尾 ⇒ ⇒ 最后一拍（总字节／当前文件／百分比）可能**还没进表**
+            // ⇒ ⇒ ⇒ 任务落在「已完成」但 `bytes_downloaded` 还差一截 ⇒ ⇒ ⇒
+            // ⇒ ⇒ 客户端那根条停在 99.x% ⇒ ⇒ ⇒ 「下载完了、进度没走完」。
+            //
+            // ⚠️ **这一等不阻塞** —— 下载函数返回时发送端全部落地 ⇒ ⇒ 通道关闭
+            // ⇒ ⇒ ⇒ 消费者收尾（几毫秒）⇒ ⇒ ⇒ 等它 ⇒ ⇒ 终态写在**最后**。
+            let _ = progress_task.await;
 
             // Stage cleanup state in locals — touching `jobs`
             // across an `.await` would hold the std::sync::Mutex
@@ -738,6 +748,116 @@ mod tests {
             tokio::time::sleep(step).await;
             waited += step;
         }
+    }
+
+    /// ⚠️ **「校验中」那一档必须真的落到任务上**（2026-12-19「桌面端看不到
+    /// 进度」那一刀）—— 客户端要靠这一档区分「还在下」与「正在对摘要」⇒ ⇒
+    /// ⇒ 这一档若报不出去 ⇒ ⇒ 客户端只看见百分比**冻住不动** ⇒ ⇒ ⇒
+    /// ⇒ 用户看到的是「进度条卡死了」⇒ ⇒ ⇒ 这一条判据就是钉它。
+    ///
+    /// ⚠️ **真机读数（背景）**：1.4 GB 的 Qwen3-0.6B 真下载 ⇒ ⇒ 百分比在
+    /// ⇒ 99.06% 那一格**冻了 196 秒**（那一档在算 sha256）⇒ ⇒ ⇒ 客户端
+    /// ⇒ 若不认识「校验中」⇒ ⇒ 就是一根**冻住的**进度条 ⇒ ⇒ ⇒ 这就是
+    /// ⇒ ⇒ 「桌面端下载模型没有进度」那个现象的一半。
+    struct VerifyingSource {
+        /// 「校验中」那一档停留多久（够测试轮询到它）。
+        hold_ms: u64,
+    }
+
+    #[async_trait]
+    impl Source for VerifyingSource {
+        fn id(&self) -> &str {
+            "verifying"
+        }
+        fn name(&self) -> &str {
+            "Verifying"
+        }
+        fn parse_reference(&self, r: &str) -> Result<ParsedReference, String> {
+            Ok(ParsedReference {
+                model_id: r.to_string(),
+                revision: None,
+            })
+        }
+        async fn download(
+            &self,
+            _r: &ParsedReference,
+            dest_dir: &Path,
+            tx: mpsc::UnboundedSender<DownloadProgress>,
+            _cancel: DownloadCtl,
+        ) -> Result<(), String> {
+            std::fs::create_dir_all(dest_dir).ok();
+            std::fs::write(dest_dir.join("model.safetensors"), b"fake").ok();
+            tx.send(DownloadProgress {
+                phase: crate::models::source::DownloadPhase::Downloading,
+                file_sha256: None,
+                bytes_downloaded: 512,
+                total_bytes: Some(1024),
+                current_file: "model.safetensors".to_string(),
+            })
+            .unwrap();
+            // ⚠️ **「校验中」那一拍** —— 字节收齐了、正在对 sha256。
+            tx.send(DownloadProgress {
+                phase: crate::models::source::DownloadPhase::Verifying,
+                file_sha256: None,
+                bytes_downloaded: 1024,
+                total_bytes: Some(1024),
+                current_file: "model.safetensors".to_string(),
+            })
+            .unwrap();
+            // ⚠️ **在那一档停一会儿** ⇒ ⇒ 测试轮询得到它（不许靠固定睡一次）。
+            tokio::time::sleep(std::time::Duration::from_millis(self.hold_ms)).await;
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn the_verifying_phase_reaches_the_job_with_the_right_percent() {
+        let source = Arc::new(VerifyingSource { hold_ms: 400 });
+        let mut registry = SourceRegistry::new();
+        registry.register(source);
+        let puller = Puller::new(registry);
+        let tmp = TempDir::new().unwrap();
+
+        let req = PullRequest {
+            reference: "verifying:test-model".to_string(),
+            engine: EngineType::Llm,
+            id: "test-model".to_string(),
+            revision: None,
+            dest_dir: tmp.path().to_path_buf(),
+            source_override: None,
+            candidates: Vec::new(),
+            source_requested: "auto".to_string(),
+        };
+        let job_id = puller.pull(req).await.unwrap();
+
+        // ⚠️ **轮询到「校验中」** —— 固定睡一次会赌运气（机器一忙就够不着）。
+        let mut saw_verifying = false;
+        let mut waited = std::time::Duration::ZERO;
+        while waited.as_millis() < 5_000 {
+            let job = puller.status(job_id).expect("任务不该从表里消失");
+            if job.status == JobStatus::Verifying {
+                saw_verifying = true;
+                assert_eq!(
+                    job.total_bytes,
+                    Some(1024),
+                    "总量不许被「不知道」抹掉（那会把百分比一起抹掉）"
+                );
+                assert_eq!(job.percent(), Some(100.0), "百分比＝字节÷总量");
+                assert_eq!(job.current_file, "model.safetensors");
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            waited += std::time::Duration::from_millis(10);
+        }
+        assert!(
+            saw_verifying,
+            "「校验中」那一档必须真的落到任务上 ⇒ ⇒ 否则客户端只看见百分比冻住不动"
+        );
+
+        let job = wait_terminal(&puller, job_id, 10_000).await;
+        assert_eq!(job.status, JobStatus::Completed);
+        assert_eq!(job.total_bytes, Some(1024));
+        assert_eq!(job.percent(), Some(100.0));
     }
 
     #[tokio::test]

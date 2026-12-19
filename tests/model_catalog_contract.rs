@@ -558,3 +558,120 @@ async fn deleting_the_weights_does_not_touch_the_registration_surface() {
         "删掉盘上那一份之后，支持面照旧要报这一枚 ⇒ ⇒ 注册面不许被动"
     );
 }
+
+// ══════════════════════════════════════════════════════════════════════
+// 进度面（2026-12-19「桌面端下载模型没有进度」那一刀）—— HTTP 级判据
+// ══════════════════════════════════════════════════════════════════════
+
+/// ⚠️ **本地假上游**（HF 协议那一份：树 API ＋ 文件字节）—— 真跑一遍
+/// neuron's HTTP 腿 ⇒ ⇒ 「进度面真的带百分比」不是纸面话。
+///
+/// ⚠️ **故意不给摘要**（没有 `lfs.oid`）⇒ ⇒ 这一档**不校验** ⇒ ⇒ 判据
+/// ⇒ ⇒ 只盯进度那几格 ⇒ ⇒ 摘要那一格另有判据管。
+async fn spawn_fake_hf_upstream(payload: Vec<u8>) -> String {
+    let tree = serde_json::json!([
+        { "type": "file", "path": "model.safetensors", "size": payload.len() }
+    ])
+    .to_string();
+    let app = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+        let tree = tree.clone();
+        let payload = payload.clone();
+        async move {
+            let path = uri.path().to_string();
+            let body: Vec<u8> = if path.contains("/tree/") {
+                tree.into_bytes()
+            } else if path.contains("/resolve/") {
+                payload
+            } else {
+                b"not found".to_vec()
+            };
+            axum::response::Response::builder()
+                .status(StatusCode::OK)
+                .header("content-type", "application/octet-stream")
+                .body(Body::from(body))
+                .unwrap()
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://{addr}")
+}
+
+/// ⚠️⚠️ **真下一次 ⇒ ⇒ 进度面必须带「总量」与「百分比」** —— 客户端的规矩
+/// 是「算不出就不画」（不许拿已收字节冒充百分比）⇒ ⇒ ⇒ **服务端这一格
+/// 缺了 ⇒ ⇒ 界面上就是一根都没有的进度条** ⇒ ⇒ ⇒ 这一层要钉住它。
+#[tokio::test]
+async fn a_real_pull_reports_total_bytes_and_percent_on_both_faces() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let payload: Vec<u8> = (0..(64 * 1024u32)).map(|i| (i % 251) as u8).collect();
+    let upstream = spawn_fake_hf_upstream(payload.clone()).await;
+
+    let cfg = NeuronConfig::default()
+        .with_model_dirs(vec![tmp.path().to_path_buf()])
+        .with_source_endpoint("huggingface", upstream);
+    let router = create_router(cfg);
+
+    let (status, j) = post_json(
+        router.clone(),
+        "/v1/models/pull",
+        serde_json::json!({
+            "reference": "huggingface:fixture/probe-model",
+            "engine": "llm",
+            "id": "probe-model",
+            "source": "huggingface",
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let job_id = j["job_id"]
+        .as_str()
+        .expect("回包要给 job_id（客户端靠它轮询）")
+        .to_string();
+
+    // ⚠️ **轮询到终态**（不许固定睡一次 —— 机器一忙就够不着）。
+    let mut samples: Vec<serde_json::Value> = Vec::new();
+    let mut waited = std::time::Duration::ZERO;
+    let final_job = loop {
+        let (s, job) = get_json(router.clone(), &format!("/v1/models/pull/{job_id}")).await;
+        assert_eq!(s, StatusCode::OK);
+        samples.push(job.clone());
+        if job["terminal"].as_bool().unwrap_or(false) {
+            break job;
+        }
+        assert!(
+            waited.as_millis() < 30_000,
+            "任务在 30 s 内没到终态（这一格判不了）"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        waited += std::time::Duration::from_millis(20);
+    };
+
+    // ⚠️ **总量那一格必须等于源上真要下的字节**（百分数的分母）。
+    assert_eq!(final_job["total_bytes"], payload.len() as u64);
+    assert_eq!(final_job["bytes_downloaded"], payload.len() as u64);
+    // ⚠️ **最后一拍不许丢** ⇒ ⇒ 百分比必须到 100（终态与进度事件赛跑时
+    // ⇒ ⇒ 收尾那一拍可能还没进表 ⇒ ⇒ 那一拍丢了就是「下载完了、进度没走完」）。
+    assert_eq!(final_job["percent"], 100.0);
+    // ⚠️ **下载途中那几拍也要报得出百分比**。
+    assert!(
+        samples.iter().any(|s| s["percent"].as_f64().is_some()),
+        "下载途中必须报得出百分比 ⇒ ⇒ 否则客户端按纪律就不画 ⇒ ⇒ 界面上没有进度条"
+    );
+    // ⚠️ **百分比不许倒退**（续传时进度从断点接着长）。
+    let mut last = 0.0f64;
+    for s in &samples {
+        if let Some(p) = s["percent"].as_f64() {
+            assert!(p >= last, "百分比不许倒退（续传从断点接着长）");
+            last = p;
+        }
+    }
+    // ⚠️ **列表面（桌面端真正轮询的那一面）也要带同一组字段** —— 两面
+    // ⇒ ⇒ 共用一份 `job_json` ⇒ ⇒ 不许这里有那里没有。
+    let (_, list) = get_json(router.clone(), "/v1/models/pull").await;
+    let entry = list["data"][0].clone();
+    assert_eq!(entry["total_bytes"], payload.len() as u64);
+    assert_eq!(entry["percent"], 100.0);
+}

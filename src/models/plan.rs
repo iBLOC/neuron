@@ -180,9 +180,33 @@ impl DownloadPlan {
 /// ⚠️ **返回 `Ok(false)` = 校验不过**（不是错误）⇒ ⇒ 调用方决定是删掉
 /// 重下还是直接失败 ⇒ ⇒ **不许**把「校验不过」悄悄当成「校验通过」。
 pub async fn verify_sha256(path: &std::path::Path, expected: &str) -> Result<bool, String> {
-    let actual = crate::runtime_artifacts::hash::sha256_file(path)
-        .map_err(|e| format!("failed to hash {}: {e}", path.display()))?;
+    let actual = sha256_file_off_runtime(path).await?;
     Ok(actual.eq_ignore_ascii_case(expected))
+}
+
+/// ⚠️⚠️ **摘要不许占着运行时的工作线程**（2026-12-19「桌面端看不到进度」
+/// 那一刀实测出来的）——
+///
+/// ⚠️ **症状**：1.4 GB 的权重在下完那一刻，客户端的百分比**冻在 99.06%**
+/// ⇒ ⇒ 整整 **196 秒**（真机读数，调试档）那一格里**什么都不动** ⇒ ⇒
+/// ⇒ 而「校验中」那一档**客户端又没画** ⇒ ⇒ ⇒ 用户看到的是「进度条卡死」
+/// ⇒ ⇒ ⇒ 而服务端那一刻**正占着运行时的一个工作线程**算 sha256 ⇒ ⇒ ⇒
+/// ⇒ 那一格里 HTTP 面与进度消费者都排在它后面 ⇒ ⇒ ⇒ 「进度面被卡住」
+/// ⇒ ⇒ ⇒ 不只是慢，是**整张面停摆**。
+///
+/// ⚠️ **实测**：sha256 是**同步阻塞**的算术（本仓自己实现的那一份）⇒ ⇒
+/// ⇒ 调试档 ~7 MB/s ⇒ ⇒ 1.4 GB ≈ 200 s ⇒ ⇒ ⇒ 那一档整台 neuron's
+/// ⇒ ⇒ 运行时都被它占住 ⇒ ⇒ ⇒ **挪到阻塞线程池上**（`spawn_blocking`）
+/// ⇒ ⇒ ⇒ 运行时**不被占住** ⇒ ⇒ ⇒ 进度面照常答、进度事件照常落表。
+///
+/// ⚠️ **不许改摘要算法** —— 挪的是**跑它的地方**，不是**怎么算** ⇒ ⇒
+/// ⇒ 校验结论一个字节都不许变。
+pub async fn sha256_file_off_runtime(path: &std::path::Path) -> Result<String, String> {
+    let p = path.to_path_buf();
+    tokio::task::spawn_blocking(move || crate::runtime_artifacts::hash::sha256_file(&p))
+        .await
+        .map_err(|e| format!("failed to hash {}: {e}", path.display()))?
+        .map_err(|e| format!("failed to hash {}: {e}", path.display()))
 }
 
 /// 落盘口径 —— 三个判定共用一份实现。
@@ -465,7 +489,10 @@ where
             phase: super::source::DownloadPhase::Verifying,
         });
         if let Some(expected) = &file.sha256 {
-            let actual = crate::runtime_artifacts::hash::sha256_file(&dest_path)
+            // ⚠️ **摘要挪到阻塞线程池**（见 `sha256_file_off_runtime` 的注释）
+            // ⇒ ⇒ 那一刻运行时不被占住 ⇒ ⇒ 进度面照常答、进度事件照常落表。
+            let actual = sha256_file_off_runtime(&dest_path)
+                .await
                 .map_err(|e| format!("failed to hash {}: {e}", file.path))?;
             if !actual.eq_ignore_ascii_case(expected) {
                 let _ = tokio::fs::remove_file(&dest_path).await;
