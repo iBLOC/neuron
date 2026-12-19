@@ -26,7 +26,7 @@
 ```
 real runs  →  run.json (device + the neuron commit that produced them)
           →  unified table (16 rows carrying real readings)
-          →  recommendation artifact (6 entries, one per platform × channel × model family)
+          →  recommendation artifact (4 entries, one per platform × channel × model family)
 ```
 
 The 16 rows with real readings come from **three** runs, each with its own
