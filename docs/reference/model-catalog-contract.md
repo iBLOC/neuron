@@ -8,7 +8,7 @@ title: Model Catalog & Download Contract
 > single source of truth for *which models exist* and *how to fetch them*.
 > Clients must not keep their own model tables.
 
-Four faces, one server:
+Five faces, one server:
 
 | Face | Path | What it answers |
 |---|---|---|
@@ -16,6 +16,7 @@ Four faces, one server:
 | **Available** | `GET /v1/models/available` | Which models you can get *right now* (downloadable or already on disk), each with **measured** disk/memory/VRAM cost. |
 | **Download contract** | `GET /v1/models/download` | How a download is started, reported, resumed, verified, and **where the bytes land**. |
 | **Removal contract** | `GET /v1/models/removal` | How an installed model is **deleted** — by neuron — and what the deletion actually removed. |
+| **Type & category** | `GET /v1/models/categories` | **What kind of model** each entry is, and — when it cannot run or download here — **why not**, in neuron's own words. |
 
 ## Inclusion relationship
 
@@ -752,6 +753,99 @@ the directory — it is unchanged by this work (compatibility). It answers
 want to know what was deleted.
 
 ---
+
+## Face 5 — Type & category face
+
+`GET /v1/models/categories`
+
+This face answers *"what kind of model is this, and — when it cannot run
+or download here — why not?"* It exists because clients used to **derive**
+the model-type tabs themselves, by collecting the `capabilities` and `engine`
+strings of the supported / available faces into one word list. That
+derivation was wrong: for the three **cloud-only** ids the supported face
+carries `engine_impl: "cloud"` in those same slots, so the client grew a
+**"Cloud" tab** — a tab that was not a model type at all, on a page that
+lists *local* models, holding three entries that can neither run nor
+download locally.
+
+**Two axes, and a client uses one of each:**
+
+| Axis | Field | What it answers | What a client does with it |
+|---|---|---|---|
+| **Type** | `types[]` | *Which kind of model is this?* (`llm` / `asr` / `ocr` / …) | One tab per type on the local-models page. |
+| **Category** | `categories[]` | *What state is it in locally?* (ready / downloadable / runtime-only / cloud-only / hardware / architecture) | Decides whether the entry belongs on the local-models page at all, and shows neuron's own reason when it does not. |
+
+⚠️ **The type axis carries local types only.** It is derived from
+`EngineType`, so an `engine_impl` value (`cloud`) can never appear in it —
+there is no "Cloud" tab left to grow. The cloud-only family lives on the
+**category** axis with `local: false`, which is the client's signal to keep
+it **out** of the local-models page (put it on the provider page, or in a
+"cannot run here" section — neuron says the classification and the reason,
+it does not name client pages).
+
+⚠️ **Every category carries neuron's own wording.** The `reason` of a
+category is the verbatim `reason` of its members (when they agree), and every
+member carries its own `reason` string — for the cloud family that is
+neuron's own sentence:
+
+> Cloud API model only — no open weights, and neuron ships no Qwen Cloud
+> adapter, so there is no local loader path at all.
+
+<!-- fields:categories -->
+| Field | Type | Meaning | Empty-value semantics |
+|---|---|---|---|
+| `object` | string | Always `"model_categories"`. | never empty |
+| `contract` | string | Contract version, `neuron.models.categories/1`. | never empty |
+| `generated_at` | string | RFC 3339 timestamp of this response. | never empty |
+| `client_rule` | string | The rule clients must follow: do not derive types or categories from `capabilities` / `engine`. | never empty |
+| `type_axis` | object | The model-type axis (its `description`, `local_only`, `count`). | never empty |
+| `category_axis` | object | The availability axis (its `description`, `count`). | never empty |
+| `types` | array | One entry per non-empty local type, in `EngineType` order. | never empty (may be an empty array on an empty root) |
+| `categories` | array | One entry per category of the closed vocabulary — **all six**, even when a family currently holds nothing. | never empty |
+| `model_types` | object | Lookup: catalog id → type id. Only ids that have a local type appear. | never empty (may be an empty object) |
+| `model_categories` | object | Lookup: catalog id → {category, type, state, reason}. | never empty (may be an empty object) |
+| `counts` | object | {types, categories, models} — how many of each. | never empty |
+| `description` | string | What the axis answers, in one sentence. | never empty |
+| `local_only` | boolean | `true` on the type axis: only local types are listed there. | never empty |
+| `count` | number | How many entries the axis / the category holds. | never empty |
+| `id` | string | The type id (`llm`) or the category id (`cloud_only`). | never empty |
+| `label` | string | A display label. Clients may map it to their own i18n and fall back to the raw `id`. | never empty |
+| `kind` | string | `local` / `cloud_api` / `unsupported` — the nature of the family. | never empty |
+| `local` | boolean | **Whether this family belongs to the local-models page.** `false` for `cloud_only`, `hardware_insufficient`, `architecture_unsupported`. | never empty |
+| `criteria` | string | How the family is decided, in one sentence. | never empty |
+| `reason` | string / null | neuron's own wording for the family (the members' reason when they agree). `null` when there is nothing to explain. | null = nothing to explain |
+| `models` | array | The entries in this type / this category. | never empty (may be an empty array) |
+| `model_id` | string | Bare model id (no engine prefix). | never empty |
+| `engine` | string / null | The engine slot (`llm` / `asr` / …). `null` for the explicitly-unsupported family — `cloud` is an `engine_impl`, not a slot. | null = no engine slot |
+| `engine_impl` | string | The engine implementation (`candle` / `llamacpp` / `cloud` / …), verbatim. | may be empty for entries found on disk but absent from the catalog |
+| `type` | string / null | The model type of the entry. `null` for the explicitly-unsupported family. | null = no local type |
+| `category` | string | The availability category of the entry (see the table below). | never empty |
+| `state` | string / null | `downloaded` / `downloadable` / `runtime_only`. `null` when the entry has no local state. | null = no local state |
+<!-- /fields -->
+
+### The category vocabulary (closed set)
+
+| Category | `local` | Meaning | How it is decided |
+|---|---|---|---|
+| `local_ready` | `true` | Runs locally, weights already in a neuron-managed root. | The entry is on disk. |
+| `local_downloadable` | `true` | Runs locally, has at least one public download source. | The entry has a download source and is not on disk. |
+| `local_runtime_only` | `true` | Runs locally, but there is no one-click download. | The entry has no download source; it carries neuron's `runtime_only_reason`. |
+| `cloud_only` | `false` | Cloud API only — no open weights, no neuron adapter. | `UnsupportedCategory::CloudOnly` in the capability catalog. |
+| `hardware_insufficient` | `false` | Open weights exist, but no single host can serve them. | `UnsupportedCategory::HardwareInsufficient`. |
+| `architecture_unsupported` | `false` | None of neuron's engines ships a loader for this architecture. | `UnsupportedCategory::ArchitectureUnsupported`. |
+
+⚠️ **The vocabulary is closed** — a client that meets an unknown category
+shows it verbatim rather than folding it into "other". `count == 0` means
+the family exists but holds no entry right now (the category axis lists all
+six regardless; the type axis lists only the types that currently hold
+entries, so no empty tab is rendered).
+
+### Error semantics
+
+This face is **read-only** and never fails per model: no query parameters,
+no body, no 404 for a single id. A client that cannot read it keeps the
+available face working — the two faces are independent routes with
+independent contracts.
 
 ## Static catalog vs runtime-derived — the boundary
 

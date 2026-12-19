@@ -559,6 +559,205 @@ async fn deleting_the_weights_does_not_touch_the_registration_surface() {
     );
 }
 
+// ---------------------------------------------------------------------------
+// 类型/分类面（2026-12-19「模型类型分类面」那一刀）
+// ---------------------------------------------------------------------------
+
+/// ⚠️ **分类取值的闭集** —— 客户端照着这张表实现 ⇒ ⇒ 多一档少一档客户端就
+/// 不认识那一档。
+const CATEGORY_IDS: &[&str] = &[
+    "local_ready",
+    "local_downloadable",
+    "local_runtime_only",
+    "cloud_only",
+    "hardware_insufficient",
+    "architecture_unsupported",
+];
+
+/// ⚠️ **类型/分类面必须答得出、且带契约版本**（客户端靠 `contract` 判
+/// 「这一版我认识」）。
+#[tokio::test]
+async fn the_category_face_answers_with_a_contract_version() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (status, j) = get_json(router_with(tmp.path()), "/v1/models/categories").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["contract"], "neuron.models.categories/1");
+    assert_eq!(j["object"], "model_categories");
+    assert!(j["types"].is_array(), "类型轴必须是数组");
+    assert!(j["categories"].is_array(), "分类轴必须是数组");
+    assert!(j["model_types"].is_object(), "必须有 id ⇒ 类型的查找表");
+    assert!(j["model_categories"].is_object(), "必须有 id ⇒ 分类的查找表");
+}
+
+/// ⚠️⚠️ **云端 API 那一族必须被正确归类** —— 这一条是本刀的承重：
+/// `engine_impl: "cloud"` 的那三条**本地既跑不了也下不了** ⇒ ⇒ 它们
+/// 归 `cloud_only` ＋ `local: false` ＋ 带 neuron's 原话 ⇒ ⇒ 并且
+/// **不许**出现在类型轴（tab 那一维）里。
+#[tokio::test]
+async fn the_cloud_family_is_classified_as_cloud_only_and_never_appears_as_a_local_type() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (status, j) = get_json(router_with(tmp.path()), "/v1/models/categories").await;
+    assert_eq!(status, StatusCode::OK);
+
+    let categories = j["categories"].as_array().unwrap();
+    let cloud = categories
+        .iter()
+        .find(|c| c["id"] == "cloud_only")
+        .expect("分类面里必须有 cloud_only 那一档");
+
+    // ❶ **不是本地模型** ⇒ ⇒ 客户端不许把它装进本地模型页的档位。
+    assert_eq!(
+        cloud["local"], false,
+        "云端 API 那一族不是本地模型 ⇒ ⇒ local 必须是 false"
+    );
+
+    // ❷ **那三条都在这一档里**。
+    let ids: Vec<&str> = cloud["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["model_id"].as_str())
+        .collect();
+    for want in ["qwen3.8-max", "qwen3.8-flash", "qwen3.8-max-prime"] {
+        assert!(
+            ids.contains(&want),
+            "cloud_only 那一档里没有 {want}（实际 {ids:?}）⇒ ⇒ 云端族没被正确归类"
+        );
+    }
+
+    // ❸ **带 neuron's 原话**（不许改写成一句「不支持」）。
+    let reason = cloud["reason"].as_str().unwrap_or("");
+    assert!(
+        reason.contains("no open weights"),
+        "云端那一族丢了 neuron's 原话：{reason}"
+    );
+    for m in cloud["models"].as_array().unwrap() {
+        let r = m["reason"].as_str().unwrap_or("");
+        assert!(
+            r.contains("no open weights"),
+            "{} 的理由丢了 neuron's 原话：{r}",
+            m["id"].as_str().unwrap_or("")
+        );
+        // ⚠️ **没有本地类型、没有引擎槽位** —— 「cloud」是 engine_impl。
+        assert!(m["type"].is_null(), "{} 不许有本地类型", m["id"]);
+        assert!(m["engine"].is_null(), "{} 不许有引擎槽位", m["id"]);
+        assert_eq!(m["engine_impl"], "cloud");
+    }
+
+    // ❹ **不许出现在任何本地类型里** ⇒ ⇒ 客户端不会再造出一档「Cloud」。
+    for t in j["types"].as_array().unwrap() {
+        assert_eq!(t["local"], true);
+        assert_ne!(t["id"], "cloud", "类型面里不许出现 engine_impl 的值当类型");
+        for m in t["models"].as_array().unwrap() {
+            assert_ne!(
+                m["category"], "cloud_only",
+                "云端那一族不许出现在任何本地类型里"
+            );
+        }
+    }
+}
+
+/// ⚠️ **「下不了的那族」每一族都要带 neuron's 原话** —— 分类不许是空的，
+/// 理由不许是空的。
+#[tokio::test]
+async fn every_unavailable_family_carries_neurons_own_reason() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (status, j) = get_json(router_with(tmp.path()), "/v1/models/categories").await;
+    assert_eq!(status, StatusCode::OK);
+
+    for c in j["categories"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap_or("");
+        let count = c["count"].as_u64().unwrap_or(0);
+        if c["local"] == true {
+            // 本地那三族没有「为什么下不了」这一格。
+            continue;
+        }
+        if count == 0 {
+            // ⚠️ **取值表是闭集** —— 空的族也必须**在**表里（客户端要知道
+            // 那一族存在），只是此刻没有条目。
+            continue;
+        }
+        assert!(
+            !c["reason"].as_str().unwrap_or("").trim().is_empty(),
+            "不可用类别 {id} 必须带 neuron's 原话理由"
+        );
+        for m in c["models"].as_array().unwrap() {
+            let r = m["reason"].as_str().unwrap_or("");
+            assert!(
+                !r.trim().is_empty(),
+                "{id} 里的 {} 没有理由 ⇒ ⇒ 客户端只能自己编一句",
+                m["id"].as_str().unwrap_or("")
+            );
+        }
+    }
+
+    // ⚠️ **两个当下有成员的不可用族必须真的有成员** —— 「云端」与「硬件
+    // 不够」这两族各至少一条（否则这一刀等于没做）。
+    let by_id = |want: &str| {
+        j["categories"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == want)
+            .cloned()
+            .unwrap()
+    };
+    assert!(by_id("cloud_only")["count"].as_u64().unwrap_or(0) >= 3);
+    assert!(by_id("hardware_insufficient")["count"].as_u64().unwrap_or(0) >= 1);
+}
+
+/// ⚠️ **分类面必须覆盖支持面里的每一条** —— 不许有条目漏掉分类（漏掉的那
+/// 一条 ⇒ ⇒ 客户端只能自己猜 ⇒ ⇒ 两端口径会漂）。
+#[tokio::test]
+async fn the_category_face_covers_every_entry_of_the_supported_face() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (_, sup) = get_json(router_with(tmp.path()), "/v1/models/supported").await;
+    let (_, j) = get_json(router_with(tmp.path()), "/v1/models/categories").await;
+
+    let classified = j["model_categories"].as_object().unwrap();
+    for e in sup["data"].as_array().unwrap() {
+        let id = e["id"].as_str().unwrap();
+        assert!(
+            classified.contains_key(id),
+            "支持面里的 {id} 在分类面里没有分类 ⇒ ⇒ 漏了一条"
+        );
+        let c = classified[id]["category"].as_str().unwrap();
+        assert!(
+            CATEGORY_IDS.contains(&c),
+            "{id} 的分类 {c} 不在取值表里 ⇒ ⇒ 客户端不认识这一档"
+        );
+    }
+}
+
+/// ⚠️ **类型面读失败不许拖垮可得面** —— 两面是**各自独立**的路由与契约
+/// ⇒ ⇒ 客户端读不到类型面时，可得面照旧可用。
+#[tokio::test]
+async fn the_category_face_never_breaks_the_available_face() {
+    let tmp = tempfile::TempDir::new().unwrap();
+
+    // ❶ 类型面那一路由读不到（404）⇒ ⇒
+    let (status, _) = get_json(router_with(tmp.path()), "/v1/models/categories_typo").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // ❷ 可得面照旧答得出（客户端在类型面缺席时仍能列模型）。
+    let (status, j) = get_json(router_with(tmp.path()), "/v1/models/available").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["contract"], "neuron.models.available/1");
+    assert!(j["data"].is_array());
+}
+
+/// ⚠️ **类型面自述「不许客户端自己派生」** —— 客户端照着这句话实现。
+#[tokio::test]
+async fn the_category_face_states_that_the_client_must_not_derive_types() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (_, j) = get_json(router_with(tmp.path()), "/v1/models/categories").await;
+    let rule = j["client_rule"].as_str().unwrap_or("");
+    assert!(
+        rule.contains("must NOT derive"),
+        "类型面必须自述「客户端不许自己派生档位」：{rule}"
+    );
+}
+
 // ══════════════════════════════════════════════════════════════════════
 // 进度面（2026-12-19「桌面端下载模型没有进度」那一刀）—— HTTP 级判据
 // ══════════════════════════════════════════════════════════════════════
