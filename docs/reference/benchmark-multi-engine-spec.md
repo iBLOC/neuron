@@ -27,8 +27,9 @@
 | **weight artifact** | one **concrete** set of weights on disk (safetensors dir / GGUF file / shard set) | a model id |
 
 ⚠️ **"One model, several engines" is not one id with two rows in neuron's
-support surface** — every id in `SupportedModel::ALL` carries exactly **one**
-`engine_impl` (`src/models/supported.rs:614`). Multi-engine is expressed
+support surface** — every entry of `SupportedModel::ALL` carries exactly
+**one** `engine_impl` (`src/models/supported.rs` — `pub const ALL`, the
+`info()` accessor next to it). Multi-engine is expressed
 **across ids**:
 
 - `qwen3-0.6b` (candle, safetensors) ⇄ `Qwen/Qwen3-0.6B` (mistralrs, same weights)
@@ -113,12 +114,14 @@ measured + reason"); **never record a CPU fallback as the requested tier**
 
 - **Two runtimes in one process: structurally possible, not selectable.**
   - The loaded-cache key is `RegistryKey { model_id, impl_id, device, dtype }`
-    (`src/llm/mod.rs:314`) ⇒ ⇒ the same model under two engines **can hold two
-    runtimes** (each with its own weights and memory).
+    (`src/llm/mod.rs` — `pub struct RegistryKey`) ⇒ ⇒ the same model under two
+    engines **can hold two runtimes** (each with its own weights and memory).
   - But `runtime_for(model_id)` takes the **first** match
-    (`src/llm/registry.rs:201`) ⇒ ⇒ **the second engine cannot be selected**.
+    (`src/llm/registry.rs` — the `.find(|r| r.model_id == model_id)` inside
+    `runtime_for`) ⇒ ⇒ **the second engine cannot be selected**.
   - And the forced-backend pin is **process-level**
-    (`src/server/state.rs:134`) ⇒ ⇒ **one process serves one pinned LLM backend**.
+    (`src/server/state.rs` — `ServerState::new` reads the pin **once**)
+    ⇒ ⇒ **one process serves one pinned LLM backend**.
 - ⇒ ⇒ **the spec's rule**: modes A and B are both **two processes** (each pinned
   to its own engine). No client or script may bypass neuron's interfaces and
   talk to an engine directly.

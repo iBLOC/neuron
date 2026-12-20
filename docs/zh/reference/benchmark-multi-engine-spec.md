@@ -21,8 +21,9 @@
 | **权重件** | 盘上**一份具体的权重**（safetensors 目录 / GGUF 文件 / 分片集） | 与「模型 id」差一层 |
 
 ⚠️ **「同一个模型，多个引擎」在 neuron 的支持面里今天不是一个 id 两行** ——
-`SupportedModel::ALL` 里每个 id 只挂**一条** `engine_impl`
-（`src/models/supported.rs:614` 的 `info()`）。多引擎是**跨 id** 表达的：
+`SupportedModel::ALL` 里每个条目只挂**一条** `engine_impl`
+（`src/models/supported.rs` 的 `pub const ALL`，以及旁边的 `info()` 取值器）。
+多引擎是**跨 id** 表达的：
 
 - `qwen3-0.6b`（candle，safetensors） ⇄ `Qwen/Qwen3-0.6B`（mistralrs，同一批权重）
 - `Qwen/Qwen3.8-Flash-Next`（mistralrs） ⇄ `unsloth/Qwen3.8-Flash-Next-GGUF`（llamacpp）
@@ -102,11 +103,11 @@
 
 - **同进程两个 runtime：结构上可以，接口上选不到。**
   - `LlmRuntimeRegistry.loaded` 的键是 `RegistryKey { model_id, impl_id, device, dtype }`
-    （`src/llm/mod.rs:314`）⇒ ⇒ **同一个 model_id 挂两个 impl ⇒ 两份 runtime 可以并存**
+    （`src/llm/mod.rs` 的 `pub struct RegistryKey`）⇒ ⇒ **同一个 model_id 挂两个 impl ⇒ 两份 runtime 可以并存**
     （各自一份权重、各自一份内存）。
   - 但 `runtime_for(model_id)` 是 `.find(|r| r.model_id == model_id)`
-    （`src/llm/registry.rs:201`）⇒ ⇒ **首个匹配** ⇒ ⇒ **第二个引擎选不到**。
-  - 而「强制指定后端」的 pin 是**进程级**的（`src/server/state.rs:134`：
+    （`src/llm/registry.rs` 的 `runtime_for` 里那一句）⇒ ⇒ **首个匹配** ⇒ ⇒ **第二个引擎选不到**。
+  - 而「强制指定后端」的 pin 是**进程级**的（`src/server/state.rs` 的 `ServerState::new`（pin 只读一次）：
     `NEURON_TEST_BACKEND=llm=<backend>` 在建 `ServerState` 时决定钉哪条腿）
     ⇒ ⇒ **今天「同一模型、两个引擎、同时」＝ 两个进程**。
 - ⇒ ⇒ **本刀的口径**：模式 A 与模式 B **都是两个进程**（各自钉自己的引擎）。
