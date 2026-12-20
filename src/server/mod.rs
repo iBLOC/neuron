@@ -93,6 +93,15 @@ pub fn routes() -> Router<ServerState> {
             "/v1/models/categories",
             get(crate::models::category::describe_categories),
         )
+        // ⚠️ **最优引擎推荐面**（2026-12-20 那一刀）—— 「同一枚模型该用哪个引擎」
+        // 由 **neuron** 给（家族口径：能力提供方实现接口并持有状态，客户端只调
+        // 接口）⇒ ⇒ 客户端**零自派生**。
+        // ⇒ ⇒ 这一面带**版本戳**（引擎／模型／平台／构建指纹）⇒ ⇒ 版本更新后能
+        // 识别「这条推荐已过期、需重测」。
+        .route(
+            "/v1/engines/recommendation",
+            get(crate::models::recommendation::recommendation_surface),
+        )
         .route(
             "/v1/models/download",
             get(crate::models::handlers::describe_download),

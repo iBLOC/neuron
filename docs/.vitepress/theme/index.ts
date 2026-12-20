@@ -1,5 +1,6 @@
 import DefaultTheme from 'vitepress/theme'
 import AndroidBenchTable from './components/AndroidBenchTable.vue'
+import EngineRecommendation from './components/EngineRecommendation.vue'
 import LandingData from './components/LandingData.vue'
 import './styles/landing.css'
 
@@ -15,6 +16,7 @@ export default {
   extends: DefaultTheme,
   enhanceApp({ app }) {
     app.component('AndroidBenchTable', AndroidBenchTable)
+    app.component('EngineRecommendation', EngineRecommendation)
     app.component('LandingData', LandingData)
   },
 }

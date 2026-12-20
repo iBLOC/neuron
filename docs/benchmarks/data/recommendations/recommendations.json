@@ -1,0 +1,1203 @@
+{
+  "schema": "neuron.engine-recommendation/1",
+  "generated_at": "2026-12-20T01:29:57.420Z",
+  "generator": "shadow/scripts/gen-neuron-recommendation.mjs",
+  "source_table": {
+    "schema": "shadow.neuron-android-data/2",
+    "path": "benchmark/suites/neuron-unified-table.json",
+    "run_id": "unified-20261220",
+    "generated_at": "2026-12-20T01:06:27.765Z"
+  },
+  "entries": [
+    {
+      "id": "android:mobile-android:minicpm5-2b",
+      "platform": "android",
+      "channel": "mobile-android",
+      "model": "minicpm5-2b",
+      "capability": "llm",
+      "recommended": {
+        "backend": "llamacpp",
+        "accel": "device=cpu",
+        "weight": {
+          "artifact_id": "q8_0-8158619571e8-2679712704",
+          "sha256_prefix": "8158619571e874a5",
+          "bytes": 2679712704,
+          "quantization": "q8_0",
+          "dtype": null,
+          "files": [
+            {
+              "name": "model.gguf",
+              "bytes": 2679712704,
+              "sha256_prefix": "fff1fd1a48a6260f"
+            }
+          ],
+          "lookup": {
+            "slot": "llamacpp",
+            "model_id": "minicpm5-2b-q8_0"
+          }
+        },
+        "reason": "**实测**中位数：tok/s 8.94、TTFT 5622 ms、峰值常驻 2708.6 MiB；候选数 2（按 tok/s 中位数排序），每格重复 3 次取中位数；⚠️ **候选之间的量化档／dtype 不同** ⇒ ⇒ 这是「端到端方案」的对比，**不是**纯引擎对比 ⇒ ⇒ 结论只能读成「这几套方案里哪套快」；未测到：热区温度：9 个 zone 读不了（设备侧报 Invalid argument）⇒ 最高温取自**读得到的那部分** zone；功耗（瞬时电流）：未测到 —— 设备 fuelgauge 没有 current_now（只有 device/fg_data/online/power/subsystem/type/uevent/wakeup84）",
+        "evidence_cell": "android:mobile-android:minicpm5-2b-q8_0@llamacpp/device=cpu#q8_0-8158619571e8-2679712704"
+      },
+      "candidates": [
+        {
+          "backend": "llamacpp",
+          "accel": "device=cpu",
+          "weight": {
+            "artifact_id": "q8_0-8158619571e8-2679712704",
+            "sha256_prefix": "8158619571e874a5",
+            "bytes": 2679712704,
+            "quantization": "q8_0",
+            "dtype": null,
+            "files": [
+              {
+                "name": "model.gguf",
+                "bytes": 2679712704,
+                "sha256_prefix": "fff1fd1a48a6260f"
+              }
+            ]
+          },
+          "cell_id": "android:mobile-android:minicpm5-2b-q8_0@llamacpp/device=cpu#q8_0-8158619571e8-2679712704",
+          "availability": "available",
+          "ttft_ms_p50": 5622,
+          "tok_per_s_p50": 8.937299259879905,
+          "peak_rss_bytes": 2840158208,
+          "correctness": "pass",
+          "source_run": "20261207-rust-rerun-v6",
+          "neuron_commit": "257c313a782ac3cbe79556050ac1c5b9c8bd3f60",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
+            "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        },
+        {
+          "backend": "llamacpp",
+          "accel": "device=cpu",
+          "weight": {
+            "artifact_id": "f16-64fcc3cc87b6-5039008704",
+            "sha256_prefix": "64fcc3cc87b61840",
+            "bytes": 5039008704,
+            "quantization": "f16",
+            "dtype": null,
+            "files": [
+              {
+                "name": "model.gguf",
+                "bytes": 5039008704,
+                "sha256_prefix": "20d7c260cc54b087"
+              }
+            ]
+          },
+          "cell_id": "android:mobile-android:minicpm5-2b@llamacpp/device=cpu#f16-64fcc3cc87b6-5039008704",
+          "availability": "available",
+          "ttft_ms_p50": 11543,
+          "tok_per_s_p50": 4.485876498212659,
+          "peak_rss_bytes": 5197201408,
+          "correctness": "pass",
+          "source_run": "20261207-rust-rerun-v6",
+          "neuron_commit": "257c313a782ac3cbe79556050ac1c5b9c8bd3f60",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
+            "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        }
+      ],
+      "version_stamp": {
+        "platform": {
+          "os": "android",
+          "arch": "aarch64",
+          "logical_cpus": null,
+          "cpu_model": "Qualcomm SM8550 (kalama)",
+          "accelerator": null,
+          "device": {
+            "serial": "adb-RFCW70FK31W-0kuJYy (2)._adb-tls-connect._tcp",
+            "model": "SM-F946U",
+            "codename": "q5q",
+            "soc": "Qualcomm SM8550 (kalama)",
+            "android": "15",
+            "abi": "arm64-v8a",
+            "power_state": "USB"
+          }
+        },
+        "channel": "mobile-android",
+        "neuron": {
+          "version": "0.1.0",
+          "build_fingerprint": "",
+          "profile": null,
+          "features": [],
+          "commit": "257c313a782ac3cbe79556050ac1c5b9c8bd3f60",
+          "dirty": true
+        },
+        "engines": {
+          "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+          "llamacpp": "llama-cpp-2 0.1.162",
+          "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+          "litert": "litert-lm 0.1.0",
+          "mnn": "mnn-rs 0.1.7",
+          "ort": "ort 2.0.0-rc.13",
+          "tract": "tract-onnx 0.21.10",
+          "sherpa": "sherpa-onnx-sys 1.13.8"
+        },
+        "model": {
+          "id": "minicpm5-2b",
+          "weight": {
+            "artifact_id": "q8_0-8158619571e8-2679712704",
+            "sha256_prefix": "8158619571e874a5",
+            "bytes": 2679712704,
+            "quantization": "q8_0",
+            "dtype": null,
+            "files": [
+              {
+                "name": "model.gguf",
+                "bytes": 2679712704,
+                "sha256_prefix": "fff1fd1a48a6260f"
+              }
+            ]
+          }
+        },
+        "bench": {
+          "schema": "shadow.neuron-android-data/2",
+          "run_id": "20261207-rust-rerun-v6",
+          "table_run_id": "unified-20261220",
+          "harness": "scripts/gen-neuron-unified-table.mjs"
+        }
+      },
+      "notes": [
+        "这一档的结论只覆盖 **android / mobile-android** ⇒ ⇒ 别的平台不共用这一条",
+        "落选的候选也带读数 ⇒ ⇒ 客户端能自己复核为什么是它赢",
+        "⚠️ 产出时**没有记录构建指纹**（那一轮 bench 没记）⇒ ⇒ neuron 侧只能判「是否已过期＝判不了」⇒ ⇒ 需重测确认"
+      ]
+    },
+    {
+      "id": "android:mobile-android:qwen2.5-0.5b",
+      "platform": "android",
+      "channel": "mobile-android",
+      "model": "qwen2.5-0.5b",
+      "capability": "llm",
+      "recommended": {
+        "backend": "llamacpp",
+        "accel": "device=cpu",
+        "weight": {
+          "artifact_id": "q4_k_m-4ebf6ebd5837-491400032",
+          "sha256_prefix": "4ebf6ebd58377393",
+          "bytes": 491400032,
+          "quantization": "q4_k_m",
+          "dtype": null,
+          "files": [
+            {
+              "name": "model.gguf",
+              "bytes": 491400032,
+              "sha256_prefix": "74a4da8c9fdbcd15"
+            }
+          ],
+          "lookup": {
+            "slot": "llamacpp",
+            "model_id": "qwen2.5-0.5b-q4_k_m"
+          }
+        },
+        "reason": "**实测**中位数：tok/s 28.18、TTFT 1236 ms、峰值常驻 569.5 MiB；候选数 3（按 tok/s 中位数排序），每格重复 3 次取中位数；⚠️ **候选之间的量化档／dtype 不同** ⇒ ⇒ 这是「端到端方案」的对比，**不是**纯引擎对比 ⇒ ⇒ 结论只能读成「这几套方案里哪套快」；⚠️ 有 1 个候选**没答对**（correctness=mismatch）⇒ ⇒ 它们不进排名（可推荐的那一档必须答对），但仍留在候选表里带着判定；未测到：热区温度：9 个 zone 读不了（设备侧报 Invalid argument）⇒ 最高温取自**读得到的那部分** zone；功耗（瞬时电流）：未测到 —— 设备 fuelgauge 没有 current_now（只有 device/fg_data/online/power/subsystem/type/uevent/wakeup84）",
+        "evidence_cell": "android:mobile-android:qwen2.5-0.5b-q4_k_m@llamacpp/device=cpu#q4_k_m-4ebf6ebd5837-491400032"
+      },
+      "candidates": [
+        {
+          "backend": "llamacpp",
+          "accel": "device=cpu",
+          "weight": {
+            "artifact_id": "q4_k_m-4ebf6ebd5837-491400032",
+            "sha256_prefix": "4ebf6ebd58377393",
+            "bytes": 491400032,
+            "quantization": "q4_k_m",
+            "dtype": null,
+            "files": [
+              {
+                "name": "model.gguf",
+                "bytes": 491400032,
+                "sha256_prefix": "74a4da8c9fdbcd15"
+              }
+            ]
+          },
+          "cell_id": "android:mobile-android:qwen2.5-0.5b-q4_k_m@llamacpp/device=cpu#q4_k_m-4ebf6ebd5837-491400032",
+          "availability": "available",
+          "ttft_ms_p50": 1236,
+          "tok_per_s_p50": 28.181417877586966,
+          "peak_rss_bytes": 597131264,
+          "correctness": "pass",
+          "source_run": "20261207-rust-rerun-v6",
+          "neuron_commit": "257c313a782ac3cbe79556050ac1c5b9c8bd3f60",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
+            "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        },
+        {
+          "backend": "llamacpp",
+          "accel": "device=cpu",
+          "weight": {
+            "artifact_id": "q8_0-be620e551b16-675710816",
+            "sha256_prefix": "be620e551b165510",
+            "bytes": 675710816,
+            "quantization": "q8_0",
+            "dtype": null,
+            "files": [
+              {
+                "name": "model.gguf",
+                "bytes": 675710816,
+                "sha256_prefix": "ca59ca7f13d0e15a"
+              }
+            ]
+          },
+          "cell_id": "android:mobile-android:qwen2.5-0.5b-q8_0@llamacpp/device=cpu#q8_0-be620e551b16-675710816",
+          "availability": "available",
+          "ttft_ms_p50": 1325,
+          "tok_per_s_p50": 26.71118530884808,
+          "peak_rss_bytes": 781008896,
+          "correctness": "pass",
+          "source_run": "20261207-rust-rerun-v6",
+          "neuron_commit": "257c313a782ac3cbe79556050ac1c5b9c8bd3f60",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
+            "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        },
+        {
+          "backend": "candle",
+          "accel": "device=cpu",
+          "weight": {
+            "artifact_id": "bfloat16-05b61d72bec3-999586347",
+            "sha256_prefix": "05b61d72bec34404",
+            "bytes": 999586347,
+            "quantization": null,
+            "dtype": "bfloat16",
+            "files": [
+              {
+                "name": "config.json",
+                "bytes": 659,
+                "sha256_prefix": "18e18afcaccafade"
+              },
+              {
+                "name": "generation_config.json",
+                "bytes": 242,
+                "sha256_prefix": "e558847a8b440261"
+              },
+              {
+                "name": "merges.txt",
+                "bytes": 1671839,
+                "sha256_prefix": "599bab5407508877"
+              },
+              {
+                "name": "model.safetensors",
+                "bytes": 988097824,
+                "sha256_prefix": "fdf756fa7fcbe740"
+              },
+              {
+                "name": "tokenizer.json",
+                "bytes": 7031645,
+                "sha256_prefix": "c0382117ea329cdf"
+              },
+              {
+                "name": "tokenizer_config.json",
+                "bytes": 7305,
+                "sha256_prefix": "5b5d4f65d0acd3b2"
+              },
+              {
+                "name": "vocab.json",
+                "bytes": 2776833,
+                "sha256_prefix": "ca10d7e9fb3ed185"
+              }
+            ]
+          },
+          "cell_id": "android:mobile-android:qwen2.5-0.5b@candle/device=cpu#bfloat16-05b61d72bec3-999586347",
+          "availability": "available",
+          "ttft_ms_p50": 1038,
+          "tok_per_s_p50": 5.839416058394161,
+          "peak_rss_bytes": 2993274880,
+          "correctness": "pass",
+          "source_run": "20261207-rust-rerun-v6",
+          "neuron_commit": "257c313a782ac3cbe79556050ac1c5b9c8bd3f60",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
+            "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        },
+        {
+          "backend": "llamacpp",
+          "accel": "device=cpu",
+          "weight": {
+            "artifact_id": "q4_0-b734ef13186d-428730208",
+            "sha256_prefix": "b734ef13186d9ff1",
+            "bytes": 428730208,
+            "quantization": "q4_0",
+            "dtype": null,
+            "files": [
+              {
+                "name": "model.gguf",
+                "bytes": 428730208,
+                "sha256_prefix": "7671c0c304e6ce5a"
+              }
+            ]
+          },
+          "cell_id": "android:mobile-android:qwen2.5-0.5b-q4_0@llamacpp/device=cpu#q4_0-b734ef13186d-428730208",
+          "availability": "available",
+          "ttft_ms_p50": 1354,
+          "tok_per_s_p50": 26.079869600651996,
+          "peak_rss_bytes": 535052288,
+          "correctness": "mismatch",
+          "source_run": "20261207-rust-rerun-v6",
+          "neuron_commit": "257c313a782ac3cbe79556050ac1c5b9c8bd3f60",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
+            "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        }
+      ],
+      "version_stamp": {
+        "platform": {
+          "os": "android",
+          "arch": "aarch64",
+          "logical_cpus": null,
+          "cpu_model": "Qualcomm SM8550 (kalama)",
+          "accelerator": null,
+          "device": {
+            "serial": "adb-RFCW70FK31W-0kuJYy (2)._adb-tls-connect._tcp",
+            "model": "SM-F946U",
+            "codename": "q5q",
+            "soc": "Qualcomm SM8550 (kalama)",
+            "android": "15",
+            "abi": "arm64-v8a",
+            "power_state": "USB"
+          }
+        },
+        "channel": "mobile-android",
+        "neuron": {
+          "version": "0.1.0",
+          "build_fingerprint": "",
+          "profile": null,
+          "features": [],
+          "commit": "257c313a782ac3cbe79556050ac1c5b9c8bd3f60",
+          "dirty": true
+        },
+        "engines": {
+          "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+          "llamacpp": "llama-cpp-2 0.1.162",
+          "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+          "litert": "litert-lm 0.1.0",
+          "mnn": "mnn-rs 0.1.7",
+          "ort": "ort 2.0.0-rc.13",
+          "tract": "tract-onnx 0.21.10",
+          "sherpa": "sherpa-onnx-sys 1.13.8"
+        },
+        "model": {
+          "id": "qwen2.5-0.5b",
+          "weight": {
+            "artifact_id": "q4_k_m-4ebf6ebd5837-491400032",
+            "sha256_prefix": "4ebf6ebd58377393",
+            "bytes": 491400032,
+            "quantization": "q4_k_m",
+            "dtype": null,
+            "files": [
+              {
+                "name": "model.gguf",
+                "bytes": 491400032,
+                "sha256_prefix": "74a4da8c9fdbcd15"
+              }
+            ]
+          }
+        },
+        "bench": {
+          "schema": "shadow.neuron-android-data/2",
+          "run_id": "20261207-rust-rerun-v6",
+          "table_run_id": "unified-20261220",
+          "harness": "scripts/gen-neuron-unified-table.mjs"
+        }
+      },
+      "notes": [
+        "这一档的结论只覆盖 **android / mobile-android** ⇒ ⇒ 别的平台不共用这一条",
+        "落选的候选也带读数 ⇒ ⇒ 客户端能自己复核为什么是它赢",
+        "⚠️ 产出时**没有记录构建指纹**（那一轮 bench 没记）⇒ ⇒ neuron 侧只能判「是否已过期＝判不了」⇒ ⇒ 需重测确认"
+      ]
+    },
+    {
+      "id": "android:mobile-android:qwen2.5-1.5b",
+      "platform": "android",
+      "channel": "mobile-android",
+      "model": "qwen2.5-1.5b",
+      "capability": "llm",
+      "recommended": {
+        "backend": "mnn",
+        "accel": "mnn-device=cpu",
+        "weight": {
+          "artifact_id": "int4-46adba0ea280-829299098",
+          "sha256_prefix": "46adba0ea2806756",
+          "bytes": 829299098,
+          "quantization": "int4",
+          "dtype": "fp16",
+          "files": [
+            {
+              "name": "config.json",
+              "bytes": 200,
+              "sha256_prefix": "5f6cf9a2d3f3a1ad"
+            },
+            {
+              "name": "llm.mnn",
+              "bytes": 1243656,
+              "sha256_prefix": "4ab9de8b054eb19e"
+            },
+            {
+              "name": "llm.mnn.json",
+              "bytes": 2987023,
+              "sha256_prefix": "615933a1a656e020"
+            },
+            {
+              "name": "llm.mnn.weight",
+              "bytes": 820955378,
+              "sha256_prefix": "955a090e4aba955f"
+            },
+            {
+              "name": "llm_config.json",
+              "bytes": 3158,
+              "sha256_prefix": "7abe6ef69fcf1980"
+            },
+            {
+              "name": "tokenizer.mtok",
+              "bytes": 4109683,
+              "sha256_prefix": "c57d63b4ec886c35"
+            }
+          ],
+          "lookup": {
+            "slot": "llm",
+            "model_id": "qwen2.5-1.5b"
+          }
+        },
+        "reason": "**实测**中位数：tok/s 37.34、TTFT 418 ms、峰值常驻 1081.0 MiB；候选数 5（按 tok/s 中位数排序），每格重复 3 次取中位数；⚠️ **候选之间的量化档／dtype 不同** ⇒ ⇒ 这是「端到端方案」的对比，**不是**纯引擎对比 ⇒ ⇒ 结论只能读成「这几套方案里哪套快」；未测到：热区温度：9 个 zone 读不了（设备侧报 Invalid argument）⇒ 最高温取自**读得到的那部分** zone；功耗（瞬时电流）：未测到 —— 设备 fuelgauge 没有 current_now（只有 device/fg_data/online/power/subsystem/type/uevent/wakeup84）",
+        "evidence_cell": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu#int4-46adba0ea280-829299098"
+      },
+      "candidates": [
+        {
+          "backend": "mnn",
+          "accel": "mnn-device=cpu",
+          "weight": {
+            "artifact_id": "int4-46adba0ea280-829299098",
+            "sha256_prefix": "46adba0ea2806756",
+            "bytes": 829299098,
+            "quantization": "int4",
+            "dtype": "fp16",
+            "files": [
+              {
+                "name": "config.json",
+                "bytes": 200,
+                "sha256_prefix": "5f6cf9a2d3f3a1ad"
+              },
+              {
+                "name": "llm.mnn",
+                "bytes": 1243656,
+                "sha256_prefix": "4ab9de8b054eb19e"
+              },
+              {
+                "name": "llm.mnn.json",
+                "bytes": 2987023,
+                "sha256_prefix": "615933a1a656e020"
+              },
+              {
+                "name": "llm.mnn.weight",
+                "bytes": 820955378,
+                "sha256_prefix": "955a090e4aba955f"
+              },
+              {
+                "name": "llm_config.json",
+                "bytes": 3158,
+                "sha256_prefix": "7abe6ef69fcf1980"
+              },
+              {
+                "name": "tokenizer.mtok",
+                "bytes": 4109683,
+                "sha256_prefix": "c57d63b4ec886c35"
+              }
+            ]
+          },
+          "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=cpu#int4-46adba0ea280-829299098",
+          "availability": "available",
+          "ttft_ms_p50": 418,
+          "tok_per_s_p50": 37.33955659276546,
+          "peak_rss_bytes": 1133514752,
+          "correctness": "pass",
+          "source_run": "20261208-mnn-rerun-v8",
+          "neuron_commit": "5712b1665c69c1e33302ebeabbe0f73915c9cc95",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run 20261208-mnn-rerun-v8（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261208-mnn-rerun-v8）",
+            "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        },
+        {
+          "backend": "mnn",
+          "accel": "mnn-device=npu",
+          "weight": {
+            "artifact_id": "int4-46adba0ea280-829299098",
+            "sha256_prefix": "46adba0ea2806756",
+            "bytes": 829299098,
+            "quantization": "int4",
+            "dtype": "fp16",
+            "files": [
+              {
+                "name": "config.json",
+                "bytes": 200,
+                "sha256_prefix": "5f6cf9a2d3f3a1ad"
+              },
+              {
+                "name": "llm.mnn",
+                "bytes": 1243656,
+                "sha256_prefix": "4ab9de8b054eb19e"
+              },
+              {
+                "name": "llm.mnn.json",
+                "bytes": 2987023,
+                "sha256_prefix": "615933a1a656e020"
+              },
+              {
+                "name": "llm.mnn.weight",
+                "bytes": 820955378,
+                "sha256_prefix": "955a090e4aba955f"
+              },
+              {
+                "name": "llm_config.json",
+                "bytes": 3158,
+                "sha256_prefix": "7abe6ef69fcf1980"
+              },
+              {
+                "name": "tokenizer.mtok",
+                "bytes": 4109683,
+                "sha256_prefix": "c57d63b4ec886c35"
+              }
+            ]
+          },
+          "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=npu#int4-46adba0ea280-829299098",
+          "availability": "partial",
+          "ttft_ms_p50": 329,
+          "tok_per_s_p50": 35.45706371191136,
+          "peak_rss_bytes": 1133223936,
+          "correctness": "pass",
+          "source_run": "20261208-mnn-rerun-v8",
+          "neuron_commit": "5712b1665c69c1e33302ebeabbe0f73915c9cc95",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run 20261208-mnn-rerun-v8（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261208-mnn-rerun-v8）",
+            "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        },
+        {
+          "backend": "mnn",
+          "accel": "mnn-device=vulkan",
+          "weight": {
+            "artifact_id": "int4-46adba0ea280-829299098",
+            "sha256_prefix": "46adba0ea2806756",
+            "bytes": 829299098,
+            "quantization": "int4",
+            "dtype": "fp16",
+            "files": [
+              {
+                "name": "config.json",
+                "bytes": 200,
+                "sha256_prefix": "5f6cf9a2d3f3a1ad"
+              },
+              {
+                "name": "llm.mnn",
+                "bytes": 1243656,
+                "sha256_prefix": "4ab9de8b054eb19e"
+              },
+              {
+                "name": "llm.mnn.json",
+                "bytes": 2987023,
+                "sha256_prefix": "615933a1a656e020"
+              },
+              {
+                "name": "llm.mnn.weight",
+                "bytes": 820955378,
+                "sha256_prefix": "955a090e4aba955f"
+              },
+              {
+                "name": "llm_config.json",
+                "bytes": 3158,
+                "sha256_prefix": "7abe6ef69fcf1980"
+              },
+              {
+                "name": "tokenizer.mtok",
+                "bytes": 4109683,
+                "sha256_prefix": "c57d63b4ec886c35"
+              }
+            ]
+          },
+          "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=vulkan#int4-46adba0ea280-829299098",
+          "availability": "partial",
+          "ttft_ms_p50": 334,
+          "tok_per_s_p50": 33.773087071240106,
+          "peak_rss_bytes": 1133555712,
+          "correctness": "pass",
+          "source_run": "20261208-mnn-rerun-v8",
+          "neuron_commit": "5712b1665c69c1e33302ebeabbe0f73915c9cc95",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run 20261208-mnn-rerun-v8（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261208-mnn-rerun-v8）",
+            "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        },
+        {
+          "backend": "llamacpp",
+          "accel": "device=cpu",
+          "weight": {
+            "artifact_id": "q4_k_m-5258e406d711-1117320736",
+            "sha256_prefix": "5258e406d711a997",
+            "bytes": 1117320736,
+            "quantization": "q4_k_m",
+            "dtype": null,
+            "files": [
+              {
+                "name": "model.gguf",
+                "bytes": 1117320736,
+                "sha256_prefix": "6a1a2eb6d15622bf"
+              }
+            ]
+          },
+          "cell_id": "android:mobile-android:qwen2.5-1.5b-q4_k_m@llamacpp/device=cpu#q4_k_m-5258e406d711-1117320736",
+          "availability": "available",
+          "ttft_ms_p50": 3747,
+          "tok_per_s_p50": 12.605042016806722,
+          "peak_rss_bytes": 1258164224,
+          "correctness": "pass",
+          "source_run": "20261207-rust-rerun-v6",
+          "neuron_commit": "257c313a782ac3cbe79556050ac1c5b9c8bd3f60",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
+            "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        },
+        {
+          "backend": "mnn",
+          "accel": "mnn-device=opencl",
+          "weight": {
+            "artifact_id": "int4-46adba0ea280-829299098",
+            "sha256_prefix": "46adba0ea2806756",
+            "bytes": 829299098,
+            "quantization": "int4",
+            "dtype": "fp16",
+            "files": [
+              {
+                "name": "config.json",
+                "bytes": 200,
+                "sha256_prefix": "5f6cf9a2d3f3a1ad"
+              },
+              {
+                "name": "llm.mnn",
+                "bytes": 1243656,
+                "sha256_prefix": "4ab9de8b054eb19e"
+              },
+              {
+                "name": "llm.mnn.json",
+                "bytes": 2987023,
+                "sha256_prefix": "615933a1a656e020"
+              },
+              {
+                "name": "llm.mnn.weight",
+                "bytes": 820955378,
+                "sha256_prefix": "955a090e4aba955f"
+              },
+              {
+                "name": "llm_config.json",
+                "bytes": 3158,
+                "sha256_prefix": "7abe6ef69fcf1980"
+              },
+              {
+                "name": "tokenizer.mtok",
+                "bytes": 4109683,
+                "sha256_prefix": "c57d63b4ec886c35"
+              }
+            ]
+          },
+          "cell_id": "android:mobile-android:qwen2.5-1.5b@mnn/mnn-device=opencl#int4-46adba0ea280-829299098",
+          "availability": "partial",
+          "ttft_ms_p50": 1783,
+          "tok_per_s_p50": 8.865493835711318,
+          "peak_rss_bytes": 1133494272,
+          "correctness": "pass",
+          "source_run": "20261208-mnn-rerun-v8",
+          "neuron_commit": "5712b1665c69c1e33302ebeabbe0f73915c9cc95",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run 20261208-mnn-rerun-v8（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261208-mnn-rerun-v8）",
+            "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        }
+      ],
+      "version_stamp": {
+        "platform": {
+          "os": "android",
+          "arch": "aarch64",
+          "logical_cpus": null,
+          "cpu_model": "Qualcomm SM8550 (kalama)",
+          "accelerator": null,
+          "device": {
+            "serial": "adb-RFCW70FK31W-0kuJYy (2)._adb-tls-connect._tcp",
+            "model": "SM-F946U",
+            "codename": "q5q",
+            "soc": "Qualcomm SM8550 (kalama)",
+            "android": "15",
+            "abi": "arm64-v8a",
+            "power_state": "USB"
+          }
+        },
+        "channel": "mobile-android",
+        "neuron": {
+          "version": "0.1.0",
+          "build_fingerprint": "",
+          "profile": null,
+          "features": [],
+          "commit": "5712b1665c69c1e33302ebeabbe0f73915c9cc95",
+          "dirty": true
+        },
+        "engines": {
+          "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+          "llamacpp": "llama-cpp-2 0.1.162",
+          "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+          "litert": "litert-lm 0.1.0",
+          "mnn": "mnn-rs 0.1.7",
+          "ort": "ort 2.0.0-rc.13",
+          "tract": "tract-onnx 0.21.10",
+          "sherpa": "sherpa-onnx-sys 1.13.8"
+        },
+        "model": {
+          "id": "qwen2.5-1.5b",
+          "weight": {
+            "artifact_id": "int4-46adba0ea280-829299098",
+            "sha256_prefix": "46adba0ea2806756",
+            "bytes": 829299098,
+            "quantization": "int4",
+            "dtype": "fp16",
+            "files": [
+              {
+                "name": "config.json",
+                "bytes": 200,
+                "sha256_prefix": "5f6cf9a2d3f3a1ad"
+              },
+              {
+                "name": "llm.mnn",
+                "bytes": 1243656,
+                "sha256_prefix": "4ab9de8b054eb19e"
+              },
+              {
+                "name": "llm.mnn.json",
+                "bytes": 2987023,
+                "sha256_prefix": "615933a1a656e020"
+              },
+              {
+                "name": "llm.mnn.weight",
+                "bytes": 820955378,
+                "sha256_prefix": "955a090e4aba955f"
+              },
+              {
+                "name": "llm_config.json",
+                "bytes": 3158,
+                "sha256_prefix": "7abe6ef69fcf1980"
+              },
+              {
+                "name": "tokenizer.mtok",
+                "bytes": 4109683,
+                "sha256_prefix": "c57d63b4ec886c35"
+              }
+            ]
+          }
+        },
+        "bench": {
+          "schema": "shadow.neuron-android-data/2",
+          "run_id": "20261208-mnn-rerun-v8",
+          "table_run_id": "unified-20261220",
+          "harness": "scripts/gen-neuron-unified-table.mjs"
+        }
+      },
+      "notes": [
+        "这一档的结论只覆盖 **android / mobile-android** ⇒ ⇒ 别的平台不共用这一条",
+        "落选的候选也带读数 ⇒ ⇒ 客户端能自己复核为什么是它赢",
+        "⚠️ 产出时**没有记录构建指纹**（那一轮 bench 没记）⇒ ⇒ neuron 侧只能判「是否已过期＝判不了」⇒ ⇒ 需重测确认",
+        "⚠️ 本档的候选来自**不同轮 run**（20261207-rust-rerun-v6）⇒ ⇒ 各候选的引擎版本戳**逐候选**记在 candidates 里"
+      ]
+    },
+    {
+      "id": "windows:desktop-cpu:qwen2.5-0.5b",
+      "platform": "windows",
+      "channel": "desktop-cpu",
+      "model": "qwen2.5-0.5b",
+      "capability": "llm",
+      "recommended": {
+        "backend": "candle",
+        "accel": "device=cpu",
+        "weight": {
+          "artifact_id": "qwen2.5-0.5b",
+          "sha256_prefix": null,
+          "bytes": 0,
+          "quantization": null,
+          "dtype": null,
+          "files": [],
+          "lookup": {
+            "slot": "llm",
+            "model_id": "qwen2.5-0.5b"
+          }
+        },
+        "reason": "**实测**中位数：tok/s 0.94、TTFT 62008 ms、峰值常驻 2042.4 MiB；候选数 1（按 tok/s 中位数排序），每格重复 5 次取中位数；⚠️ 这一族目前**只有 1 个可用的候选** ⇒ ⇒ 这是「本族现在只有这一套可跑方案」，**不是**「它比别的快」；⚠️ 有 1 个候选**没答对**（correctness=mismatch）⇒ ⇒ 它们不进排名（可推荐的那一档必须答对），但仍留在候选表里带着判定；⚠️ 测量期间**本机 CPU 占用 100.0%** ⇒ ⇒ 这一格是**争用下**的读数（同格样本最大/最小 ≈ 4.9×） ⇒ ⇒ 要一条**干净**的产品读数，得在空闲机上重测",
+        "evidence_cell": "windows:desktop-cpu:qwen2.5-0.5b@candle/device=cpu"
+      },
+      "candidates": [
+        {
+          "backend": "candle",
+          "accel": "device=cpu",
+          "weight": {
+            "artifact_id": "qwen2.5-0.5b",
+            "sha256_prefix": null,
+            "bytes": 0,
+            "quantization": null,
+            "dtype": null,
+            "files": []
+          },
+          "cell_id": "windows:desktop-cpu:qwen2.5-0.5b@candle/device=cpu",
+          "availability": "available",
+          "ttft_ms_p50": 62008,
+          "tok_per_s_p50": 0.9391462573554228,
+          "peak_rss_bytes": 2141663232,
+          "correctness": "pass",
+          "source_run": "firstcut-release-candle",
+          "neuron_commit": "d876fbe8a2975b9c065349f0227a4ed287f0dbfd",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run firstcut-release-candle（C:/Projects/iBLOC/shadow/.worktrees/feat-bench-recommendation-20261220/benchmark/reports-neuron-windows\\firstcut-release-candle）",
+            "预热那一次：成功（总耗时 34113 ms）—— 这一族的模型是懒加载的 ⇒ ⇒ 第一次请求要付 ~11 GB 权重的加载 ⇒ ⇒ 正式重复里的读数是**热**读数"
+          ]
+        },
+        {
+          "backend": "llamacpp",
+          "accel": "device=cpu",
+          "weight": {
+            "artifact_id": "qwen2.5-0.5b-q4_k_m",
+            "sha256_prefix": null,
+            "bytes": 0,
+            "quantization": null,
+            "dtype": null,
+            "files": []
+          },
+          "cell_id": "windows:desktop-cpu:qwen2.5-0.5b-q4_k_m@llamacpp/device=cpu",
+          "availability": "available",
+          "ttft_ms_p50": 42533,
+          "tok_per_s_p50": 1.5047139867867303,
+          "peak_rss_bytes": 507895808,
+          "correctness": "mismatch",
+          "source_run": "firstcut-release-llamacpp",
+          "neuron_commit": "d876fbe8a2975b9c065349f0227a4ed287f0dbfd",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run firstcut-release-llamacpp（C:/Projects/iBLOC/shadow/.worktrees/feat-bench-recommendation-20261220/benchmark/reports-neuron-windows\\firstcut-release-llamacpp）",
+            "预热那一次：成功（总耗时 32717 ms）—— 这一族的模型是懒加载的 ⇒ ⇒ 第一次请求要付 ~11 GB 权重的加载 ⇒ ⇒ 正式重复里的读数是**热**读数"
+          ]
+        }
+      ],
+      "version_stamp": {
+        "platform": {
+          "os": "windows",
+          "arch": "x86_64",
+          "logical_cpus": null,
+          "cpu_model": null,
+          "accelerator": null,
+          "device": {
+            "serial": "DESKTOP-AS53Q9L",
+            "model": "DESKTOP-AS53Q9L",
+            "codename": "windows",
+            "soc": "",
+            "android": "",
+            "abi": "x86_64-pc-windows-msvc",
+            "power_state": null
+          }
+        },
+        "channel": "desktop-cpu",
+        "neuron": {
+          "version": "0.0.1",
+          "build_fingerprint": "",
+          "profile": null,
+          "features": [],
+          "commit": "d876fbe8a2975b9c065349f0227a4ed287f0dbfd",
+          "dirty": true
+        },
+        "engines": {
+          "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+          "llamacpp": "llama-cpp-2 0.1.162",
+          "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+          "litert": "litert-lm 0.1.0",
+          "mnn": "mnn-rs 0.1.7",
+          "ort": "ort 2.0.0-rc.13",
+          "tract": "tract-onnx 0.21.10",
+          "sherpa": "sherpa-onnx-sys 1.13.8"
+        },
+        "model": {
+          "id": "qwen2.5-0.5b",
+          "weight": {
+            "artifact_id": "qwen2.5-0.5b",
+            "sha256_prefix": null,
+            "bytes": 0,
+            "quantization": null,
+            "dtype": null,
+            "files": []
+          }
+        },
+        "bench": {
+          "schema": "shadow.neuron-android-data/2",
+          "run_id": "firstcut-release-candle",
+          "table_run_id": "unified-20261220",
+          "harness": "scripts/gen-neuron-unified-table.mjs"
+        }
+      },
+      "notes": [
+        "这一档的结论只覆盖 **windows / desktop-cpu** ⇒ ⇒ 别的平台不共用这一条",
+        "落选的候选也带读数 ⇒ ⇒ 客户端能自己复核为什么是它赢",
+        "⚠️ 产出时**没有记录构建指纹**（那一轮 bench 没记）⇒ ⇒ neuron 侧只能判「是否已过期＝判不了」⇒ ⇒ 需重测确认",
+        "⚠️ 本档的候选来自**不同轮 run**（firstcut-release-llamacpp）⇒ ⇒ 各候选的引擎版本戳**逐候选**记在 candidates 里"
+      ]
+    },
+    {
+      "id": "windows:desktop-gpu:microsoft/Mage-VL",
+      "platform": "windows",
+      "channel": "desktop-gpu",
+      "model": "microsoft/Mage-VL",
+      "capability": "llm",
+      "recommended": {
+        "backend": "candle",
+        "accel": "device=cuda",
+        "weight": {
+          "artifact_id": "microsoft/Mage-VL",
+          "sha256_prefix": null,
+          "bytes": 0,
+          "quantization": null,
+          "dtype": null,
+          "files": [],
+          "lookup": {
+            "slot": "llm",
+            "model_id": "microsoft/Mage-VL"
+          }
+        },
+        "reason": "**实测**中位数：tok/s 23.83、TTFT 2563 ms、峰值常驻 4430.3 MiB；候选数 1（按 tok/s 中位数排序），每格重复 3 次取中位数；⚠️ 这一族目前**只有 1 个可用的候选** ⇒ ⇒ 这是「本族现在只有这一套可跑方案」，**不是**「它比别的快」",
+        "evidence_cell": "windows:desktop-gpu:microsoft/Mage-VL@candle/device=cuda"
+      },
+      "candidates": [
+        {
+          "backend": "candle",
+          "accel": "device=cuda",
+          "weight": {
+            "artifact_id": "microsoft/Mage-VL",
+            "sha256_prefix": null,
+            "bytes": 0,
+            "quantization": null,
+            "dtype": null,
+            "files": []
+          },
+          "cell_id": "windows:desktop-gpu:microsoft/Mage-VL@candle/device=cuda",
+          "availability": "available",
+          "ttft_ms_p50": 2563,
+          "tok_per_s_p50": 23.827252419955325,
+          "peak_rss_bytes": 4645548032,
+          "correctness": "pass",
+          "source_run": "mage-vl-gpu",
+          "neuron_commit": "68c8c8c46bac762920edda2865a4ecc017709fd2",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run mage-vl-gpu（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/windows\\mage-vl-gpu）",
+            "⚠️ 矩阵的静态判定是「needs-assets」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
+          ]
+        }
+      ],
+      "version_stamp": {
+        "platform": {
+          "os": "windows",
+          "arch": "x86_64",
+          "logical_cpus": null,
+          "cpu_model": null,
+          "accelerator": null,
+          "device": {
+            "serial": "DESKTOP-AS53Q9L",
+            "model": "DESKTOP-AS53Q9L",
+            "codename": "windows",
+            "soc": "",
+            "android": "",
+            "abi": "x86_64-pc-windows-msvc",
+            "power_state": null
+          }
+        },
+        "channel": "desktop-gpu",
+        "neuron": {
+          "version": "0.1.0",
+          "build_fingerprint": "",
+          "profile": null,
+          "features": [],
+          "commit": "68c8c8c46bac762920edda2865a4ecc017709fd2",
+          "dirty": true
+        },
+        "engines": {
+          "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+          "llamacpp": "llama-cpp-2 0.1.162",
+          "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+          "litert": "litert-lm 0.1.0",
+          "mnn": "mnn-rs 0.1.7",
+          "ort": "ort 2.0.0-rc.13",
+          "tract": "tract-onnx 0.21.10",
+          "sherpa": "sherpa-onnx-sys 1.13.8"
+        },
+        "model": {
+          "id": "microsoft/Mage-VL",
+          "weight": {
+            "artifact_id": "microsoft/Mage-VL",
+            "sha256_prefix": null,
+            "bytes": 0,
+            "quantization": null,
+            "dtype": null,
+            "files": []
+          }
+        },
+        "bench": {
+          "schema": "shadow.neuron-android-data/2",
+          "run_id": "mage-vl-gpu",
+          "table_run_id": "unified-20261220",
+          "harness": "scripts/gen-neuron-unified-table.mjs"
+        }
+      },
+      "notes": [
+        "这一档的结论只覆盖 **windows / desktop-gpu** ⇒ ⇒ 别的平台不共用这一条",
+        "落选的候选也带读数 ⇒ ⇒ 客户端能自己复核为什么是它赢",
+        "⚠️ 产出时**没有记录构建指纹**（那一轮 bench 没记）⇒ ⇒ neuron 侧只能判「是否已过期＝判不了」⇒ ⇒ 需重测确认"
+      ]
+    }
+  ]
+}
