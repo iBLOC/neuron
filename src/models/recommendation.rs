@@ -569,6 +569,14 @@ pub fn assess_staleness(entry: &RecommendationEntry, state: &ServerState) -> (bo
             }
             WeightCheck::Absent | WeightCheck::Same => {}
         }
+    } else {
+        // ⚠️ **连落位信息都没有**（slot／model id 没记）⇒ ⇒ 连「本机那份在
+        // 哪」都不知道 ⇒ ⇒ **判不了** ⇒ ⇒ 同样明说，不许沉默 ⇒ ⇒ 沉默会被
+        // 客户端读成「已核对」。
+        reasons.push(json!({
+            "kind": "weight_unknown",
+            "detail": "这一条**没有记权重件的落位信息**（能力槽／模型 id）⇒ ⇒ 判不了本机现在这份是不是同一份 ⇒ ⇒ 需重测确认",
+        }));
     }
 
     let stale = !reasons.is_empty();
@@ -950,5 +958,52 @@ mod tests {
                 e.id
             );
         }
+    }
+
+    #[test]
+    fn an_unrecorded_weight_identity_is_unknown_not_unchanged() {
+        // ⚠️ 产出时**没记权重件身份**（字节数 0、文件清单空）⇒ ⇒ 必须明说
+        //    「判不了」（weight_unknown）⇒ ⇒ 不许沉默（沉默会被读成「已核对」）。
+        let mut entry = sample_entry(env!("NEURON_BUILD_FINGERPRINT"));
+        entry.recommended.weight = WeightIdentity {
+            artifact_id: "x".into(),
+            sha256_prefix: None,
+            bytes: 0,
+            quantization: None,
+            dtype: None,
+            lookup: Some(WeightLookup {
+                slot: "llm".into(),
+                model_id: "no-such-model-on-this-host".into(),
+            }),
+            files: Vec::new(),
+        };
+        let state = crate::server::ServerState::new(crate::config::NeuronConfig::default());
+        let (_stale, reasons) = assess_staleness(&entry, &state);
+        assert!(
+            reasons.iter().any(|r| r["kind"] == "weight_unknown"),
+            "没记权重件身份 ⇒ ⇒ 必须明说『判不了』"
+        );
+    }
+
+    #[test]
+    fn a_missing_lookup_is_also_unknown_not_silence() {
+        // ⚠️ 连落位信息（能力槽／模型 id）都没记 ⇒ ⇒ 连「本机那份在哪」都不知道
+        //    ⇒ ⇒ 同样必须明说「判不了」⇒ ⇒ 不许沉默。
+        let mut entry = sample_entry(env!("NEURON_BUILD_FINGERPRINT"));
+        entry.recommended.weight = WeightIdentity {
+            artifact_id: "x".into(),
+            sha256_prefix: None,
+            bytes: 123,
+            quantization: None,
+            dtype: None,
+            lookup: None,
+            files: Vec::new(),
+        };
+        let state = crate::server::ServerState::new(crate::config::NeuronConfig::default());
+        let (_stale, reasons) = assess_staleness(&entry, &state);
+        assert!(
+            reasons.iter().any(|r| r["kind"] == "weight_unknown"),
+            "没有落位信息 ⇒ ⇒ 同样必须明说『判不了』"
+        );
     }
 }
