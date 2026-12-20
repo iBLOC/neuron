@@ -51,8 +51,8 @@ const stamps = computed(() => renderRecommendationStamps(artifact))
       <p class="note">
         {{
           ZH
-            ? '每一档都带版本戳（引擎版本／模型权重件／平台／构建指纹）⇒ ⇒ 版本更新后能识别「这条推荐已过期、需重测」。⚠️ 构建指纹为空＝那一轮 bench 没记录 ⇒ ⇒ 面上报「判不了是否过期」，既不说变了也不说没变。完整条目（含落选候选的读数与逐候选版本戳）见 docs/benchmarks/data/recommendations/recommendations.json。'
-            : 'Every entry carries a version stamp (engine versions / weight artifact / platform / build fingerprint) ⇒ ⇒ a version bump is detectable as "stale, needs re-measure". ⚠️ An empty build fingerprint means that run never recorded one ⇒ ⇒ the face reports "cannot tell whether it is still valid" — neither changed nor unchanged. The full entries (including the losing candidates\' readings and the per-candidate stamps) are in docs/benchmarks/data/recommendations/recommendations.json.'
+            ? '每一档都带版本戳（引擎版本／模型权重件／平台／构建指纹）⇒ ⇒ 版本更新后能识别「这条推荐已过期、需重测」。⚠️ 构建指纹为空＝那一轮 bench 没记录 ⇒ ⇒ 面上报「判不了是否过期」，既不说变了也不说没变；权重件身份为空（同理）⇒ ⇒ 面上报「判不了本机那份是不是同一份」⇒ ⇒ 沉默 ≠ 已核对。完整条目（含落选候选的读数与逐候选版本戳）见 docs/benchmarks/data/recommendations/recommendations.json。'
+            : 'Every entry carries a version stamp (engine versions / weight artifact / platform / build fingerprint) ⇒ ⇒ a version bump is detectable as "stale, needs re-measure". ⚠️ An empty build fingerprint means that run never recorded one ⇒ ⇒ the face reports "cannot tell whether it is still valid" — neither changed nor unchanged; an empty weight identity (same cause) ⇒ ⇒ the face reports "cannot tell whether the local copy is the measured one" ⇒ ⇒ silence ≠ verified. The full entries (including the losing candidates\' readings and the per-candidate stamps) are in docs/benchmarks/data/recommendations/recommendations.json.'
         }}
       </p>
     </template>
