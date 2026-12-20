@@ -121,6 +121,8 @@ export function renderRecommendationTable(artifact: RecommendationArtifact | nul
  *
  * ⚠️ **构建指纹为空是有意义的**：那一轮 bench 没记录指纹 ⇒ ⇒ 面上报
  * `neuron_build_unknown`（**判不了是否过期**），不是「变了」，也不是「没变」。
+ * ⚠️ **权重件身份为空同理**：那一轮没记权重身份（字节数 0、文件清单为空）⇒ ⇒
+ * 面上报 `weight_unknown`（**判不了本机那份是不是同一份**）⇒ ⇒ 沉默 ≠ 已核对。
  */
 export function renderRecommendationStamps(artifact: RecommendationArtifact | null): string {
   if (!artifact || !artifact.entries || artifact.entries.length === 0) {

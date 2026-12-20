@@ -28,6 +28,10 @@
 //
 //   ❽ **未跑清单在报告里** —— 没跑成的格要逐条写明原因。
 //
+//   ❾ **「判不了」必须说出来** —— 产出时**没记**的东西（构建指纹／权重件身份）
+//      一律不许被当成「没变」⇒ ⇒ 面上必须给出「判不了」那一种判定
+//      （`neuron_build_unknown`／`weight_unknown`）⇒ ⇒ 少一种 ⇒ ⇒ 闸红。
+//
 // 用法：
 //   node scripts/check-engine-recommendation-contract.mjs
 //   node scripts/check-engine-recommendation-contract.mjs --selftest   # 证明这闸能红
@@ -217,6 +221,27 @@ export function checkUnrunList(files) {
   return bad;
 }
 
+/** ❾ 「判不了」必须说出来 —— 产出时没记的东西不许被当成「没变」 */
+export function checkUnknownKinds(files) {
+  const bad = [];
+  const rec = files.get("rec") || "";
+  for (const k of [
+    "neuron_build_changed",
+    "platform_changed",
+    "weight_changed",
+    "neuron_build_unknown",
+    "weight_unknown",
+  ]) {
+    if (!rec.includes('"kind": "' + k + '"')) {
+      bad.push("❾ 面上的过期判定清单里少了 " + k + "（五样都要在）");
+    }
+  }
+  if (!rec.includes("WeightCheck::Unrecorded")) {
+    bad.push("❾ 代码里没有「产出时没记权重件身份」的分支 ⇒ ⇒ 那一格会被当成『没变』⇒ ⇒ 假绿");
+  }
+  return bad;
+}
+
 export function checkAll(files) {
   return [
     ...checkSurface(files),
@@ -227,6 +252,7 @@ export function checkAll(files) {
     ...checkDocs(files),
     ...checkGeneratedMd(files),
     ...checkUnrunList(files),
+    ...checkUnknownKinds(files),
   ];
 }
 
@@ -358,6 +384,16 @@ export function selftest(files) {
       const f = cloneFiles(files);
       const rep = f.get("report") || "";
       f.set("report", rep.split("not** run").join("done** run").split("desktop-cpu").join("desktop-gpu"));
+      return f;
+    },
+  });
+
+  probes.push({
+    name: "面上的「判不了」少了一种（weight_unknown 被删）",
+    expect: (f) => checkUnknownKinds(f).length > 0,
+    mutate: () => {
+      const f = cloneFiles(files);
+      f.set("rec", (f.get("rec") || "").split('"kind": "weight_unknown"').join('"kind": "weight_gone"'));
       return f;
     },
   });

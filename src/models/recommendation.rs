@@ -382,6 +382,7 @@ pub fn recommendation_json(state: &ServerState, query: &RecommendationQuery) -> 
             { "kind": "platform_changed", "detail": "平台（os／arch／逻辑核数）变了 ⇒ 这条推荐不适用于本机" },
             { "kind": "weight_changed", "detail": "推荐用的那份权重件字节数变了 ⇒ 结论需重测" },
             { "kind": "neuron_build_unknown", "detail": "产出时没有记录构建指纹 ⇒ 判不了是否已过期 ⇒ 需重测确认" },
+            { "kind": "weight_unknown", "detail": "产出时没有记录权重件身份 ⇒ 判不了本机那份是不是同一份 ⇒ 需重测确认" },
         ],
         "notes": [
             "推荐只从**有真读数**的候选里选 ⇒ ⇒ 一个候选都没有时这一档没有推荐（不许假绿）",
@@ -557,7 +558,16 @@ pub fn assess_staleness(entry: &RecommendationEntry, state: &ServerState) -> (bo
                     ),
                 }));
             }
-            WeightCheck::Absent | WeightCheck::Unrecorded | WeightCheck::Same => {}
+            // ⚠️ **产出时压根没记权重件身份** ⇒ ⇒ **判不了**本机现在这份是不是
+            // 同一份 ⇒ ⇒ 既不是「变了」也不是「没变」⇒ ⇒ 记成 `weight_unknown`
+            // （**需重测才能确认**）⇒ ⇒ 跟 `neuron_build_unknown` 同一口径。
+            WeightCheck::Unrecorded => {
+                reasons.push(json!({
+                    "kind": "weight_unknown",
+                    "detail": "产出这一条时**没有记录权重件身份**（字节数 0、文件清单为空）⇒ ⇒ 判不了本机现在这份是不是同一份 ⇒ ⇒ 需重测确认",
+                }));
+            }
+            WeightCheck::Absent | WeightCheck::Same => {}
         }
     }
 

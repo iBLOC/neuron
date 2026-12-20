@@ -158,13 +158,19 @@ measured + reason"); **never record a CPU fallback as the requested tier**
 | **build fingerprint** | neuron version ＋ feature set ＋ profile ＋ engine versions | build.rs (FNV-1a 128) |
 | **bench** | data schema ＋ run_id ＋ harness version | the bench |
 
-### 5.2 The three staleness rules neuron can decide at request time
+### 5.2 The five staleness rules neuron can decide at request time
 
 | reason | test |
 |---|---|
 | `neuron_build_changed` | the build fingerprint differs (an **engine version change always lands here** — engines are compiled in) |
 | `platform_changed` | os / arch / logical CPUs differ |
-| `weight_changed` | the recommended weight artifact's byte count differs |
+| `weight_changed` | the recommended weight artifact differs — compared **file by file** against the artifact's own file list (comparing the *directory* total is a **false red**: a weight directory also holds `config.json` / `tokenizer.json` / `README.md`) |
+| `neuron_build_unknown` | the bench **did not record** a build fingerprint ⇒ ⇒ **cannot tell** ⇒ ⇒ re-measure to confirm — never reported as "changed" |
+| `weight_unknown` | the bench **did not record** the weight artifact's identity (bytes 0, empty file list) ⇒ ⇒ **cannot tell** whether the local copy is the same one ⇒ ⇒ re-measure to confirm |
+
+⚠️ **The two "cannot tell" kinds are first-class answers.** Something the bench
+never recorded is **not** "unchanged" ⇒ ⇒ the face says so explicitly ⇒ ⇒ a
+client never reads silence as "verified".
 
 ⚠️ **CPU model and accelerator model are display-only** ⇒ ⇒ not re-checked at
 runtime ⇒ ⇒ never used as a verdict (not measurable ⇒ not invented).

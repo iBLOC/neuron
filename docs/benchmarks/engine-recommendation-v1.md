@@ -106,6 +106,12 @@ recommendation for `windows:desktop-cpu`.
 | `windows:desktop-cpu:qwen2.5-0.5b@candle/device=cpu` | candle | `~/.neuron/models/llm/qwen2.5-0.5b/model.safetensors` (988 097 824 B) | bf16 (read from `config.json`) | **0.94** | 62 008 | 2 042.4 MiB | **pass** ("42" hit) |
 | `windows:desktop-cpu:qwen2.5-0.5b-q4_k_m@llamacpp/device=cpu` | llamacpp | `~/.neuron/models/llamacpp/qwen2.5-0.5b-q4_k_m/model.gguf` (491 400 032 B) | q4_k_m (read from the GGUF header) | 1.50 | 42 533 | 495.0 MiB | **mismatch** ("32", not "42") |
 
+⚠️ **Those byte counts are true, but that round's driver did not write them
+into the cell record** ⇒ ⇒ the structured artifact keeps `bytes = 0` and an
+empty file list for these two legs ⇒ ⇒ the face can only say "**cannot tell**"
+(`weight_unknown`) for them ⇒ ⇒ **the numbers above are real; the artifact
+does not carry them** ⇒ ⇒ §7 says what closes it.
+
 **How each cell was driven**
 
 - **One neuron process per cell**, release build (`--features candle,llamacpp`),
@@ -199,9 +205,20 @@ readings ⇒ no candidate ⇒ no recommendation).
 ### 4.3 What the face answers
 
 `GET /v1/engines/recommendation` returns the contract, the schema, the filter
-dimensions, the four staleness rules, the **current** build fingerprint and
+dimensions, the **five** staleness rules, the **current** build fingerprint and
 engine versions of the running build, and the entries — each with its
 `status` (`current` / `stale`) and the **reason** it is stale.
+
+⚠️ **Two of the five are "cannot tell", and they are first-class answers:**
+
+| kind | when | what it means |
+|---|---|---|
+| `neuron_build_unknown` | the bench recorded **no** build fingerprint | **cannot tell** whether this entry is still valid ⇒ ⇒ re-measure to confirm |
+| `weight_unknown` | the bench recorded **no** weight-artifact identity (bytes 0, empty file list) | **cannot tell** whether the local weight is the measured one ⇒ ⇒ re-measure to confirm |
+
+⇒ ⇒ a thing the bench never recorded is **not** "unchanged" ⇒ ⇒ the face says
+so out loud ⇒ ⇒ **a client never reads silence as "verified"** ⇒ ⇒ no false
+green in that direction either.
 
 ```json
 {
@@ -313,5 +330,7 @@ Every row is a real reason. Nothing is left blank and nothing is estimated.
 | `windows:desktop-*:qwen2.5-1.5b@*@` (litert / mnn / llamacpp) | the other multi-engine families | LiteRT needs the `lit` binary at runtime; MNN is `android-only` in the channel table; the 1.5B weights are not staged on this host | per-family staging, and LiteRT's runtime binary |
 | every `android:*` cell that is **not** in the table | the rest of the Android matrix | **not run in this cut by decision** (the user schedules the device runs); the 15 Android rows with real readings are already in the table | a scheduled run on the Z Fold 5 |
 | the **build fingerprint** of every entry | a per-entry fingerprint | the bench records the neuron **commit**, not the build fingerprint ⇒ ⇒ the entries report `neuron_build_unknown` ("cannot tell") rather than pretending | the next bench round records the fingerprint per cell |
+| the **weight-artifact identity** of the two Windows legs of this cut | a re-checkable identity (per-file sha256 ＋ bytes) and the quantization／dtype read from the weight file itself | that round's **Windows driver did not record it** (the cell record's `weight` is `null`) ⇒ ⇒ the artifact keeps `bytes = 0` and an empty file list ⇒ ⇒ the face reports `weight_unknown` ("cannot tell") for those two entries | the driver is fixed in this cut (scan the weight dir in the **slot the backend picks** ＋ read quantization／dtype from the weight file) ⇒ ⇒ the **next** Windows round carries the identity ⇒ ⇒ filling **these** two entries still needs a re-measure |
+| the **weight-artifact identity** of the Mage-VL entry | the same | that run came from the same old driver ⇒ ⇒ same `weight_unknown` | the same driver fix ＋ a re-measure |
 | the **shadow-side** client migration | clients reading the recommendation | this cut only writes the interface and the contract | a client-side cut |
 | the **unified table** | 554 rows instead of 546 | the regenerated matrix (554 cells) is now **in** the table — it was unblocked by fixing the stale anchor, and the diff is: **+8 cells**, the 2 new measured rows, and **no existing reading changed** | review of the 252 cell-status changes that come with the regenerated matrix |
