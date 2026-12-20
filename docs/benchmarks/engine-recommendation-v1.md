@@ -256,7 +256,9 @@ does not apply to what is on this machine.
 
 ### 4.4 A live reading of the face (real process, real HTTP)
 
-The release binary was started on this host and the face was read over HTTP:
+The release binary was started on this host and the face was read over HTTP
+(the binary built at **12:54 on 2026-12-20** —
+`target/release/examples/neuron_server.exe`, **29 863 936 B**):
 
 ```
 GET http://127.0.0.1:8083/v1/engines/recommendation   →   200
@@ -267,7 +269,7 @@ current.neuron   = { version 0.0.1, profile release, features [CANDLE, DEFAULT, 
                    build_fingerprint a33378534ef33f013d5dc197cbc38085,
                    engines { candle …, llamacpp …, mnn … } }
 current.platform = { os windows, arch x86_64, logical_cpus 12 }
-staleness_rules  = neuron_build_changed, platform_changed, weight_changed, neuron_build_unknown
+staleness_rules  = neuron_build_changed, platform_changed, weight_changed, neuron_build_unknown, weight_unknown
 ```
 
 Every entry comes back with a **status** and the **reasons** it is stale, and
@@ -278,21 +280,37 @@ on this host the reasons read exactly as intended:
 | `android:mobile-android:qwen2.5-0.5b` | stale | `neuron_build_unknown`, `platform_changed` | the bench never recorded a build fingerprint ⇒ ⇒ "cannot tell"; and it is an **Android** reading ⇒ ⇒ it does not apply to this Windows host |
 | `android:mobile-android:minicpm5-2b` | stale | `neuron_build_unknown`, `platform_changed` | same |
 | `android:mobile-android:qwen2.5-1.5b` | stale | `neuron_build_unknown`, `platform_changed`, `weight_changed` | plus the local `~/.neuron/models/llm/qwen2.5-1.5b` holds **LiteRT** artifacts, not the measured MNN int4 set ⇒ ⇒ that reading does not apply here |
-| `windows:desktop-cpu:qwen2.5-0.5b` | stale | `neuron_build_unknown` | same host, same platform ⇒ ⇒ only the missing build fingerprint remains ⇒ ⇒ **no false red** |
-| `windows:desktop-gpu:microsoft/Mage-VL` | stale | `neuron_build_unknown` | same |
+| `windows:desktop-cpu:qwen2.5-0.5b` | stale | `neuron_build_unknown`, `weight_unknown` | same host, same platform ⇒ ⇒ the missing build fingerprint remains ⇒ ⇒ **plus** "cannot tell whether the local weight is the measured one" (that run recorded no weight identity) ⇒ ⇒ still **no false red** |
+| `windows:desktop-gpu:microsoft/Mage-VL` | stale | `neuron_build_unknown`, `weight_unknown` | same |
 
-⚠️ **This reading was taken with the binary built at 09:44 — before the
-`weight_unknown` kind was added.** The two Windows entries above are the ones
-whose weight identity was **never recorded** ⇒ ⇒ with the current code they
-**additionally** report `weight_unknown` ("cannot tell whether the local copy
-is the measured one") ⇒ ⇒ the re-read with the rebuilt binary is the one that
-is still to be taken (the rebuild was running when this cut was written) ⇒ ⇒
-§7 lists it.
+⚠️ **This reading was re-taken with the rebuilt binary** (12:54) — the
+earlier one (09:44) came from the binary **before** the `weight_unknown` kind
+existed ⇒ ⇒ the two Windows entries **additionally** report it now ⇒ ⇒ the two
+readings differ **only** in that ⇒ ⇒ and the fingerprint is **unchanged**
+(`a33378534ef33f013d5dc197cbc38085`) because the fingerprint hashes the
+version, the profile, the feature set and the engine versions — **not** the
+sources ⇒ ⇒ so a source change does **not** invalidate a stamp on its own
+(⇒ ⇒ that is exactly why the bench has to record the fingerprint per cell).
 
 ⚠️ **The snapshot is embedded at compile time** (`include_str!`) ⇒ ⇒ a rebuilt
 binary carries the artifact **as of that build** ⇒ ⇒ after the artifact changed,
 the binary had to be rebuilt before the face reported the new entries (that is
 why this reading shows 5 and the previous binary showed 4).
+
+### 4.5 What the judgments say (and where they run)
+
+| judgment | how it runs | reading |
+|---|---|---|
+| the face's own unit tests | `cargo test --offline --locked --lib --features candle,llamacpp recommendation` | ✅ **9 passed / 0 failed** — including the two "cannot tell" cases (no weight identity recorded, and no lookup recorded) |
+| the contract gate | `node scripts/check-engine-recommendation-contract.mjs` | ✅ green — **9 rules** (surface / selectable-only / version stamp / "cannot tell" kinds / platform split / both docs / generated md / unrun list / the two "cannot tell" kinds) |
+| the gate proving it can go red | `… --selftest` | ✅ **13/13** mutation probes — every rule has a probe that must turn red |
+| the artifact against the table | `node scripts/gen-neuron-recommendation.mjs … --check` (shadow) | ✅ "consistent with the unified table (5 entries, self-check passed)" |
+| the two repos' artifacts | SHA-256 of both copies | ✅ **byte-identical** (`50A8815E…75F3`) |
+
+⚠️ **The release-profile test binary was not run** — the debug profile is what the
+reading above comes from ⇒ ⇒ the release build's **artifact** is verified (the
+binary built, the face answered over HTTP), but the release-profile **test
+target** is not ⇒ ⇒ stated here rather than glossed over.
 
 ## 5. What the build needed, and what it cost
 
@@ -300,7 +318,9 @@ why this reading shows 5 and the previous binary showed 4).
 |---|---|
 | what was needed | a **release** neuron binary carrying both legs (`candle` ＋ `llamacpp`), built with the MSVC environment (`scripts\cuda-build.bat` ＋ `CMAKE_GENERATOR=Ninja`) |
 | the first attempt | `rustc` crashed with `0xc0000409` (`STATUS_STACK_BUFFER_OVERRUN`) while the machine had **0.08–0.30 GiB** of free RAM and **18 concurrent `rustc`** processes from other jobs ⇒ ⇒ the llama.cpp C++ libraries were already built, the crash was on the Rust side |
-| the second attempt | the same command, on a machine with more free RAM ⇒ ⇒ **succeeded**: `target/release/examples/neuron_server.exe` (29 611 520 B) |
+| the second attempt | the same command, on a machine with more free RAM ⇒ ⇒ **succeeded**: `target/release/examples/neuron_server.exe` |
+| ⚠️ **and the size written here was wrong** | this table used to say "29 611 520 B" — that number was **not read off the file** ⇒ ⇒ the file on disk was **29 863 936 B** ⇒ ⇒ ⇒ "numbers must come from the artifact" applies to the report's **own bytes** too ⇒ ⇒ the verified number is below |
+| the rebuild after the fifth kind was added | the C++ side of llama.cpp had to be **recompiled** (11:38 → 12:33) ⇒ ⇒ the first attempt hit the **one-hour ceiling** right after the C++ side finished ⇒ ⇒ the continuation (C++ side already built) finished the Rust side in **14 min 07 s** ⇒ ⇒ **succeeded**: `target/release/examples/neuron_server.exe` (**29 863 936 B**, built 12:54:12) ⇒ ⇒ lib warnings **32** ＝ the baseline count ⇒ ⇒ **zero new** |
 | the driver | `bench neuron-windows` with `--only` per cell, `--repeat 5 --warmup 1 --max-tokens 64 --force-cpu`, `--tokenizer` pointing at the model's own `tokenizer.json` |
 | the two runs | `firstcut-release-candle` and `firstcut-release-llamacpp` ⇒ ⇒ **synchronised into this repository as committed snapshots** (`docs/benchmarks/data/windows/…`, with the raw evidence files, byte count ＋ sha256 verified by the sync script) |
 
@@ -340,6 +360,5 @@ Every row is a real reason. Nothing is left blank and nothing is estimated.
 | the **build fingerprint** of every entry | a per-entry fingerprint | the bench records the neuron **commit**, not the build fingerprint ⇒ ⇒ the entries report `neuron_build_unknown` ("cannot tell") rather than pretending | the next bench round records the fingerprint per cell |
 | the **weight-artifact identity** of the two Windows legs of this cut | a re-checkable identity (per-file sha256 ＋ bytes) and the quantization／dtype read from the weight file itself | that round's **Windows driver did not record it** (the cell record's `weight` is `null`) ⇒ ⇒ the artifact keeps `bytes = 0` and an empty file list ⇒ ⇒ the face reports `weight_unknown` ("cannot tell") for those two entries | the driver is fixed in this cut (scan the weight dir in the **slot the backend picks** ＋ read quantization／dtype from the weight file) ⇒ ⇒ the **next** Windows round carries the identity ⇒ ⇒ filling **these** two entries still needs a re-measure |
 | the **weight-artifact identity** of the Mage-VL entry | the same | that run came from the same old driver ⇒ ⇒ same `weight_unknown` | the same driver fix ＋ a re-measure |
-| the **live re-read** of the face after the `weight_unknown` kind was added | a reading in which the two Windows entries show `weight_unknown` | the release rebuild had to recompile llama.cpp's C++ side, and it was still running when this cut was written ⇒ ⇒ the reading in §4.4 is the one from the **previous** binary ⇒ ⇒ **the code and that reading are one step apart** | finish the rebuild ＋ re-read the face over HTTP |
 | the **shadow-side** client migration | clients reading the recommendation | this cut only writes the interface and the contract | a client-side cut |
 | the **unified table** | 554 rows instead of 546 | the regenerated matrix (554 cells) is now **in** the table — it was unblocked by fixing the stale anchor, and the diff is: **+8 cells**, the 2 new measured rows, and **no existing reading changed** | review of the 252 cell-status changes that come with the regenerated matrix |
