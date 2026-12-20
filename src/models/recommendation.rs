@@ -172,6 +172,23 @@ pub struct WeightIdentity {
     /// 盘上定位 —— 给 neuron 自己复核用（**不含绝对路径**，跨机可比）。
     #[serde(default)]
     pub lookup: Option<WeightLookup>,
+    /// **权重件自己的那些文件**（名字 ＋ 字节 ＋ 摘要前缀）⇒ ⇒ 复核能**逐文件**比。
+    /// ⚠️ 没有这份清单 ⇒ ⇒ 复核只能退到「目录总字节」⇒ ⇒ **粒度粗、容易假红**。
+    #[serde(default)]
+    pub files: Vec<WeightFile>,
+}
+
+/// 权重件里的一件文件。
+#[derive(Debug, Clone, Deserialize)]
+pub struct WeightFile {
+    /// 文件名（在权重件目录里）。
+    pub name: String,
+    /// 该文件的字节数。
+    #[serde(default)]
+    pub bytes: u64,
+    /// sha256 前缀（16 位十六进制）。
+    #[serde(default)]
+    pub sha256_prefix: Option<String>,
 }
 
 /// 盘上定位。
@@ -411,6 +428,11 @@ fn weight_json(w: &WeightIdentity) -> Value {
         "bytes": w.bytes,
         "quantization": w.quantization,
         "dtype": w.dtype,
+        "files": w
+            .files
+            .iter()
+            .map(|f| json!({ "name": f.name, "bytes": f.bytes, "sha256_prefix": f.sha256_prefix }))
+            .collect::<Vec<Value>>(),
     })
 }
 
@@ -522,21 +544,20 @@ pub fn assess_staleness(entry: &RecommendationEntry, state: &ServerState) -> (bo
         }));
     }
 
-    // 权重件：本机有 ⇒ 复核字节数；本机没有 ⇒ **不是过期**（这台机器没下这份权重
+    // 权重件：本机有 ⇒ 复核；本机没有 ⇒ **不是过期**（这台机器没下这份权重
     // 是正常状态）⇒ ⇒ 只在 notes 里说一声。
     if let Some(lookup) = &entry.recommended.weight.lookup {
-        match weight_bytes_now(state, lookup) {
-            Some(now) if now != entry.recommended.weight.bytes => {
+        match check_weight(state, lookup, &entry.recommended.weight) {
+            WeightCheck::Different { local_bytes } => {
                 reasons.push(json!({
                     "kind": "weight_changed",
                     "detail": format!(
-                        "推荐用的权重件（{}）现在 {now} B ≠ 产出时 {} B ⇒ ⇒ 结论需重测",
-                        lookup.model_id, entry.recommended.weight.bytes
+                        "本机那个槽位（{}/{}）下现在是 {local_bytes} B ≠ 产出时 {} B ⇒ ⇒ 这一族不适用于本机（或那份权重件变了）⇒ ⇒ 结论需重测",
+                        lookup.slot, lookup.model_id, entry.recommended.weight.bytes
                     ),
                 }));
             }
-            Some(_) => {}
-            None => {}
+            WeightCheck::Absent | WeightCheck::Unrecorded | WeightCheck::Same => {}
         }
     }
 
@@ -544,15 +565,64 @@ pub fn assess_staleness(entry: &RecommendationEntry, state: &ServerState) -> (bo
     (stale, reasons)
 }
 
-/// 本机那份权重件的字节数（**读不到就是 None** ⇒ ⇒ 不编数字）。
-fn weight_bytes_now(state: &ServerState, lookup: &WeightLookup) -> Option<u64> {
+/// 权重复核的结论。
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WeightCheck {
+    /// 本机没有这份权重（**正常状态** ⇒ ⇒ 不算过期）。
+    Absent,
+    /// 产出时压根没记权重件身份 ⇒ ⇒ 没有可比的东西（**不编**）。
+    Unrecorded,
+    /// 本机那份与产出时**一致**。
+    Same,
+    /// 本机那份变了（或那个槽位下放的是**别的**权重件）。
+    Different { local_bytes: u64 },
+}
+
+/// 本机那份权重件与产出时**是不是同一份**。
+///
+/// ⚠️ **逐文件比，不比目录总字节** —— 权重件目录里还有 `config.json`／
+/// `tokenizer.json`／`README.md` ⇒ ⇒ 比目录总字节**几乎每格都会假红**。
+fn check_weight(
+    state: &ServerState,
+    lookup: &WeightLookup,
+    measured: &WeightIdentity,
+) -> WeightCheck {
+    if measured.bytes == 0 && measured.files.is_empty() {
+        return WeightCheck::Unrecorded;
+    }
     for root in &state.config.model_dirs {
         let dir = root.join(&lookup.slot).join(&lookup.model_id);
-        if dir.is_dir() {
-            return Some(dir_bytes(&dir));
+        if !dir.is_dir() {
+            continue;
         }
+        if measured.files.is_empty() {
+            // 没有文件清单 ⇒ ⇒ 只能比目录总字节（粒度粗）
+            let local = dir_bytes(&dir);
+            return if local == measured.bytes {
+                WeightCheck::Same
+            } else {
+                WeightCheck::Different { local_bytes: local }
+            };
+        }
+        let mut total = 0u64;
+        for f in &measured.files {
+            match std::fs::metadata(dir.join(&f.name)) {
+                Ok(m) => total = total.saturating_add(m.len()),
+                Err(_) => {
+                    // 清单里的文件本机没有 ⇒ ⇒ 那个槽位下放的是**别的**权重件
+                    return WeightCheck::Different {
+                        local_bytes: dir_bytes(&dir),
+                    };
+                }
+            }
+        }
+        return if total == measured.bytes {
+            WeightCheck::Same
+        } else {
+            WeightCheck::Different { local_bytes: total }
+        };
     }
-    None
+    WeightCheck::Absent
 }
 
 /// 一个目录里所有文件的字节数之和。
@@ -627,6 +697,7 @@ mod tests {
                     quantization: None,
                     dtype: None,
                     lookup: None,
+                    files: Vec::new(),
                 },
                 reason: "r".into(),
                 evidence_cell: None,
@@ -698,6 +769,7 @@ mod tests {
                     quantization: None,
                     dtype: None,
                     lookup: None,
+                    files: Vec::new(),
                 },
                 reason: "r".into(),
                 evidence_cell: None,
@@ -766,6 +838,7 @@ mod tests {
                     quantization: None,
                     dtype: None,
                     lookup: None,
+                    files: Vec::new(),
                 },
                 reason: "r".into(),
                 evidence_cell: None,

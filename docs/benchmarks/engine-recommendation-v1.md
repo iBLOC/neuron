@@ -221,6 +221,54 @@ engine versions of the running build, and the entries — each with its
 shows the entry; when the entry is stale, the client shows "needs a
 re-measure" instead of silently recommending an outdated engine.
 
+⚠️ **The weight re-check compares the weight artifact's own files, not the
+directory.** The artifact records the **file list** of the measured weight
+(name ＋ bytes ＋ digest prefix) ⇒ ⇒ the face sums *those* files locally and
+compares. Comparing the **directory total** instead was tried first and is a
+**false red**: a weight directory also holds `config.json`, `tokenizer.json`
+and `README.md` ⇒ ⇒ almost every entry would report `weight_changed` for no
+reason.
+
+A live reading on this host shows what a **true** flag looks like: the MNN
+entry for `qwen2.5-1.5b` was measured on an Android device with the **6-file**
+int4 artifact (`llm.mnn`, `llm.mnn.weight`, …, 829 299 098 B), while the local
+`~/.neuron/models/llm/qwen2.5-1.5b` directory holds **LiteRT** artifacts
+totalling **32 279 477 694 B** ⇒ ⇒ the measured files are **not** there ⇒ ⇒
+the entry is flagged `weight_changed` ⇒ ⇒ **correctly**: that family's reading
+does not apply to what is on this machine.
+
+### 4.4 A live reading of the face (real process, real HTTP)
+
+The release binary was started on this host and the face was read over HTTP:
+
+```
+GET http://127.0.0.1:8083/v1/engines/recommendation   →   200
+contract = neuron.models.engine-recommendation/1
+schema   = neuron.engine-recommendation/1
+entries  = 5
+current.neuron   = { version 0.0.1, profile release, features [CANDLE, DEFAULT, LLAMACPP],
+                   build_fingerprint a33378534ef33f013d5dc197cbc38085,
+                   engines { candle …, llamacpp …, mnn … } }
+current.platform = { os windows, arch x86_64, logical_cpus 12 }
+staleness_rules  = neuron_build_changed, platform_changed, weight_changed, neuron_build_unknown
+```
+
+Every entry comes back with a **status** and the **reasons** it is stale, and
+on this host the reasons read exactly as intended:
+
+| entry | status | stale reasons | why |
+|---|---|---|---|
+| `android:mobile-android:qwen2.5-0.5b` | stale | `neuron_build_unknown`, `platform_changed` | the bench never recorded a build fingerprint ⇒ ⇒ "cannot tell"; and it is an **Android** reading ⇒ ⇒ it does not apply to this Windows host |
+| `android:mobile-android:minicpm5-2b` | stale | `neuron_build_unknown`, `platform_changed` | same |
+| `android:mobile-android:qwen2.5-1.5b` | stale | `neuron_build_unknown`, `platform_changed`, `weight_changed` | plus the local `~/.neuron/models/llm/qwen2.5-1.5b` holds **LiteRT** artifacts, not the measured MNN int4 set ⇒ ⇒ that reading does not apply here |
+| `windows:desktop-cpu:qwen2.5-0.5b` | stale | `neuron_build_unknown` | same host, same platform ⇒ ⇒ only the missing build fingerprint remains ⇒ ⇒ **no false red** |
+| `windows:desktop-gpu:microsoft/Mage-VL` | stale | `neuron_build_unknown` | same |
+
+⚠️ **The snapshot is embedded at compile time** (`include_str!`) ⇒ ⇒ a rebuilt
+binary carries the artifact **as of that build** ⇒ ⇒ after the artifact changed,
+the binary had to be rebuilt before the face reported the new entries (that is
+why this reading shows 5 and the previous binary showed 4).
+
 ## 5. What the build needed, and what it cost
 
 | item | value |

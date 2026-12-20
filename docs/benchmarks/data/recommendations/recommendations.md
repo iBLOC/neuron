@@ -1,6 +1,6 @@
 <!-- 本文件由 shadow/scripts/gen-neuron-recommendation.mjs **生成** ⇒ ⇒ 数字不许手改 -->
 
-> 产出时间：2026-12-20T01:09:32.525Z　来源表：`benchmark/suites/neuron-unified-table.json`（schema `shadow.neuron-android-data/2`，表级 run `unified-20261220`）
+> 产出时间：2026-12-20T01:29:57.420Z　来源表：`benchmark/suites/neuron-unified-table.json`（schema `shadow.neuron-android-data/2`，表级 run `unified-20261220`）
 
 | platform | channel | 模型族 | 推荐引擎 | 加速档 | 量化 | tok/s (p50) | TTFT (ms) | 峰值常驻 (MiB) | 候选数 |
 |---|---|---|---|---|---|---:|---:|---:|---:|
