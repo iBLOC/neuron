@@ -281,6 +281,14 @@ on this host the reasons read exactly as intended:
 | `windows:desktop-cpu:qwen2.5-0.5b` | stale | `neuron_build_unknown` | same host, same platform ⇒ ⇒ only the missing build fingerprint remains ⇒ ⇒ **no false red** |
 | `windows:desktop-gpu:microsoft/Mage-VL` | stale | `neuron_build_unknown` | same |
 
+⚠️ **This reading was taken with the binary built at 09:44 — before the
+`weight_unknown` kind was added.** The two Windows entries above are the ones
+whose weight identity was **never recorded** ⇒ ⇒ with the current code they
+**additionally** report `weight_unknown` ("cannot tell whether the local copy
+is the measured one") ⇒ ⇒ the re-read with the rebuilt binary is the one that
+is still to be taken (the rebuild was running when this cut was written) ⇒ ⇒
+§7 lists it.
+
 ⚠️ **The snapshot is embedded at compile time** (`include_str!`) ⇒ ⇒ a rebuilt
 binary carries the artifact **as of that build** ⇒ ⇒ after the artifact changed,
 the binary had to be rebuilt before the face reported the new entries (that is
@@ -332,5 +340,6 @@ Every row is a real reason. Nothing is left blank and nothing is estimated.
 | the **build fingerprint** of every entry | a per-entry fingerprint | the bench records the neuron **commit**, not the build fingerprint ⇒ ⇒ the entries report `neuron_build_unknown` ("cannot tell") rather than pretending | the next bench round records the fingerprint per cell |
 | the **weight-artifact identity** of the two Windows legs of this cut | a re-checkable identity (per-file sha256 ＋ bytes) and the quantization／dtype read from the weight file itself | that round's **Windows driver did not record it** (the cell record's `weight` is `null`) ⇒ ⇒ the artifact keeps `bytes = 0` and an empty file list ⇒ ⇒ the face reports `weight_unknown` ("cannot tell") for those two entries | the driver is fixed in this cut (scan the weight dir in the **slot the backend picks** ＋ read quantization／dtype from the weight file) ⇒ ⇒ the **next** Windows round carries the identity ⇒ ⇒ filling **these** two entries still needs a re-measure |
 | the **weight-artifact identity** of the Mage-VL entry | the same | that run came from the same old driver ⇒ ⇒ same `weight_unknown` | the same driver fix ＋ a re-measure |
+| the **live re-read** of the face after the `weight_unknown` kind was added | a reading in which the two Windows entries show `weight_unknown` | the release rebuild had to recompile llama.cpp's C++ side, and it was still running when this cut was written ⇒ ⇒ the reading in §4.4 is the one from the **previous** binary ⇒ ⇒ **the code and that reading are one step apart** | finish the rebuild ＋ re-read the face over HTTP |
 | the **shadow-side** client migration | clients reading the recommendation | this cut only writes the interface and the contract | a client-side cut |
 | the **unified table** | 554 rows instead of 546 | the regenerated matrix (554 cells) is now **in** the table — it was unblocked by fixing the stale anchor, and the diff is: **+8 cells**, the 2 new measured rows, and **no existing reading changed** | review of the 252 cell-status changes that come with the regenerated matrix |
