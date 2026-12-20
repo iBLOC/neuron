@@ -731,6 +731,7 @@ mod tests {
                         quantization: None,
                         dtype: None,
                         lookup: None,
+                        files: Vec::new(),
                     },
                 },
                 bench: BenchStamp {
@@ -803,6 +804,7 @@ mod tests {
                         quantization: None,
                         dtype: None,
                         lookup: None,
+                        files: Vec::new(),
                     },
                 },
                 bench: BenchStamp {
@@ -872,6 +874,7 @@ mod tests {
                         quantization: None,
                         dtype: None,
                         lookup: None,
+                        files: Vec::new(),
                     },
                 },
                 bench: BenchStamp {
