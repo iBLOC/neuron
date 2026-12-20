@@ -1,12 +1,12 @@
 {
   "schema": "neuron.engine-recommendation/1",
-  "generated_at": "2026-12-19T19:45:08.386Z",
+  "generated_at": "2026-12-20T01:09:32.525Z",
   "generator": "shadow/scripts/gen-neuron-recommendation.mjs",
   "source_table": {
     "schema": "shadow.neuron-android-data/2",
     "path": "benchmark/suites/neuron-unified-table.json",
-    "run_id": "unified-20261208",
-    "generated_at": "2026-12-08T16:37:18.121Z"
+    "run_id": "unified-20261220",
+    "generated_at": "2026-12-20T01:06:27.765Z"
   },
   "entries": [
     {
@@ -62,7 +62,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run 20261207-rust-rerun-v6（C:\\Projects\\iBLOC\\shadow\\.worktrees\\neuron\\docs\\benchmarks\\data\\android\\20261207-rust-rerun-v6）",
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
             "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         },
@@ -95,7 +95,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run 20261207-rust-rerun-v6（C:\\Projects\\iBLOC\\shadow\\.worktrees\\neuron\\docs\\benchmarks\\data\\android\\20261207-rust-rerun-v6）",
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
             "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         }
@@ -149,7 +149,7 @@
         "bench": {
           "schema": "shadow.neuron-android-data/2",
           "run_id": "20261207-rust-rerun-v6",
-          "table_run_id": "unified-20261208",
+          "table_run_id": "unified-20261220",
           "harness": "scripts/gen-neuron-unified-table.mjs"
         }
       },
@@ -212,7 +212,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run 20261207-rust-rerun-v6（C:\\Projects\\iBLOC\\shadow\\.worktrees\\neuron\\docs\\benchmarks\\data\\android\\20261207-rust-rerun-v6）",
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
             "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         },
@@ -245,7 +245,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run 20261207-rust-rerun-v6（C:\\Projects\\iBLOC\\shadow\\.worktrees\\neuron\\docs\\benchmarks\\data\\android\\20261207-rust-rerun-v6）",
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
             "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         },
@@ -278,7 +278,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run 20261207-rust-rerun-v6（C:\\Projects\\iBLOC\\shadow\\.worktrees\\neuron\\docs\\benchmarks\\data\\android\\20261207-rust-rerun-v6）",
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
             "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         },
@@ -311,7 +311,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run 20261207-rust-rerun-v6（C:\\Projects\\iBLOC\\shadow\\.worktrees\\neuron\\docs\\benchmarks\\data\\android\\20261207-rust-rerun-v6）",
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
             "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         }
@@ -365,7 +365,7 @@
         "bench": {
           "schema": "shadow.neuron-android-data/2",
           "run_id": "20261207-rust-rerun-v6",
-          "table_run_id": "unified-20261208",
+          "table_run_id": "unified-20261220",
           "harness": "scripts/gen-neuron-unified-table.mjs"
         }
       },
@@ -428,7 +428,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run 20261208-mnn-rerun-v8（C:\\Projects\\iBLOC\\shadow\\.worktrees\\neuron\\docs\\benchmarks\\data\\android\\20261208-mnn-rerun-v8）",
+            "读数出处：run 20261208-mnn-rerun-v8（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261208-mnn-rerun-v8）",
             "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         },
@@ -461,7 +461,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run 20261208-mnn-rerun-v8（C:\\Projects\\iBLOC\\shadow\\.worktrees\\neuron\\docs\\benchmarks\\data\\android\\20261208-mnn-rerun-v8）",
+            "读数出处：run 20261208-mnn-rerun-v8（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261208-mnn-rerun-v8）",
             "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         },
@@ -494,7 +494,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run 20261208-mnn-rerun-v8（C:\\Projects\\iBLOC\\shadow\\.worktrees\\neuron\\docs\\benchmarks\\data\\android\\20261208-mnn-rerun-v8）",
+            "读数出处：run 20261208-mnn-rerun-v8（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261208-mnn-rerun-v8）",
             "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         },
@@ -527,7 +527,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run 20261207-rust-rerun-v6（C:\\Projects\\iBLOC\\shadow\\.worktrees\\neuron\\docs\\benchmarks\\data\\android\\20261207-rust-rerun-v6）",
+            "读数出处：run 20261207-rust-rerun-v6（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261207-rust-rerun-v6）",
             "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         },
@@ -560,7 +560,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run 20261208-mnn-rerun-v8（C:\\Projects\\iBLOC\\shadow\\.worktrees\\neuron\\docs\\benchmarks\\data\\android\\20261208-mnn-rerun-v8）",
+            "读数出处：run 20261208-mnn-rerun-v8（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/android\\20261208-mnn-rerun-v8）",
             "⚠️ 矩阵的静态判定是「needs-device-weights」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         }
@@ -614,7 +614,7 @@
         "bench": {
           "schema": "shadow.neuron-android-data/2",
           "run_id": "20261208-mnn-rerun-v8",
-          "table_run_id": "unified-20261208",
+          "table_run_id": "unified-20261220",
           "harness": "scripts/gen-neuron-unified-table.mjs"
         }
       },
@@ -623,6 +623,157 @@
         "落选的候选也带读数 ⇒ ⇒ 客户端能自己复核为什么是它赢",
         "⚠️ 产出时**没有记录构建指纹**（那一轮 bench 没记）⇒ ⇒ neuron 侧只能判「是否已过期＝判不了」⇒ ⇒ 需重测确认",
         "⚠️ 本档的候选来自**不同轮 run**（20261207-rust-rerun-v6）⇒ ⇒ 各候选的引擎版本戳**逐候选**记在 candidates 里"
+      ]
+    },
+    {
+      "id": "windows:desktop-cpu:qwen2.5-0.5b",
+      "platform": "windows",
+      "channel": "desktop-cpu",
+      "model": "qwen2.5-0.5b",
+      "capability": "llm",
+      "recommended": {
+        "backend": "candle",
+        "accel": "device=cpu",
+        "weight": {
+          "artifact_id": "qwen2.5-0.5b",
+          "sha256_prefix": null,
+          "bytes": 0,
+          "quantization": null,
+          "dtype": null,
+          "lookup": {
+            "slot": "llm",
+            "model_id": "qwen2.5-0.5b"
+          }
+        },
+        "reason": "**实测**中位数：tok/s 0.94、TTFT 62008 ms、峰值常驻 2042.4 MiB；候选数 1（按 tok/s 中位数排序），每格重复 5 次取中位数；⚠️ 这一族目前**只有 1 个可用的候选** ⇒ ⇒ 这是「本族现在只有这一套可跑方案」，**不是**「它比别的快」；⚠️ 有 1 个候选**没答对**（correctness=mismatch）⇒ ⇒ 它们不进排名（可推荐的那一档必须答对），但仍留在候选表里带着判定；⚠️ 测量期间**本机 CPU 占用 100.0%** ⇒ ⇒ 这一格是**争用下**的读数（同格样本最大/最小 ≈ 4.9×） ⇒ ⇒ 要一条**干净**的产品读数，得在空闲机上重测",
+        "evidence_cell": "windows:desktop-cpu:qwen2.5-0.5b@candle/device=cpu"
+      },
+      "candidates": [
+        {
+          "backend": "candle",
+          "accel": "device=cpu",
+          "weight": {
+            "artifact_id": "qwen2.5-0.5b",
+            "sha256_prefix": null,
+            "bytes": 0,
+            "quantization": null,
+            "dtype": null
+          },
+          "cell_id": "windows:desktop-cpu:qwen2.5-0.5b@candle/device=cpu",
+          "availability": "available",
+          "ttft_ms_p50": 62008,
+          "tok_per_s_p50": 0.9391462573554228,
+          "peak_rss_bytes": 2141663232,
+          "correctness": "pass",
+          "source_run": "firstcut-release-candle",
+          "neuron_commit": "d876fbe8a2975b9c065349f0227a4ed287f0dbfd",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run firstcut-release-candle（C:/Projects/iBLOC/shadow/.worktrees/feat-bench-recommendation-20261220/benchmark/reports-neuron-windows\\firstcut-release-candle）",
+            "预热那一次：成功（总耗时 34113 ms）—— 这一族的模型是懒加载的 ⇒ ⇒ 第一次请求要付 ~11 GB 权重的加载 ⇒ ⇒ 正式重复里的读数是**热**读数"
+          ]
+        },
+        {
+          "backend": "llamacpp",
+          "accel": "device=cpu",
+          "weight": {
+            "artifact_id": "qwen2.5-0.5b-q4_k_m",
+            "sha256_prefix": null,
+            "bytes": 0,
+            "quantization": null,
+            "dtype": null
+          },
+          "cell_id": "windows:desktop-cpu:qwen2.5-0.5b-q4_k_m@llamacpp/device=cpu",
+          "availability": "available",
+          "ttft_ms_p50": 42533,
+          "tok_per_s_p50": 1.5047139867867303,
+          "peak_rss_bytes": 507895808,
+          "correctness": "mismatch",
+          "source_run": "firstcut-release-llamacpp",
+          "neuron_commit": "d876fbe8a2975b9c065349f0227a4ed287f0dbfd",
+          "engines": {
+            "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+            "llamacpp": "llama-cpp-2 0.1.162",
+            "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+            "litert": "litert-lm 0.1.0",
+            "mnn": "mnn-rs 0.1.7",
+            "ort": "ort 2.0.0-rc.13",
+            "tract": "tract-onnx 0.21.10",
+            "sherpa": "sherpa-onnx-sys 1.13.8"
+          },
+          "notes": [
+            "读数出处：run firstcut-release-llamacpp（C:/Projects/iBLOC/shadow/.worktrees/feat-bench-recommendation-20261220/benchmark/reports-neuron-windows\\firstcut-release-llamacpp）",
+            "预热那一次：成功（总耗时 32717 ms）—— 这一族的模型是懒加载的 ⇒ ⇒ 第一次请求要付 ~11 GB 权重的加载 ⇒ ⇒ 正式重复里的读数是**热**读数"
+          ]
+        }
+      ],
+      "version_stamp": {
+        "platform": {
+          "os": "windows",
+          "arch": "x86_64",
+          "logical_cpus": null,
+          "cpu_model": null,
+          "accelerator": null,
+          "device": {
+            "serial": "DESKTOP-AS53Q9L",
+            "model": "DESKTOP-AS53Q9L",
+            "codename": "windows",
+            "soc": "",
+            "android": "",
+            "abi": "x86_64-pc-windows-msvc",
+            "power_state": null
+          }
+        },
+        "channel": "desktop-cpu",
+        "neuron": {
+          "version": "0.0.1",
+          "build_fingerprint": "",
+          "profile": null,
+          "features": [],
+          "commit": "d876fbe8a2975b9c065349f0227a4ed287f0dbfd",
+          "dirty": true
+        },
+        "engines": {
+          "candle": "candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0",
+          "llamacpp": "llama-cpp-2 0.1.162",
+          "mistralrs": "mistralrs 0.9.5 + mistralrs-core 0.9.5",
+          "litert": "litert-lm 0.1.0",
+          "mnn": "mnn-rs 0.1.7",
+          "ort": "ort 2.0.0-rc.13",
+          "tract": "tract-onnx 0.21.10",
+          "sherpa": "sherpa-onnx-sys 1.13.8"
+        },
+        "model": {
+          "id": "qwen2.5-0.5b",
+          "weight": {
+            "artifact_id": "qwen2.5-0.5b",
+            "sha256_prefix": null,
+            "bytes": 0,
+            "quantization": null,
+            "dtype": null
+          }
+        },
+        "bench": {
+          "schema": "shadow.neuron-android-data/2",
+          "run_id": "firstcut-release-candle",
+          "table_run_id": "unified-20261220",
+          "harness": "scripts/gen-neuron-unified-table.mjs"
+        }
+      },
+      "notes": [
+        "这一档的结论只覆盖 **windows / desktop-cpu** ⇒ ⇒ 别的平台不共用这一条",
+        "落选的候选也带读数 ⇒ ⇒ 客户端能自己复核为什么是它赢",
+        "⚠️ 产出时**没有记录构建指纹**（那一轮 bench 没记）⇒ ⇒ neuron 侧只能判「是否已过期＝判不了」⇒ ⇒ 需重测确认",
+        "⚠️ 本档的候选来自**不同轮 run**（firstcut-release-llamacpp）⇒ ⇒ 各候选的引擎版本戳**逐候选**记在 candidates 里"
       ]
     },
     {
@@ -678,7 +829,7 @@
             "sherpa": "sherpa-onnx-sys 1.13.8"
           },
           "notes": [
-            "读数出处：run mage-vl-gpu（C:\\Projects\\iBLOC\\shadow\\.worktrees\\feat-auto-20261208-a2378122\\benchmark\\reports-neuron-windows\\mage-vl-gpu）",
+            "读数出处：run mage-vl-gpu（C:/Projects/iBLOC/neuron/.worktrees/feat-bench-recommendation-20261220/docs/benchmarks/data/windows\\mage-vl-gpu）",
             "⚠️ 矩阵的静态判定是「needs-assets」（那是按**标准权重布局**判的「今天有没有可跑的东西」）⇒ ⇒ 而这一格**真跑出了读数** ⇒ ⇒ 那一栏对这一族**不适用**（这一族的权重**不在** ~/.neuron/models/<能力槽>/<模型 id> 那个布局里）⇒ ⇒ 以**实测**为准（矩阵推导那一栏的对齐是另一条欠账，本轮未动）"
           ]
         }
@@ -732,7 +883,7 @@
         "bench": {
           "schema": "shadow.neuron-android-data/2",
           "run_id": "mage-vl-gpu",
-          "table_run_id": "unified-20261208",
+          "table_run_id": "unified-20261220",
           "harness": "scripts/gen-neuron-unified-table.mjs"
         }
       },

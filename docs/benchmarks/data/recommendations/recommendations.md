@@ -1,12 +1,13 @@
 <!-- 本文件由 shadow/scripts/gen-neuron-recommendation.mjs **生成** ⇒ ⇒ 数字不许手改 -->
 
-> 产出时间：2026-12-19T19:45:08.386Z　来源表：`benchmark/suites/neuron-unified-table.json`（schema `shadow.neuron-android-data/2`，表级 run `unified-20261208`）
+> 产出时间：2026-12-20T01:09:32.525Z　来源表：`benchmark/suites/neuron-unified-table.json`（schema `shadow.neuron-android-data/2`，表级 run `unified-20261220`）
 
 | platform | channel | 模型族 | 推荐引擎 | 加速档 | 量化 | tok/s (p50) | TTFT (ms) | 峰值常驻 (MiB) | 候选数 |
 |---|---|---|---|---|---|---:|---:|---:|---:|
 | android | mobile-android | minicpm5-2b | llamacpp | device=cpu | q8_0 | 8.94 | 5622 | 2708.6 | 2 |
 | android | mobile-android | qwen2.5-0.5b | llamacpp | device=cpu | q4_k_m | 28.18 | 1236 | 569.5 | 4 |
 | android | mobile-android | qwen2.5-1.5b | mnn | mnn-device=cpu | int4 | 37.34 | 418 | 1081.0 | 5 |
+| windows | desktop-cpu | qwen2.5-0.5b | candle | device=cpu | — | 0.94 | 62008 | 2042.4 | 2 |
 | windows | desktop-gpu | microsoft/Mage-VL | candle | device=cuda | — | 23.83 | 2563 | 4430.3 | 1 |
 
 ### android:mobile-android:minicpm5-2b
@@ -62,6 +63,23 @@
 - 落选的候选也带读数 ⇒ ⇒ 客户端能自己复核为什么是它赢
 - ⚠️ 产出时**没有记录构建指纹**（那一轮 bench 没记）⇒ ⇒ neuron 侧只能判「是否已过期＝判不了」⇒ ⇒ 需重测确认
 - ⚠️ 本档的候选来自**不同轮 run**（20261207-rust-rerun-v6）⇒ ⇒ 各候选的引擎版本戳**逐候选**记在 candidates 里
+
+### windows:desktop-cpu:qwen2.5-0.5b
+
+**推荐**：`candle` ＋ `device=cpu`（权重件 `qwen2.5-0.5b`，未标量化，未标 dtype，0 B）。
+
+| 引擎 | 加速档 | 可用性 | tok/s (p50) | TTFT (ms) | 峰值常驻 (MiB) | 正确性 | 读数出处 |
+|---|---|---|---:|---:|---:|---|---|
+| `candle` ✅ | `device=cpu` | available | 0.94 | 62008 | 2042.4 | pass | firstcut-release-candle |
+| `llamacpp` | `device=cpu` | available | 1.5 | 42533 | 484.4 | mismatch | firstcut-release-llamacpp |
+
+- **为什么是它**：**实测**中位数：tok/s 0.94、TTFT 62008 ms、峰值常驻 2042.4 MiB；候选数 1（按 tok/s 中位数排序），每格重复 5 次取中位数；⚠️ 这一族目前**只有 1 个可用的候选** ⇒ ⇒ 这是「本族现在只有这一套可跑方案」，**不是**「它比别的快」；⚠️ 有 1 个候选**没答对**（correctness=mismatch）⇒ ⇒ 它们不进排名（可推荐的那一档必须答对），但仍留在候选表里带着判定；⚠️ 测量期间**本机 CPU 占用 100.0%** ⇒ ⇒ 这一格是**争用下**的读数（同格样本最大/最小 ≈ 4.9×） ⇒ ⇒ 要一条**干净**的产品读数，得在空闲机上重测
+- **版本戳**：neuron 0.0.1（commit `d876fbe8a297`）、平台 windows/x86_64、bench run `firstcut-release-candle`
+- **引擎版本**：candle → candle-core 0.10.2 + candle-nn 0.11.0 + candle-transformers 0.11.0；llamacpp → llama-cpp-2 0.1.162；mistralrs → mistralrs 0.9.5 + mistralrs-core 0.9.5；litert → litert-lm 0.1.0；mnn → mnn-rs 0.1.7；ort → ort 2.0.0-rc.13；tract → tract-onnx 0.21.10；sherpa → sherpa-onnx-sys 1.13.8
+- 这一档的结论只覆盖 **windows / desktop-cpu** ⇒ ⇒ 别的平台不共用这一条
+- 落选的候选也带读数 ⇒ ⇒ 客户端能自己复核为什么是它赢
+- ⚠️ 产出时**没有记录构建指纹**（那一轮 bench 没记）⇒ ⇒ neuron 侧只能判「是否已过期＝判不了」⇒ ⇒ 需重测确认
+- ⚠️ 本档的候选来自**不同轮 run**（firstcut-release-llamacpp）⇒ ⇒ 各候选的引擎版本戳**逐候选**记在 candidates 里
 
 ### windows:desktop-gpu:microsoft/Mage-VL
 

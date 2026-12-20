@@ -16,8 +16,8 @@
 | item | state |
 |---|---|
 | the recommendation **face** | **implemented** — `GET /v1/engines/recommendation` (contract `neuron.models.engine-recommendation/1`) |
-| the recommendation **artifact** | **produced from real readings** — **4** entries, schema `neuron.engine-recommendation/1` |
-| the desktop **CPU** first cut (same model, two engines, on this host) | **not obtained** — see §5 |
+| the recommendation **artifact** | **produced from real readings** — **5** entries, schema `neuron.engine-recommendation/1` |
+| the desktop **CPU** first cut (same model, two engines, on this host) | **measured** — 2 cells, 5 reps each ⇒ ⇒ but under **CPU contention** (see §3.3) |
 | the **Android** leg | real readings exist and are **already in** the table |
 | the **Windows CUDA** leg | one real reading exists (Mage-VL) ⇒ ⇒ a one-candidate entry |
 
@@ -25,11 +25,11 @@
 
 ```
 real runs  →  run.json (device + the neuron commit that produced them)
-          →  unified table (16 rows carrying real readings)
-          →  recommendation artifact (4 entries, one per platform × channel × model family)
+          →  unified table (18 rows carrying real readings)
+          →  recommendation artifact (5 entries, one per platform × channel × model family)
 ```
 
-The 16 rows with real readings come from **three** runs, each with its own
+The 18 rows with real readings come from **four** runs, each with its own
 device and its own neuron commit:
 
 | source run | platform | device | neuron commit | rows with real readings |
@@ -37,9 +37,10 @@ device and its own neuron commit:
 | `20261207-rust-rerun-v6` | `android` | Samsung Z Fold 5 — SM-F946U, Qualcomm SM8550 (kalama), Android 15, arm64-v8a | `257c313a` | 11 (llama.cpp legs + 2 candle legs) |
 | `20261208-mnn-rerun-v8` | `android` | same device | `5712b166` | 4 (MNN tiers: cpu / npu / opencl / vulkan) |
 | `mage-vl-gpu` | `windows` | `DESKTOP-AS53Q9L` (RTX 3090 24 GiB) | `68c8c8c4` | 1 (candle + CUDA) |
+| `firstcut-release-candle` / `firstcut-release-llamacpp` | `windows` | same host | `d876fbe8` | 2 (candle CPU + llama.cpp CPU, qwen2.5-0.5b) |
 
-The 16 rows split by **correctness**: **11 rows answered correctly**
-(`correctness.verdict = pass`) and **5 rows ran but answered wrong**
+The 18 rows split by **correctness**: **12 rows answered correctly**
+(`correctness.verdict = pass`) and **6 rows ran but answered wrong**
 (`mismatch` — the output did not contain the expected answer) ⇒ ⇒ a row that
 answers wrongly is **not** recommendable ⇒ ⇒ it stays visible in the candidate
 table with its verdict, but it never wins.
@@ -68,6 +69,73 @@ face compares the recorded fingerprint against the running build:
 ⇒ ⇒ an empty fingerprint is **never** reported as "changed" and **never** as
 "still current" ⇒ ⇒ no false green in either direction.
 
+### 3.1 The Android readings (already in the table before this cut)
+
+| family | engine | accel | quant / dtype | tok/s (p50) | TTFT (ms) | peak RSS | verdict |
+|---|---|---|---|---:|---:|---:|---|
+| `qwen2.5-1.5b` | mnn | `mnn-device=cpu` | int4 / fp16 | **37.34** | 418 | 1 081.0 MiB | pass |
+| `qwen2.5-1.5b` | mnn | `mnn-device=npu` | int4 / fp16 | 35.46 | 329 | 1 080.7 MiB | pass (accel fell back) |
+| `qwen2.5-1.5b` | mnn | `mnn-device=vulkan` | int4 / fp16 | 33.77 | 334 | 1 081.0 MiB | pass (accel fell back) |
+| `qwen2.5-1.5b` | mnn | `mnn-device=opencl` | int4 / fp16 | 8.87 | 1 783 | 1 081.0 MiB | pass (accel fell back) |
+| `qwen2.5-1.5b-q4_k_m` | llamacpp | `device=cpu` | q4_k_m | 12.61 | 3 747 | 1 199.9 MiB | pass |
+| `qwen2.5-0.5b` | llamacpp | `device=cpu` | q4_k_m | **28.18** | 1 236 | 569.5 MiB | pass |
+| `qwen2.5-0.5b` | llamacpp | `device=cpu` | q8_0 | 26.71 | 1 325 | 744.8 MiB | pass |
+| `qwen2.5-0.5b` | llamacpp | `device=cpu` | q4_0 | 26.08 | 1 354 | 510.3 MiB | **mismatch** |
+| `qwen2.5-0.5b` | candle | `device=cpu` | bfloat16 | 5.84 | 1 038 | 2 854.6 MiB | pass |
+| `qwen3-0.6b` | llamacpp | `device=cpu` | q8_0 | 26.00 | 1 739 | 910.8 MiB | **mismatch** |
+| `qwen3-0.6b` | llamacpp | `device=cpu` | bf16 | 4.50 | 11 840 | — | **mismatch** |
+| `qwen3-0.6b` | candle | `device=cpu` | bfloat16 | 4.21 | 1 430 | — | **mismatch** |
+| `minicpm5-2b` | llamacpp | `device=cpu` | q8_0 | **8.94** | 5 622 | 2 708.6 MiB | pass |
+| `minicpm5-2b` | llamacpp | `device=cpu` | f16 | 4.49 | 11 543 | 4 956.4 MiB | pass |
+| `qwen3.5-4b-q8_0` | llamacpp | `device=cpu` | q8_0 | 5.37 | 9 341 | 4 508.6 MiB | **mismatch** |
+
+### 3.2 The Windows CUDA reading (already in the table before this cut)
+
+| family | engine | accel | tok/s (p50) | TTFT (ms) | peak RSS | VRAM | verdict |
+|---|---|---|---:|---:|---:|---:|---|
+| `microsoft/Mage-VL` | candle | `device=cuda` | **23.83** | 2 563 | 4 430.3 MiB | 9.93 GB | pass |
+
+### 3.3 The desktop **CPU** first cut (this cut)
+
+The intent was to measure the **same family on two engines on this host**
+(`qwen2.5-0.5b`: the candle leg and the llama.cpp leg) and publish a speed
+recommendation for `windows:desktop-cpu`.
+
+| cell | engine | weight artifact | quant / dtype | tok/s (p50) | TTFT (ms) | peak RSS | verdict |
+|---|---|---|---|---:|---:|---:|---|
+| `windows:desktop-cpu:qwen2.5-0.5b@candle/device=cpu` | candle | `~/.neuron/models/llm/qwen2.5-0.5b/model.safetensors` (988 097 824 B) | bf16 (read from `config.json`) | **0.94** | 62 008 | 2 042.4 MiB | **pass** ("42" hit) |
+| `windows:desktop-cpu:qwen2.5-0.5b-q4_k_m@llamacpp/device=cpu` | llamacpp | `~/.neuron/models/llamacpp/qwen2.5-0.5b-q4_k_m/model.gguf` (491 400 032 B) | q4_k_m (read from the GGUF header) | 1.50 | 42 533 | 495.0 MiB | **mismatch** ("32", not "42") |
+
+**How each cell was driven**
+
+- **One neuron process per cell**, release build (`--features candle,llamacpp`),
+  backend pinned with `NEURON_TEST_BACKEND=llm=<backend>` and the acceleration
+  pinned with `NEURON_TEST_ACCEL=device=cpu`; the pin was **read back** from
+  `GET /v1/test/pin` (`agrees: true` in both cells).
+- **Sequential, never parallel** (spec mode A): the candle leg finished before
+  the llama.cpp leg started ⇒ ⇒ the two legs never fought over the same CPU.
+- **1 warm-up (discarded) ＋ 5 measured reps**, headline number = the **median
+  (p50)**; every raw sample is in the report.
+- **Same prompt and generation parameters on both legs** (`max_tokens=64`; one
+  correctness task that must answer "42", one throughput task).
+- **tok/s needs the tokenizer**: the harness counts tokens with the model's
+  own `tokenizer.json` ⇒ ⇒ without `--tokenizer` the token count is empty and
+  **tok/s is not measured** (that is what happened on the first attempt).
+
+⚠️ **These two numbers were taken on a contended host** — during the load
+window the machine's CPU was **100.0 % busy** (other builds were running),
+and the per-rep spread is wide (the llama.cpp leg's five samples span
+**0.03 → 4.42 tok/s**, a ≈ 148× spread; the candle leg's span ≈ 4.9×).
+⇒ ⇒ **they are real measurements on this machine, but they are not a clean
+idle-machine product reading** ⇒ ⇒ the artifact's reason says so in words, and
+§7 lists the idle-machine re-measure as still owed.
+
+⇒ ⇒ **the recommendation for that family is `candle`** — not because it is
+the faster leg (the llama.cpp leg measured faster: 1.50 vs 0.94 tok/s) but
+because **the llama.cpp leg answered wrong** ⇒ ⇒ a leg that answers wrong
+cannot be recommended ⇒ ⇒ and the two legs also differ in quantisation, so the
+comparison is "which end-to-end option", not "which engine".
+
 ## 4. The v1 recommendation table
 
 **Machine-readable**: `docs/benchmarks/data/recommendations/recommendations.json`
@@ -80,13 +148,14 @@ the table and every reading live in those two files, which are written by the
 generator (`shadow/scripts/gen-neuron-recommendation.mjs`) from the unified
 table. The docs page renders the same artifact.
 
-### 4.1 What is in it (4 entries, by id)
+### 4.1 What is in it (5 entries, by id)
 
 | entry id | candidates | note |
 |---|---|---|
 | `android:mobile-android:qwen2.5-0.5b` | 4 | llama.cpp q4_k_m wins; the candle leg and the other quantisation tiers keep their own readings. The q4_0 leg answered wrongly ⇒ ⇒ it is **not** recommendable, and it is not the winner |
 | `android:mobile-android:qwen2.5-1.5b` | 5 | MNN cpu wins; the NPU / OpenCL / Vulkan tiers are `partial` (they fell back) and stay visible as such |
 | `android:mobile-android:minicpm5-2b` | 2 | llama.cpp q8_0 wins over the f16 leg |
+| `windows:desktop-cpu:qwen2.5-0.5b` | 2 | **the desktop CPU first cut** — the candle leg is the only leg that answered correctly ⇒ ⇒ it is recommended; the llama.cpp leg is faster but answered wrong ⇒ ⇒ excluded from the ranking, visible with its verdict |
 | `windows:desktop-gpu:microsoft/Mage-VL` | 1 | **one candidate only** ⇒ ⇒ "this family has one runnable option", **not** "it beat the others" |
 
 ### 4.1.1 Two families that have readings but get **no** recommendation
@@ -107,19 +176,23 @@ readings ⇒ no candidate ⇒ no recommendation).
 - **One row per platform × channel × model family.** A Windows CUDA row and
   an Android QNN row are different rows and are never folded together.
 - **The winner is the highest median tok/s among the candidates that have real
-  readings**; every losing candidate keeps its own readings, its availability
-  and its correctness verdict ⇒ ⇒ the choice can be checked.
+  readings *and answered correctly***; every losing candidate keeps its own
+  readings, its availability and its correctness verdict ⇒ ⇒ the choice can
+  be checked.
+- ⚠️ **A candidate that answered wrongly is never recommended.** It stays in the
+  candidate table with its verdict (`mismatch`), but it does not enter the
+  ranking ⇒ ⇒ "fast but wrong" can never become a recommendation.
 - ⚠️ **When the candidates differ in quantisation or dtype, the row compares
   end-to-end options, not engines.** The reason field says so in words
   (spec rule 2) — e.g. the llama.cpp q4_k_m leg beating the candle bfloat16
   leg is a statement about *those two weight artifacts*, not about llama.cpp
   versus candle.
-- **A candidate that answered wrongly is never recommended.** It stays in the
-  candidate table with its verdict (`mismatch`), but it does not enter the
-  ranking ⇒ ⇒ "fast but wrong" can never become a recommendation.
 - **A `partial` candidate stays `partial`** — an acceleration tier that fell
   back to the CPU is labelled with the fallback reason, not promoted to
   "available".
+- **A contended reading says so.** When the host was busy during the load
+  window, the reason states the busy percentage and the sample spread ⇒ ⇒ a
+  client can tell "this number needs an idle-machine re-measure".
 - **Candidates may come from different runs** ⇒ ⇒ each candidate carries its
   own source run, its own neuron commit and its own engine versions.
 
@@ -148,54 +221,35 @@ engine versions of the running build, and the entries — each with its
 shows the entry; when the entry is stale, the client shows "needs a
 re-measure" instead of silently recommending an outdated engine.
 
-## 5. The desktop CPU first cut — still not obtained
-
-The intent was to measure the **same family on two engines on this host**
-(`qwen2.5-0.5b`: the candle leg and the llama.cpp leg) and publish a product
-speed recommendation for `windows:desktop-cpu`.
+## 5. What the build needed, and what it cost
 
 | item | value |
 |---|---|
-| what was needed | a **release** neuron binary carrying both legs (`candle` ＋ `llamacpp`) |
-| why it was needed | a **debug** build is not a product reading: the pure-Rust candle leg is compiled unoptimised while llama.cpp's C++ is not ⇒ ⇒ the two legs would not be comparable ⇒ ⇒ such numbers must not enter a ranking |
-| what actually happened | the release build **crashed**: `rustc` died with `0xc0000409` (`STATUS_STACK_BUFFER_OVERRUN`) while the machine had **0.08–0.30 GiB** of free RAM and **18 concurrent `rustc`** processes from other jobs |
-| how far it got | the llama.cpp C++ step **did** produce its static libraries (`llama.lib`, `mtmd.lib`, the `ggml` libs); the crash happened on the Rust side |
-| verdict | **not measured** ⇒ ⇒ **no desktop-CPU speed recommendation is published** |
-
-⇒ ⇒ **the 6 entries above come from the Android device runs and the one
-Windows CUDA run that already had real readings** — none of them is a debug
-build, and none of them is a desktop-CPU reading.
+| what was needed | a **release** neuron binary carrying both legs (`candle` ＋ `llamacpp`), built with the MSVC environment (`scripts\cuda-build.bat` ＋ `CMAKE_GENERATOR=Ninja`) |
+| the first attempt | `rustc` crashed with `0xc0000409` (`STATUS_STACK_BUFFER_OVERRUN`) while the machine had **0.08–0.30 GiB** of free RAM and **18 concurrent `rustc`** processes from other jobs ⇒ ⇒ the llama.cpp C++ libraries were already built, the crash was on the Rust side |
+| the second attempt | the same command, on a machine with more free RAM ⇒ ⇒ **succeeded**: `target/release/examples/neuron_server.exe` (29 611 520 B) |
+| the driver | `bench neuron-windows` with `--only` per cell, `--repeat 5 --warmup 1 --max-tokens 64 --force-cpu`, `--tokenizer` pointing at the model's own `tokenizer.json` |
+| the two runs | `firstcut-release-candle` and `firstcut-release-llamacpp` ⇒ ⇒ **synchronised into this repository as committed snapshots** (`docs/benchmarks/data/windows/…`, with the raw evidence files, byte count ＋ sha256 verified by the sync script) |
 
 ## 6. How the numbers are produced (reproduce it yourself)
 
-1. Derive the recommendation artifact from the unified table:
-   ```
-   cd <shadow>
-   node scripts/gen-neuron-recommendation.mjs \
-     --neuron <neuron repo> \
-     --snapshots <neuron repo>/docs/benchmarks/data \
-     --out benchmark/suites/neuron-engine-recommendation.json \
-     --neuron-snapshot <neuron repo>/docs/benchmarks/data/recommendations/recommendations.json \
-     --md-out <neuron repo>/docs/benchmarks/data/recommendations/recommendations.md
-   ```
-   The generator refuses to emit an entry without real readings, and a
-   self-check rejects the artifact if an unavailable candidate carries a
-   speed reading.
-2. Build the neuron host binary for the desktop leg:
+1. Build the neuron host binary:
    `scripts\cuda-build.bat cargo build --release --locked --offline --example neuron_server --features candle,llamacpp`
    (`CMAKE_GENERATOR=Ninja` — the channel table's release note for llama.cpp on
    Windows).
-3. Stage the weight artifacts into the layout both the matrix and the runtime
+2. Stage the weight artifacts into the layout both the matrix and the runtime
    expect (hard links — no bytes copied):
    `~/.neuron/models/llamacpp/qwen2.5-0.5b-q4_k_m/model.gguf` and the
    matrix's asset probe path.
-4. Regenerate the matrix (the derivation is in Rust):
+3. Regenerate the matrix (the derivation is in Rust):
    `node scripts/gen-neuron-android-matrix.mjs`
-5. Run the Windows driver for the two cells:
-   `bench neuron-windows --matrix ... --suite ... --neuron-bin ... --out ... --only qwen2.5-0.5b --repeat 5 --warmup 1 --max-tokens 64`
+4. Run the Windows driver, one cell per invocation, **with the tokenizer**:
+   `bench neuron-windows --matrix … --suite … --neuron-bin … --out … --only 'windows:desktop-cpu:qwen2.5-0.5b@candle/device=cpu' --tokenizer <model-dir>/tokenizer.json --repeat 5 --warmup 1 --max-tokens 64 --force-cpu`
+5. Sync the run into this repository as a committed snapshot:
+   `node scripts/sync-android-benchmark-snapshot.mjs --source <shadow>/benchmark/reports-neuron-windows/<run_id>`
 6. Rebuild the unified table from the runs, then derive the recommendation
-   artifact again (step 1) — the desktop-CPU row then appears beside the
-   Android ones.
+   artifact:
+   `node scripts/gen-neuron-unified-table.mjs --runs …`   `node scripts/gen-neuron-recommendation.mjs --neuron … --snapshots …`
 
 ## 7. Cells that were **not** run, and why
 
@@ -203,13 +257,13 @@ Every row is a real reason. Nothing is left blank and nothing is estimated.
 
 | cell / scope | what was wanted | why it did not happen | what is needed to close it |
 |---|---|---|---|
-| `windows:desktop-cpu:qwen2.5-0.5b@candle/device=cpu` | median TTFT / tok/s / peak RSS on a **release** build | the release build crashed (`rustc` `0xc0000409`) with 0.08–0.30 GiB free RAM and 18 concurrent `rustc` from other jobs | rebuild `neuron_server --release --features candle,llamacpp` on an idle machine, then re-run the driver |
-| `windows:desktop-cpu:qwen2.5-0.5b-q4_k_m@llamacpp/device=cpu` | the same, on the llama.cpp leg | same build, same crash | same |
+| `windows:desktop-cpu:qwen2.5-0.5b@{candle,llamacpp}/device=cpu` | a **clean** product reading on an idle host | it **was** measured, but the host was at **100 % CPU** during the load window (other builds running) ⇒ ⇒ the samples span ≈ 4.9× (candle) and ≈ 148× (llama.cpp) ⇒ ⇒ these are **contended** numbers, recorded as such | re-run the same two cells on an idle machine |
+| `windows:desktop-cpu:qwen2.5-0.5b-q4_k_m@llamacpp/device=cpu` | a leg that **answers correctly** | it ran and answered "32" instead of "42" ⇒ ⇒ **mismatch** ⇒ ⇒ it is not recommendable and it says so in the data | a different weight artifact, or a different correctness task for a 0.5 B model |
 | `windows:desktop-cpu:qwen2.5-0.5b-{q4_0,q8_0}@llamacpp/device=cpu` | the other quantisation tiers of the same family | those weight artifacts are **not on this host** (the matrix says `needs-assets`) ⇒ ⇒ no reading is possible | download / stage those artifacts |
-| `windows:desktop-gpu:*@candle/device=cuda` (other than Mage-VL) | the CUDA tier for the LLM families | the CUDA tier is **out of scope by decision** for this cut (long runs are scheduled by the user) | a scheduled run |
+| `windows:desktop-cpu:qwen2.5-0.5b@candle/{dtype=bf16,f16,f32}` | the dtype variants of the candle leg | the same weights are staged once (bf16) ⇒ ⇒ the dtype variants would re-run the same artifact with a dtype switch ⇒ ⇒ not run in this cut | a decision on whether dtype variants are worth a separate cell |
+| `windows:desktop-gpu:*@candle/device=cuda` (other than Mage-VL) | the CUDA tier for the LLM families | the CUDA tier is **out of scope by decision** (long runs are scheduled by the user) | a scheduled run |
 | `windows:desktop-*:qwen2.5-1.5b@*@` (litert / mnn / llamacpp) | the other multi-engine families | LiteRT needs the `lit` binary at runtime; MNN is `android-only` in the channel table; the 1.5B weights are not staged on this host | per-family staging, and LiteRT's runtime binary |
 | every `android:*` cell that is **not** in the table | the rest of the Android matrix | **not run in this cut by decision** (the user schedules the device runs); the 15 Android rows with real readings are already in the table | a scheduled run on the Z Fold 5 |
-| the **unified table** (546 rows) | to carry the new cells | it is **not regenerated from the debug run** on purpose: a debug-build reading inside the shared table would be indistinguishable from a product reading ⇒ ⇒ the table keeps its existing 16 real rows | regenerate it from the **release** run |
-| the **matrix** | 554 cells instead of 546 | the regenerated matrix is delivered **in the worktree as evidence**, not merged: it changes 252 cell statuses and adds 8 cells ⇒ ⇒ that channel-change delta deserves its own review | review + merge (after the shadow side's in-flight knives land) |
+| the **build fingerprint** of every entry | a per-entry fingerprint | the bench records the neuron **commit**, not the build fingerprint ⇒ ⇒ the entries report `neuron_build_unknown` ("cannot tell") rather than pretending | the next bench round records the fingerprint per cell |
 | the **shadow-side** client migration | clients reading the recommendation | this cut only writes the interface and the contract | a client-side cut |
-| the **build fingerprint** of the existing readings | a per-entry fingerprint | those runs did not record one ⇒ ⇒ the entries report `neuron_build_unknown` ("cannot tell") rather than pretending | the next bench round records the fingerprint per cell |
+| the **unified table** | 554 rows instead of 546 | the regenerated matrix (554 cells) is now **in** the table — it was unblocked by fixing the stale anchor, and the diff is: **+8 cells**, the 2 new measured rows, and **no existing reading changed** | review of the 252 cell-status changes that come with the regenerated matrix |
