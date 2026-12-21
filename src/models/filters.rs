@@ -46,33 +46,74 @@ pub const ARCHITECTURE_VOCABULARY: &str = "architecture / weight-format family t
 pub const ACCEL_VOCABULARY: &str = "the acceleration tiers the serving leg can run on — a static capability declaration, not a measurement; what actually runs here is decided by the runtime admission gate";
 
 /// **后端引擎词表的口径**。
-pub const ENGINE_VOCABULARY: &str = "the execution backends that can serve this entry — candle-hosted model families (mage_vl / gemma2 / mxbai / jina) are folded into candle, and a cloud API entry has no local backend at all";
+pub const ENGINE_VOCABULARY: &str = "the execution backends that can serve this entry — the tokens are derived from the leg table (catalog::ENGINE_LEGS): model families hosted on candle (mage_vl / gemma2 / mxbai / jina / bge / moss-image …) fold into candle, aliases fold into their leg owner (gguf → llamacpp, onnx → tract), and a cloud API entry (engine_impl = cloud) or a remote-API runtime (cohere) has no local backend at all";
 
 /// **命中口径**（三段共用同一句 —— 客户端照着它解释命中）。
 pub const FILTER_MATCH_RULE: &str = "case-insensitive exact match against the entry's own token list; comma-separated values are OR; an entry with no token in that dimension never matches";
 
-/// **已知的执行后端**（`engine_impl` 里那些**真的**是后端的值）。
+/// **不是本地执行后端的引擎名**（各有各的理由）——
 ///
-/// ⚠️ **candle 上的模型族不在表里** —— `gemma2`／`jina`／`mage_vl`／`mxbai`
-/// 是**模型族**不是后端（它们由 candle 的 feature 门控、没有自己的 feature）
-/// ⇒ ⇒ `execution_backend` 把它们归回 `candle`。
-/// ⚠️ **`cloud` 不在表里** —— 云端 API **没有本地后端** ⇒ ⇒ 那一族的
-/// `engines` 是**空数组**⇒ ⇒ 「Cloud」那一档在**后端引擎轴上**也长不出来。
-/// ⚠️ **`""` 不在表里** —— 盘上有、清单里没有的那些（手放进来的）不知道由谁
-/// 服务 ⇒ ⇒ 那一格的 `engines` 是**空数组**（「没说」）。
-pub const EXECUTION_BACKENDS: &[&str] = &[
-    "burn",
-    "candle",
-    "litert",
-    "llamacpp",
-    "mistralrs",
-    "mnn",
-    "ort",
-    "sherpa",
-    "tract",
-];
+/// ⚠️ **云端 API 不许进后端标识域** —— 这三条**结构上**进不来：
+/// · `cloud` —— 云端 API 那一族（**压根不在腿表里** ⇒ ⇒ `leg_feature` 查不到它）。
+/// · `cohere` —— **远端 API**（`src/rerank/cohere.rs` 的原话：把请求转发到
+///   Cohere 的**托管端点**，压根不在本进程里跑权重）⇒ ⇒ 它不是「本地执行后端」。
+/// · `stub` —— 桩实现（不是真后端）。
+pub const NON_LOCAL_BACKENDS: &[&str] = &["cohere", "stub"];
+
+/// **一条腿的「主人」** —— `ENGINE_LEGS` 里**同一条腿的第一行**就是它的主人。
+///
+/// ⚠️ **腿表里别名各占一行、主人排在最前**（`llamacpp` 排在 `gguf` 前；
+/// `tract` 排在 `onnx` 前；`candle` 那条腿的主人是 `candle`；`burn` 那条腿
+/// 叫 `voxcpm|ming3`、主人是 `burn`）⇒ ⇒ 派生出来的词元**永远是一个真后端名**。
+fn leg_owner(leg: &str) -> Option<&'static str> {
+    crate::capabilities::catalog::ENGINE_LEGS
+        .iter()
+        .find(|(_, l)| *l == leg)
+        .map(|(name, _)| *name)
+}
+
+/// **`engine_impl` 真正落在哪个执行后端**（后端引擎轴的词元）。
+///
+/// ⚠️ **一条真相源** —— 词元由**腿表**（`catalog::ENGINE_LEGS`）派生 ⇒ ⇒
+/// **不再有第二份手写的后端词表**（第二份就是漂移源）：
+/// · **candle 腿上的那些统统是 `candle`**（`mage_vl`／`gemma2`／`mxbai`／`jina`／
+///   `bge`／`whisper`／`moss-image`…）⇒ ⇒ 模型族不是后端 id；
+/// · **别名归回它的主人**（`gguf` ⇒ `llamacpp`；`onnx` ⇒ `tract`）；
+/// · **无条件受理的名字就是它自己**（`ort`／`paddle-ocr` —— 腿表里那条腿是空串
+///   ⇒ ⇒ 任何构建都受理它）；
+/// · **`cloud`／空串／远端 API 拿不到词元** ⇒ ⇒ 那一族的 `engines` 是
+///   **空数组**（「没说」）⇒ ⇒ 「Cloud」那一档在**后端引擎轴上**也长不出来。
+pub fn backend_token(engine_impl: &str) -> Option<String> {
+    if NON_LOCAL_BACKENDS.contains(&engine_impl) {
+        return None;
+    }
+    let leg = crate::capabilities::catalog::leg_feature(engine_impl)?;
+    if leg.is_empty() {
+        return Some(engine_impl.to_string());
+    }
+    leg_owner(leg).map(|owner| owner.to_string())
+}
+
+/// **这条腿在**本构建**里有没有**（编译期事实）——
+///
+/// ⚠️ **空腿 ＝ 无条件**（任何构建都受理）⇒ ⇒ 那一族恒为「有」。
+pub fn leg_available(engine_impl: &str) -> bool {
+    match crate::capabilities::catalog::leg_feature(engine_impl) {
+        Some(leg) => leg.is_empty() || crate::capabilities::catalog::feature_on(leg),
+        None => false,
+    }
+}
+
+/// **「这台大脑没编那条腿」那句话** —— 与目录面那一格**同源同句**
+/// （`catalog::leg_unavailable_reason`）⇒ ⇒ 两批目录面语义不会各说各话。
+pub fn engine_unavailable_reason(engine_impl: &str, capability: &str) -> Option<String> {
+    crate::capabilities::catalog::leg_unavailable_reason(engine_impl, capability)
+}
 
 /// **一条后端腿能被哪些加速档服务**（**静态声明** —— 能力面，不是实测）。
+///
+/// ⚠️ **键 ＝ 腿的主人**（与 `backend_token` 派生出来的是同一个词元）⇒ ⇒
+/// 加速档那一张表与后端词表**不会各说各话**（单测里钉住）。
 ///
 /// ⚠️ **每一行都对着仓里的证据**（不许凭印象写）：
 /// · `candle` ⇒ cpu／cuda／metal —— `candle_runtime.rs` 的原话是「this leg
@@ -94,6 +135,11 @@ pub const EXECUTION_BACKENDS: &[&str] = &[
 /// · `mnn` ⇒ cpu／vulkan —— `accel.rs` 逐字：「Vulkan 档：后端随包（MNN 的
 ///   Vulkan 静态编进）」。
 /// · `tract` ⇒ cpu —— tract 只有 CPU 腿。
+/// · `paddle-ocr` ⇒ cpu —— PP-OCR 的**默认执行器是 tract**
+///   （`src/ocr/paddle_runtime.rs` 的原话：「Default is tract — pure Rust, no
+///   external runtime binary — with `ort` as the explicit fast path」）⇒ ⇒ 默认
+///   那条腿只有 CPU；`ort` 那条路是**运行期环境变量**选的（`NEURON_OCR_EXECUTOR`）
+///   ⇒ ⇒ **不是静态能力声明** ⇒ 不许列进这一张表。
 pub const ENGINE_ACCELS: &[(&str, &[&str])] = &[
     ("burn", &["cpu", "vulkan"]),
     ("candle", &["cpu", "cuda", "metal"]),
@@ -106,6 +152,7 @@ pub const ENGINE_ACCELS: &[(&str, &[&str])] = &[
         "sherpa",
         &["cpu", "cuda", "directml", "nnapi", "openvino", "qnn", "vulkan"],
     ),
+    ("paddle-ocr", &["cpu"]),
     ("tract", &["cpu"]),
 ];
 
@@ -142,18 +189,11 @@ pub fn matches_architecture(tokens: &[String], wanted: &str) -> bool {
     tokens.iter().any(|t| t.eq_ignore_ascii_case(wanted.trim()))
 }
 
-/// **`engine_impl` 真正落在哪个后端**（candle 上的模型族 ⇒ 落在 candle）。
-pub fn execution_backend(engine_impl: &str) -> &str {
-    if crate::capabilities::catalog::CANDLE_HOSTED_MODEL_FAMILIES.contains(&engine_impl) {
-        "candle"
-    } else {
-        engine_impl
-    }
-}
-
 /// **一条腿能被哪些加速档服务**（静态声明；未知腿 ⇒ **空**＝「没说」）。
-pub fn engine_accels(engine_impl: &str) -> Vec<String> {
-    let backend = execution_backend(engine_impl);
+///
+/// ⚠️ **键 ＝ 腿的主人**（后端词元）⇒ ⇒ 与 `backend_token` 对得上 ⇒ ⇒ 不会出现
+/// 「后端词元有、加速档那格查不到」的错位。
+pub fn engine_accels(backend: &str) -> Vec<String> {
     match ENGINE_ACCELS.iter().find(|(name, _)| *name == backend) {
         Some((_, accels)) => accels.iter().map(|a| a.to_string()).collect(),
         None => Vec::new(),
@@ -188,9 +228,8 @@ pub fn accels_of(engines: &[String]) -> Vec<String> {
 pub fn model_engines(own_engine_impl: &str, capability_engine_impls: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let add = |engine_impl: &str, out: &mut Vec<String>| {
-        let backend = execution_backend(engine_impl);
-        if EXECUTION_BACKENDS.contains(&backend) {
-            push_token(out, backend);
+        if let Some(token) = backend_token(engine_impl) {
+            push_token(out, &token);
         }
     };
     add(own_engine_impl, &mut out);
@@ -382,14 +421,61 @@ mod tests {
         assert!(parse_filter_values(None).is_empty());
     }
 
-    /// ⚠️ **candle 上的模型族归回 candle**（它们是模型族，不是后端）。
+    /// ⚠️ **candle 腿上的那些统统归回 candle**（它们是模型族，不是后端）。
     #[test]
     fn the_candle_hosted_families_fold_into_candle() {
-        assert_eq!(execution_backend("mage_vl"), "candle");
-        assert_eq!(execution_backend("gemma2"), "candle");
-        assert_eq!(execution_backend("mxbai"), "candle");
-        assert_eq!(execution_backend("jina"), "candle");
-        assert_eq!(execution_backend("llamacpp"), "llamacpp");
+        assert_eq!(backend_token("mage_vl").as_deref(), Some("candle"));
+        assert_eq!(backend_token("gemma2").as_deref(), Some("candle"));
+        assert_eq!(backend_token("mxbai").as_deref(), Some("candle"));
+        assert_eq!(backend_token("jina").as_deref(), Some("candle"));
+        assert_eq!(backend_token("moss-image").as_deref(), Some("candle"));
+        assert_eq!(backend_token("llamacpp").as_deref(), Some("llamacpp"));
+    }
+
+    /// ⚠️ **别名归回它的主人**（腿表里别名各占一行、主人排在最前）。
+    #[test]
+    fn the_aliases_fold_into_their_leg_owner() {
+        assert_eq!(backend_token("gguf").as_deref(), Some("llamacpp"));
+        assert_eq!(backend_token("onnx").as_deref(), Some("tract"));
+        assert_eq!(backend_token("burn").as_deref(), Some("burn"));
+        assert_eq!(backend_token("ort").as_deref(), Some("ort"));
+        assert_eq!(backend_token("paddle-ocr").as_deref(), Some("paddle-ocr"));
+    }
+
+    /// ⚠️ **云端 API 与远端 API 都拿不到后端词元** ⇒ ⇒ 「Cloud」那一档在
+    /// **后端引擎轴上**也长不出来。
+    #[test]
+    fn the_cloud_and_the_remote_api_have_no_backend_token() {
+        assert_eq!(backend_token("cloud"), None);
+        assert_eq!(backend_token(""), None);
+        assert_eq!(backend_token("cohere"), None);
+        assert_eq!(backend_token("stub"), None);
+    }
+
+    /// ⚠️ **加速档那一张表的键 ＝ 腿的主人** ⇒ ⇒ 不会出现「后端词元有、加速档
+    /// 那格查不到」的错位。
+    #[test]
+    fn every_accel_key_is_a_canonical_leg_owner() {
+        for (name, _) in ENGINE_ACCELS {
+            assert_eq!(
+                backend_token(name).as_deref(),
+                Some(*name),
+                "加速档那一张表的键必须是腿的主人"
+            );
+        }
+    }
+
+    /// ⚠️ **腿有没有 ＝ 编译期事实**（与目录面广告那一格同一套）。
+    #[test]
+    fn the_leg_availability_is_the_build_fact() {
+        assert!(leg_available("ort"), "无条件受理的腿恒为有");
+        assert!(leg_available("paddle-ocr"), "无条件受理的腿恒为有");
+        assert_eq!(
+            engine_unavailable_reason("ort", "vision"),
+            None,
+            "无条件受理的腿没有「没编那条腿」那句话"
+        );
+        assert!(!leg_available("no-such-engine"));
     }
 
     /// ⚠️ **云端那一族没有本地后端** ⇒ ⇒ 「Cloud」那一档在后端引擎轴上
@@ -439,9 +525,9 @@ mod tests {
             vec!["cpu".to_string(), "cuda".to_string(), "metal".to_string()]
         );
         assert_eq!(
-            engine_accels("mxbai"),
-            vec!["cpu".to_string(), "cuda".to_string(), "metal".to_string()],
-            "candle 上的模型族跟着 candle"
+            engine_accels("paddle-ocr"),
+            vec!["cpu".to_string()],
+            "PP-OCR 的默认执行器是 tract ⇒ ⇒ 只有 CPU 腿"
         );
         assert_eq!(engine_accels("tract"), vec!["cpu".to_string()]);
         assert!(engine_accels("cloud").is_empty());

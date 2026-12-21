@@ -207,6 +207,7 @@ meaning ⇒ ⇒ the two parameter families cannot cross.
 | `burn` | cpu／vulkan | the `CompiledFeatures.vulkan` leg says "burn wgpu" verbatim |
 | `mnn` | cpu／vulkan | `accel.rs`: the Vulkan tier ships with the backend (MNN's Vulkan is statically compiled in) |
 | `tract` | cpu | tract has a CPU leg only |
+| `paddle-ocr` | cpu | PP-OCR's **default executor is tract** (`src/ocr/paddle_runtime.rs` says it verbatim: "Default is tract — pure Rust, no external runtime binary — with `ort` as the explicit fast path") ⇒ ⇒ the default leg is CPU only; the `ort` path is picked by a **runtime** environment variable ⇒ ⇒ not a static capability declaration ⇒ ⇒ not in this table |
 
 ⚠️ **A tier without evidence is never written** (conservative) ⇒ ⇒ this dimension is
 a **capability declaration**, **not** a measurement ⇒ ⇒ what actually runs here is
@@ -222,21 +223,38 @@ invisible under every acceleration filter.
 
 ### The backend-engine dimension
 
-**The known execution backends** (`EXECUTION_BACKENDS`, **9**): `burn` / `candle` /
-`litert` / `llamacpp` / `mistralrs` / `mnn` / `ort` / `sherpa` / `tract`.
+**The backend tokens are derived from the leg table** (`catalog::ENGINE_LEGS` — the
+same table the catalog face advertises with) ⇒ ⇒ **there is no second hand-written
+backend list any more** (a second list is a drift source):
 
-⚠️ **The candle-hosted model families are not in that list** — `gemma2` / `jina` /
-`mage_vl` / `mxbai` are **model families**, not backends (they are gated by candle's
-feature flags and have no feature of their own) ⇒ ⇒ `execution_backend()` folds them
-back into `candle`.
+· **A leg's owner is the first row of that leg** ⇒ ⇒ aliases fold into their owner
+(`gguf` → `llamacpp`, `onnx` → `tract`; the `burn` leg is called `voxcpm|ming3`
+and its owner is `burn`).
+· **Everything on the candle leg is `candle`** — `mage_vl` / `gemma2` / `mxbai` /
+`jina` / `bge` / `whisper` / `moss-image` … ⇒ ⇒ **a model family is not a backend
+id**.
+· **A name whose leg is unconditional is its own token** — `ort` / `paddle-ocr`
+(any build accepts them).
+· **`cloud` gets no token** — it is not in the leg table at all ⇒ ⇒ those three
+entries carry an **empty** `engines` array ⇒ ⇒ the "Cloud" family cannot grow on
+the backend-engine axis either.
+· **A remote API gets no token** — `cohere` is a **hosted endpoint**
+(`src/rerank/cohere.rs` says it verbatim: it forwards requests to Cohere's hosted
+endpoint instead of running weights in-process) ⇒ ⇒ it is not a local execution
+backend ⇒ ⇒ it sits next to `cloud` (`NON_LOCAL_BACKENDS`).
 
-⚠️ **`cloud` is not in that list** — a cloud API has **no local backend** ⇒ ⇒ those
-three entries carry an **empty** `engines` array ⇒ ⇒ the "Cloud" family cannot grow
-on the backend-engine axis either.
-
-⚠️ **The empty string is not in that list either** — the entries that are on disk but
+⚠️ **The empty string gets no token either** — the entries that are on disk but
 not in the download catalog (dropped in by hand) are served by nobody we know of
 ⇒ ⇒ their `engines` is an **empty** array ("not declared").
+
+⚠️ **A missing leg is explained, never silently dropped** — when this build has
+not compiled the leg an entry needs, that row's `engine_impl` advertises
+`unavailable` (the 2026-12-22 "advertise only the legs this build really has"
+cut) and the **same sentence** lands in `engine_unavailable_reason` ⇒ ⇒ all three
+faces (supported / available / categories) carry **one** wording ⇒ ⇒ two batches
+of catalog semantics cannot disagree. Each backend token on the type face also
+carries `available` (does this build have that leg) ⇒ ⇒ a client can mark the
+option "this brain did not compile that leg".
 
 ### Multi-engine (`engines[]` may hold two values)
 
@@ -264,7 +282,7 @@ moment** — that cut's recommendation artifact is still an **empty shell**:
 | Item | This cut (three-dimension filter) | That cut (multi-engine recommendation) | The gap |
 |---|---|---|---|
 | **Backend field name** | `engines[]` (filter parameter `engine_impl`) | `backend` (`recommended.backend` / `candidates[].backend`) | **two names for the same family of things** |
-| **Backend-id domain** | `EXECUTION_BACKENDS` = **9** (real backends only; candle-hosted families fold into `candle`; `cloud` and the empty string are not in it) | `bench/model_matrix.rs`'s `Engine.id` = `candle`／`mistralrs`／`litert`／`mnn`／`sherpa`／`tract` ＋ **`candle-bge`／`candle-mxbai`／`candle-jina`／`cohere`** | **that side mixes model families and capability names in** ⇒ ⇒ its `candle-bge` has **no counterpart** in this cut's domain |
+| **Backend-id domain** | **derived from the leg table** (`catalog::ENGINE_LEGS` ⇒ the leg's owner): candle-hosted families fold into `candle`; aliases fold into their owner (`gguf` → `llamacpp`, `onnx` → `tract`); `cloud` / `cohere` / the empty string **get no token** | `bench/model_matrix.rs`'s `Engine.id` = `candle`／`mistralrs`／`litert`／`mnn`／`sherpa`／`tract` ＋ **`candle-bge`／`candle-mxbai`／`candle-jina`／`cohere`** | **that side mixes model families and capability names in** ⇒ ⇒ its `candle-bge` has **no counterpart** in this cut's domain |
 | **Acceleration shape** | `accels[]` = **bare tier tokens** (`cpu`／`cuda`／`metal`／`directml`／`nnapi`／`openvino`／`qnn`／`vulkan`) | `RecommendedOption.accel` = a **compound expression** (`device=cpu`／`device=cuda`／`dtype=bf16`) | **same field name, different value shape** ⇒ ⇒ `?accel=cuda` does not line up with `candidates[].accel` |
 | **What "multi-engine" means** | the capability catalog has **several rows for one model** ⇒ ⇒ two values in `engines[]` (**which backends can serve it**, static) | the bench **runs one cell per backend for the same model** (**which one ran faster**, measured) | **two sides of the same thing** (candidate set vs measurement) ⇒ ⇒ different sources ⇒ ⇒ "can serve it" ≠ "ran it" |
 
@@ -285,8 +303,10 @@ moment** — that cut's recommendation artifact is still an **empty shell**:
    catalog filters** (the filtered candidates = the compared candidates).
 
 ⚠️ **`cloud` must never enter the backend-id domain** — this cut already keeps
-`cloud` and the empty string out of `EXECUTION_BACKENDS` (a gate judgement pins it)
-⇒ ⇒ that cut's candidates must not name a cloud API either.
+`cloud` (not in the leg table at all) and `cohere` (a remote API) out of the
+token set (a gate judgement pins it: **the code must not contain the literal
+`"cloud"`**, and the backend vocabulary must **not** be hand-written a second
+time) ⇒ ⇒ that cut's candidates must not name a cloud API either.
 
 ## The type vocabulary
 
@@ -402,7 +422,7 @@ neuron **really running** ( `cargo run --example neuron_server` ):
 | Acceleration tokens (count／local_count) | cpu **52/51**｜cuda **45/44**｜metal **23/23**｜directml **12/12**｜nnapi **12/12**｜openvino **12/12**｜qnn **5/5**｜vulkan **9/9** |
 | Backend-engine tokens (count／local_count) | burn **4/4**｜candle **23/23**｜litert **3/3**｜llamacpp **3/3**｜mistralrs **7/6**｜ort **7/7**｜sherpa **5/5**｜tract **1/1** |
 | Tokens with `local_count == 0` | **none** on either of the two axes ⇒ ⇒ the "Cloud" family cannot grow on **these two axes** either |
-| `EXECUTION_BACKENDS` has 9, the axis shows 8 | the missing one is **`mnn`** — no catalog entry is served by mnn ⇒ ⇒ it does not show up on the axis |
+| the leg table's owners vs the tokens that grow on the axis | the axis grows the ones the catalog **really uses** (`burn`／`candle`／`litert`／`llamacpp`／`mistralrs`／`ort`／`paddle-ocr`／`sherpa`／`tract`); the leg table also has `mnn`, but no catalog entry is served by mnn ⇒ ⇒ it does not show up on the axis |
 | `?accel=cuda` (supported) | **45** entries |
 | `?accel=CUDA` | the **same** list, item for item (case-insensitive) = 45 entries |
 | `?accel=metal` | **23** entries｜`?accel=vulkan` **9**｜`?accel=qnn` **5**｜`?accel=directml`／`?accel=nnapi`／`?accel=openvino` **12** each |

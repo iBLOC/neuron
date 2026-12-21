@@ -201,6 +201,10 @@ pub struct ClassifiedModel {
     /// **后端引擎**（后端引擎轴那一维）—— 真的执行后端；**多引擎**的模型
     /// 在这里有两个值。
     pub engines: Vec<String>,
+    /// **「这台大脑没编那条腿」那句话** —— 与目录面**同源同句**
+    /// （`catalog::leg_unavailable_reason`）⇒ ⇒ 客户端拿到一个空着的
+    /// `engines` 时知道**为什么**；`None` ＝ 没有腿可缺（云端那族／盘上清单外）。
+    pub engine_unavailable_reason: Option<String>,
     /// **可用性分类**（分类轴那一维）。
     pub category: &'static str,
     /// 本地状态：`downloaded` / `downloadable` / `runtime_only`；没有本地状态
@@ -291,6 +295,12 @@ pub fn classify(catalog: &Catalog) -> Vec<ClassifiedModel> {
             architectures: dims.architectures,
             accels: dims.accels,
             engines: dims.engines,
+            // ⚠️ **缺腿的那一枚要一句原因**（与目录面同源同句）⇒ ⇒ 客户端看见
+            // 一个空着的 `engines` 时知道**为什么**。
+            engine_unavailable_reason: super::filters::engine_unavailable_reason(
+                model.engine_impl(),
+                engine.as_str(),
+            ),
             category,
             state: Some(state.to_string()),
             reason: reason.map(str::to_string),
@@ -316,6 +326,8 @@ pub fn classify(catalog: &Catalog) -> Vec<ClassifiedModel> {
             architectures: hand_dims.architectures,
             accels: hand_dims.accels,
             engines: hand_dims.engines,
+            // ⚠️ **盘上、清单外** ⇒ ⇒ 不知道由谁服务 ⇒ ⇒ 没有腿可缺。
+            engine_unavailable_reason: None,
             category: LOCAL_READY,
             state: Some("downloaded".to_string()),
             reason: Some(NOT_IN_CATALOG_REASON.to_string()),
@@ -342,6 +354,8 @@ pub fn classify(catalog: &Catalog) -> Vec<ClassifiedModel> {
             architectures: unsupported_dims.architectures,
             accels: unsupported_dims.accels,
             engines: unsupported_dims.engines,
+            // ⚠️ **云端那一族没有本地后端** ⇒ ⇒ 没有腿可缺。
+            engine_unavailable_reason: None,
             category,
             state: None,
             reason: reason.map(str::to_string),
@@ -377,6 +391,7 @@ pub fn categories_surface(catalog: &Catalog) -> Value {
             "architectures": m.architectures,
             "accels": m.accels,
             "engines": m.engines,
+            "engine_unavailable_reason": m.engine_unavailable_reason,
             "category": m.category,
             "state": m.state,
             "reason": m.reason,
@@ -479,7 +494,23 @@ pub fn categories_surface(catalog: &Catalog) -> Value {
     };
     let architectures: Vec<Value> = filter_axis(|m| &m.architectures);
     let accels: Vec<Value> = filter_axis(|m| &m.accels);
-    let engines: Vec<Value> = filter_axis(|m| &m.engines);
+    // ⚠️ **后端引擎轴多一格「这台大脑有没有那条腿」** —— 编译期事实
+    // （`catalog::feature_on`）⇒ ⇒ 客户端拿它决定那个筛选项要不要标
+    // 「这台大脑没编那条腿」（**加速档轴没有这一格** —— 那一维是**机器上**
+    // 有没有那个档，运行期才知道 ⇒ ⇒ 静态面不许说）。
+    let engines: Vec<Value> = filter_axis(|m| &m.engines)
+        .into_iter()
+        .map(|mut axis| {
+            let token = axis["id"].as_str().unwrap_or_default().to_string();
+            if let Some(obj) = axis.as_object_mut() {
+                obj.insert(
+                    "available".to_string(),
+                    json!(super::filters::leg_available(&token)),
+                );
+            }
+            axis
+        })
+        .collect();
 
     // ---- 三张查找表（客户端一次查表就知道）----
     let mut model_types = serde_json::Map::new();

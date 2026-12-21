@@ -192,6 +192,7 @@ embedding 混在一起（那一问只有类型轴答得了）。
 | `burn` | cpu／vulkan | `CompiledFeatures.vulkan` 那条腿逐字写着「burn wgpu」 |
 | `mnn` | cpu／vulkan | `accel.rs`：「MNN 的 Vulkan 静态编进」 |
 | `tract` | cpu | tract 只有 CPU 腿 |
+| `paddle-ocr` | cpu | PP-OCR 的**默认执行器是 tract**（`src/ocr/paddle_runtime.rs` 逐字：「Default is tract — pure Rust, no external runtime binary — with `ort` as the explicit fast path」）⇒ ⇒ 默认那条腿只有 CPU；`ort` 那条路是**运行期环境变量**选的 ⇒ ⇒ 不是静态能力声明 ⇒ 不进这一张表 |
 
 ⚠️ **没有依据的档一律不写**（保守）⇒ ⇒ 这一维是**能力面的声明**，**不是**实测
 ⇒ ⇒ 真能不能跑由运行时的准入闸（`accel::resolve_device_tier`）说了算
@@ -199,18 +200,31 @@ embedding 混在一起（那一问只有类型轴答得了）。
 
 ### 后端引擎那一维的口径
 
-**已知的执行后端**（`EXECUTION_BACKENDS`，**9 枚**）：
-`burn` ／ `candle` ／ `litert` ／ `llamacpp` ／ `mistralrs` ／ `mnn` ／ `ort` ／ `sherpa` ／ `tract`。
+**后端词元从腿表派生**（`catalog::ENGINE_LEGS` —— 与目录面广告腿时用的是
+**同一张表**）⇒ ⇒ **不再有第二份手写的后端名单**（第二份就是漂移源）：
 
-⚠️ **candle 上的模型族不在表里** —— `gemma2` ／ `jina` ／ `mage_vl` ／ `mxbai` 是
-**模型族**不是后端（它们由 candle 的 feature 门控、没有自己的 feature）
-⇒ ⇒ `execution_backend()` 把它们归回 `candle`。
-
-⚠️ **`cloud` 不在表里** —— 云端 API **没有本地后端** ⇒ ⇒ 那三条的 `engines` 是
+· **一条腿的主人 ＝ 腿表里同一条腿的第一行** ⇒ ⇒ 别名归回它的主人
+（`gguf` → `llamacpp`、`onnx` → `tract`；`burn` 那条腿叫 `voxcpm|ming3`、
+主人是 `burn`）。
+· **candle 腿上的统统是 `candle`** —— `mage_vl` ／ `gemma2` ／ `mxbai` ／ `jina` ／
+`bge` ／ `whisper` ／ `moss-image`… ⇒ ⇒ **模型族不是后端 id**。
+· **无条件受理的名字就是它自己** —— 腿表里那条腿是空串的（`ort` ／ `paddle-ocr`）
+⇒ ⇒ 任何构建都受理它。
+· **`cloud` 拿不到词元** —— 它压根不在腿表里 ⇒ ⇒ 那三条的 `engines` 是
 **空数组** ⇒ ⇒ 「Cloud」那一档在**后端引擎轴上**也长不出来。
+· **远端 API 拿不到词元** —— `cohere` 是**托管端点**（`src/rerank/cohere.rs`
+逐字：把请求转发到 Cohere 的托管端点，压根不在本进程里跑权重）⇒ ⇒ 它不是
+「本地执行后端」⇒ ⇒ 与 `cloud` 同列（`NON_LOCAL_BACKENDS`）。
 
-⚠️ **空串不在表里** —— 盘上有、清单里没有的那些（手放进来的）不知道由谁服务
+⚠️ **空串拿不到词元** —— 盘上有、清单里没有的那些（手放进来的）不知道由谁服务
 ⇒ ⇒ 那一格的 `engines` 是**空数组**（「没说」）。
+
+⚠️ **缺腿的那一行要说明，不许静悄悄丢掉** —— 这一版大脑没编那条腿时，那一行的
+`engine_impl` 广告 `unavailable`（2026-12-22「目录面按本构建真有的腿广告」
+那一刀的口径），**同一句话**写在 `engine_unavailable_reason` 那一格
+⇒ ⇒ 三张面（支持面／可得面／类型面）**同一句话** ⇒ ⇒ 两批目录面语义不会
+各说各话。类型面那一维的每个后端词元另带 `available`（这一版大脑有没有编
+那条腿）⇒ ⇒ 客户端可以把那个筛选项标成「这台大脑没编那条腿」。
 
 ### 多引擎（`engines[]` 可以有两个值）
 
@@ -235,7 +249,7 @@ embedding 混在一起（那一问只有类型轴答得了）。
 | 项 | 本刀（三维筛选） | 那一刀（多引擎推荐） | 差在哪 |
 |---|---|---|---|
 | **后端字段名** | `engines[]`（筛选参数 `engine_impl`） | `backend`（`recommended.backend` ／ `candidates[].backend`） | **两个名字指同一族东西** |
-| **后端标识域** | `EXECUTION_BACKENDS` ＝ **9 枚**（只装真后端；candle 上的模型族归回 `candle`；`cloud` 与空串不在表里） | `bench/model_matrix.rs` 的 `Engine.id` ＝ `candle`／`mistralrs`／`litert`／`mnn`／`sherpa`／`tract` ＋ **`candle-bge`／`candle-mxbai`／`candle-jina`／`cohere`** | **那边混进了模型族与能力名** ⇒ ⇒ 那边的 `candle-bge` 在本刀的域里**没有对应** |
+| **后端标识域** | **从腿表派生**（`catalog::ENGINE_LEGS` ⇒ 腿的主人）：candle 腿上的模型族归回 `candle`；别名归回它的主人（`gguf` → `llamacpp`、`onnx` → `tract`）；`cloud`／`cohere`／空串**拿不到词元** | `bench/model_matrix.rs` 的 `Engine.id` ＝ `candle`／`mistralrs`／`litert`／`mnn`／`sherpa`／`tract` ＋ **`candle-bge`／`candle-mxbai`／`candle-jina`／`cohere`** | **那边混进了模型族与能力名** ⇒ ⇒ 那边的 `candle-bge` 在本刀的域里**没有对应** |
 | **加速档形态** | `accels[]` ＝ **裸档位词元**（`cpu`／`cuda`／`metal`／`directml`／`nnapi`／`openvino`／`qnn`／`vulkan`） | `RecommendedOption.accel` ＝ **复合表达式**（`device=cpu`／`device=cuda`／`dtype=bf16`） | **字段名同名、值形态不同** ⇒ ⇒ `?accel=cuda` 的结果与 `candidates[].accel` 对不上 |
 | **多引擎的定义** | 能力目录里**同一枚模型有多行** ⇒ `engines[]` 两个值（**能跑哪些**，静态） | bench **对同一模型在多个后端各跑一格**（**跑出来谁快**，实测） | **同一件事的两面**（候选集 vs 实测）⇒ ⇒ 来源不同 ⇒ 静态说「能跑」≠ 实测说「跑得动」 |
 
@@ -251,8 +265,10 @@ embedding 混在一起（那一问只有类型轴答得了）。
    `capability` ／ `include_stale` ⇒ ⇒ 加 `backend` ／ `accel` 之后，「多引擎可对比」
    才能与目录筛选**联动**（筛出来的候选 ＝ 实测对比的候选）。
 
-⚠️ **`cloud` 绝不许进后端标识域** —— 本刀已把 `cloud` 与空串排除在
-`EXECUTION_BACKENDS` 外（闸有判据钉住）⇒ ⇒ 那一边的候选也不许出现云端 API。
+⚠️ **`cloud` 绝不许进后端标识域** —— 本刀已把 `cloud`（压根不在腿表里）与
+`cohere`（远端 API）排除在词元之外（闸有判据钉住：**代码里不许出现字面量
+`"cloud"`**，且后端词元**不许**再手编第二份名单）⇒ ⇒ 那一边的候选也不许出现
+云端 API。
 
 ## 类型取值表
 
@@ -368,7 +384,7 @@ neuron **真起进程** ＋ **真 HTTP**（`cargo run --example neuron_server`�
 | 加速档词元（count／local_count） | cpu **52/51**｜cuda **45/44**｜metal **23/23**｜directml **12/12**｜nnapi **12/12**｜openvino **12/12**｜qnn **5/5**｜vulkan **9/9** |
 | 后端引擎词元（count／local_count） | burn **4/4**｜candle **23/23**｜litert **3/3**｜llamacpp **3/3**｜mistralrs **7/6**｜ort **7/7**｜sherpa **5/5**｜tract **1/1** |
 | 轴上 `local_count == 0` 的词元 | **零个**（加速方案轴与后端引擎轴都没有）⇒ ⇒ 「Cloud」在**这两根轴上**也长不出来 |
-| `EXECUTION_BACKENDS` 9 枚 vs 轴上 8 枚 | 差的那一枚是 **`mnn`** —— 目录里**没有**条目由 mnn 服务 ⇒ ⇒ 它在轴上不长出来 |
+| 腿表里的主人 vs 轴上长出来的词元 | 轴上长出来的是目录里**真在用**的那些（`burn`／`candle`／`litert`／`llamacpp`／`mistralrs`／`ort`／`paddle-ocr`／`sherpa`／`tract`）；腿表里还有 `mnn`，但目录里**没有**条目由 mnn 服务 ⇒ ⇒ 它在轴上不长出来 |
 | `?accel=cuda`（支持面） | **45** 条 |
 | `?accel=CUDA` | **逐字同一条清单**（大小写不敏感）＝ 45 条 |
 | `?accel=metal` | **23** 条｜`?accel=vulkan` **9** 条｜`?accel=qnn` **5** 条｜`?accel=directml`／`?accel=nnapi`／`?accel=openvino` 各 **12** 条 |

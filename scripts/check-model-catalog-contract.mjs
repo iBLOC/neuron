@@ -776,7 +776,10 @@ export function check(input) {
       "ENGINE_VOCABULARY",
       "FILTER_MATCH_RULE",
       "ENGINE_ACCELS",
-      "EXECUTION_BACKENDS",
+      "backend_token",
+      "leg_available",
+      "engine_unavailable_reason",
+      "NON_LOCAL_BACKENDS",
       "list_supported_models_filtered",
       "list_available_models_filtered",
     ]) {
@@ -799,11 +802,73 @@ export function check(input) {
     }
     // ⚠️ **云端那一族没有本地后端** ⇒ ⇒ 「Cloud」那一档在后端引擎轴上
     // ⇒ ⇒ 也长不出来（不许把 cloud 算成一个后端）。
-    const backends = (input.filtersRs.match(/EXECUTION_BACKENDS:[\s\S]*?;/) || [""])[0];
-    if (backends.includes('"cloud"')) {
+    //
+    // ⚠️ **只看代码**（注释与测试模块不算）⇒ ⇒ 注释里说明「cloud 是什么」
+    // 不算违规，测试里断言 backend_token("cloud") == None 也不算违规。
+    const filtersCore = stripRustComments(input.filtersRs.split("#[cfg(test)]")[0]);
+    if (/"cloud"/.test(filtersCore)) {
       add(
-        'src/models/filters.rs: EXECUTION_BACKENDS 里有 "cloud" ⇒ ⇒ 云端 API 不是后端 ⇒ ⇒ 那一族会在后端引擎轴上长出来'
+        'src/models/filters.rs: 代码里出现了字面量 "cloud" ⇒ ⇒ 云端 API 不是后端 ⇒ ⇒ 那一族会在后端引擎轴上长出来'
       );
+    }
+    // ⚠️ **后端词表只有腿表一个来源** —— 第二份手写的后端名单就是漂移源
+    // （2026-12-22「目录面按本构建真有的腿广告」那一刀把腿表立成了真相源）。
+    if (input.filtersRs.includes("EXECUTION_BACKENDS")) {
+      add(
+        "src/models/filters.rs: 又出现了一份手写的后端名单 EXECUTION_BACKENDS ⇒ ⇒ 后端词表有两个来源 ⇒ ⇒ 必然漂"
+      );
+    }
+    // ⚠️ **后端词元必须从腿表派生** —— backend_token 里不许凭空造词元。
+    const tokenBody = (input.filtersRs.split("pub fn backend_token")[1] || "").split("\n}")[0];
+    if (!tokenBody.includes("leg_feature") || !tokenBody.includes("leg_owner")) {
+      add(
+        "src/models/filters.rs: backend_token 没有从腿表（leg_feature／leg_owner）派生 ⇒ ⇒ 后端词元会与腿表漂"
+      );
+    }
+    // ⚠️ **加速档那一张表的键 ＝ 腿的主人**（腿表里别名各占一行、主人排在
+    // 最前）⇒ ⇒ 后端词元与加速档那一张表**不会各说各话**。
+    const accelTable = (input.filtersRs.split("pub const ENGINE_ACCELS")[1] || "").split("];")[0];
+    const accelKeys = [...accelTable.matchAll(/\(\s*"([a-z0-9_-]+)",\s*&\[/g)].map((m) => m[1]);
+    const legTable = (input.capabilitiesRs.split("pub const ENGINE_LEGS")[1] || "").split("];")[0];
+    const legs = [...legTable.matchAll(/\("([a-z0-9_-]+)",\s*"([^"]*)"\)/g)].map((m) => [m[1], m[2]]);
+    const legOwner = new Map();
+    for (const [name, leg] of legs) {
+      if (leg !== "" && !legOwner.has(leg)) legOwner.set(leg, name);
+    }
+    const tokenOf = (name) => {
+      const hit = legs.find(([n]) => n === name);
+      if (!hit) return null;
+      if (hit[1] === "") return name;
+      return legOwner.get(hit[1]) || name;
+    };
+    const allTokens = new Set(legs.map(([n]) => tokenOf(n)).filter(Boolean));
+    for (const key of accelKeys) {
+      if (!allTokens.has(key)) {
+        add(
+          "src/models/filters.rs: 加速档那一张表的键 " +
+            key +
+            " 不是腿表里任何一条腿的主人 ⇒ ⇒ 那个后端永远查不到加速档"
+        );
+      }
+    }
+    // ⚠️ **反方向**：目录里真在用的后端，加速档那一张表里必须有一行
+    // ⇒ ⇒ 否则「按加速档筛」会漏掉它。
+    const usedEngines = [
+      ...(input.capabilitiesRs || "").matchAll(/cap\(\s*"([a-z0-9_-]+)"/g),
+    ].map((m) => m[1]);
+    const usedTokens = new Set();
+    for (const name of usedEngines) {
+      const tok = tokenOf(name);
+      if (tok) usedTokens.add(tok);
+    }
+    for (const tok of usedTokens) {
+      if (!accelKeys.includes(tok)) {
+        add(
+          "src/models/filters.rs: 目录里真在用的后端 " +
+            tok +
+            " 在加速档那一张表里没有一行 ⇒ ⇒ 按加速档筛会漏掉它"
+        );
+      }
     }
   }
   // ⚠️ **两张目录面都要吃这个筛选** ⇒ ⇒ 路由必须指向带筛选的处理器。
@@ -857,6 +922,73 @@ export function check(input) {
     add(
       "docs/zh/reference/model-catalog-contract.md: 没有写「空清单」那句（未知架构 ⇒ 空清单，不报错）"
     );
+  }
+
+  // ---- ❿ 三根筛选的内容级判据（2026-12-22「与新腿口径对齐」那一刀）----
+  //
+  // ⚠️ **点名要抓的两条**：
+  //   ❶ **「架构筛选这一格没生效」** ⇒ ⇒ 筛选那一段里必须真的按三段筛；
+  //   ❷ **「支持面／可得面两处口径不一致」** ⇒ ⇒ 两面必须走**同一段实现**。
+  // ⚠️ **另有两条承重不变量**：
+  //   ❸ **三面（支持面／可得面／类型面）共用同一段实现** ⇒ ⇒ 两端读到的是
+  //      **同一个数**；
+  //   ❹ **缺腿的那一行要带一句原因** ⇒ ⇒ 两批目录面语义不许各说各话。
+  {
+    // ❶ **三段筛选必须真的按三段筛** —— 筛选那一段里三个维度字段名都得在。
+    const dimsBlock = (input.filtersRs.split("let dims:")[1] || "").split("];")[0];
+    for (const f of ['"architectures"', '"accels"', '"engines"']) {
+      if (!dimsBlock.includes(f)) {
+        add(
+          "src/models/filters.rs: 三段筛选那一段里没有 " +
+            f +
+            " ⇒ ⇒ 那一维根本没筛（客户端会以为筛了）"
+        );
+      }
+    }
+    // ⚠️ **两个包装处理器都必须真的调筛选**（少一个 ⇒ ⇒ 那一面不吃筛选）。
+    const applyCalls = (input.filtersRs.match(/apply_filters\(&mut payload, &query\)/g) || []).length;
+    if (applyCalls < 2) {
+      add(
+        "src/models/filters.rs: 两个包装处理器里至少有一个没调 apply_filters ⇒ ⇒ 那一面不吃筛选"
+      );
+    }
+    // ❷ **两面必须走同一段实现** —— contract.rs 里每一处 `"architectures":`
+    // 都必须来自 filters::dimensions 的返回值（自己算 ⇒ ⇒ 两面会各说各话）。
+    const contractTotal = (input.contractRs.match(/"architectures":/g) || []).length;
+    const contractViaDims = (
+      input.contractRs.match(/"architectures":\s*[A-Za-z_][A-Za-z0-9_]*\.architectures/g) || []
+    ).length;
+    if (contractTotal !== contractViaDims) {
+      add(
+        "src/models/contract.rs: 有一处自己算 architectures ⇒ ⇒ 支持面与可得面可能不是同一段实现 ⇒ ⇒ 两处口径会不一致"
+      );
+    }
+    // ❸ **三面共用同一段实现** —— 走 filters::dimensions 的地方必须够数
+    // （支持面两处 ＋ 可得面两处 ＋ 类型面三处）。
+    const contractCalls = (input.contractRs.match(/super::filters::dimensions\(/g) || []).length;
+    if (contractCalls < 5) {
+      add(
+        "src/models/contract.rs: 走 filters::dimensions 的地方少于 5 处（支持面两处 ＋ 可得面两处 ＋ 手放那两处）⇒ ⇒ 有一面自己算 ⇒ ⇒ 两处口径会不一致"
+      );
+    }
+    const categoryCalls = (input.categoryRs.match(/super::filters::dimensions\(/g) || []).length;
+    if (categoryCalls < 3) {
+      add(
+        "src/models/category.rs: 走 filters::dimensions 的地方少于 3 处 ⇒ ⇒ 类型面自己算 ⇒ ⇒ 三面口径会不一致"
+      );
+    }
+    // ❹ **缺腿的那一行要带一句原因**（与目录面同源同句）。
+    for (const [name, text] of [
+      ["src/models/contract.rs", input.contractRs],
+      ["src/models/category.rs", input.categoryRs],
+    ]) {
+      if (!text.includes("engine_unavailable_reason")) {
+        add(
+          name +
+            ": 缺 engine_unavailable_reason 那一格 ⇒ ⇒ 缺腿的那一行只有「unavailable」没有「为什么」⇒ ⇒ 客户端只能说谎"
+        );
+      }
+    }
   }
 
   // ---- 兼容策略：`/v1/models` 的语义不许被这一刀改掉 ----
@@ -1410,12 +1542,104 @@ export function selftest() {
   }
   {
     // ⚠️ **把 cloud 算成一个后端** ⇒ ⇒ 「Cloud」那一档会在后端引擎轴上长
-    // ⇒ ⇒ 出来（那正是这一维要防的那件事）。
-    const filters = base.filtersRs.replace('    "burn",', '    "burn",\n    "cloud",');
+    // ⇒ ⇒ 出来（那正是这一维要防的那件事）⇒ ⇒ 词元必须**从腿表派生**。
+    const filters = base.filtersRs.replace(
+      "pub fn backend_token(engine_impl: &str) -> Option<String> {",
+      'pub fn backend_token(engine_impl: &str) -> Option<String> {\n    if engine_impl == "cloud" { return Some("cloud".to_string()); }'
+    );
     cases.push({
       name: "云端被算成一个后端",
       expect: 1,
       got: check({ ...base, filtersRs: filters }).length,
+    });
+  }
+  {
+    // ⚠️ **后端词表又变成手编的第二份** ⇒ ⇒ 两个来源 ⇒ ⇒ 必然漂。
+    const filters = base.filtersRs.replace(
+      "pub const NON_LOCAL_BACKENDS",
+      'pub const EXECUTION_BACKENDS: &[&str] = &["candle"];\npub const NON_LOCAL_BACKENDS'
+    );
+    cases.push({
+      name: "后端词表又变成手编的第二份",
+      expect: 1,
+      got: check({ ...base, filtersRs: filters }).length,
+    });
+  }
+  {
+    // ⚠️ **加速档那一张表的键不是腿的主人** ⇒ ⇒ 那个后端永远查不到加速档。
+    const filters = base.filtersRs.replace('("paddle-ocr", &["cpu"]),', '("paddle_ocr", &["cpu"]),');
+    cases.push({
+      name: "加速档那一张表的键不是腿的主人",
+      expect: 1,
+      got: check({ ...base, filtersRs: filters }).length,
+    });
+  }
+  {
+    // ⚠️ **目录里真在用的后端在加速档那一张表里没有一行** ⇒ ⇒ 按加速档筛会漏。
+    // ⚠️ **按行删**（不按字符串匹配）⇒ ⇒ 不受行尾（CRLF／LF）影响。
+    const filters = base.filtersRs
+      .split("\n")
+      .filter((l) => !l.includes('("ort", &["cpu"'))
+      .join("\n");
+    cases.push({
+      name: "目录里真在用的后端在加速档表里没有一行",
+      expect: 1,
+      got: check({ ...base, filtersRs: filters }).length,
+    });
+  }
+  {
+    // ⚠️ **架构筛选那一格没生效** ⇒ ⇒ 那一维根本没筛（客户端会以为筛了）。
+    const filters = base.filtersRs.replace('("architectures", &arch),', '("arch", &arch),');
+    cases.push({
+      name: "架构筛选那一格没生效",
+      expect: 1,
+      got: check({ ...base, filtersRs: filters }).length,
+    });
+  }
+  {
+    // ⚠️ **两个包装处理器里有一个不调筛选** ⇒ ⇒ 那一面不吃筛选。
+    const filters = base.filtersRs.replace(
+      "    apply_filters(&mut payload, &query);",
+      "    let _ = &query;"
+    );
+    cases.push({
+      name: "有一个包装处理器不调筛选",
+      expect: 1,
+      got: check({ ...base, filtersRs: filters }).length,
+    });
+  }
+  {
+    // ⚠️ **支持面／可得面两处口径不一致** ⇒ ⇒ 一面自己算 ⇒ ⇒ 两端读到的
+    // ⇒ ⇒ 不会读到同一个数。
+    const contract = base.contractRs.replace(
+      '"architectures": dims.architectures,',
+      '"architectures": own_architectures(bare),'
+    );
+    cases.push({
+      name: "支持面与可得面两处口径不一致",
+      expect: 1,
+      got: check({ ...base, contractRs: contract }).length,
+    });
+  }
+  {
+    // ⚠️ **有一面不走同一段实现** ⇒ ⇒ 少一处 filters::dimensions 调用。
+    const contract = base.contractRs.replace(
+      "        let dims = super::filters::dimensions(",
+      "        let dims = own_dimensions(bare); // "
+    );
+    cases.push({
+      name: "有一面不走同一段实现",
+      expect: 1,
+      got: check({ ...base, contractRs: contract }).length,
+    });
+  }
+  {
+    // ⚠️ **缺腿的那一行没有理由** ⇒ ⇒ 客户端只知道「unavailable」，不知道为什么。
+    const contract = base.contractRs.replaceAll("engine_unavailable_reason", "leg_reason_renamed");
+    cases.push({
+      name: "缺腿的那一行没有理由",
+      expect: 1,
+      got: check({ ...base, contractRs: contract }).length,
     });
   }
   {

@@ -281,6 +281,10 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             // 「不支持」＋一句原因才是「不误导」。
             "supported": leg_reason.is_none(),
             "unsupported_reason": leg_reason.map(Value::String).unwrap_or(Value::Null),
+            // ⚠️ **同一句话另起一格**（与 `unsupported_reason` **同源同句**）⇒ ⇒
+            // 两张目录面（支持面／可得面）**形状一致** ⇒ ⇒ 客户端读哪一面都
+            // 拿得到「这台大脑没编那条腿」这句话。
+            "engine_unavailable_reason": leg_reason.map(Value::String).unwrap_or(Value::Null),
             "downloadable": model.is_downloadable(),
             "runtime_only_reason": model.runtime_only_reason(),
             "recommended": !model.is_legacy(),
@@ -320,6 +324,8 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             "quantization": Value::Null,
             "supported": false,
             "unsupported_reason": u.reason,
+            // ⚠️ **云端那一族没有本地后端** ⇒ ⇒ 这一格恒为 null（没有腿可缺）。
+            "engine_unavailable_reason": Value::Null,
             "downloadable": false,
             "runtime_only_reason": u.reason,
             "recommended": false,
@@ -368,6 +374,8 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             "quantization": super::catalog::quantization_of(&m.path),
             "supported": true,
             "unsupported_reason": Value::Null,
+            // ⚠️ **盘上、清单外** ⇒ ⇒ 不知道由谁服务 ⇒ ⇒ 没有腿可缺 ⇒ ⇒ 恒为 null。
+            "engine_unavailable_reason": Value::Null,
             "downloadable": false,
             "runtime_only_reason": "not in the download catalog — shipped or dropped on disk by hand",
             "recommended": !super::catalog::is_legacy_model(&m.id),
@@ -442,6 +450,13 @@ pub fn available_surface(catalog: &Catalog) -> Value {
                 .collect::<Vec<&str>>(),
         );
 
+        // ⚠️ **「这台大脑没编那条腿」那句话** —— 与支持面**同源同句**
+        // （`catalog::leg_unavailable_reason`）⇒ ⇒ 可得面那一格 `engine_impl`
+        // 变成 `"unavailable"` 时，客户端拿得到**为什么**（支持面那一格叫
+        // `unsupported_reason`；这里另起一个同句的名字 ⇒ ⇒ 两面形状一致）。
+        let leg_reason =
+            super::filters::engine_unavailable_reason(model.engine_impl(), engine_str);
+
         data.push(json!({
             "id": format!("{}/{}", engine_str, bare),
             "model_id": bare,
@@ -460,6 +475,9 @@ pub fn available_surface(catalog: &Catalog) -> Value {
             // ⇒ ⇒ 没有这一列，客户端就**只能猜**向量维数（384）⇒ ⇒ 这里给**实测值**
             // ⇒ ⇒ 「没说」的那一枚（`gte-base`）仍然是 **null**（＝没说，不许拍）。
             "dimensions": super::supported::model_embedding_dimensions(bare),
+            // ⚠️ **「这台大脑没编那条腿」那句话**（与支持面同源同句）⇒ ⇒ 这一格
+            // 是 `engine_impl` 变成 `"unavailable"` 时客户端唯一能拿到的**原因**。
+            "engine_unavailable_reason": leg_reason.map(Value::String).unwrap_or(Value::Null),
             "quantization": quantization,
             "state": state,
             "on_disk": on_disk.is_some(),
@@ -509,6 +527,8 @@ pub fn available_surface(catalog: &Catalog) -> Value {
             "accels": hand_dims.accels,
             "engines": hand_dims.engines,
             "dimensions": super::supported::model_embedding_dimensions(&m.id),
+            // ⚠️ **盘上、清单外** ⇒ ⇒ 不知道由谁服务 ⇒ ⇒ 没有腿可缺 ⇒ ⇒ 恒为 null。
+            "engine_unavailable_reason": Value::Null,
             "quantization": super::catalog::quantization_of(&m.path),
             "state": "downloaded",
             "on_disk": true,

@@ -90,7 +90,8 @@ misread as "not downloaded yet" or "just needs a different loader".
 | `architecture` | string | Architecture / weight-format family. | `null` = not declared |
 | `architectures` | array\<string\> | The **filterable** architecture tokens of this entry: the declared `architecture` plus the model-family tags (`families`). These are the values `?architecture=` matches against. | empty = not declared — such an entry never matches any architecture filter |
 | `accels` | array\<string\> | The **filterable** acceleration tiers of this entry — the acceleration backends the serving leg can run on (`cpu` / `cuda` / `metal` / `vulkan` / `directml` / `openvino` / `nnapi` / `qnn`). A **static capability declaration**, not a measurement. | empty = not declared — such an entry never matches any acceleration filter |
-| `engines` | array\<string\> | The **filterable** execution backends of this entry (`candle` / `llamacpp` / `mistralrs` / `ort` / `sherpa` / `burn` / `mnn` / `litert` / `tract`). Candle-hosted model families (`mage_vl` / `gemma2` / `mxbai` / `jina`) are folded into `candle`; an entry served by two engines lists **both**. | empty = not declared (a cloud API entry has **no** local backend) |
+| `engines` | array\<string\> | The **filterable** execution backends of this entry (`candle` / `llamacpp` / `mistralrs` / `ort` / `paddle-ocr` / `sherpa` / `burn` / `mnn` / `litert` / `tract`). The tokens are **derived from the leg table** (`catalog::ENGINE_LEGS`): model families hosted on candle (`mage_vl` / `gemma2` / `mxbai` / `jina` / `bge` / `moss-image` …) fold into `candle`, aliases fold into their leg owner (`gguf` → `llamacpp`, `onnx` → `tract`), a name whose leg is unconditional is its own token (`ort` / `paddle-ocr`); an entry served by two engines lists **both**. | empty = not declared (a cloud API entry — `engine_impl = cloud` — and a remote-API runtime — `cohere` — have **no** local backend) |
+| `engine_unavailable_reason` | string | Why this build cannot serve the entry's own leg — the **same sentence** as `unsupported_reason` (one source, one wording). | `null` = the leg is compiled in, or there is no leg to miss (a cloud entry, an on-disk entry outside the catalog) |
 | `dimensions` | number | Embedding dimensions (vector families only). | `null` = not applicable |
 | `quantization` | string | The quantization tier **as found on disk**. | `null` = the disk cannot tell / nothing on disk |
 | `supported` | boolean | Whether neuron can serve it. | never empty |
@@ -151,18 +152,34 @@ what actually runs on this machine is decided by the runtime admission gate.
 The **measured** acceleration of a model — and only where a same-class
 real-device measurement exists — stays in `resources[].measurement.accel`.
 
-⚠️ **The backend vocabulary is the execution backends only.** Candle-hosted
-model families (`mage_vl` / `gemma2` / `mxbai` / `jina`) are folded into
-`candle`, and a cloud API entry has **no** local backend ⇒ ⇒ its `engines` is
-an empty array ⇒ ⇒ the "Cloud" family cannot grow a tab on the backend-engine
-axis either. A model served by two engines (e.g. `sensevoice-small` — sherpa
-and tract) lists **both** ⇒ ⇒ that is what "multiple engines for one model"
-means on the wire.
+⚠️ **The backend vocabulary is the execution backends only, and it is derived
+from the leg table** (`catalog::ENGINE_LEGS` — the same table the catalog face
+advertises with). Model families hosted on candle (`mage_vl` / `gemma2` /
+`mxbai` / `jina` / `bge` / `moss-image` …) fold into `candle`; aliases fold
+into their leg owner (`gguf` → `llamacpp`, `onnx` → `tract`); a name whose
+leg is unconditional is its own token (`ort` / `paddle-ocr`). A cloud API
+entry (`engine_impl = cloud`) and a remote-API runtime (`cohere`) have **no**
+local backend ⇒ ⇒ their `engines` is an empty array ⇒ ⇒ the "Cloud" family
+cannot grow a tab on the backend-engine axis either. A model served by two
+engines (e.g. `sensevoice-small` — sherpa and tract) lists **both** ⇒ ⇒ that
+is what "multiple engines for one model" means on the wire.
+
+⚠️ **A missing leg is explained, never silently dropped.** When this build has
+not compiled the leg an entry needs, that row's `engine_impl` advertises
+`"unavailable"` and `engine_unavailable_reason` carries the sentence ("this
+brain did not compile the sherpa leg ⇒ ⇒ this asr entry cannot be served"). The
+same sentence appears on all three faces (supported / available / categories)
+⇒ ⇒ two batches of catalog semantics cannot disagree.
 
 The token vocabularies themselves are published on the type/category face
 (`architectures[]`, `accels[]`, `engines[]` — each with `count` and
 `local_count`), so a client renders the filter options from neuron's data
-instead of hard-coding a list.
+instead of hard-coding a list. Each **engine** token additionally carries
+`available` — whether this build has that leg compiled in ⇒ ⇒ a client can
+mark the option "this brain did not compile that leg" instead of offering a
+filter that leads nowhere. (The acceleration axis has no such flag: whether
+*this machine* has a tier is a runtime fact, and a static face must not claim
+it.)
 
 ### Example
 
@@ -263,7 +280,8 @@ measurement. Concretely:
 | `architecture` | string | Architecture family. | `null` = not declared |
 | `architectures` | array\<string\> | The **filterable** architecture tokens of this entry: the declared `architecture` plus the model-family tags. These are the values `?architecture=` matches against. | empty = not declared — such an entry never matches any architecture filter |
 | `accels` | array\<string\> | The **filterable** acceleration tiers of this entry — the acceleration backends the serving leg can run on. A **static capability declaration**, not a measurement. | empty = not declared — such an entry never matches any acceleration filter |
-| `engines` | array\<string\> | The **filterable** execution backends of this entry. Candle-hosted model families are folded into `candle`; an entry served by two engines lists **both**. | empty = not declared (a cloud API entry has **no** local backend) |
+| `engines` | array\<string\> | The **filterable** execution backends of this entry — the tokens are **derived from the leg table** (`catalog::ENGINE_LEGS`), exactly like on the supported face. | empty = not declared (a cloud API entry — `engine_impl = cloud` — and a remote-API runtime — `cohere` — have **no** local backend) |
+| `engine_unavailable_reason` | string | Why this build cannot serve the entry's own leg — the **same sentence** as the supported face's `unsupported_reason`. | `null` = the leg is compiled in, or there is no leg to miss |
 | `dimensions` | number | Embedding dimensions (vector families only) — the **measured** vector length where one exists, never a nominal guess. | `null` = not declared / not measured |
 | `quantization` | string | Quantization tier as found on disk. | `null` = not on disk / not derivable |
 | `state` | string | `downloaded` (already on disk) or `downloadable` (can be fetched). | never empty |
@@ -909,6 +927,8 @@ neuron's own sentence:
 | `model_id` | string | Bare model id (no engine prefix). | never empty |
 | `engine` | string / null | The engine slot (`llm` / `asr` / …). `null` for the explicitly-unsupported family — `cloud` is an `engine_impl`, not a slot. | null = no engine slot |
 | `engine_impl` | string | The engine implementation (`candle` / `llamacpp` / `cloud` / …), verbatim. | may be empty for entries found on disk but absent from the catalog |
+| `engine_unavailable_reason` | string | Why this build cannot serve the entry's own leg — the **same sentence** as the two catalog faces. | `null` = the leg is compiled in, or there is no leg to miss |
+| `available` | boolean | On an **engine-axis** token: whether this build has that leg compiled in (`catalog::feature_on`). | never empty |
 | `type` | string / null | The model type of the entry. `null` for the explicitly-unsupported family. | null = no local type |
 | `category` | string | The availability category of the entry (see the table below). | never empty |
 | `state` | string / null | `downloaded` / `downloadable` / `runtime_only`. `null` when the entry has no local state. | null = no local state |

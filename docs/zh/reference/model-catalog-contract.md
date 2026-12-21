@@ -81,7 +81,8 @@ neuron 的 HTTP 服务**自己不做鉴权**。桌面端的大脑把它挂在一
 | `architecture` | string | 架构／权重格式族。 | `null` = 没说 |
 | `architectures` | array\<string\> | 这一条**能被筛到**的架构词元：声明的 `architecture` ＋ 家族标签（`families`）⇒ ⇒ `?architecture=` 就是拿它去比。 | 空 = 没说 —— 这样的条目**按任何架构都筛不出来** |
 | `accels` | array\<string\> | 这一条**能被筛到**的加速档（服务它的那条腿能跑哪几档：`cpu` / `cuda` / `metal` / `vulkan` / `directml` / `openvino` / `nnapi` / `qnn`）⇒ ⇒ `?accel=` 就是拿它去比。**静态能力声明，不是实测**。 | 空 = 没说 —— 这样的条目**按任何加速档都筛不出来** |
-| `engines` | array\<string\> | 这一条**能被筛到**的执行后端（`candle` / `llamacpp` / `mistralrs` / `ort` / `sherpa` / `burn` / `mnn` / `litert` / `tract`）⇒ ⇒ `?engine_impl=` 就是拿它去比。candle 上的模型族（`mage_vl` / `gemma2` / `mxbai` / `jina`）归回 `candle`；**两个后端都服务**的条目两个都列。 | 空 = 没说（**云端 API 那一族没有本地后端**） |
+| `engines` | array\<string\> | 这一条**能被筛到**的执行后端（`candle` / `llamacpp` / `mistralrs` / `ort` / `paddle-ocr` / `sherpa` / `burn` / `mnn` / `litert` / `tract`）⇒ ⇒ `?engine_impl=` 就是拿它去比。词元**从腿表（`catalog::ENGINE_LEGS`）派生**：candle 腿上的模型族（`mage_vl` / `gemma2` / `mxbai` / `jina` / `bge` / `moss-image`…）归回 `candle`，别名归回它的主人（`gguf` → `llamacpp`、`onnx` → `tract`），无条件受理的名字就是它自己（`ort` / `paddle-ocr`）；**两个后端都服务**的条目两个都列。 | 空 = 没说（**云端 API 那一族（`engine_impl = cloud`）与远端 API 运行时（`cohere`）没有本地后端**） |
+| `engine_unavailable_reason` | string | 这一版大脑服务不了它自己那条腿的**原因** —— 与 `unsupported_reason` **同源同句**（一个来源、一句话）。 | `null` = 那条腿编进来了，或**没有腿可缺**（云端那族／盘上清单外的条目） |
 | `dimensions` | number | 向量维数（只有向量化那一族有）。 | `null` = 不适用 |
 | `quantization` | string | **盘上**那一档量化。 | `null` = 盘上说不出来／盘上没有 |
 | `supported` | boolean | neuron 能不能服务它。 | 不为空 |
@@ -133,15 +134,27 @@ neuron 的 HTTP 服务**自己不做鉴权**。桌面端的大脑把它挂在一
 这台机器上**真能**跑哪一档，由运行时的准入闸说了算。模型**实测**过的加速档
 （且只在同类真机实测存在时）仍然在 `resources[].measurement.accel` 那一格。
 
-⚠️ **后端词表只装真的执行后端。** candle 上的模型族（`mage_vl`／`gemma2`／
-`mxbai`／`jina`）归回 `candle`；云端 API 那一族**没有本地后端** ⇒ ⇒ 它的
-`engines` 是**空数组** ⇒ ⇒ 「Cloud」那一档在**后端引擎轴上**也长不出来。
-**两个后端都服务**同一枚模型的条目两个都列（`sensevoice-small`：sherpa 与
-tract）⇒ ⇒ 这就是「同一个模型多引擎」在接口上的样子。
+⚠️ **后端词表只装真的执行后端，而且它是从腿表派生的**（`catalog::ENGINE_LEGS`
+—— 与目录面广告腿时用的是**同一张表**）。candle 腿上的模型族（`mage_vl`／
+`gemma2`／`mxbai`／`jina`／`bge`／`moss-image`…）归回 `candle`；别名归回它的
+主人（`gguf` → `llamacpp`、`onnx` → `tract`）；腿表里那条腿是空串（无条件受理）
+的名字就是它自己（`ort`／`paddle-ocr`）。云端 API 那一族（`engine_impl = cloud`）
+与远端 API 运行时（`cohere`）**没有本地后端** ⇒ ⇒ 它们的 `engines` 是**空数组**
+⇒ ⇒ 「Cloud」那一档在**后端引擎轴上**也长不出来。**两个后端都服务**同一枚模型
+的条目两个都列（`sensevoice-small`：sherpa 与 tract）⇒ ⇒ 这就是「同一个模型
+多引擎」在接口上的样子。
+
+⚠️ **缺腿的那一行要说明，不许静悄悄丢掉。** 这一版大脑没编那条腿时，那一行的
+`engine_impl` 广告 `unavailable`，`engine_unavailable_reason` 写明那句话
+（「这台大脑没编 sherpa 那条腿 ⇒ ⇒ 这一枚 asr 服务不了」）⇒ ⇒ 三张面（支持面／
+可得面／类型面）**同一句话** ⇒ ⇒ 两批目录面语义不会各说各话。
 
 三份词表本身由类型/分类面发布（`architectures[]`、`accels[]`、`engines[]`，
 各带 `count` 与 `local_count`）⇒ ⇒ 客户端照着 neuron's 数据渲染筛选项，
-**不许自己硬编一份列表**。
+**不许自己硬编一份列表**。**后端引擎**那一维的每个词元另带 `available` ——
+这一版大脑有没有编那条腿 ⇒ ⇒ 客户端可以把那个筛选项标成「这台大脑没编那条腿」，
+而不是给一个筛不出东西的选项（**加速档那一维没有这一格** —— *这台机器上*有没有
+那一档是运行期事实，静态面不许说）。
 
 ---
 
@@ -187,7 +200,8 @@ tract）⇒ ⇒ 这就是「同一个模型多引擎」在接口上的样子。
 | `architecture` | string | 架构族。 | `null` = 没说 |
 | `architectures` | array\<string\> | 这一条**能被筛到**的架构词元：声明的 `architecture` ＋ 家族标签 ⇒ ⇒ `?architecture=` 就是拿它去比。 | 空 = 没说 —— 这样的条目**按任何架构都筛不出来** |
 | `accels` | array\<string\> | 这一条**能被筛到**的加速档 ⇒ ⇒ `?accel=` 就是拿它去比。**静态能力声明，不是实测**。 | 空 = 没说 —— 这样的条目**按任何加速档都筛不出来** |
-| `engines` | array\<string\> | 这一条**能被筛到**的执行后端 ⇒ ⇒ `?engine_impl=` 就是拿它去比。candle 上的模型族归回 `candle`；**两个后端都服务**的条目两个都列。 | 空 = 没说（**云端 API 那一族没有本地后端**） |
+| `engines` | array\<string\> | 这一条**能被筛到**的执行后端 ⇒ ⇒ `?engine_impl=` 就是拿它去比。词元**从腿表（`catalog::ENGINE_LEGS`）派生**，与支持面**同一套口径**。 | 空 = 没说（**云端 API 那一族（`engine_impl = cloud`）与远端 API 运行时（`cohere`）没有本地后端**） |
+| `engine_unavailable_reason` | string | 这一版大脑服务不了它自己那条腿的**原因** —— 与支持面那一格**同源同句**。 | `null` = 那条腿编进来了，或**没有腿可缺** |
 | `dimensions` | number | 向量维数（只有向量化那一族有）—— 有实测值时是**实测值**，不是标称值。 | `null` = 没说／没实测 |
 | `quantization` | string | 盘上的量化档。 | `null` = 不在盘上／说不出来 |
 | `state` | string | `downloaded`（已在盘上）或 `downloadable`（可以取）。 | 不为空 |
@@ -694,6 +708,8 @@ HuggingFace 的 `lfs.oid`）。文件走完后重算 sha256 并比对；不一�
 | `model_id` | string | 裸模型 id（不带引擎前缀）。 | 不为空 |
 | `engine` | string / null | 引擎槽位（`llm` / `asr` / …）。「明确不支持」那一族是 `null` —— `cloud` 是 `engine_impl`，不是槽位。 | null ＝ 没有引擎槽位 |
 | `engine_impl` | string | 引擎实现（`candle` / `llamacpp` / `cloud` / …），原样透出。 | 盘上有、但不在下载清单里的条目可能是空 |
+| `engine_unavailable_reason` | string | 这一版大脑服务不了它自己那条腿的**原因** —— 与那两张目录面**同源同句**。 | `null` = 那条腿编进来了，或**没有腿可缺** |
+| `available` | boolean | **后端引擎轴**的词元上：这一版大脑有没有编那条腿（`catalog::feature_on`）。 | 不为空 |
 | `type` | string / null | 这一条的类型。「明确不支持」那一族是 `null`。 | null ＝ 没有本地类型 |
 | `category` | string | 这一条的可用性分类（见下表）。 | 不为空 |
 | `state` | string / null | `downloaded` / `downloadable` / `runtime_only`。没有本地状态时是 `null`。 | null ＝ 没有本地状态 |

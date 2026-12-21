@@ -1384,3 +1384,115 @@ async fn the_cloud_family_has_no_weight_architecture() {
         );
     }
 }
+
+/// ⚠️ **支持面与可得面两处口径必须一致** —— 同一枚模型在两面上的三根筛选
+/// 维度必须**逐字相同** ⇒ ⇒ 两端客户端读到的是**同一个数**（这一格是
+/// 「两面不许各说各话」的实证；闸里另有一条**内容级**判据盯着同一件事）。
+#[tokio::test]
+async fn the_two_catalog_faces_report_the_same_filter_dimensions_for_the_same_entry() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let router = router_with(tmp.path());
+    let (_, sup) = get_json(router.clone(), "/v1/models/supported").await;
+    let (_, avail) = get_json(router.clone(), "/v1/models/available").await;
+    let mut checked = 0usize;
+    for e in avail["data"].as_array().unwrap() {
+        let id = e["id"].as_str().unwrap();
+        let Some(s) = sup["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"].as_str() == Some(id))
+        else {
+            continue;
+        };
+        for field in ["architectures", "accels", "engines"] {
+            assert_eq!(
+                s[field], e[field],
+                "{id}: 两面在 {field} 那一格不一致 ⇒ ⇒ 两处口径分叉"
+            );
+        }
+        checked += 1;
+    }
+    assert!(
+        checked > 0,
+        "可得面与支持面没有可对照的条目 ⇒ ⇒ 这一条判据没钉住东西"
+    );
+}
+
+/// ⚠️ **模型族不许占后端 id** —— 后端词元**从腿表派生** ⇒ ⇒ candle 上的那些
+/// 模型族（`mage_vl` / `gemma2` / `mxbai` / `jina` / `bge` / `moss-image`…）
+/// 归回 `candle`；别名归回它的主人（`gguf` → `llamacpp`、`onnx` → `tract`）；
+/// 云端 API（`cloud`）与远端 API（`cohere`）压根没有后端。
+#[tokio::test]
+async fn the_backend_tokens_are_derived_from_the_leg_table() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let router = router_with(tmp.path());
+    for face in ["/v1/models/supported", "/v1/models/available"] {
+        let (_, j) = get_json(router.clone(), face).await;
+        for e in j["data"].as_array().unwrap() {
+            let id = e["id"].as_str().unwrap();
+            for token in tokens_in(e, "engines") {
+                assert!(
+                    !matches!(
+                        token.as_str(),
+                        "cloud" | "cohere" | "stub" | "mage_vl" | "gemma2" | "mxbai" | "jina"
+                            | "bge" | "moss-image" | "whisper" | "ace-step" | "gguf" | "onnx"
+                    ),
+                    "{face} {id}: 后端词元 {token} 不是执行后端 ⇒ ⇒ 模型族／别名／云端占了后端 id"
+                );
+            }
+        }
+    }
+}
+
+/// ⚠️ **缺腿的那一行要带一句原因** —— 那一行广告 `unavailable` 时，
+/// `engine_unavailable_reason` 必须写明「这台大脑没编那条腿」；不缺腿时
+/// 那一格是 `null` ⇒ ⇒ 客户端不会拿着一个空 `engines` 自己猜原因。
+#[tokio::test]
+async fn a_missing_leg_is_explained_on_both_catalog_faces() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let router = router_with(tmp.path());
+    for face in ["/v1/models/supported", "/v1/models/available"] {
+        let (_, j) = get_json(router.clone(), face).await;
+        for e in j["data"].as_array().unwrap() {
+            let id = e["id"].as_str().unwrap();
+            let reason = e["engine_unavailable_reason"].as_str();
+            if e["engine_impl"] == "unavailable" {
+                let reason = reason.unwrap_or("");
+                assert!(
+                    reason.contains("没编"),
+                    "{face} {id}: 那一行广告 unavailable ⇒ ⇒ 必须带「这台大脑没编那条腿」那句（实际 {reason:?}）"
+                );
+            } else {
+                assert!(
+                    reason.is_none(),
+                    "{face} {id}: 不缺腿 ⇒ ⇒ 那一格必须是 null（实际 {reason:?}）"
+                );
+            }
+        }
+    }
+}
+
+/// ⚠️ **未知值 ⇒ 200 ＋ 空清单**（三段都这样）—— 不报错 ⇒ ⇒ 客户端照着
+/// 目录面发一个不存在的词元，不会拿到 500。
+#[tokio::test]
+async fn an_unknown_filter_value_is_an_empty_list_on_both_faces() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let router = router_with(tmp.path());
+    for face in ["/v1/models/supported", "/v1/models/available"] {
+        for (param, value) in [
+            ("architecture", "no-such-architecture"),
+            ("accel", "no-such-accel"),
+            ("engine_impl", "no-such-backend"),
+        ] {
+            let (status, j) = get_json(router.clone(), &format!("{face}?{param}={value}")).await;
+            assert_eq!(status, StatusCode::OK, "{face}?{param}={value}");
+            assert_eq!(j["count"], 0, "{face}?{param}={value}");
+            assert!(
+                j["data"].as_array().unwrap().is_empty(),
+                "{face}?{param}={value}"
+            );
+            assert_eq!(j["filter"][param], value, "{face}?{param}={value}: 回声不对");
+        }
+    }
+}
