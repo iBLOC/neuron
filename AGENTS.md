@@ -25,6 +25,21 @@ Updated 2026-12-21 (**「neuron 目录面的向量维数缺口」那一刀：把
 
 ❺ **本刀的诚实边界** —— ❶ **Rust 编译级读数未取** —— `cargo test --offline --locked --lib` **本刀没跑** ⇒ ⇒ 守闸（`rustc/cargo`＝0 **且** 空闲内存 ≥ 2048 MB **且** C 盘 ≥ 100 GiB）**不放行** ⇒ ⇒ 不抢并发的出包编译 ⇒ ⇒ 那一格**欠着**｜❷ **`gte-base` 仍未实测** ⇒ ⇒ 目录面那一格**继续是「没说」**｜❸ **这批值要下一个包才带上**（在编的包钉的是 `deps-nsis-20261219` 快照 `d876fbe8`，其 BERT 族**仍是空**）｜❹ **客户端目前不读 `dimensions`** ⇒ ⇒ 两端现有行为**零变化**。
 
+**续节（承 U+3D2F）—— 可得面也补上向量维数（客户端读的那张面）** —— 本节**只追加**，不改写上面任何一字。
+
+> 信封：epoch=2026-12-21 | authority=measured | scope=repo | source=本条 U+3D2F 的第二刀（装机级读数暴露出来的真缺口） | 读数=见下 | status=active | supersedes=none
+
+❶ **这一刀补的是哪个缺口** —— 上一刀把维数**声明**补进了 `src/models/supported.rs`，但**声明要吐到面上**客户端才读得到 ⇒ ⇒ 复读装机级读数时发现：**客户端读的那张面**（`GET /v1/models/available` → `src/models/contract.rs` 的 `available_surface()`）**连 `dimensions` 键都没有**（支持面有、可得面没有）⇒ ⇒ 客户端要拿向量维数**只能猜**（默认 384）⇒ ⇒ 这一刀把 `dimensions` 补进**可得面**。
+
+❷ **落了什么（4 个文件）** —— ❶ `src/models/contract.rs`：`available_surface()` 的**两处**构造各补 `"dimensions": super::supported::model_embedding_dimensions(...)`（下载清单那一支 ＋「盘上有但不在下载清单里」那一支）⇒ ⇒ **两支都带**；❷ **两版契约文档**（`docs/reference/model-catalog-contract.md` ＋ `docs/zh/reference/model-catalog-contract.md`）：可得面字段表**各加一行** `dimensions`（英文版 JSON 示例同步加 `"dimensions": null`）；❸ `scripts/check-embedding-dims-declared.mjs`：判据 **D6 收紧**为「**两张面都要有**」（整文件调用点 ≥4 ／ 可得面 ≥2 ／ `"dimensions": Value::Null` 恰 1）＋ 新增**变异探针 ❼**（可得面不再带 dimensions ⇒ ⇒ 红）。
+
+❸ **闸读数（改前 ／ 改后逐项）** —— ❶ **既有闸** `scripts/check-model-catalog-contract.mjs` ⇒ ⇒ **改前 EXIT=1**（红 **2** 条 ＝ 两版文档的 available 面字段表缺 `dimensions` ⇒ ⇒ **代码已加而文档没写**，闸正确地红了）→ **改后 EXIT=0**（绿）｜`--selftest` ⇒ ⇒ **38/38 全按预期判色** EXIT=0（**既有闸一个字没改弱** —— 红的是文档缺口，不是把闸放宽）｜❷ **本条新闸** `scripts/check-embedding-dims-declared.mjs` ⇒ ⇒ EXIT=0｜`--selftest` ⇒ ⇒ **8/8**（正控 ＋ **7** 条变异探针，含新增的 ❼）EXIT=0。
+
+❹ **合线与推送** —— 工作树 `C:\Projects\iBLOC\neuron\.worktrees\feat-embed-dims-20261221`（分支 `feat/embed-dims-available-20261221`，基点＝取基点那刻的远端 `origin/main`＝**`d3decc9`**）｜**特性提交 `b491151`**（4 文件 ／ 30 增 2 删）｜`git merge-tree --write-tree` 预演 **EXIT=0**（零冲突，结果树 `b915d3b`）｜**--no-ff** ⇒ ⇒ **合并提交 `2a3d1658c11c5031355443eb92141fd17df3cdda`**（双亲 **`d3decc9`** ＋ **`b491151`**）｜冲突标记 **0** 处｜**未改任何版本号｜未增删任何端点｜未新增第三方依赖**｜**未改任何面形状**（`dimensions` 那一列本来就存在于支持面 ⇒ ⇒ 可得面只是**多带**同一列）｜推送走一次性 `-c http.https://github.com.proxy=` 直连（**两个 gitconfig 一个字未改**）｜远端回执 **`d3decc9..2a3d165  2a3d165 -> main`**（快进，非 force）｜**三处 sha 逐字一致**：隔离工作树 HEAD ＝ `refs/remotes/origin/main` ＝ `git ls-remote origin main` ＝ **`2a3d1658c11c5031355443eb92141fd17df3cdda`** ✔。
+
+❺ **本刀的诚实边界（哪些格子还欠着）** —— ❶ **Rust 编译级读数仍未取** —— `cargo test --offline --locked --lib` 本刀**没跑**（守闸：`rustc/cargo`＝0 **且** 空闲内存 ≥ 2048 MB **且** C 盘 ≥ 100 GiB ⇒ ⇒ 此刻并发会话的出包编译在跑 ⇒ ⇒ **不开编**）⇒ ⇒ 本刀仍只到**源码级 ＋ 判据级**｜❷ **`gte-base` 仍未实测** ⇒ ⇒ 那一格**继续是「没说」**（`null`）｜❸ **客户端此刻还不读这一列** —— 两端客户端对 `dimensions` 仍是**零命中** ⇒ ⇒ 这一刀只让**面**带上它 ⇒ ⇒「客户端据此建向量列」仍是**另一刀**（桌面端 Rust ＋ 海马体侧）｜❹ **这批值要下一个包才带上**（在编的包钉的 neuron 快照里，`dimensions` 这一列还不存在）｜❺ **本续节不另占码位**（承 **U+3D2F**，一刀一号）｜⚠️ **正文不写别的裸号**（写出来＝占号 ⇒ ⇒ 桌面端那一本另占一枚，见该本台账）。
+
+
 Updated 2026-12-20 (**「多引擎 benchmark 推荐」那一刀的**收尾**：取证文档的裸行号全换成符号锚点 ＋ 两仓合线推远端 ＋ 三处 sha 读回** —— 而这一刀真正的收获：**「一个漂了的行号比没有引用更坏」**与**「一次失败先判通道再判内容」** —— 用户授权（「合线 ＋ 推远端 ＋ 三处 sha 读回，并把取证文档里会漂移的行号改成符号锚点」）＋承「neuron 模型 benchmark 与最优引擎推荐」那一件，本条记**这一刀落了什么**、**读数**，以及**仍然欠着的**.)
 
 **落点（收尾这一刀，只追加不改写）**：**改** `docs/architecture/2026-12-20-neuron-multiencine-benchmark-forensics.md`（全文 **60+ 处裸行号** → 「路径 ＋ 符号/内容锚点」）＋ `docs/reference|zh/reference/benchmark-multi-engine-spec.md`（两版各 4 处同改）⇒ ⇒ **四份文档复查零裸行号**；**合线**：neuron `main` 合并提交 **`c01ef99a61b813ff313cf2e015511eb43cd07f1b`**（双亲 `d876fbe8` ＋ `11490dc`，`--no-ff`，**零冲突**；`git merge-tree` 预演 EXIT=0）｜shadow `master` 合并提交 **`0c34f6ec4bfcb26b938bee6e5ab55b23266e27d2`**（双亲 `8e83576e` ＋ `874641c6`，`ort` 零冲突 ⇒ ⇒ 是在**专用合线工作树** `.worktrees/merge-bench-20261220` 里做的）⇒ ⇒ **只推默认分支那一条远端引用**（不建 PR、不发 Pages、不删分支、不动别的远端引用；**两个 gitconfig 一个字未改** ⇒ ⇒ 走一次性 `-c http.https://github.com/proxy=` 直连，常驻代理 127.0.0.1:7897 已死）。**未新增第三方依赖**｜**权重不在仓内**｜**两仓 `AGENTS.md` 只追加不改写**（shadow 那本在别的会话的在飞面 ⇒ ⇒ 本条只在 neuron 仓落，把 shadow 侧这一刀一并记全）。
