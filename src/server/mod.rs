@@ -20,6 +20,7 @@ mod dispatch;
 mod error;
 mod handlers;
 mod state;
+pub(crate) mod storage_defaults;
 
 // In-process inference entry — embedding hosts (telencephalon →
 // encephalon → shadow) call this directly instead of looping an HTTP
@@ -62,6 +63,12 @@ pub fn routes() -> Router<ServerState> {
     Router::new()
         .route("/health", get(health_handler))
         .route("/v1/info", get(info_handler))
+        // ⚠ **记忆库那一列的实际维度**（2026-12-21）—— 客户端**不许自己猜**
+        // 384 ⇒ ⇒ 这一格由 neuron 给 ⇒ ⇒ 真值来自**注册表里那枚模型**。
+        .route(
+            "/v1/preview/storage-defaults",
+            get(crate::server::storage_defaults::storage_defaults),
+        )
         // ⚠️ 「这枚 chat 模型能不能吃音频」的可读面 ⇒ ⇒ 颞叶那一格
         // 「评估 LLM 能否输入音频」才有判据源。
         .route(
