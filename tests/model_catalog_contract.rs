@@ -874,9 +874,257 @@ async fn a_real_pull_reports_total_bytes_and_percent_on_both_faces() {
     assert_eq!(entry["total_bytes"], payload.len() as u64);
     assert_eq!(entry["percent"], 100.0);
 }
+/// ⚠️ **两条新维度的每一格**（加速方案／后端引擎）—— 三维筛选用**同一段**实现
+/// ⇒ ⇒ 两张面读到的必须是同一个数。
+#[tokio::test]
+async fn the_accel_and_engine_filters_narrow_both_catalog_faces() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let router = router_with(tmp.path());
+
+    for face in ["/v1/models/supported", "/v1/models/available"] {
+        // ❶ 加速方案
+        let (status, j) = get_json(router.clone(), &format!("{face}?accel=cuda")).await;
+        assert_eq!(status, StatusCode::OK, "{face}");
+        assert_eq!(j["filter"]["accel"], "cuda");
+        let rows = j["data"].as_array().unwrap();
+        assert_eq!(j["count"].as_u64().unwrap(), rows.len() as u64);
+        for e in rows {
+            // ⚠️ **筛选不许凭空多给条目** —— 出来的每一条都得在**那一维**上
+            // 真的带着那个词元（架构那把的 tokens_of 读的是 architectures 那一维
+            // ⇒ ⇒ 这里必须按维取，不能拿那一维的助手凑）。
+            assert!(
+                tokens_in(e, "accels").iter().any(|v| v == "cuda"),
+                "{}: 不带 cuda 却筛出来了 ⇒ ⇒ 筛选多给了条目",
+                e["id"].as_str().unwrap()
+            );
+        }
+
+        // ❷ 后端引擎
+        let (status, j) = get_json(router.clone(), &format!("{face}?engine_impl=candle")).await;
+        assert_eq!(status, StatusCode::OK, "{face}");
+        assert_eq!(j["filter"]["engine_impl"], "candle");
+        for e in j["data"].as_array().unwrap() {
+            assert!(
+                tokens_in(e, "engines").iter().any(|v| v == "candle"),
+                "{}: engines 那一格与筛选口径不一致",
+                e["id"].as_str().unwrap()
+            );
+        }
+    }
+}
+
+/// ⚠️ **三个维度之间是「与」** —— 每一段都得命中。
+#[tokio::test]
+async fn the_three_filter_dimensions_combine_with_and() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let router = router_with(tmp.path());
+
+    let (_, j) = get_json(
+        router.clone(),
+        "/v1/models/supported?architecture=bert&accel=cpu&engine_impl=candle",
+    )
+    .await;
+    let rows = j["data"].as_array().unwrap();
+    for e in rows {
+        let id = e["id"].as_str().unwrap();
+        assert!(tokens_of(e).contains(&"bert".to_string()), "{id}");
+        assert!(
+            e["accels"].as_array().unwrap().iter().any(|v| v == "cpu"),
+            "{id}"
+        );
+        assert!(
+            e["engines"].as_array().unwrap().iter().any(|v| v == "candle"),
+            "{id}"
+        );
+    }
+    // ⚠️ **筛得比单维更少**（交集 ＝ 单维的子集）。
+    let (_, one) = get_json(router.clone(), "/v1/models/supported?architecture=bert").await;
+    assert!(
+        rows.len() <= one["data"].as_array().unwrap().len(),
+        "三维交集不许比单维多"
+    );
+}
+
+/// ⚠️⚠️ **云端那一族没有本地后端** ⇒ ⇒ 「Cloud」那一档在**后端引擎轴上**
+/// 也长不出来（它不是引擎，它是「没有引擎」）。
+#[tokio::test]
+async fn the_cloud_family_has_no_local_backend_and_never_matches_an_engine_filter() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let router = router_with(tmp.path());
+
+    let (_, sup) = get_json(router.clone(), "/v1/models/supported").await;
+    let cloud: Vec<&serde_json::Value> = sup["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["engine_impl"] == "cloud")
+        .collect();
+    assert_eq!(cloud.len(), 3, "云端那一族应当是三条");
+    for e in &cloud {
+        assert!(
+            e["engines"].as_array().unwrap().is_empty(),
+            "{}: 云端条目没有本地后端 ⇒ ⇒ engines 必须是空数组",
+            e["id"].as_str().unwrap()
+        );
+        assert!(
+            e["accels"].as_array().unwrap().is_empty(),
+            "{}: 云端条目没有权重 ⇒ ⇒ accels 必须是空数组",
+            e["id"].as_str().unwrap()
+        );
+    }
+
+    // ⚠️ **按 engine_impl=cloud 筛 ⇒ 空清单**（不报错）。
+    let (status, j) = get_json(router.clone(), "/v1/models/supported?engine_impl=cloud").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["count"], 0);
+    assert!(j["data"].as_array().unwrap().is_empty());
+}
+
+/// ⚠️ **多引擎**：同一枚模型两个后端都服务 ⇒ ⇒ 它在 `engines` 那一格里两个
+/// 都列 ⇒ ⇒ 这就是「同一个模型多引擎」在接口上的样子。
+#[tokio::test]
+async fn a_model_served_by_two_engines_lists_both() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let router = router_with(tmp.path());
+
+    let (_, sup) = get_json(router.clone(), "/v1/models/supported").await;
+    let two: Vec<&serde_json::Value> = sup["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["engines"].as_array().map(|a| a.len() > 1).unwrap_or(false))
+        .collect();
+    assert!(
+        !two.is_empty(),
+        "目录里应当至少有一枚模型被两个后端服务（能力目录里那一枚）"
+    );
+    for e in &two {
+        let engines: Vec<String> = e["engines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        // ⚠️ **两个后端各自都要能筛出它**（筛选词表与那一格是同一份）。
+        for backend in &engines {
+            let (_, j) =
+                get_json(router.clone(), &format!("/v1/models/supported?engine_impl={backend}"))
+                    .await;
+            assert!(
+                j["data"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|x| x["id"] == e["id"]),
+                "{}: 按 {backend} 筛不出来 ⇒ ⇒ 词表与那一格不一致",
+                e["id"].as_str().unwrap()
+            );
+        }
+    }
+}
+
+/// ⚠️⚠️ **三根筛选轴都与支持面逐条对得上** —— 客户端照着轴渲染下拉框，
+/// 照着支持面筛 ⇒ ⇒ 两者不许对不上。
+#[tokio::test]
+async fn the_category_face_publishes_three_filter_axes() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let router = router_with(tmp.path());
+
+    let (_, face) = get_json(router.clone(), "/v1/models/categories").await;
+    let (_, sup) = get_json(router.clone(), "/v1/models/supported").await;
+
+    // ⚠️ **三根轴的元信息键名各不相同**（architecture_axis／accel_axis／
+    // engine_axis）⇒ ⇒ 这里逐根点名，不许拿轴数组名拼。
+    for (axis, meta, param) in [
+        ("architectures", "architecture_axis", "architecture"),
+        ("accels", "accel_axis", "accel"),
+        ("engines", "engine_axis", "engine_impl"),
+    ] {
+        assert!(
+            !face[axis].as_array().unwrap().is_empty(),
+            "{axis} 那一轴不该是空的"
+        );
+        assert_eq!(
+            face[axis].as_array().unwrap().len() as u64,
+            face["counts"][axis].as_u64().unwrap(),
+            "{axis} 轴的条目数与 counts 不一致"
+        );
+        assert_eq!(face[meta]["filter_param"], param, "{meta} 的筛选参数名不对");
+        assert_eq!(
+            face[meta]["count"].as_u64().unwrap(),
+            face[axis].as_array().unwrap().len() as u64,
+            "{meta} 的计数与轴本身不一致"
+        );
+        // ⚠️ **元信息必须带词表口径**（客户端照着它渲染下拉框的说明）。
+        assert!(
+            face[meta]["vocabulary"].as_str().is_some(),
+            "{meta} 缺词表口径"
+        );
+        assert!(face[meta]["match"].as_str().is_some(), "{meta} 缺命中口径");
+    }
+
+    // ⚠️ **轴上每个词元的成员 ＝ 支持面里带它的条目**（不许拍）。
+    for (axis, field) in [
+        ("architectures", "architectures"),
+        ("accels", "accels"),
+        ("engines", "engines"),
+    ] {
+        for token in face[axis].as_array().unwrap() {
+            let id = token["id"].as_str().unwrap();
+            let want = sup["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| {
+                    e[field]
+                        .as_array()
+                        .map(|a| a.iter().any(|v| v.as_str() == Some(id)))
+                        .unwrap_or(false)
+                })
+                .count();
+            assert_eq!(
+                token["count"].as_u64().unwrap(),
+                want as u64,
+                "{axis} 轴上 {id} 的计数与支持面不一致"
+            );
+        }
+    }
+
+    // ⚠️ **查找表 ＝ 支持面每一行的词元**。
+    for (lookup, field) in [
+        ("model_architectures", "architectures"),
+        ("model_accels", "accels"),
+        ("model_engines", "engines"),
+    ] {
+        for e in sup["data"].as_array().unwrap() {
+            let id = e["id"].as_str().unwrap();
+            assert_eq!(
+                face[lookup].get(id).and_then(|v| v.as_array()),
+                e[field].as_array(),
+                "{lookup} 与支持面的 {field} 不一致（{id}）"
+            );
+        }
+    }
+}
+
 // ══════════════════════════════════════════════════════════════════════
 // 架构筛选（2026-12-19「架构筛选」那一刀）—— HTTP 级判据
 // ══════════════════════════════════════════════════════════════════════
+
+/// ⚠️ **一条条目在某一维上的词元**（小写化 ⇒ ⇒ 比对时不分大小写）。
+///
+/// ⚠️ **按维取** —— tokens_of 读的是 architectures 那一维 ⇒ ⇒ 加速方案与
+/// 后端引擎那两维必须用这一份（拿架构那把的助手凑会判错）。
+fn tokens_in(entry: &serde_json::Value, field: &str) -> Vec<String> {
+    entry[field]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|v| v.as_str().unwrap_or("").to_lowercase())
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 /// ⚠️ **一条条目的架构词元**（小写化 ⇒ ⇒ 比对时不分大小写）。
 fn tokens_of(entry: &serde_json::Value) -> Vec<String> {

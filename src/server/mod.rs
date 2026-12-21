@@ -70,28 +70,28 @@ pub fn routes() -> Router<ServerState> {
         )
         .route("/v1/models", get(crate::models::handlers::list_models))
         // ⚠️ **两个目录面 + 一个下载契约面**（2026-12-17 那一刀）——
-        // ⚠️ **只加面、不改面** ⇒ ⇒ §/v1/models§ 的语义**一字未动**
+        // ⚠️ **只加面、不改面** ⇒ ⇒ `/v1/models` 的语义**一字未动**
         // ⇒ ⇒ 既有客户端不会崩 ⇒ ⇒ 迁移方案见
-        // §docs/reference/model-catalog-contract.md§。
+        // `docs/reference/model-catalog-contract.md`。
         //
-        // ⚠️ **路由不冲突**：这三个是 §/v1/models§ 后面**一段**路径，而
-        // §/v1/models/{engine}/{id}§ 是**两段** ⇒ ⇒ matchit 分得开。
+        // ⚠️ **路由不冲突**：这三个是 `/v1/models` 后面**一段**路径，而
+        // `/v1/models/{engine}/{id}` 是**两段** ⇒ ⇒ matchit 分得开。
         // ⚠️ **架构筛选**（2026-12-19「架构筛选」那一刀）—— 这两面吃
-        // §?architecture=§（大小写不敏感的精确匹配；逗号分隔 ＝ 或）⇒ ⇒
+        // `?architecture=`（大小写不敏感的精确匹配；逗号分隔 ＝ 或）⇒ ⇒
         // 客户端不用把整张面拉下来自己筛 ⇒ ⇒ 而「筛选」与「分档」是**两件
         // 事**：分档那一维仍然由类型面回答。
         .route(
             "/v1/models/supported",
-            get(crate::models::architecture::list_supported_models_filtered),
+            get(crate::models::filters::list_supported_models_filtered),
         )
         .route(
             "/v1/models/available",
-            get(crate::models::architecture::list_available_models_filtered),
+            get(crate::models::filters::list_available_models_filtered),
         )
         // ⚠️ **类型/分类面**（2026-12-19 那一刀）—— 「模型类型」与
         // 「为什么下不了」由 neuron 给 ⇒ ⇒ 客户端**不许**再从
-        // §capabilities§ ＋ §engine§ 自行派生档位（那个派生把
-        // §engine_impl: "cloud"§ 变成了一档「Cloud」）。
+        // `capabilities` ＋ `engine` 自行派生档位（那个派生把
+        // `engine_impl: "cloud"` 变成了一档「Cloud」）。
         // ⇒ ⇒ 这一面**只装本地类型** ⇒ ⇒ 结构上长不出「Cloud」那一档。
         .route(
             "/v1/models/categories",

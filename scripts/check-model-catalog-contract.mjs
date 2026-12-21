@@ -55,7 +55,7 @@ const CATEGORY_RS = resolve(REPO, "src/models/category.rs");
 const CAPABILITIES_RS = resolve(REPO, "src/capabilities/catalog.rs");
 // ⚠️ **架构轴与架构筛选**（2026-12-19「架构筛选」那一刀）—— 架构词表的
 // 真相源 ＋ 支持面／可得面的 `?architecture=` 筛选。
-const ARCHITECTURE_RS = resolve(REPO, "src/models/architecture.rs");
+const FILTERS_RS = resolve(REPO, "src/models/filters.rs");
 
 /** 三个开销字段 —— 契约面与实测表共用的那三个名字。 */
 export const COST_FIELDS = ["disk_bytes", "memory_peak_bytes", "vram_peak_bytes"];
@@ -758,37 +758,51 @@ export function check(input) {
   //   ❸ **未知架构 ⇒ 200 空清单**（不报错）—— 与老面同一口径
   //   ❹ **三根轴都在** ⇒ ⇒ 架构轴不许被删
   //   ❺ **架构轴不许冒充类型轴** ⇒ ⇒ 分档那一维仍然是类型轴
-  if (!input.architectureRs) {
+  if (!input.filtersRs) {
     add(
-      "src/models/architecture.rs: 缺这一层 ⇒ ⇒ 架构筛选只能由客户端自己派生（两端各筛各的 ⇒ ⇒ 口径会漂）"
+      "src/models/filters.rs: 缺这一层 ⇒ ⇒ 三段筛选只能由客户端自己派生（两端各筛各的 ⇒ ⇒ 口径会漂）"
     );
   } else {
     for (const needle of [
       "architecture_tokens",
       "matches_architecture",
-      "parse_architecture_filter",
-      "apply_architecture_filter",
+      "parse_filter_values",
+      "apply_filters",
       "ARCHITECTURE_PARAM",
+      "ACCEL_PARAM",
+      "ENGINE_PARAM",
       "ARCHITECTURE_VOCABULARY",
-      "ARCHITECTURE_MATCH_RULE",
+      "ACCEL_VOCABULARY",
+      "ENGINE_VOCABULARY",
+      "FILTER_MATCH_RULE",
+      "ENGINE_ACCELS",
+      "EXECUTION_BACKENDS",
       "list_supported_models_filtered",
       "list_available_models_filtered",
     ]) {
-      if (!input.architectureRs.includes(needle)) {
-        add("src/models/architecture.rs: 缺 " + needle + "（架构筛选的承重件）");
+      if (!input.filtersRs.includes(needle)) {
+        add("src/models/filters.rs: 缺 " + needle + "（三段筛选的承重件）");
       }
     }
-    // ⚠️ **「没说」不许被当成「有」** —— 没有架构值的行必须**永不命中**
+    // ⚠️ **「没说」不许被当成「有」** —— 没有那一维值的行必须**永不命中**
     // （「没声明」不是「有一个叫 null 的架构」）。
-    if (!input.architectureRs.includes("unwrap_or(false)")) {
+    if (!input.filtersRs.includes("unwrap_or(false)")) {
       add(
-        'src/models/architecture.rs: 没有「没有架构值 ⇒ 永不命中」那条兜底 ⇒ ⇒ 「没说」的条目会被筛进来'
+        'src/models/filters.rs: 没有「没有这一维的值 ⇒ 永不命中」那条兜底 ⇒ ⇒ 「没说」的条目会被筛进来'
       );
     }
     // ⚠️ **命中口径要写出来**（客户端照着它解释命中）。
-    if (!input.architectureRs.includes("never matches")) {
+    if (!input.filtersRs.includes("never matches")) {
       add(
-        "src/models/architecture.rs: 命中口径里没有「never matches」那句（客户端照着它解释命中）"
+        "src/models/filters.rs: 命中口径里没有「never matches」那句（客户端照着它解释命中）"
+      );
+    }
+    // ⚠️ **云端那一族没有本地后端** ⇒ ⇒ 「Cloud」那一档在后端引擎轴上
+    // ⇒ ⇒ 也长不出来（不许把 cloud 算成一个后端）。
+    const backends = (input.filtersRs.match(/EXECUTION_BACKENDS:[\s\S]*?;/) || [""])[0];
+    if (backends.includes('"cloud"')) {
+      add(
+        'src/models/filters.rs: EXECUTION_BACKENDS 里有 "cloud" ⇒ ⇒ 云端 API 不是后端 ⇒ ⇒ 那一族会在后端引擎轴上长出来'
       );
     }
   }
@@ -802,24 +816,36 @@ export function check(input) {
     }
   }
   // ⚠️ **每一行都要带词元**（筛不了 ⇒ ⇒ 客户端拿不到可筛的值）。
-  if (!input.contractRs.includes('"architectures"')) {
-    add(
-      'src/models/contract.rs: 支持面／可得面没有 "architectures" 那一格 ⇒ ⇒ 客户端筛不了'
-    );
+  for (const k of ['"architectures"', '"accels"', '"engines"']) {
+    if (!input.contractRs.includes(k)) {
+      add(
+        "src/models/contract.rs: 支持面／可得面没有 " +
+          k +
+          " 那一格 ⇒ ⇒ 客户端那一维筛不了"
+      );
+    }
   }
   // ⚠️ **第三根轴**（架构轴）不许被删 ⇒ ⇒ 客户端不用自己派生筛选项。
-  for (const needle of ["architecture_axis", "model_architectures", "local_count"]) {
+  for (const needle of [
+    "architecture_axis",
+    "accel_axis",
+    "engine_axis",
+    "model_architectures",
+    "model_accels",
+    "model_engines",
+    "local_count",
+  ]) {
     if (!input.categoryRs || !input.categoryRs.includes(needle)) {
-      add("src/models/category.rs: 缺 " + needle + "（架构轴的承重件）");
+      add("src/models/category.rs: 缺 " + needle + "（三根筛选轴的承重件）");
     }
   }
   // ⚠️ **两版文档都要写清筛选语义**（客户端照着实现 ⇒ ⇒ 漂了就有一端踩空）。
-  for (const needle of ["?architecture="]) {
+  for (const needle of ["?architecture=", "?accel=", "?engine_impl="]) {
     if (!input.doc.includes(needle)) {
-      add("docs/reference/model-catalog-contract.md: 没有写 " + needle + "（架构筛选的参数）");
+      add("docs/reference/model-catalog-contract.md: 没有写 " + needle + "（筛选的参数）");
     }
     if (!input.docZh.includes(needle)) {
-      add("docs/zh/reference/model-catalog-contract.md: 没有写 " + needle + "（架构筛选的参数）");
+      add("docs/zh/reference/model-catalog-contract.md: 没有写 " + needle + "（筛选的参数）");
     }
   }
   if (!input.doc.includes("200 with an empty list")) {
@@ -858,7 +884,7 @@ export function run() {
     removalRs: read(REMOVAL_RS) ?? "",
     categoryRs: read(CATEGORY_RS) ?? "",
     capabilitiesRs: read(CAPABILITIES_RS) ?? "",
-    architectureRs: read(ARCHITECTURE_RS) ?? "",
+    filtersRs: read(FILTERS_RS) ?? "",
   };
   const missing = [];
   if (!existsSync(PROFILES)) missing.push(PROFILES);
@@ -875,7 +901,7 @@ export function run() {
   if (!existsSync(REMOVAL_RS)) missing.push(REMOVAL_RS);
   if (!existsSync(CATEGORY_RS)) missing.push(CATEGORY_RS);
   if (!existsSync(CAPABILITIES_RS)) missing.push(CAPABILITIES_RS);
-  if (!existsSync(ARCHITECTURE_RS)) missing.push(ARCHITECTURE_RS);
+  if (!existsSync(FILTERS_RS)) missing.push(FILTERS_RS);
   if (missing.length) {
     return { violations: ["缺文件: " + missing.join(", ")] };
   }
@@ -908,7 +934,7 @@ export function selftest() {
     removalRs: readFileSync(REMOVAL_RS, "utf8"),
     categoryRs: readFileSync(CATEGORY_RS, "utf8"),
     capabilitiesRs: readFileSync(CAPABILITIES_RS, "utf8"),
-    architectureRs: readFileSync(ARCHITECTURE_RS, "utf8"),
+    filtersRs: readFileSync(FILTERS_RS, "utf8"),
   };
   const cases = [];
 
@@ -1281,14 +1307,11 @@ export function selftest() {
   // ⚠️ **架构轴与架构筛选那一组变异探针**（2026-12-19「架构筛选」那一刀）
   // ⇒ ⇒ 每一格都必须是「改坏 ⇒ ⇒ 闸红」，否则这一组判据就是摆设。
   {
-    const architecture = base.architectureRs.replaceAll(
-      "apply_architecture_filter",
-      "apply_filter"
-    );
+    const filters = base.filtersRs.replaceAll("apply_filters", "apply_filter");
     cases.push({
-      name: "架构筛选那一段被掏空",
+      name: "筛选那一段被掏空",
       expect: 1,
-      got: check({ ...base, architectureRs: architecture }).length,
+      got: check({ ...base, filtersRs: filters }).length,
     });
   }
   {
@@ -1312,14 +1335,11 @@ export function selftest() {
   }
   {
     // ⚠️ **「没说」的条目被当成有 ⇒ ⇒ 会被筛进来**（那一族明明没有架构）。
-    const architecture = base.architectureRs.replaceAll(
-      "unwrap_or(false)",
-      "unwrap_or(true)"
-    );
+    const filters = base.filtersRs.replaceAll("unwrap_or(false)", "unwrap_or(true)");
     cases.push({
       name: "「没说」的条目也会命中",
       expect: 1,
-      got: check({ ...base, architectureRs: architecture }).length,
+      got: check({ ...base, filtersRs: filters }).length,
     });
   }
   {
@@ -1347,25 +1367,71 @@ export function selftest() {
     });
   }
   {
-    const architecture = base.architectureRs.replaceAll(
-      "architecture_tokens",
-      "arch_tokens"
-    );
+    const filters = base.filtersRs.replaceAll("architecture_tokens", "arch_tokens");
     cases.push({
       name: "架构词表算法被改名",
       expect: 1,
-      got: check({ ...base, architectureRs: architecture }).length,
+      got: check({ ...base, filtersRs: filters }).length,
     });
   }
   {
-    const architecture = base.architectureRs.replaceAll(
-      "never matches",
-      "may match"
-    );
+    const filters = base.filtersRs.replaceAll("never matches", "may match");
     cases.push({
       name: "命中口径被改写",
       expect: 1,
-      got: check({ ...base, architectureRs: architecture }).length,
+      got: check({ ...base, filtersRs: filters }).length,
+    });
+  }
+  // ⚠️ **三维筛选各自的那一组变异探针**（2026-12-19「三维筛选」那一刀）
+  // ⇒ ⇒ 每一格都必须是「改坏 ⇒ ⇒ 闸红」。
+  {
+    const filters = base.filtersRs.replaceAll("ACCEL_PARAM", "ACCEL_FILTER_PARAM");
+    cases.push({
+      name: "加速方案那一维被掏空",
+      expect: 1,
+      got: check({ ...base, filtersRs: filters }).length,
+    });
+  }
+  {
+    const filters = base.filtersRs.replaceAll("ENGINE_PARAM", "ENGINE_FILTER_PARAM");
+    cases.push({
+      name: "后端引擎那一维被掏空",
+      expect: 1,
+      got: check({ ...base, filtersRs: filters }).length,
+    });
+  }
+  {
+    const filters = base.filtersRs.replaceAll("ENGINE_ACCELS", "ENGINE_ACCEL_TABLE");
+    cases.push({
+      name: "加速档能力表被删",
+      expect: 1,
+      got: check({ ...base, filtersRs: filters }).length,
+    });
+  }
+  {
+    // ⚠️ **把 cloud 算成一个后端** ⇒ ⇒ 「Cloud」那一档会在后端引擎轴上长
+    // ⇒ ⇒ 出来（那正是这一维要防的那件事）。
+    const filters = base.filtersRs.replace('    "burn",', '    "burn",\n    "cloud",');
+    cases.push({
+      name: "云端被算成一个后端",
+      expect: 1,
+      got: check({ ...base, filtersRs: filters }).length,
+    });
+  }
+  {
+    const doc = base.doc.replaceAll("?accel=", "?accel_tier=");
+    cases.push({
+      name: "英文文档缺加速方案筛选语义",
+      expect: 1,
+      got: check({ ...base, doc }).length,
+    });
+  }
+  {
+    const docZh = base.docZh.replaceAll("?engine_impl=", "?engine=");
+    cases.push({
+      name: "中文文档缺后端引擎筛选语义",
+      expect: 1,
+      got: check({ ...base, docZh }).length,
     });
   }
   let failed = 0;

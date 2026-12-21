@@ -195,6 +195,12 @@ pub struct ClassifiedModel {
     /// **架构词元**（架构轴那一维、也是筛选词表）—— **声明架构 ∪ 家族标签**
     /// （去重、排序）⇒ ⇒ 一枚模型能被筛到的那几个词元都在这儿。
     pub architectures: Vec<String>,
+    /// **加速方案**（加速方案轴那一维）—— 服务它的那条腿能被哪些加速档服务
+    /// （**静态声明**，不是实测）。
+    pub accels: Vec<String>,
+    /// **后端引擎**（后端引擎轴那一维）—— 真的执行后端；**多引擎**的模型
+    /// 在这里有两个值。
+    pub engines: Vec<String>,
     /// **可用性分类**（分类轴那一维）。
     pub category: &'static str,
     /// 本地状态：`downloaded` / `downloadable` / `runtime_only`；没有本地状态
@@ -265,6 +271,16 @@ pub fn classify(catalog: &Catalog) -> Vec<ClassifiedModel> {
         } else {
             "runtime_only"
         };
+        // ⚠️ **三个筛选维度一次算齐**（与两张目录面同一段实现 ⇒ ⇒ 三处不会
+        // 各说各的）。
+        let caps = model.capabilities();
+        let cap_engines: Vec<&str> = caps.iter().map(|c| c.engine_impl.as_str()).collect();
+        let dims = super::filters::dimensions(
+            super::supported::model_architecture(bare),
+            model.families(),
+            model.engine_impl(),
+            &cap_engines,
+        );
         out.push(ClassifiedModel {
             id: format!("{}/{}", engine.as_str(), bare),
             model_id: bare.to_string(),
@@ -272,10 +288,9 @@ pub fn classify(catalog: &Catalog) -> Vec<ClassifiedModel> {
             engine_impl: model.engine_impl().to_string(),
             type_id: Some(engine.as_str().to_string()),
             architecture: super::supported::model_architecture(bare).map(str::to_string),
-            architectures: super::architecture::architecture_tokens(
-                super::supported::model_architecture(bare),
-                model.families(),
-            ),
+            architectures: dims.architectures,
+            accels: dims.accels,
+            engines: dims.engines,
             category,
             state: Some(state.to_string()),
             reason: reason.map(str::to_string),
@@ -287,6 +302,10 @@ pub fn classify(catalog: &Catalog) -> Vec<ClassifiedModel> {
         if known.contains(&(m.engine, m.id.clone())) {
             continue;
         }
+        // ⚠️ **盘上、清单外** ⇒ ⇒ 不知道由谁服务 ⇒ ⇒ 那一格的 `engines` 是
+        // **空数组**（「没说」）。
+        let hand_dims =
+            super::filters::dimensions(super::supported::model_architecture(&m.id), &[], "", &[]);
         out.push(ClassifiedModel {
             id: format!("{}/{}", m.engine.as_str(), m.id),
             model_id: m.id.clone(),
@@ -294,10 +313,9 @@ pub fn classify(catalog: &Catalog) -> Vec<ClassifiedModel> {
             engine_impl: String::new(),
             type_id: Some(m.engine.as_str().to_string()),
             architecture: super::supported::model_architecture(&m.id).map(str::to_string),
-            architectures: super::architecture::architecture_tokens(
-                super::supported::model_architecture(&m.id),
-                &[],
-            ),
+            architectures: hand_dims.architectures,
+            accels: hand_dims.accels,
+            engines: hand_dims.engines,
             category: LOCAL_READY,
             state: Some("downloaded".to_string()),
             reason: Some(NOT_IN_CATALOG_REASON.to_string()),
@@ -307,6 +325,9 @@ pub fn classify(catalog: &Catalog) -> Vec<ClassifiedModel> {
     // ❸ 「明确不支持」那一族 —— **没有本地类型**⇒ ⇒ 不进类型轴。
     for u in UNSUPPORTED_MODELS {
         let (category, reason) = classify_unsupported(u);
+        // ⚠️ **云端那一族没有本地后端** ⇒ ⇒ 它的 `engines` 是**空数组**
+        // ⇒ ⇒ 「Cloud」那一档在后端引擎轴上也长不出来。
+        let unsupported_dims = super::filters::dimensions(None, &[u.family], u.engine_impl, &[]);
         out.push(ClassifiedModel {
             id: format!("{}/{}", u.engine_impl, u.id),
             model_id: u.id.to_string(),
@@ -318,7 +339,9 @@ pub fn classify(catalog: &Catalog) -> Vec<ClassifiedModel> {
             architecture: None,
             // ⚠️ **「明确不支持」那一族没有权重架构**（它们连权重都没有）
             // ⇒ ⇒ 只有家族标签（哪一族）⇒ ⇒ 按权重架构筛看不见它们。
-            architectures: super::architecture::architecture_tokens(None, &[u.family]),
+            architectures: unsupported_dims.architectures,
+            accels: unsupported_dims.accels,
+            engines: unsupported_dims.engines,
             category,
             state: None,
             reason: reason.map(str::to_string),
@@ -352,6 +375,8 @@ pub fn categories_surface(catalog: &Catalog) -> Value {
             "type": m.type_id,
             "architecture": m.architecture,
             "architectures": m.architectures,
+            "accels": m.accels,
+            "engines": m.engines,
             "category": m.category,
             "state": m.state,
             "reason": m.reason,
@@ -415,50 +440,53 @@ pub fn categories_surface(catalog: &Catalog) -> Value {
         }));
     }
 
-    // ---- 架构轴（**筛选**那一维）----
+    // ---- 三根筛选轴（**筛选**那一维）----
     //
-    // ⚠️ **词元 ＝ 声明架构 ∪ 家族标签**（唯一算法在 `super::architecture`）
-    // ⇒ ⇒ 每一枚条目都进得来 ⇒ ⇒ 筛选覆盖全量（不是只有那几枚有声明值的）。
-    let mut tokens: Vec<String> = Vec::new();
-    for m in &models {
-        for t in &m.architectures {
-            if !tokens.iter().any(|x| x.eq_ignore_ascii_case(t)) {
-                tokens.push(t.clone());
+    // ⚠️ **三根轴用同一段实现**（架构／加速方案／后端引擎）⇒ ⇒ 形状不可能漂
+    // ⇒ ⇒ 客户端读哪一根都是同一个结构。
+    let filter_axis = |tokens_of: fn(&ClassifiedModel) -> &[String]| -> Vec<Value> {
+        let mut tokens: Vec<String> = Vec::new();
+        for m in &models {
+            for t in tokens_of(m) {
+                if !tokens.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+                    tokens.push(t.clone());
+                }
             }
         }
-    }
-    tokens.sort();
-    let architectures: Vec<Value> = tokens
-        .iter()
-        .map(|token| {
-            let members: Vec<&ClassifiedModel> = models
-                .iter()
-                .filter(|m| {
-                    m.architectures
-                        .iter()
-                        .any(|t| t.eq_ignore_ascii_case(token))
+        tokens.sort();
+        tokens
+            .iter()
+            .map(|token| {
+                let members: Vec<&ClassifiedModel> = models
+                    .iter()
+                    .filter(|m| tokens_of(m).iter().any(|t| t.eq_ignore_ascii_case(token)))
+                    .collect();
+                // ⚠️ **本地成员数** —— 客户端按它判断「这个值在本地模型页
+                // 有东西可看吗」⇒ ⇒ 云端那一族所在的那一档，本地数是 0。
+                let local_count = members
+                    .iter()
+                    .filter(|m| is_local_category(m.category))
+                    .count();
+                json!({
+                    "id": token,
+                    "label": token,
+                    "count": members.len(),
+                    "local_count": local_count,
+                    "models": members.iter().map(|m| member_of(m)).collect::<Vec<Value>>(),
                 })
-                .collect();
-            // ⚠️ **本地成员数** —— 客户端按它判断「这个架构在本地模型页
-            // 有东西可看吗」⇒ ⇒ 云端那一族所在的那一档，本地数是 0。
-            let local_count = members
-                .iter()
-                .filter(|m| is_local_category(m.category))
-                .count();
-            json!({
-                "id": token,
-                "label": token,
-                "count": members.len(),
-                "local_count": local_count,
-                "models": members.iter().map(|m| member_of(m)).collect::<Vec<Value>>(),
             })
-        })
-        .collect();
+            .collect()
+    };
+    let architectures: Vec<Value> = filter_axis(|m| &m.architectures);
+    let accels: Vec<Value> = filter_axis(|m| &m.accels);
+    let engines: Vec<Value> = filter_axis(|m| &m.engines);
 
     // ---- 三张查找表（客户端一次查表就知道）----
     let mut model_types = serde_json::Map::new();
     let mut model_categories = serde_json::Map::new();
     let mut model_architectures = serde_json::Map::new();
+    let mut model_accels = serde_json::Map::new();
+    let mut model_engines = serde_json::Map::new();
     for m in &models {
         if let Some(t) = &m.type_id {
             model_types.insert(m.id.clone(), Value::String(t.clone()));
@@ -473,12 +501,16 @@ pub fn categories_surface(catalog: &Catalog) -> Value {
             }),
         );
         model_architectures.insert(m.id.clone(), json!(m.architectures));
+        model_accels.insert(m.id.clone(), json!(m.accels));
+        model_engines.insert(m.id.clone(), json!(m.engines));
     }
 
     let type_count = types.len();
     let category_count = categories.len();
     let model_count = models.len();
     let architecture_count = architectures.len();
+    let accel_count = accels.len();
+    let engine_count = engines.len();
 
     json!({
         "object": "model_categories",
@@ -497,21 +529,41 @@ pub fn categories_surface(catalog: &Catalog) -> Value {
         "architecture_axis": {
             "description": "the architecture axis — the architecture / weight-format family tokens a client can filter by; filtering is a dimension, tabbing is the type axis",
             "count": architecture_count,
-            "vocabulary": super::architecture::ARCHITECTURE_VOCABULARY,
-            "filter_param": super::architecture::ARCHITECTURE_PARAM,
-            "match": super::architecture::ARCHITECTURE_MATCH_RULE,
+            "vocabulary": super::filters::ARCHITECTURE_VOCABULARY,
+            "filter_param": super::filters::ARCHITECTURE_PARAM,
+            "match": super::filters::FILTER_MATCH_RULE,
+        },
+        "accel_axis": {
+            "description": "the acceleration axis — the acceleration tiers the serving leg can run on; a static capability declaration, not a measurement",
+            "count": accel_count,
+            "vocabulary": super::filters::ACCEL_VOCABULARY,
+            "filter_param": super::filters::ACCEL_PARAM,
+            "match": super::filters::FILTER_MATCH_RULE,
+        },
+        "engine_axis": {
+            "description": "the backend-engine axis — the execution backends that can serve this entry; a model served by two engines lists both",
+            "count": engine_count,
+            "vocabulary": super::filters::ENGINE_VOCABULARY,
+            "filter_param": super::filters::ENGINE_PARAM,
+            "match": super::filters::FILTER_MATCH_RULE,
         },
         "types": types,
         "categories": categories,
         "architectures": architectures,
+        "accels": accels,
+        "engines": engines,
         "model_types": Value::Object(model_types),
         "model_categories": Value::Object(model_categories),
         "model_architectures": Value::Object(model_architectures),
+        "model_accels": Value::Object(model_accels),
+        "model_engines": Value::Object(model_engines),
         "counts": {
             "types": type_count,
             "categories": category_count,
             "models": model_count,
             "architectures": architecture_count,
+            "accels": accel_count,
+            "engines": engine_count,
         },
     })
 }

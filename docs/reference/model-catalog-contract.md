@@ -73,7 +73,7 @@ misread as "not downloaded yet" or "just needs a different loader".
 |---|---|---|---|
 | `object` | string | Always `"list"`. | never empty |
 | `contract` | string | Contract version, `neuron.models.supported/1`. | never empty |
-| `filter` | object | Echo of the filter this response applied: `{architecture}`. | never empty (`architecture` is `null` when nothing was filtered) |
+| `filter` | object | Echo of the filter this response applied: `{architecture, accel, engine_impl}`. | never empty (each key is `null` when that dimension was not filtered) |
 | `generated_at` | string | RFC 3339 timestamp of this response. | never empty |
 | `count` | number | Number of entries in `data`. | never empty |
 | `data` | array | The entries. | never empty |
@@ -89,6 +89,8 @@ misread as "not downloaded yet" or "just needs a different loader".
 | `supports_tools` | boolean | Whether the implementation supports tool calls. | never empty |
 | `architecture` | string | Architecture / weight-format family. | `null` = not declared |
 | `architectures` | array\<string\> | The **filterable** architecture tokens of this entry: the declared `architecture` plus the model-family tags (`families`). These are the values `?architecture=` matches against. | empty = not declared — such an entry never matches any architecture filter |
+| `accels` | array\<string\> | The **filterable** acceleration tiers of this entry — the acceleration backends the serving leg can run on (`cpu` / `cuda` / `metal` / `vulkan` / `directml` / `openvino` / `nnapi` / `qnn`). A **static capability declaration**, not a measurement. | empty = not declared — such an entry never matches any acceleration filter |
+| `engines` | array\<string\> | The **filterable** execution backends of this entry (`candle` / `llamacpp` / `mistralrs` / `ort` / `sherpa` / `burn` / `mnn` / `litert` / `tract`). Candle-hosted model families (`mage_vl` / `gemma2` / `mxbai` / `jina`) are folded into `candle`; an entry served by two engines lists **both**. | empty = not declared (a cloud API entry has **no** local backend) |
 | `dimensions` | number | Embedding dimensions (vector families only). | `null` = not applicable |
 | `quantization` | string | The quantization tier **as found on disk**. | `null` = the disk cannot tell / nothing on disk |
 | `supported` | boolean | Whether neuron can serve it. | never empty |
@@ -106,31 +108,61 @@ misread as "not downloaded yet" or "just needs a different loader".
 | `file_count` | number | Files in the model directory. | `null` = not on disk |
 <!-- /fields -->
 
-### Filtering by architecture
+### Filtering by architecture, acceleration and backend engine
 
-Both directory faces accept one query parameter:
+Both directory faces accept **three** query parameters — one per filter
+dimension:
 
-| Parameter | Meaning | Match | Unknown value |
+| Parameter | Dimension | Match | Unknown value |
 |---|---|---|---|
-| `architecture` | One architecture token, or several separated by commas (OR). | Case-insensitive **exact** match against the entry's `architectures` list. | **200 with an empty list** — never an error (the same rule as the legacy `?engine=` on `/v1/models`). |
+| `architecture` | **基础架构** — which family / weight format | Case-insensitive **exact** match against the entry's `architectures` list. | **200 with an empty list** — never an error (the same rule as the legacy `?engine=` on `/v1/models`). |
+| `accel` | **加速方案** — which acceleration tier | Case-insensitive **exact** match against the entry's `accels` list. | same |
+| `engine_impl` | **后端引擎** — which execution backend | Case-insensitive **exact** match against the entry's `engines` list. | same |
 
-The response echoes what was applied in `filter.architecture` (`null` when
-nothing was filtered), and `count` always matches the length of `data`.
+Several values may be given at once — comma-separated means **OR**
+(`?architecture=bert,whisper`). The three dimensions combine with **AND**.
 
-⚠️ **An entry with no declared architecture never matches.** `architectures`
-is empty for such an entry, and "not declared" is not "an architecture named
-null" — the filter never invents a match.
+The response echoes what was applied in `filter` (`{architecture, accel,
+engine_impl}`; each key is `null` when that dimension was not filtered), and
+`count` always matches the length of `data`.
 
-⚠️ **The vocabulary is the union of two declared sources**: the declared
-weight architecture (`architecture` — only the handful of models the repo
-can vouch for) and the model-family tags (`families` — every entry has
-those). Both are static declarations, because the catalog face does not
-load weights; the runtime truth is read back from the GGUF header by the
-loading face, and the loading face wins when the two disagree.
+⚠️ **The three dimensions answer three different questions.** `architecture`
+answers *which family*, `accel` answers *which acceleration tier can run it*,
+and `engine_impl` answers *which backend serves it* — and **none of them
+answers "what kind of model is it"** ⇒ ⇒ that is the type axis, and the type
+axis is what the local-models page tabs on.
 
-The token vocabulary itself is published on the type/category face
-(`architectures[]` with `count` and `local_count`), so a client renders the
-filter options from neuron's data instead of hard-coding a list.
+⚠️ **An entry with no value in a dimension never matches that dimension.**
+`architectures` / `accels` / `engines` are empty arrays for such an entry,
+and "not declared" is not "an architecture named null" — the filter never
+invents a match.
+
+⚠️ **The architecture vocabulary is the union of two declared sources**: the
+declared weight architecture (`architecture` — only the handful of models the
+repo can vouch for) and the model-family tags (`families` — every entry has
+those). Both are static declarations, because the catalog face does not load
+weights; the runtime truth is read back from the GGUF header by the loading
+face, and the loading face wins when the two disagree.
+
+⚠️ **The acceleration vocabulary is a static capability declaration, not a
+measurement.** `accels` says which tiers the serving leg *can* run on (the
+candle leg's own error message is "this leg runs on CPU/CUDA/Metal only");
+what actually runs on this machine is decided by the runtime admission gate.
+The **measured** acceleration of a model — and only where a same-class
+real-device measurement exists — stays in `resources[].measurement.accel`.
+
+⚠️ **The backend vocabulary is the execution backends only.** Candle-hosted
+model families (`mage_vl` / `gemma2` / `mxbai` / `jina`) are folded into
+`candle`, and a cloud API entry has **no** local backend ⇒ ⇒ its `engines` is
+an empty array ⇒ ⇒ the "Cloud" family cannot grow a tab on the backend-engine
+axis either. A model served by two engines (e.g. `sensevoice-small` — sherpa
+and tract) lists **both** ⇒ ⇒ that is what "multiple engines for one model"
+means on the wire.
+
+The token vocabularies themselves are published on the type/category face
+(`architectures[]`, `accels[]`, `engines[]` — each with `count` and
+`local_count`), so a client renders the filter options from neuron's data
+instead of hard-coding a list.
 
 ### Example
 
@@ -218,7 +250,7 @@ measurement. Concretely:
 |---|---|---|---|
 | `object` | string | Always `"list"`. | never empty |
 | `contract` | string | Contract version, `neuron.models.available/1`. | never empty |
-| `filter` | object | Echo of the filter this response applied: `{architecture}`. | never empty (`architecture` is `null` when nothing was filtered) |
+| `filter` | object | Echo of the filter this response applied: `{architecture, accel, engine_impl}`. | never empty (each key is `null` when that dimension was not filtered) |
 | `generated_at` | string | RFC 3339 timestamp of this response. | never empty |
 | `count` | number | Number of entries in `data`. | never empty |
 | `data` | array | The entries. | never empty |
@@ -230,6 +262,8 @@ measurement. Concretely:
 | `input_modalities` | array\<string\> | Canonical input modalities. | **empty = "not declared"** |
 | `architecture` | string | Architecture family. | `null` = not declared |
 | `architectures` | array\<string\> | The **filterable** architecture tokens of this entry: the declared `architecture` plus the model-family tags. These are the values `?architecture=` matches against. | empty = not declared — such an entry never matches any architecture filter |
+| `accels` | array\<string\> | The **filterable** acceleration tiers of this entry — the acceleration backends the serving leg can run on. A **static capability declaration**, not a measurement. | empty = not declared — such an entry never matches any acceleration filter |
+| `engines` | array\<string\> | The **filterable** execution backends of this entry. Candle-hosted model families are folded into `candle`; an entry served by two engines lists **both**. | empty = not declared (a cloud API entry has **no** local backend) |
 | `quantization` | string | Quantization tier as found on disk. | `null` = not on disk / not derivable |
 | `state` | string | `downloaded` (already on disk) or `downloadable` (can be fetched). | never empty |
 | `on_disk` | boolean | Whether the weights are present. | never empty |
@@ -267,12 +301,12 @@ measurement. Concretely:
 | `backend` | string | Backend of this profile. | never empty |
 <!-- /fields -->
 
-### Filtering by architecture
+### Filtering by architecture, acceleration and backend engine
 
-The available face takes the **same** `?architecture=` parameter as the
-supported face, with the same matching rule and the same echo in
-`filter.architecture` — one implementation, two faces, one number. The
-`count` always matches the length of `data`.
+The available face takes the **same three** parameters (`?architecture=`,
+`?accel=`, `?engine_impl=`) as the supported face, with the same matching
+rules and the same echo in `filter` — one implementation, two faces, one
+number. The `count` always matches the length of `data`.
 
 ⚠️ The available face only holds entries that can be downloaded or are
 already on disk, so an explicitly-unsupported entry (the cloud-only family)
@@ -845,10 +879,16 @@ neuron's own sentence:
 | `categories` | array | One entry per category of the closed vocabulary — **all six**, even when a family currently holds nothing. | never empty |
 | `model_types` | object | Lookup: catalog id → type id. Only ids that have a local type appear. | never empty (may be an empty object) |
 | `model_categories` | object | Lookup: catalog id → {category, type, state, reason}. | never empty (may be an empty object) |
-| `counts` | object | {types, categories, models, architectures} — how many of each. | never empty |
+| `counts` | object | {types, categories, models, architectures, accels, engines} — how many of each. | never empty |
 | `architecture_axis` | object | The architecture axis (its `description`, `count`, `vocabulary`, `filter_param`, `match`). | never empty |
 | `architectures` | array | One entry per architecture token — the values a client can filter by. | never empty (may be an empty array) |
+| `accel_axis` | object | The acceleration axis (its `description`, `count`, `vocabulary`, `filter_param`, `match`). | never empty |
+| `accels` | array | One entry per acceleration tier — the values a client can filter by. | never empty (may be an empty array) |
+| `engine_axis` | object | The backend-engine axis (its `description`, `count`, `vocabulary`, `filter_param`, `match`). | never empty |
+| `engines` | array | One entry per execution backend — the values a client can filter by. | never empty (may be an empty array) |
 | `model_architectures` | object | Lookup: catalog id → its architecture tokens. | never empty (may be an empty object) |
+| `model_accels` | object | Lookup: catalog id → its acceleration tiers. | never empty (may be an empty object) |
+| `model_engines` | object | Lookup: catalog id → its execution backends. | never empty (may be an empty object) |
 | `architecture` | string / null | The declared weight architecture of the entry. | null = not declared |
 | `local_count` | number | How many of this architecture's entries are **local** — the client uses it to decide whether the token is worth offering on the local-models page. | never empty |
 | `vocabulary` | string | What an architecture token is, in one sentence. | never empty |
@@ -872,15 +912,21 @@ neuron's own sentence:
 | `state` | string / null | `downloaded` / `downloadable` / `runtime_only`. `null` when the entry has no local state. | null = no local state |
 <!-- /fields -->
 
-### The architecture axis (the filter dimension)
+### The filter axes (three filter dimensions)
 
-The face carries **three** axes, and each one answers a different question:
+The face carries **five** axes, and each one answers a different question:
 
 | Axis | Question | Used for |
 |---|---|---|
 | `types[]` | What kind of model is this? (`llm` / `asr` / `embedding` / …) | the **tabs** of the local-models page |
 | `categories[]` | Can it run or download locally — and if not, why? | the "why not" reason, in neuron's own words |
-| `architectures[]` | Which family / weight format? | the **filter** |
+| `architectures[]` | Which family / weight format? | the **filter** (`?architecture=`) |
+| `accels[]` | Which acceleration tier can run it? | the **filter** (`?accel=`) |
+| `engines[]` | Which execution backend serves it? | the **filter** (`?engine_impl=`) |
+
+⚠️ **The three filter axes share one shape** — each entry carries `id`,
+`label`, `count`, `local_count` and `models[]` ⇒ ⇒ a client renders all three
+dropdowns with one piece of code.
 
 ⚠️ **The architecture axis does not replace the type axis.** Filtering by
 `qwen3` mixes chat, ASR and embedding models — a user asking "which
@@ -893,6 +939,12 @@ Each token carries `count` (how many entries carry it) and `local_count`
 (how many of those are local). A client that only shows local models uses
 `local_count` to decide whether the token is worth offering — the cloud-only
 family sits under a token whose `local_count` is `0`.
+
+⚠️ **The backend-engine axis cannot grow one either** — a cloud API entry has
+**no** local backend ⇒ ⇒ its `engines` is an empty array ⇒ ⇒ `cloud` never
+appears as a backend value. And a model served by two engines lists **both**
+(`sensevoice-small`: sherpa and tract) ⇒ ⇒ that is what "multiple engines for
+one model" looks like on the wire.
 
 ### The category vocabulary (closed set)
 

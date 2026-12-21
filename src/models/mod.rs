@@ -4,9 +4,9 @@
 //! contain the actual inference implementations. This module is about
 //! managing model files (downloading, listing, deleting) — not running them.
 
-/// **架构轴与架构筛选**（2026-12-19「架构筛选」那一刀）—— 架构词表的唯一
-/// 真相源 ＋ 支持面／可得面的架构筛选。
-pub mod architecture;
+/// **目录筛选与三根筛选轴**（2026-12-19 那两刀）—— 基础架构／加速方案／
+/// 后端引擎三个维度的词表真相源 ＋ 支持面／可得面的筛选。
+pub mod filters;
 pub mod handlers;
 pub mod huggingface;
 pub mod job;

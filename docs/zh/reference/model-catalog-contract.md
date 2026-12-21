@@ -64,7 +64,7 @@ neuron 的 HTTP 服务**自己不做鉴权**。桌面端的大脑把它挂在一
 |---|---|---|---|
 | `object` | string | 恒为 `"list"`。 | 不为空 |
 | `contract` | string | 契约版本，`neuron.models.supported/1`。 | 不为空 |
-| `filter` | object | 本次响应**实际套用**的筛选回声：`{architecture}`。 | 不为空（没筛时 `architecture` 是 `null`） |
+| `filter` | object | 本次响应**实际套用**的筛选回声：`{architecture, accel, engine_impl}`。 | 不为空（那一维没筛时它那一格是 `null`） |
 | `generated_at` | string | 本次响应的 RFC 3339 时间戳。 | 不为空 |
 | `count` | number | `data` 的条目数。 | 不为空 |
 | `data` | array | 条目数组。 | 不为空 |
@@ -80,6 +80,8 @@ neuron 的 HTTP 服务**自己不做鉴权**。桌面端的大脑把它挂在一
 | `supports_tools` | boolean | 是否支持工具调用。 | 不为空 |
 | `architecture` | string | 架构／权重格式族。 | `null` = 没说 |
 | `architectures` | array\<string\> | 这一条**能被筛到**的架构词元：声明的 `architecture` ＋ 家族标签（`families`）⇒ ⇒ `?architecture=` 就是拿它去比。 | 空 = 没说 —— 这样的条目**按任何架构都筛不出来** |
+| `accels` | array\<string\> | 这一条**能被筛到**的加速档（服务它的那条腿能跑哪几档：`cpu` / `cuda` / `metal` / `vulkan` / `directml` / `openvino` / `nnapi` / `qnn`）⇒ ⇒ `?accel=` 就是拿它去比。**静态能力声明，不是实测**。 | 空 = 没说 —— 这样的条目**按任何加速档都筛不出来** |
+| `engines` | array\<string\> | 这一条**能被筛到**的执行后端（`candle` / `llamacpp` / `mistralrs` / `ort` / `sherpa` / `burn` / `mnn` / `litert` / `tract`）⇒ ⇒ `?engine_impl=` 就是拿它去比。candle 上的模型族（`mage_vl` / `gemma2` / `mxbai` / `jina`）归回 `candle`；**两个后端都服务**的条目两个都列。 | 空 = 没说（**云端 API 那一族没有本地后端**） |
 | `dimensions` | number | 向量维数（只有向量化那一族有）。 | `null` = 不适用 |
 | `quantization` | string | **盘上**那一档量化。 | `null` = 盘上说不出来／盘上没有 |
 | `supported` | boolean | neuron 能不能服务它。 | 不为空 |
@@ -97,27 +99,49 @@ neuron 的 HTTP 服务**自己不做鉴权**。桌面端的大脑把它挂在一
 | `file_count` | number | 模型目录里的文件数。 | `null` = 不在盘上 |
 <!-- /fields -->
 
-### 按架构筛选
+### 按架构／加速方案／后端引擎筛选
 
-两张目录面吃**同一个**查询参数：
+两张目录面吃**三个**查询参数 —— 每一维一个：
 
-| 参数 | 含义 | 命中口径 | 未知值 |
+| 参数 | 维度 | 命中口径 | 未知值 |
 |---|---|---|---|
-| `architecture` | 一个架构词元，或用逗号分隔的若干个（或）。 | 对这一条的 `architectures` 列表做**大小写不敏感的精确匹配**。 | **200 ＋ 空清单** —— 不报错（与老面 `/v1/models` 的 `?engine=` 同一口径）。 |
+| `architecture` | **基础架构** —— 哪一族／什么权重格式 | 对这一条的 `architectures` 列表做**大小写不敏感的精确匹配**。 | **200 ＋ 空清单** —— 不报错（与老面 `/v1/models` 的 `?engine=` 同一口径）。 |
+| `accel` | **加速方案** —— 哪一档加速能跑 | 对这一条的 `accels` 列表做同样的精确匹配。 | 同上 |
+| `engine_impl` | **后端引擎** —— 哪个后端服务它 | 对这一条的 `engines` 列表做同样的精确匹配。 | 同上 |
 
-响应把**实际套用**的筛选回显在 `filter.architecture`（没筛时是 `null`），
-`count` 永远等于 `data` 的长度。
+一个参数可以给多个值 —— **逗号分隔 ＝ 或**（`?architecture=bert,whisper`）；
+三个维度之间是**与**的关系。
 
-⚠️ **没有声明架构的条目永远不命中。** 它的 `architectures` 是**空数组** ——
-「没说」不是「有一个叫 null 的架构」⇒ ⇒ 筛选不许凭空造出一次命中。
+响应把**实际套用**的筛选回显在 `filter`（`{architecture, accel, engine_impl}`；
+那一维没筛时它那一格是 `null`），`count` 永远等于 `data` 的长度。
 
-⚠️ **词表是两个已声明来源的并集**：声明的权重架构（`architecture` —— 只有仓里
+⚠️ **三个维度答的是三件不同的事。** `architecture` 答「哪一族」，`accel` 答
+「哪一档加速能跑」，`engine_impl` 答「哪个后端服务它」—— 而**三个都不答
+「这是哪一类模型」** ⇒ ⇒ 那是类型轴，而本地模型页的 tab 走的是类型轴。
+
+⚠️ **那一维没有值的条目，在那一维永远不命中。** `architectures`／`accels`／
+`engines` 对这样的条目都是**空数组** —— 「没说」不是「有一个叫 null 的架构」
+⇒ ⇒ 筛选不许凭空造出一次命中。
+
+⚠️ **架构词表是两个已声明来源的并集**：声明的权重架构（`architecture` —— 只有仓里
 有据可查的那几枚有值）与模型族标签（`families` —— 每一条都有）。两者都是**静态
 声明**，因为目录面不加载权重；运行时那一面从 GGUF 头读回真值，**两者对不上时以
 运行时读回为准**。
 
-词表本身由类型/分类面发布（`architectures[]`，带 `count` 与 `local_count`）
-⇒ ⇒ 客户端照着 neuron's 数据渲染筛选项，**不许自己硬编一份列表**。
+⚠️ **加速档是「能力面」的静态声明，不是实测。** `accels` 说的是那条腿**能**
+跑哪几档（candle 那条腿自己的原话是「this leg runs on CPU/CUDA/Metal only」）；
+这台机器上**真能**跑哪一档，由运行时的准入闸说了算。模型**实测**过的加速档
+（且只在同类真机实测存在时）仍然在 `resources[].measurement.accel` 那一格。
+
+⚠️ **后端词表只装真的执行后端。** candle 上的模型族（`mage_vl`／`gemma2`／
+`mxbai`／`jina`）归回 `candle`；云端 API 那一族**没有本地后端** ⇒ ⇒ 它的
+`engines` 是**空数组** ⇒ ⇒ 「Cloud」那一档在**后端引擎轴上**也长不出来。
+**两个后端都服务**同一枚模型的条目两个都列（`sensevoice-small`：sherpa 与
+tract）⇒ ⇒ 这就是「同一个模型多引擎」在接口上的样子。
+
+三份词表本身由类型/分类面发布（`architectures[]`、`accels[]`、`engines[]`，
+各带 `count` 与 `local_count`）⇒ ⇒ 客户端照着 neuron's 数据渲染筛选项，
+**不许自己硬编一份列表**。
 
 ---
 
@@ -150,7 +174,7 @@ neuron 的 HTTP 服务**自己不做鉴权**。桌面端的大脑把它挂在一
 |---|---|---|---|
 | `object` | string | 恒为 `"list"`。 | 不为空 |
 | `contract` | string | 契约版本，`neuron.models.available/1`。 | 不为空 |
-| `filter` | object | 本次响应**实际套用**的筛选回声：`{architecture}`。 | 不为空（没筛时 `architecture` 是 `null`） |
+| `filter` | object | 本次响应**实际套用**的筛选回声：`{architecture, accel, engine_impl}`。 | 不为空（那一维没筛时它那一格是 `null`） |
 | `generated_at` | string | 本次响应的 RFC 3339 时间戳。 | 不为空 |
 | `count` | number | `data` 的条目数。 | 不为空 |
 | `data` | array | 条目数组。 | 不为空 |
@@ -162,6 +186,8 @@ neuron 的 HTTP 服务**自己不做鉴权**。桌面端的大脑把它挂在一
 | `input_modalities` | array\<string\> | 规范输入模态。 | **空 = 「没说」** |
 | `architecture` | string | 架构族。 | `null` = 没说 |
 | `architectures` | array\<string\> | 这一条**能被筛到**的架构词元：声明的 `architecture` ＋ 家族标签 ⇒ ⇒ `?architecture=` 就是拿它去比。 | 空 = 没说 —— 这样的条目**按任何架构都筛不出来** |
+| `accels` | array\<string\> | 这一条**能被筛到**的加速档 ⇒ ⇒ `?accel=` 就是拿它去比。**静态能力声明，不是实测**。 | 空 = 没说 —— 这样的条目**按任何加速档都筛不出来** |
+| `engines` | array\<string\> | 这一条**能被筛到**的执行后端 ⇒ ⇒ `?engine_impl=` 就是拿它去比。candle 上的模型族归回 `candle`；**两个后端都服务**的条目两个都列。 | 空 = 没说（**云端 API 那一族没有本地后端**） |
 | `quantization` | string | 盘上的量化档。 | `null` = 不在盘上／说不出来 |
 | `state` | string | `downloaded`（已在盘上）或 `downloadable`（可以取）。 | 不为空 |
 | `on_disk` | boolean | 权重是否在盘上。 | 不为空 |
@@ -199,10 +225,11 @@ neuron 的 HTTP 服务**自己不做鉴权**。桌面端的大脑把它挂在一
 | `backend` | string | 这一档的后端。 | 不为空 |
 <!-- /fields -->
 
-### 按架构筛选
+### 按架构／加速方案／后端引擎筛选
 
-可得面吃**同一个** `?architecture=` 参数，命中口径与回声（`filter.architecture`）
-与支持面**完全一致** —— 一段实现、两张面、一个数。`count` 永远等于 `data` 的长度。
+可得面吃**同样三个**参数（`?architecture=`、`?accel=`、`?engine_impl=`），
+命中口径与回声（`filter`）与支持面**完全一致** —— 一段实现、两张面、一个数。
+`count` 永远等于 `data` 的长度。
 
 ⚠️ 可得面只装「能下载」或「已经在盘上」的条目 ⇒ ⇒ 「明确不支持」那一族（云端
 API 那一族）**根本不在这一面里** ⇒ ⇒ 按架构筛它们，得到的是空清单。
@@ -638,10 +665,16 @@ HuggingFace 的 `lfs.oid`）。文件走完后重算 sha256 并比对；不一�
 | `categories` | array | 闭集取值表里的**每一族**一条 —— **六族全在**（某族此刻没成员也在）。 | 不为空 |
 | `model_types` | object | 查找表：目录 id → 类型 id。只有**有**本地类型的 id 在里面。 | 不为空（可以是空对象） |
 | `model_categories` | object | 查找表：目录 id → {category, type, state, reason}。 | 不为空（可以是空对象） |
-| `counts` | object | {types, categories, models, architectures} —— 各多少条。 | 不为空 |
+| `counts` | object | {types, categories, models, architectures, accels, engines} —— 各多少条。 | 不为空 |
 | `architecture_axis` | object | 架构轴（含它的 `description` / `count` / `vocabulary` / `filter_param` / `match`）。 | 不为空 |
 | `architectures` | array | 每个架构词元一条 —— 客户端能按它筛的那些值。 | 不为空（可以是空数组） |
+| `accel_axis` | object | 加速方案轴（含它的 `description` / `count` / `vocabulary` / `filter_param` / `match`）。 | 不为空 |
+| `accels` | array | 每个加速档一条 —— 客户端能按它筛的那些值。 | 不为空（可以是空数组） |
+| `engine_axis` | object | 后端引擎轴（含它的 `description` / `count` / `vocabulary` / `filter_param` / `match`）。 | 不为空 |
+| `engines` | array | 每个执行后端一条 —— 客户端能按它筛的那些值。 | 不为空（可以是空数组） |
 | `model_architectures` | object | 查找表：目录 id → 它的架构词元。 | 不为空（可以是空对象） |
+| `model_accels` | object | 查找表：目录 id → 它的加速档。 | 不为空（可以是空对象） |
+| `model_engines` | object | 查找表：目录 id → 它的执行后端。 | 不为空（可以是空对象） |
 | `architecture` | string / null | 这一条**声明的**权重架构。 | null = 没说 |
 | `local_count` | number | 这个架构下的条目里**本地**的有几条 —— 客户端靠它判断「这个架构值不值得在本地模型页上摆出来」。 | 不为空 |
 | `vocabulary` | string | 架构词元是什么，一句话。 | 不为空 |
@@ -665,15 +698,20 @@ HuggingFace 的 `lfs.oid`）。文件走完后重算 sha256 并比对；不一�
 | `state` | string / null | `downloaded` / `downloadable` / `runtime_only`。没有本地状态时是 `null`。 | null ＝ 没有本地状态 |
 <!-- /fields -->
 
-### 架构轴（**筛选**那一维）
+### 三根筛选轴（**筛选**那一维）
 
-这一面带**三根**轴，各答一件事：
+这一面带**五根**轴，各答一件事：
 
 | 轴 | 答什么 | 干什么用 |
 |---|---|---|
 | `types[]` | 这是哪一类模型（`llm` / `asr` / `embedding` / …） | 本地模型页的 **tab** |
 | `categories[]` | 本地能不能跑／能不能下，不能的话为什么 | 「为什么下不了」那一句，用 neuron's 原话 |
-| `architectures[]` | 哪一族／什么权重格式 | **筛选** |
+| `architectures[]` | 哪一族／什么权重格式 | **筛选**（`?architecture=`） |
+| `accels[]` | 哪一档加速能跑它 | **筛选**（`?accel=`） |
+| `engines[]` | 哪个执行后端服务它 | **筛选**（`?engine_impl=`） |
+
+⚠️ **三根筛选轴共用同一份形状** —— 每一条都带 `id`、`label`、`count`、
+`local_count` 与 `models[]` ⇒ ⇒ 客户端用同一段代码渲染三个下拉框。
 
 ⚠️ **架构轴替代不了类型轴。** 按 `qwen3` 筛会把 chat、ASR、embedding 混在
 一起 —— 用户问「我有哪些 embedding 模型」问的正是类型轴。而那三条云端条目
@@ -683,6 +721,11 @@ HuggingFace 的 `lfs.oid`）。文件走完后重算 sha256 并比对；不一�
 每个词元带 `count`（有几条带它）与 `local_count`（其中几条是本地的）⇒ ⇒ 只
 显示本地模型的客户端靠 `local_count` 判断这个值要不要摆出来 —— 云端那一族所在
 的那个词元，`local_count` 是 `0`。
+
+⚠️ **后端引擎轴上也长不出来** —— 云端 API 那一族**没有本地后端** ⇒ ⇒ 它的
+`engines` 是**空数组** ⇒ ⇒ `cloud` 永远不会作为一个后端取值出现。而**两个
+后端都服务**同一枚模型的条目两个都列（`sensevoice-small`：sherpa 与 tract）
+⇒ ⇒ 这就是「同一个模型多引擎」在接口上的样子。
 
 ### 分类取值表（闭集）
 

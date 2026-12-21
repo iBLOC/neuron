@@ -33,7 +33,7 @@ pub const SUPPORTED_CONTRACT: &str = "neuron.models.supported/1";
 pub const AVAILABLE_CONTRACT: &str = "neuron.models.available/1";
 /// 下载契约面的版本。
 pub const DOWNLOAD_CONTRACT: &str = "neuron.models.download/1";
-/// **删除契约面**（§GET /v1/models/removal§）—— 2026-12-18 那一刀。
+/// **删除契约面**（`GET /v1/models/removal`）—— 2026-12-18 那一刀。
 ///
 /// ⚠️ **与下载同一套原则** —— 删除由 neuron 执行 ⇒ ⇒ 客户端只调接口 ⇒ ⇒
 /// ⇒ 两端不各自实现删除逻辑（各写一套 ⇒ ⇒ 删掉的不是同一份、报出来的字节数
@@ -217,6 +217,14 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
         let sources = catalog.sources_of(model);
         let default_repo = sources.first().map(|s| s.reference.clone());
         let caps = model.capabilities();
+        // ⚠️ **三个筛选维度一次算齐** ⇒ ⇒ 支持面／可得面／类型面三处不会
+        // 各说各的（同一段实现）。
+        let dims = super::filters::dimensions(
+            super::supported::model_architecture(bare),
+            model.families(),
+            model.engine_impl(),
+            &caps.iter().map(|c| c.engine_impl.as_str()).collect::<Vec<&str>>(),
+        );
 
         // 能力目录里可能有多行（同一枚模型两个引擎）⇒ ⇒ 模态/样式取并集。
         let mut api_styles: Vec<String> = Vec::new();
@@ -258,10 +266,9 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             "supports_streaming": supports_streaming,
             "supports_tools": supports_tools,
             "architecture": super::supported::model_architecture(bare),
-            "architectures": super::architecture::architecture_tokens(
-                super::supported::model_architecture(bare),
-                model.families(),
-            ),
+            "architectures": dims.architectures,
+            "accels": dims.accels,
+            "engines": dims.engines,
             "dimensions": super::supported::model_embedding_dimensions(bare),
             "quantization": quantization,
             "supported": true,
@@ -283,6 +290,9 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
     // ⚠️ **「明确不支持」的那几条也要出现** —— 「不列」＝用户只得到
     // `model not found` ⇒ ⇒ 会误以为「只是没下／换个 loader 就能跑」。
     for u in crate::capabilities::catalog::UNSUPPORTED_MODELS {
+        // ⚠️ **云端那一族没有本地后端** ⇒ ⇒ 它的 `engines` 是**空数组**
+        // ⇒ ⇒ 「Cloud」那一档在后端引擎轴上也长不出来。
+        let unsupported_dims = super::filters::dimensions(None, &[u.family], u.engine_impl, &[]);
         data.push(json!({
             "id": format!("{}/{}", u.engine_impl, u.id),
             "model_id": u.id,
@@ -295,7 +305,9 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             "supports_streaming": false,
             "supports_tools": false,
             "architecture": Value::Null,
-            "architectures": super::architecture::architecture_tokens(None, &[u.family]),
+            "architectures": unsupported_dims.architectures,
+            "accels": unsupported_dims.accels,
+            "engines": unsupported_dims.engines,
             "dimensions": Value::Null,
             "quantization": Value::Null,
             "supported": false,
@@ -325,6 +337,10 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
         if known.contains(&(m.engine, m.id.clone())) {
             continue;
         }
+        // ⚠️ **盘上、清单外** ⇒ ⇒ 不知道由谁服务 ⇒ ⇒ 那一格的 `engines` 是
+        // **空数组**（「没说」）。
+        let hand_dims =
+            super::filters::dimensions(super::supported::model_architecture(&m.id), &[], "", &[]);
         data.push(json!({
             "id": format!("{}/{}", m.engine.as_str(), m.id),
             "model_id": m.id,
@@ -337,10 +353,9 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             "supports_streaming": false,
             "supports_tools": false,
             "architecture": super::supported::model_architecture(&m.id),
-            "architectures": super::architecture::architecture_tokens(
-                super::supported::model_architecture(&m.id),
-                &[],
-            ),
+            "architectures": hand_dims.architectures,
+            "accels": hand_dims.accels,
+            "engines": hand_dims.engines,
             "dimensions": super::supported::model_embedding_dimensions(&m.id),
             "quantization": super::catalog::quantization_of(&m.path),
             "supported": true,
@@ -406,6 +421,18 @@ pub fn available_surface(catalog: &Catalog) -> Value {
             .and_then(|m| super::catalog::quantization_of(&m.path));
         let profiles = resources::profiles_for(bare);
         let target = target_path(root, engine, bare);
+        // ⚠️ **三个筛选维度一次算齐**（与支持面同一段实现 ⇒ ⇒ 两面读到的是
+        // 同一个数）。
+        let dims = super::filters::dimensions(
+            super::supported::model_architecture(bare),
+            model.families(),
+            model.engine_impl(),
+            &model
+                .capabilities()
+                .iter()
+                .map(|c| c.engine_impl.as_str())
+                .collect::<Vec<&str>>(),
+        );
 
         data.push(json!({
             "id": format!("{}/{}", engine_str, bare),
@@ -415,10 +442,9 @@ pub fn available_surface(catalog: &Catalog) -> Value {
             "capabilities": vec![engine_str],
             "input_modalities": model.input_modalities(),
             "architecture": super::supported::model_architecture(bare),
-            "architectures": super::architecture::architecture_tokens(
-                super::supported::model_architecture(bare),
-                model.families(),
-            ),
+            "architectures": dims.architectures,
+            "accels": dims.accels,
+            "engines": dims.engines,
             "quantization": quantization,
             "state": state,
             "on_disk": on_disk.is_some(),
@@ -454,6 +480,8 @@ pub fn available_surface(catalog: &Catalog) -> Value {
         }
         let target = target_path(root, m.engine, &m.id);
         let profiles = resources::profiles_for(&m.id);
+        let hand_dims =
+            super::filters::dimensions(super::supported::model_architecture(&m.id), &[], "", &[]);
         data.push(json!({
             "id": format!("{}/{}", m.engine.as_str(), m.id),
             "model_id": m.id,
@@ -462,10 +490,9 @@ pub fn available_surface(catalog: &Catalog) -> Value {
             "capabilities": vec![m.engine.as_str()],
             "input_modalities": crate::capabilities::catalog::default_input_modalities(&m.id),
             "architecture": super::supported::model_architecture(&m.id),
-            "architectures": super::architecture::architecture_tokens(
-                super::supported::model_architecture(&m.id),
-                &[],
-            ),
+            "architectures": hand_dims.architectures,
+            "accels": hand_dims.accels,
+            "engines": hand_dims.engines,
             "quantization": super::catalog::quantization_of(&m.path),
             "state": "downloaded",
             "on_disk": true,
