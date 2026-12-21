@@ -200,6 +200,7 @@ measurement. Concretely:
 | `capabilities` | array\<string\> | Capability slots. | never empty |
 | `input_modalities` | array\<string\> | Canonical input modalities. | **empty = "not declared"** |
 | `architecture` | string | Architecture family. | `null` = not declared |
+| `dimensions` | number | Embedding dimensions (vector families only) — the **measured** vector length where one exists, never a nominal guess. | `null` = not declared / not measured |
 | `quantization` | string | Quantization tier as found on disk. | `null` = not on disk / not derivable |
 | `state` | string | `downloaded` (already on disk) or `downloadable` (can be fetched). | never empty |
 | `on_disk` | boolean | Whether the weights are present. | never empty |
@@ -254,6 +255,7 @@ measurement. Concretely:
       "capabilities": ["llm"],
       "input_modalities": ["text"],
       "architecture": "qwen3",
+      "dimensions": null,
       "quantization": null,
       "state": "downloaded",
       "on_disk": true,

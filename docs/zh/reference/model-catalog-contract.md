@@ -136,6 +136,7 @@ neuron 的 HTTP 服务**自己不做鉴权**。桌面端的大脑把它挂在一
 | `capabilities` | array\<string\> | 能力槽。 | 不为空 |
 | `input_modalities` | array\<string\> | 规范输入模态。 | **空 = 「没说」** |
 | `architecture` | string | 架构族。 | `null` = 没说 |
+| `dimensions` | number | 向量维数（只有向量化那一族有）—— 有实测值时是**实测值**，不是标称值。 | `null` = 没说／没实测 |
 | `quantization` | string | 盘上的量化档。 | `null` = 不在盘上／说不出来 |
 | `state` | string | `downloaded`（已在盘上）或 `downloadable`（可以取）。 | 不为空 |
 | `on_disk` | boolean | 权重是否在盘上。 | 不为空 |

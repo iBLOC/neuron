@@ -406,6 +406,10 @@ pub fn available_surface(catalog: &Catalog) -> Value {
             "capabilities": vec![engine_str],
             "input_modalities": model.input_modalities(),
             "architecture": super::supported::model_architecture(bare),
+            // ⚠️ **2026-12-21（可得面补上向量维数）** —— 可得面是**客户端读的那张面**
+            // ⇒ ⇒ 没有这一列，客户端就**只能猜**向量维数（384）⇒ ⇒ 这里给**实测值**
+            // ⇒ ⇒ 「没说」的那一枚（`gte-base`）仍然是 **null**（＝没说，不许拍）。
+            "dimensions": super::supported::model_embedding_dimensions(bare),
             "quantization": quantization,
             "state": state,
             "on_disk": on_disk.is_some(),
@@ -449,6 +453,7 @@ pub fn available_surface(catalog: &Catalog) -> Value {
             "capabilities": vec![m.engine.as_str()],
             "input_modalities": crate::capabilities::catalog::default_input_modalities(&m.id),
             "architecture": super::supported::model_architecture(&m.id),
+            "dimensions": super::supported::model_embedding_dimensions(&m.id),
             "quantization": super::catalog::quantization_of(&m.path),
             "state": "downloaded",
             "on_disk": true,
