@@ -83,6 +83,22 @@ export function parseDims(src) {
   return { arms, retType: sig ? sig[1] : null, body };
 }
 
+/** 可得面（available_surface，**客户端读的那张面**）里带 dimensions 的条目数。 */
+function availableSurfaceCalls(src) {
+  const at = src.indexOf("pub fn available_surface");
+  if (at < 0) return -1;
+  const end = src.indexOf("\n}\n", at);
+  const body = src.slice(at, end < 0 ? src.length : end + 3);
+  return body.split("\"dimensions\": super::supported::model_embedding_dimensions(").length - 1;
+}
+
+/** 只把**可得面**里那一处 dimensions 换成 null（变异探针用）。 */
+function availMut(src) {
+  const at = src.indexOf("pub fn available_surface");
+  if (at < 0) return src;
+  return src.slice(0, at) + src.slice(at).replace("\"dimensions\": super::supported::model_embedding_dimensions(bare),", "\"dimensions\": Value::Null,");
+}
+
 export function checkDims(root) {
   const findings = [];
   const add = (rule, msg) => findings.push({ rule, msg });
@@ -125,12 +141,15 @@ export function checkDims(root) {
   // ❺ 返回类型必须仍是 Option<u32>（空＝没说，不是 0）。
   if (parsed.retType !== "Option<u32>") add("D5", "返回类型是 " + (parsed.retType || "读不到") + " ⇒ ⇒ 「没说」与「0 维」必须分得开");
 
-  // ❻ 声明必须真的上线（目录面两处真的调它）。
+  // ❻ 声明必须真的上线 —— **两张面都要**：支持面（目录面）**与**可得面
+  //    （**客户端读的那张**）⇒ ⇒ 只有一张有 ⇒ ⇒ 客户端就还是只能猜向量维数。
   if (!existsSync(cPath)) { add("D6", "缺 " + REL.contract + " ⇒ ⇒ 判不了"); return findings; }
   const cSrc = norm(readFileSync(cPath, "utf8"));
   const calls = cSrc.split("\"dimensions\": super::supported::model_embedding_dimensions(").length - 1;
   const nulls = cSrc.split("\"dimensions\": Value::Null").length - 1;
-  if (calls < 2) add("D6", "目录面只有 " + calls + " 处真的调 model_embedding_dimensions（应为 2：可得面／盘上事实）⇒ ⇒ 声明吐不出去");
+  const avail = availableSurfaceCalls(cSrc);
+  if (calls < 4) add("D6", "整个目录面只有 " + calls + " 处真的调 model_embedding_dimensions（应为 4：支持面 2 ＋ 可得面 2）⇒ ⇒ 声明吐不到某一张面上");
+  if (avail < 2) add("D6", "可得面（available_surface，**客户端读的那张**）只有 " + avail + " 处带 dimensions（应为 2）⇒ ⇒ 客户端还是只能猜向量维数");
   if (nulls !== 1) add("D6", "\"dimensions\": Value::Null 有 " + nulls + " 处（应为 1：只有「明确不支持」那一族是 null）");
 
   return findings;
@@ -160,6 +179,7 @@ function selftest() {
     { name: "变异 ❹：既有两枚之一被删 ⇒ ⇒ 红", s: sSrc.replace("        \"wemm-embedding-2b\" => Some(2048),\n", ""), c: cSrc, expect: 1, rule: "D4" },
     { name: "变异 ❺：返回类型被改成 Option<i64> ⇒ ⇒ 红", s: sSrc.replace("pub fn model_embedding_dimensions(model_id: &str) -> Option<u32>", "pub fn model_embedding_dimensions(model_id: &str) -> Option<i64>"), c: cSrc, expect: 1, rule: "D5" },
     { name: "变异 ❻：目录面不再调它 ⇒ ⇒ 红", s: sSrc, c: cSrc.replace("\"dimensions\": super::supported::model_embedding_dimensions(bare)", "\"dimensions\": Value::Null"), expect: 1, rule: "D6" },
+    { name: "变异 ❼：**可得面**不再带 dimensions ⇒ ⇒ 红", s: sSrc, c: availMut(cSrc), expect: 1, rule: "D6" },
   ];
   let bad = 0;
   for (const cs of cases) {
