@@ -1,3 +1,31 @@
+Updated 2026-12-22 (**「neuron 目录面与注册面那一格必须同源同形」—— 而这一刀真正的收获:**「**客户端照目录面递 ⇒ ⇒ 目录面说错一个字，服务器就背 500 的锅**」** —— 承「neuron 模型目录与下载」那一件，本条记**这一刀落了什么**、**读数**，以及**仍然欠着的**.)
+
+> 信封：epoch=2026-12-22 | authority=measured | scope=project | source=事项「neuron 模型目录与下载」＋ 主对话口径「目录面广告的 engine_impl 必须落在注册面 parse 在本构建里受理的那一集合里」 | 改动=neuron〔**改** `src/capabilities/catalog.rs`（**新** ENGINE_LEGS 腿表 ＋ CAPABILITY_ENGINE_NAMES 受理表 ＋ advertised_engine_impl／leg_unavailable_reason 等助手）｜**改** `src/models/supported.rs`（**新** advertised_engine_impl／engine_leg 两个访问器 ＋ 两条单测）｜**改** `src/models/catalog.rs`（/v1/models 出仓那一格 ＋ 缺腿那一行标「不支持」＋原因）｜**改** `src/models/contract.rs`（支持面／可得面两处出仓那一格 ＋ 支持面的 supported／unsupported_reason）｜**改** `src/llm/mod.rs`（LlmImpl::parse 补 "mage_vl" 臂 ＋ 一条单测）｜**改** `src/server/state.rs`（注册面 engine_error：十一条槽 ＋ 未知能力名 ⇒ 400 ＋ 一条单测）｜**新** `scripts/check-engine-impl-availability.mjs`（六条判据 ＋ 6 条变异自检）｜`AGENTS.md`（本条）〕—— 未新增第三方依赖｜未改任何面形状（只多了「那一格的值」与「缺腿那一行的原因」）｜**Rust 编译级读数未取**（见 ③❸）｜未改本仓 main 的任何文件（主检出的在飞改动是别的会话的） | 读数=见 ③ | status=active | supersedes=none
+
+① **✅ 这一刀落了什么** —— 本条占 U+3D57（㵗）。
+　❶ **广告那一格按「本构建真有的腿」出仓** —— 目录面不再无条件广告 `llamacpp`／`sherpa`／`litert`／`mistralrs`／`burn` 那几条可能没编进去的腿 ⇒ ⇒ 缺腿时广告 **`unavailable`**（沿用 `AsrImpl::as_str()` 既有的口径，不新造词）⇒ ⇒ **客户端照目录面递 ⇒ ⇒ 递不出一个注册面认不得的名字**。
+　❷ **缺腿的那一行要「明确不支持」＋一句原因** —— `/v1/models` 与 `/v1/models/supported` 两面都带 `supported:false` ＋「这台大脑没编 xxx 那条腿 ⇒ ⇒ 这一枚 xxx 服务不了」⇒ ⇒ 不再是「看着能下、下完注册不上」。
+　❸ **注册面把错分成三类，都不再 500** —— ❶「这个引擎名存在、这台大脑没编那条腿」⇒ ⇒ 400 ＋ 点名那条腿；❷「这个能力槽压根不认这个引擎名」⇒ ⇒ 400 ＋ 列出这槽认谁；❸ 别的解析失败 ⇒ ⇒ 原样带出去 ⇒ ⇒ **500 的语义还给「服务器自己坏了」**（客户端递错引擎不是服务器坏了）。
+　❹ **腿名认全** —— `LlmImpl::parse` 补 `"mage_vl"` 臂（candle 上的模型族实现 ⇒ ⇒ 受理它＝受理 candle 那条腿 ⇒ ⇒ 门控跟着 candle 走）⇒ ⇒ 那一枚从「任何构建注册它都 500」变成「candle 编进来就能注册」。
+　❺ **判据闸与目录面同刀落地** —— `scripts/check-engine-impl-availability.mjs`：**六条判据**（受理／同名同源／出仓走那一格／缺腿要说明／注册面不许 500／腿名认全）＋ **6 条变异探针自检**。
+
+② **⚠ 真撞（三条）** ——
+　❶ **闸自己先撞了一次真读数**：闸的头一版按「文件里第一个 parse()」取受理臂 ⇒ ⇒ `vision/mod.rs` 里有**两个** parse（`VisionTask` 与 `VisionImpl`）⇒ ⇒ 闸把 7 枚 vision 目录条目误判成「注册面不受理」⇒ ⇒ **是闸的错，不是代码的错** ⇒ ⇒ 改成**按 impl 块取臂**才逐条对上。
+　❷ **「这条腿有没有」有两种算法**：目录面那一格的门控与注册面受理臂的门控**必须同一组 feature** ⇒ ⇒ 只按「feature 在不在 default」判会**假绿**（默认构建里 candle 在 ⇒ 看着安全，可 `--no-default-features` 一编就红）⇒ ⇒ 闸比的是**同名同源**，不是「在不在 default」。
+　❸ **tts 的 burn 那条腿是两个 feature 的任一**（`voxcpm`／`ming3`）⇒ ⇒ 旧解析器把 `cfg(any(...))` 当成「无条件」⇒ ⇒ 那一枚差点被漏掉 ⇒ ⇒ 新闸逐条读臂的门控谓词。
+
+③ **⚠ 读数（分档，不许用低档冒充高档）** ——
+　❶ **判据级✔** —— `node scripts/check-engine-impl-availability.mjs` ⇒ **EXIT=0**（目录面 **54** 枚条目逐条对上；默认构建下 **21** 枚缺腿 ⇒ 如实标 `unavailable` ＋ 原因）｜`--selftest` ⇒ **6/6 枚变异被逮到、EXIT=0**（每枚各把对应判据打红）｜**负控**＝闸自身的六枚变异全红 ⇒ ⇒ 这把尺子不是恒绿的假读数 ✔
+　❷ **既有闸未回归** —— `check-model-catalog-contract.mjs` ⇒ **EXIT=0**｜`check-embedding-dims-declared.mjs` ⇒ **EXIT=0**（上一刀那把）｜`rustfmt` 对**本次新增区段**无异议（仓内本来就不是全仓 rustfmt 干净 ⇒ ⇒ 只校新增区段，不整体重排无关行）。
+　❸ **⚠️ Rust 编译级／单测级：未测到** —— 本机空闲内存 **899 MB < 2048 MB** 且有 **3** 个 rustc/cargo 在跑（另一把刀在编）⇒ ⇒ 按守闸**本轮不开编** ⇒ ⇒ `cargo test --offline --locked --lib` **没跑** ⇒ ⇒ 本刀那几条单测（目录面↔注册面逐条受理／缺腿⇒unavailable／mage_vl 不再 Err／引擎错是 400）**只写了、没跑** ⇒ ⇒ **欠着，不许拿判据级冒充编译级**。
+
+④ **⚠ 仍然欠着的** ——
+　❶ **编译级与单测级**（见 ③❸）—— 补测条件＝ `cargo/rustc` ＝ 0 **且** 空闲内存 ≥ 2048 MB **且** C 盘 ≥ 100 GiB（本机 838.5 GiB ✔）⇒ ⇒ 串行、前台、`-j 1`。
+　❷ **真机级** —— 桌面端选 Qwen3-ASR ⇒ ⇒ **不许再出 500**（要下一个 Windows 整包带上这批 neuron 代码；⚠️ 客户端那层「红色浮层盖住任务行」属 shadow 仓桌面端 UI ⇒ ⇒ 归客户端那一刀，不在本条）。
+　❸ **能力面（`/v1/capabilities/*`）那一格仍写声明名** —— 本条修的是**客户端真读的那两面**（`/v1/models`／`/v1/models/supported`／`/v1/models/available`）⇒ ⇒ 能力面说的是「哪一族实现」，本条**没动它** ⇒ ⇒ 记为**已知缺口**，不算本刀完成。
+　❹ **`gte-base` 实测维数**与**「记忆／向量检索」真跑**仍归另两刀（本条不越界）。
+
+⑤ **⚠ 圈码：本条占 U+3D57（㵗）** —— 官方口径（`shadow/scripts/check-ledger-codepoint-take.mjs --verify`，家族根 `C:\Projects\iBLOC`，Depth 7，**189** 本 AGENTS.md ＋ 父仓三面）⇒ ⇒ 落笔前 **字形 0 ／ 码位串 0 ⇒ CLEAN（真空闲）**｜负控 U+3D4F（㵏）字形 **15** ／ 码位串 **25** ⇒ ⇒ 扫描器**不是恒零的假读数** ✔｜⚠️ **一刀一号、跨仓同号**｜⚠️ 本条正文**只写自己这一枚**（写别人的裸号＝占号）。
 Updated 2026-12-21 (**「记忆库那一列的实际维度」—— 而这一刀真正的收获:**「**『客户端不许自己猜』只有一种落地方式：让知道真相的那一侧把那一格端出来**」** —— 承「neuron 模型目录与下载」那一件，本条记**这一刀落了什么**、**读数**，以及**仍然欠着的**.)
 
 > 信封：epoch=2026-12-21 | authority=measured | scope=project | source=事项「记忆与向量检索」＋ 父仓同刀那一条 | 改动=neuron〔**新** `src/server/storage_defaults.rs`（记忆库那一列的实际维度）｜改 `src/server/mod.rs`（**新** 路由 `/v1/preview/storage-defaults`）〕—— 未新增第三方依赖｜未改任何既有面形状｜**Rust 编译级读数未取**（见 ③）｜未改本仓 main 的任何文件（主检出的在飞改动是别的会话的） | 读数=见 ③ | status=active | supersedes=none

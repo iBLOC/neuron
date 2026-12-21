@@ -1645,6 +1645,44 @@ impl ServerState {
         models
     }
 
+    /// **引擎名这台大脑认不得时的那句可读理由**（2026-12-22 刀）——
+    ///
+    /// ⚠️ **500 改 400 是这一刀的核心**：500 的语义是「服务器自己坏了」，
+    /// 而「这台大脑没编那条腿」是**事实错误**（客户端递错引擎／这台大脑
+    /// 少一条腿）⇒ ⇒ 不是服务器坏了 ⇒ ⇒ 不该让服务器背这个锅。
+    ///
+    /// ⚠️ **三种错要分得开**（分不开就是「失败长得像成功」的近亲）：
+    ///   ❶ 这个引擎名存在、这台大脑也认它，但**没编那条腿** ⇒ ⇒ 点名那条腿；
+    ///   ❷ 这个能力槽**压根不认**这个引擎名 ⇒ ⇒ 直说，并列出这槽认谁；
+    ///   ❸ 别的解析失败 ⇒ ⇒ 原样带出去（不许吞）。
+    fn engine_error(capability: &str, engine: &str, err: String) -> crate::llm::NeuronError {
+        use crate::capabilities::catalog as cat;
+        let msg = if engine.trim() == "unavailable" {
+            // ⚠️ **目录面广告的就是 "unavailable"** ⇒ ⇒ 客户端照着递来时
+            // 说的是「这一枚要的那条腿这台大脑没有」⇒ ⇒ 直说，不装懂。
+            format!(
+                "这一枚 {capability} 要的那条腿这台大脑没编 ⇒ ⇒ 这一枚 {capability} 服务不了（目录面标的是 unavailable）"
+            )
+        } else if cat::capability_accepts(capability, engine) {
+            let leg = cat::leg_name(engine);
+            if !leg.is_empty() && !cat::feature_on(leg) {
+                format!(
+                    "这台大脑没编 {leg} 那条腿 ⇒ ⇒ 这一枚 {capability} 服务不了（引擎 {engine}）"
+                )
+            } else {
+                format!("引擎 {engine} 解析失败：{err}")
+            }
+        } else {
+            let known = cat::CAPABILITY_ENGINE_NAMES
+                .iter()
+                .find(|(cap, _)| *cap == capability)
+                .map(|(_, names)| names.join(" / "))
+                .unwrap_or_default();
+            format!("这个能力槽不认引擎 {engine}（{capability} 那条槽只认：{known}）")
+        };
+        crate::llm::NeuronError::invalid_input(msg)
+    }
+
     pub async fn register_model(
         &self,
         capability: &str,
@@ -1656,9 +1694,8 @@ impl ServerState {
         match capability {
             "llm" => {
                 let reg = self.llm_registry_lock.lock().await;
-                let impl_id = LlmImpl::parse(&engine).map_err(|e| {
-                    crate::llm::NeuronError::new(format!("Invalid LLM engine: {e}"))
-                })?;
+                let impl_id =
+                    LlmImpl::parse(&engine).map_err(|e| Self::engine_error("llm", &engine, e))?;
                 reg.register(
                     model_id,
                     impl_id,
@@ -1669,44 +1706,38 @@ impl ServerState {
             }
             "tts" => {
                 let reg = self.tts_registry_lock.lock().await;
-                let impl_id = crate::tts::TtsImpl::parse(&engine).map_err(|e| {
-                    crate::llm::NeuronError::new(format!("Invalid TTS engine: {e}"))
-                })?;
+                let impl_id = crate::tts::TtsImpl::parse(&engine)
+                    .map_err(|e| Self::engine_error("tts", &engine, e))?;
                 reg.register(model_id, impl_id, device, required_memory_bytes)?;
             }
             "asr" => {
                 let reg = self.asr_registry_lock.lock().await;
-                let impl_id = crate::asr::AsrImpl::parse(&engine).map_err(|e| {
-                    crate::llm::NeuronError::new(format!("Invalid ASR engine: {e}"))
-                })?;
+                let impl_id = crate::asr::AsrImpl::parse(&engine)
+                    .map_err(|e| Self::engine_error("asr", &engine, e))?;
                 reg.register(model_id, impl_id, device, required_memory_bytes)?;
             }
             "rerank" => {
                 let reg = self.rerank_registry_lock.lock().await;
-                let impl_id = crate::rerank::RerankImpl::parse(&engine).map_err(|e| {
-                    crate::llm::NeuronError::new(format!("Invalid rerank engine: {e}"))
-                })?;
+                let impl_id = crate::rerank::RerankImpl::parse(&engine)
+                    .map_err(|e| Self::engine_error("rerank", &engine, e))?;
                 reg.register(model_id, impl_id, device, required_memory_bytes)?;
             }
             "embedding" => {
                 let reg = self.embedding_registry_lock.lock().await;
-                let impl_id = crate::embedding::EmbeddingImpl::parse(&engine).map_err(|e| {
-                    crate::llm::NeuronError::new(format!("Invalid embedding engine: {e}"))
-                })?;
+                let impl_id = crate::embedding::EmbeddingImpl::parse(&engine)
+                    .map_err(|e| Self::engine_error("embedding", &engine, e))?;
                 reg.register(model_id, impl_id, device, required_memory_bytes)?;
             }
             "vision" => {
                 let reg = self.vision_registry_lock.lock().await;
-                let impl_id = crate::vision::VisionImpl::parse(&engine).map_err(|e| {
-                    crate::llm::NeuronError::new(format!("Invalid vision engine: {e}"))
-                })?;
+                let impl_id = crate::vision::VisionImpl::parse(&engine)
+                    .map_err(|e| Self::engine_error("vision", &engine, e))?;
                 reg.register(model_id, impl_id, device, required_memory_bytes)?;
             }
             "ocr" => {
                 let reg = self.ocr_registry_lock.lock().await;
-                let impl_id = crate::ocr::OcrImpl::parse(&engine).map_err(|e| {
-                    crate::llm::NeuronError::new(format!("Invalid OCR engine: {e}"))
-                })?;
+                let impl_id = crate::ocr::OcrImpl::parse(&engine)
+                    .map_err(|e| Self::engine_error("ocr", &engine, e))?;
                 reg.register(model_id, impl_id, device, required_memory_bytes)?;
             }
             "chronos2" => {
@@ -1717,9 +1748,8 @@ impl ServerState {
                 #[cfg(feature = "tract")]
                 {
                     let reg = self.decision_registry_lock.lock().await;
-                    let impl_id = crate::decision::DecisionImpl::parse(&engine).map_err(|e| {
-                        crate::llm::NeuronError::new(format!("Invalid Decision engine: {e}"))
-                    })?;
+                    let impl_id = crate::decision::DecisionImpl::parse(&engine)
+                        .map_err(|e| Self::engine_error("decision", &engine, e))?;
                     let model_path = crate::decision::tract_session::resolve_model_dir(&model_id)
                         .map(|p| p.display().to_string())
                         .unwrap_or_default();
@@ -1735,17 +1765,15 @@ impl ServerState {
             }
             "imagegen" => {
                 let reg = self.imagegen_registry_lock.lock().await;
-                let impl_id = crate::imagegen::ImageGenImpl::parse(&engine).map_err(|e| {
-                    crate::llm::NeuronError::new(format!("Invalid imagegen engine: {e}"))
-                })?;
+                let impl_id = crate::imagegen::ImageGenImpl::parse(&engine)
+                    .map_err(|e| Self::engine_error("imagegen", &engine, e))?;
                 reg.register(model_id, impl_id, device, required_memory_bytes)?;
             }
             // ⚠️ **VAD 那一档**（2026-12-07）—— 与其它腿同形：解析引擎 ⇒ 登记。
             "vad" => {
                 let reg = self.vad_registry_lock.lock().await;
-                let impl_id = crate::vad::VadImpl::parse(&engine).map_err(|e| {
-                    crate::llm::NeuronError::new(format!("Invalid vad engine: {e}"))
-                })?;
+                let impl_id = crate::vad::VadImpl::parse(&engine)
+                    .map_err(|e| Self::engine_error("vad", &engine, e))?;
                 reg.register(model_id, impl_id, device, required_memory_bytes)?;
             }
             // ⚠️ 音乐这一档：注册时可**顺便**把它标成全局默认。
@@ -1753,9 +1781,8 @@ impl ServerState {
             // ⇒ 真源永远是注册表那一格。
             "music" => {
                 let reg = self.music_registry_lock.lock().await;
-                let impl_id = crate::music::MusicImpl::parse(&engine).map_err(|e| {
-                    crate::llm::NeuronError::new(format!("Invalid music engine: {e}"))
-                })?;
+                let impl_id = crate::music::MusicImpl::parse(&engine)
+                    .map_err(|e| Self::engine_error("music", &engine, e))?;
                 let as_default = std::env::var("NEURON_MUSIC_DEFAULT_MODEL")
                     .map(|v| v.trim() == model_id.trim())
                     .unwrap_or(false);
@@ -1766,7 +1793,9 @@ impl ServerState {
                 // 曾经是**手写的** ⇒ ⇒ 与本仓的枚举漂开 ⇒ ⇒ 脑侧也照抄了
                 // 一份漂开的 ⇒ ⇒ 整整一族在脑侧被 400 挡在门外 ⇒ ⇒ 现在改成
                 // 引用同一份 ⇒ ⇒ 本仓加族 ⇒ 这句话自己会说真话。
-                return Err(crate::llm::NeuronError::new(format!(
+                // ⚠️ **客户端递错能力名也是事实错误，不是服务器坏了**
+                // ⇒ ⇒ 400（2026-12-22 刀；以前这里是 500）。
+                return Err(crate::llm::NeuronError::invalid_input(format!(
                     "Unknown capability: {}. Valid: {}",
                     capability,
                     crate::models::registry::REGISTERABLE_CAPABILITIES.join(", ")
@@ -1830,6 +1859,30 @@ impl crate::runtime_contract::residency::SlotReleaser for ServerState {
 mod tests {
     use super::*;
     use crate::config::NeuronConfig;
+
+    /// ⚠️ **引擎名认不得 ⇒ ⇒ 400，不许 500**（2026-12-22 刀）—— 500 的语义是
+    /// 「服务器自己坏了」，而「客户端递错引擎」／「这台大脑没编那条腿」都是
+    /// **事实错误** ⇒ ⇒ 不是服务器坏了。
+    #[test]
+    fn engine_errors_are_client_errors_not_server_errors() {
+        let unknown = ServerState::engine_error(
+            "asr",
+            "no-such-engine",
+            "unknown AsrImpl: no-such-engine".into(),
+        );
+        assert_eq!(unknown.error_type, "invalid_request_error");
+        assert!(unknown.message.contains("no-such-engine"));
+
+        let leg_off =
+            ServerState::engine_error("asr", "llamacpp", "unknown AsrImpl: llamacpp".into());
+        assert_eq!(leg_off.error_type, "invalid_request_error");
+        // 「这台大脑没编那条腿」与「压根不认这个名字」要分得开。
+        assert!(
+            leg_off.message.contains("llamacpp") || leg_off.message.contains("unavailable"),
+            "{}",
+            leg_off.message
+        );
+    }
 
     /// Drive the `NEURON_LLM_RUNTIME=mage_vl` registration branch.
     /// The shards aren't on disk in CI by default, so this test

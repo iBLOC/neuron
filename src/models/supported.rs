@@ -1097,6 +1097,18 @@ impl SupportedModel {
         self.info().engine_impl
     }
 
+    /// **目录面真正广告的那一格**（2026-12-22 刀）—— 这一枚要的那条腿
+    /// 本构建没编 ⇒ ⇒ 广告 "unavailable" ⇒ ⇒ **绝不广告一条本构建认不得
+    /// 的腿名**（客户端照目录面递 ⇒ ⇒ 500；那一族的口子就是这么开的）。
+    pub const fn advertised_engine_impl(self) -> &'static str {
+        crate::capabilities::catalog::advertised_engine_impl(self.info().engine_impl)
+    }
+
+    /// **这一枚要的那条腿（feature 名）** —— 空串 ＝ 无条件（任何构建都受理）。
+    pub const fn engine_leg(self) -> &'static str {
+        crate::capabilities::catalog::leg_name(self.info().engine_impl)
+    }
+
     /// Architecture / weight-format family tags.
     pub const fn families(self) -> &'static [&'static str] {
         self.info().families
@@ -1206,6 +1218,74 @@ mod tests {
     use super::*;
     use crate::capabilities::catalog::DEFAULT_MODEL_ID;
     use crate::models::source::SourceRegistry;
+
+    /// ⚠️ **目录面广告的每一枚 engine_impl，注册面必须受理**（2026-12-22 刀）——
+    /// 这是那一族病（客户端照目录面递 ⇒ ⇒ 500）的**最强判据**：目录面说什么，
+    /// 注册面就得认什么。
+    #[test]
+    fn every_advertised_engine_impl_is_accepted_by_the_registry_face() {
+        for model in SupportedModel::ALL.iter().copied() {
+            let advertised = model.advertised_engine_impl();
+            if advertised == "unavailable" {
+                // 这一枚本构建没编那条腿 ⇒ ⇒ 广告 unavailable（不是腿名）
+                // ⇒ ⇒ 注册面认不得它是对的（客户端压根不该递它）。
+                continue;
+            }
+            let accepted = match model.engine() {
+                EngineType::Asr => crate::asr::AsrImpl::parse(advertised).is_ok(),
+                EngineType::Llm => crate::llm::LlmImpl::parse(advertised).is_ok(),
+                EngineType::Tts => crate::tts::TtsImpl::parse(advertised).is_ok(),
+                EngineType::Rerank => crate::rerank::RerankImpl::parse(advertised).is_ok(),
+                EngineType::Embedding => crate::embedding::EmbeddingImpl::parse(advertised).is_ok(),
+                EngineType::Vision => crate::vision::VisionImpl::parse(advertised).is_ok(),
+                EngineType::Ocr => crate::ocr::OcrImpl::parse(advertised).is_ok(),
+                EngineType::Vad => crate::vad::VadImpl::parse(advertised).is_ok(),
+                EngineType::ImageGen => crate::imagegen::ImageGenImpl::parse(advertised).is_ok(),
+                EngineType::Music => crate::music::MusicImpl::parse(advertised).is_ok(),
+                EngineType::Decision => crate::decision::DecisionImpl::parse(advertised).is_ok(),
+            };
+            assert!(
+                accepted,
+                "{}（{}）：目录面广告 {:?}，注册面不受理 ⇒ ⇒ 客户端照着递 ⇒ ⇒ 500",
+                model.id(),
+                model.engine().as_str(),
+                advertised
+            );
+        }
+    }
+
+    /// ⚠️ **这条腿没编 ⇒ ⇒ 广告 "unavailable"，不许广告腿名**（2026-12-22 刀）——
+    /// 广告腿名 ＝ 客户端照着递一个注册面认不得的名字 ⇒ ⇒ 500。
+    #[test]
+    fn a_missing_leg_is_advertised_as_unavailable_not_as_a_leg_name() {
+        for model in SupportedModel::ALL.iter().copied() {
+            let declared = model.engine_impl();
+            let advertised = model.advertised_engine_impl();
+            let leg = model.engine_leg();
+            if leg.is_empty() {
+                assert_eq!(
+                    advertised,
+                    declared,
+                    "{}：无条件受理的引擎不许被换成 unavailable",
+                    model.id()
+                );
+            } else if crate::capabilities::catalog::feature_on(leg) {
+                assert_eq!(
+                    advertised,
+                    declared,
+                    "{}：这条腿编进来了 ⇒ ⇒ 广告必须还是它",
+                    model.id()
+                );
+            } else {
+                assert_eq!(
+                    advertised,
+                    "unavailable",
+                    "{}：这条腿没编 ⇒ ⇒ 广告必须是 unavailable（不许广告腿名）",
+                    model.id()
+                );
+            }
+        }
+    }
 
     fn source_rank(id: &str) -> usize {
         SOURCE_PRIORITY
