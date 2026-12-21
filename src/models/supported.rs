@@ -531,9 +531,13 @@ pub fn model_architecture(model_id: &str) -> Option<&'static str> {
 
 /// **一枚模型输出的向量维数**（只有向量化那一族有；空 = 没说）。
 ///
-/// ⚠️ **只声明仓里有据可查的那些** —— BERT 族（MiniLM/BGE/E5/GTE）的维数由
+/// ⚠️ **只声明有据可查的那些** —— BERT 族（MiniLM/BGE/E5/GTE）的维数由
 /// **各自的 checkpoint** 决定（同一个 BERT 运行时读不同的权重）⇒ ⇒ 仓里
 /// 没有一份统一的声明 ⇒ ⇒ 这一格**留空**（= 没说），不许拍。
+///
+/// ⚠️ **2026-12-21（实测补声明）** —— BERT 族四枚里**三枚已真机实测**
+/// ⇒ ⇒ 补上的是**那次跑出来的向量长度**（不是标称值）⇒ ⇒ **第四枚
+/// `gte-base` 仍未实测** ⇒ ⇒ 继续**留空＝没说** ⇒ ⇒ 不许拿标称值顶上。
 pub fn model_embedding_dimensions(model_id: &str) -> Option<u32> {
     match model_id {
         // ⚠️ 768-d MRL（模块文档逐字写着「768-d MRL embeddings」）。
@@ -541,6 +545,20 @@ pub fn model_embedding_dimensions(model_id: &str) -> Option<u32> {
         // ⚠️ **2048** —— 上游 README ＋ GGUF 头的 `n_embd_out` ＋ 真机跑出来的
         // 向量长度，三处一致。
         "wemm-embedding-2b" => Some(2048),
+        // ⚠️ **384** —— **真机实测**（2026-12-21）：脑面 `POST /v1/embeddings`、
+        // 模型 `all-minilm-l6-v2` ⇒ HTTP **200** ／ **539 ms** ／ 读回向量长度
+        // **384**（是那次跑出来的长度，不是标称值）。
+        "all-minilm-l6-v2" => Some(384),
+        // ⚠️ **768** —— **真机实测**（2026-12-21）：脑面 `POST /v1/embeddings`、
+        // 模型 `bge-base-en-v1.5` ⇒ HTTP **200** ／ **1906 ms** ／ 读回向量长度
+        // **768**（是那次跑出来的长度，不是标称值）。
+        "bge-base-en-v1.5" => Some(768),
+        // ⚠️ **768** —— **真机实测**（2026-12-21）：脑面 `POST /v1/embeddings`、
+        // 模型 `e5-base-v2` ⇒ HTTP **200** ／ **1072 ms** ／ 读回向量长度
+        // **768**（是那次跑出来的长度，不是标称值）。
+        "e5-base-v2" => Some(768),
+        // ⚠️ **`gte-base` 仍未实测**（2026-12-21 那次实测时本机空闲内存不足，
+        // 被内存闸跳过）⇒ ⇒ **留空＝没说** ⇒ ⇒ 不许拍标称值顶上。
         _ => None,
     }
 }
