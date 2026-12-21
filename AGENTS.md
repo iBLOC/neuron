@@ -11,6 +11,20 @@ Updated 2026-12-21 (**「neuron 目录面的向量维数缺口」那一刀：把
 
 ⚠️ **台账**：本条占 **U+3D2F（㴯）**；⚠️ **取号纪律**：家族水位（父仓 U+3D27）之上的候选窗 **8 枚逐枚双查**（字形 ＋ 码位串，禁正则、字面 split 计数；扫面＝家族根 `C:\Projects\iBLOC` 的 **231 本** AGENTS.md，另有官方 `--verify` 的 124 本 ＋ 本仓三面）⇒ ⇒ 取**最高**的一枚双零 ＝ **U+3D2F**；⚠️ 落笔前 `--verify`（官方 `shadow/scripts/check-ledger-codepoint-take.mjs`，家族根 Depth 7）⇒ ⇒ 字形 **0** ／ 码位串 **0** ⇒ ⇒ **CLEAN（真空闲）**；同一遍的**负控**＝家族水位那一枚 ⇒ ⇒ 字形/串命中**非零** ⇒ ⇒ ⇒ 扫描器**不是恒零的假读数** ✔ ｜⚠️ **正文不写别的裸号当候选**（写出来＝占号）｜⚠️ **本刀只占这一枚号**（家族口径：一刀一号、跨仓同号）。
 
+**补节（承 U+3D2F）—— 把这一刀送进默认分支（合线 ＋ 推送 ＋ 三处 sha 读回）** —— 本节**只追加**，不改写上面任何一字。
+
+> 信封：epoch=2026-12-21 | authority=measured | scope=repo | source=本条 U+3D2F 的落笔后收尾（合线 ＋ 推送 ＋ 三处 sha 读回） | 读数=见下 | status=active | supersedes=none
+
+❶ **合线（在隔离工作树里做，主检出一个字节不许碰）** —— 工作树 `C:\Projects\iBLOC\neuron\.worktrees\feat-embed-dims-20261221`（分支 `feat/embed-dims-declared-20261221`，基点＝**合线前的远端 `origin/main`＝`84892b2`**）｜**特性提交 `99c937c`**（3 文件 ／ 212 增 1 删：`src/models/supported.rs` ＋ `scripts/check-embedding-dims-declared.mjs` ＋ `AGENTS.md`）｜`git merge-tree --write-tree` 预演 **EXIT=0**（零冲突，结果树 `2a8d0ca`）｜`git merge --no-ff` ⇒ ⇒ **合并提交 `0f276329814b337ab2cd17bdc157a6cb6faa3220`**（双亲 **`84892b2`** ＋ **`99c937c`**）｜冲突标记 **0** 处｜**未改任何版本号｜未增删任何端点｜未改任何面形状**（`dimensions` 那一格只是多了三个值）｜**未新增第三方依赖**。
+
+❷ **主检出的在飞面：一件未碰** —— 合线与推送**都在隔离工作树里做** ⇒ ⇒ neuron 主检出的 `git status --porcelain` 仍 **14 项**（12 已修改 ＋ 2 未跟踪）｜⚠️ **主检出的本地 `main` 指针刻意没动** ⇒ ⇒ 那 14 项在飞面绑在它上面 ⇒ ⇒ 移动指针会让 `git status` 的语义翻转 ⇒ ⇒ **在飞面读数不被污染**。
+
+❸ **闸读数** —— ❶ **neuron 新闸** `scripts/check-embedding-dims-declared.mjs` ⇒ ⇒ 「✅ 向量维数声明全绿」EXIT=**0**｜`--selftest` ⇒ ⇒ **7/7 全按预期判色** EXIT=**0**（正控 ＋ 6 条变异探针）｜❷ **neuron 既有闸** `scripts/check-model-catalog-contract.mjs` ⇒ ⇒ 「模型目录契约闸：绿」EXIT=**0**（本刀改的是声明**取值**，面**形状**一字未动 ⇒ ⇒ 无回归）｜❸ **取号闸（落笔后那一遍）** —— 官方 `shadow/scripts/check-ledger-codepoint-take.mjs --verify U+3D2F` ⇒ ⇒ 字形 **0** ／ 码位串 **0** ⇒ ⇒ **CLEAN**；⚠️ **那一遍的扫面不含 neuron 的工作树**（官方扫面＝家族根 `C:\Projects\iBLOC\shadow\.worktrees` Depth 7，共 124 本）⇒ ⇒ **另跑一遍覆盖全家族**（`C:\Projects\iBLOC` 递归 **231 本** AGENTS.md，合并后逐字计数）⇒ ⇒ **命中文件数＝1**（只有本条自己：字形 **1** ／ 码位串 **2**）⇒ ⇒ **零撞号**；同一遍的**负控**＝家族水位那一枚 ⇒ ⇒ 字形/串命中**非零** ⇒ ⇒ ⇒ 扫描器**不是恒零的假读数** ✔。
+
+❹ **推送与三处 sha 读回** —— 走一次性 `-c http.https://github.com.proxy=` 直连（**两个 gitconfig 一个字未改**）｜**只推默认分支那一条远端引用**（`0f27632:main`；不建 PR／不发 Pages／不删分支／不动别的远端引用）｜远端回执 **`84892b2..0f27632  0f27632 -> main`**（快进，非 force）｜**三处 sha 逐字一致**：隔离工作树 HEAD ＝ `refs/remotes/origin/main` ＝ `git ls-remote origin main` ＝ **`0f276329814b337ab2cd17bdc157a6cb6faa3220`** ✔｜**祖先判定** `merge-base --is-ancestor 0f27632 refs/remotes/origin/main` ⇒ ⇒ **EXIT=0**。
+
+❺ **本刀的诚实边界** —— ❶ **Rust 编译级读数未取** —— `cargo test --offline --locked --lib` **本刀没跑** ⇒ ⇒ 守闸（`rustc/cargo`＝0 **且** 空闲内存 ≥ 2048 MB **且** C 盘 ≥ 100 GiB）**不放行** ⇒ ⇒ 不抢并发的出包编译 ⇒ ⇒ 那一格**欠着**｜❷ **`gte-base` 仍未实测** ⇒ ⇒ 目录面那一格**继续是「没说」**｜❸ **这批值要下一个包才带上**（在编的包钉的是 `deps-nsis-20261219` 快照 `d876fbe8`，其 BERT 族**仍是空**）｜❹ **客户端目前不读 `dimensions`** ⇒ ⇒ 两端现有行为**零变化**。
+
 Updated 2026-12-20 (**「多引擎 benchmark 推荐」那一刀的**收尾**：取证文档的裸行号全换成符号锚点 ＋ 两仓合线推远端 ＋ 三处 sha 读回** —— 而这一刀真正的收获：**「一个漂了的行号比没有引用更坏」**与**「一次失败先判通道再判内容」** —— 用户授权（「合线 ＋ 推远端 ＋ 三处 sha 读回，并把取证文档里会漂移的行号改成符号锚点」）＋承「neuron 模型 benchmark 与最优引擎推荐」那一件，本条记**这一刀落了什么**、**读数**，以及**仍然欠着的**.)
 
 **落点（收尾这一刀，只追加不改写）**：**改** `docs/architecture/2026-12-20-neuron-multiencine-benchmark-forensics.md`（全文 **60+ 处裸行号** → 「路径 ＋ 符号/内容锚点」）＋ `docs/reference|zh/reference/benchmark-multi-engine-spec.md`（两版各 4 处同改）⇒ ⇒ **四份文档复查零裸行号**；**合线**：neuron `main` 合并提交 **`c01ef99a61b813ff313cf2e015511eb43cd07f1b`**（双亲 `d876fbe8` ＋ `11490dc`，`--no-ff`，**零冲突**；`git merge-tree` 预演 EXIT=0）｜shadow `master` 合并提交 **`0c34f6ec4bfcb26b938bee6e5ab55b23266e27d2`**（双亲 `8e83576e` ＋ `874641c6`，`ort` 零冲突 ⇒ ⇒ 是在**专用合线工作树** `.worktrees/merge-bench-20261220` 里做的）⇒ ⇒ **只推默认分支那一条远端引用**（不建 PR、不发 Pages、不删分支、不动别的远端引用；**两个 gitconfig 一个字未改** ⇒ ⇒ 走一次性 `-c http.https://github.com/proxy=` 直连，常驻代理 127.0.0.1:7897 已死）。**未新增第三方依赖**｜**权重不在仓内**｜**两仓 `AGENTS.md` 只追加不改写**（shadow 那本在别的会话的在飞面 ⇒ ⇒ 本条只在 neuron 仓落，把 shadow 侧这一刀一并记全）。
