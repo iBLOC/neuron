@@ -26,6 +26,16 @@ Updated 2026-12-22 (**「neuron 目录面与注册面那一格必须同源同形
 　❹ **`gte-base` 实测维数**与**「记忆／向量检索」真跑**仍归另两刀（本条不越界）。
 
 ⑤ **⚠ 圈码：本条占 U+3D57（㵗）** —— 官方口径（`shadow/scripts/check-ledger-codepoint-take.mjs --verify`，家族根 `C:\Projects\iBLOC`，Depth 7，**189** 本 AGENTS.md ＋ 父仓三面）⇒ ⇒ 落笔前 **字形 0 ／ 码位串 0 ⇒ CLEAN（真空闲）**｜负控 U+3D4F（㵏）字形 **15** ／ 码位串 **25** ⇒ ⇒ 扫描器**不是恒零的假读数** ✔｜⚠️ **一刀一号、跨仓同号**｜⚠️ 本条正文**只写自己这一枚**（写别人的裸号＝占号）。
+
+**补节（承 U+3D57）—— 把这一刀送进默认分支（合线 ＋ 推送 ＋ 三处 sha 读回）** —— 本节**只追加**，不改写上面任何一字。
+
+> 信封：epoch=2026-12-22 | authority=measured | scope=repo | source=本条 U+3D57 的落笔后收尾（合线 ＋ 推送 ＋ 三处 sha 读回） | 读数=见下 | status=active | supersedes=none
+
+❶ **合线（在隔离工作树里做，主检出一个字节不许碰）** —— 工作树 `C:\Projects\iBLOC\neuron\.worktrees\feat-asr-engine-availability-20261222`（分支 `feat/asr-engine-availability-20261222`，基点＝**合线前的远端 `origin/main`＝`aeefb09`**）｜**特性提交 `bf10496`**（8 文件 ／ 936 增 40 删：六个 Rust 文件 ＋ 新闸脚本 ＋ AGENTS.md）｜`git merge-tree --write-tree` 预演 **EXIT=0**（零冲突，结果树 `12a868e`）｜`git merge --no-ff` ⇒ ⇒ **合并提交 `59d0d2c`**（双亲 **`aeefb09`** ＋ **`bf10496`**）｜冲突标记 **0** 处｜**未改任何版本号｜未增删任何端点｜未改任何面形状**（只多了「那一格的值」与「缺腿那一行的原因」）｜**未新增第三方依赖**。
+❷ **闸读数（合线后复跑）** —— 新闸 `scripts/check-engine-impl-availability.mjs` **EXIT=0**（目录面 **54** 枚条目逐条对上；默认构建下 **21** 枚缺腿 ⇒ 如实标 `unavailable` ＋ 原因）｜`--selftest` **6/6（EXIT=0）**｜既有闸 `check-model-catalog-contract.mjs` **EXIT=0**｜`check-embedding-dims-declared.mjs` **EXIT=0**｜台账三闸：圈码 **EXIT=0**（提交树面 1242 条条目、零违规）｜可读性 **EXIT=0**（工作树／索引／提交三面各 6/6）｜替换字符 **EXIT=1 ＝ 3 处基线既有**（AGENTS.md 两处 ＋ `shadow-desktop/src-tauri/src/lan_shared/client.rs` 一处）⇒ ⇒ **本刀零新增红**。
+❸ **推送** —— 直连一次性代理覆盖（`-c http.https://github.com.proxy=`）、一次一仓、**只推默认分支那一条远端引用**、**零 force**、两个 gitconfig 逐字未改 ⇒ ⇒ 回执 `aeefb09..59d0d2c`；推后三处 sha 逐字一致＝ **`59d0d2c`**（本地 HEAD ＝ 本地 `refs/remotes/origin/main` ＝ `ls-remote origin main`）｜祖先判定：特性提交 `bf10496` 与旧尖端 `aeefb09` 对新尖端 **各 EXIT=0** ⇒ ⇒ 全为快进。
+❹ **编译级／单测级：未测到** —— 同上（本机空闲 899 MB ＜ 2048 MB 门槛 ＋ 另一把刀在编）⇒ ⇒ 本刀那几条单测（目录面↔注册面逐条受理／缺腿⇒unavailable／mage_vl 不再 Err／引擎错是 400）**只写了、没跑**；补测条件＝ `cargo/rustc` ＝ 0 且空闲内存 ≥ 2048 MB 且 C 盘 ≥ 100 GiB（本机 838.5 GiB ✔）⇒ ⇒ 串行、前台、`-j 1`。
+❺ **仍然欠着的** —— 真机级（桌面端选 Qwen3-ASR ⇒ ⇒ 不许再出 500；欠下一次 Windows 整包带上这批 neuron 代码；⚠️ 客户端那层「红色浮层盖住任务行」归 shadow 仓客户端那一刀）｜能力面（`/v1/capabilities/*`）那一格仍写声明名 ⇒ ⇒ 记为**已知缺口**（本刀只修客户端真读的那两面）｜`gte-base` 实测维数与「记忆／向量检索真跑」归另两刀。
 Updated 2026-12-21 (**「记忆库那一列的实际维度」—— 而这一刀真正的收获:**「**『客户端不许自己猜』只有一种落地方式：让知道真相的那一侧把那一格端出来**」** —— 承「neuron 模型目录与下载」那一件，本条记**这一刀落了什么**、**读数**，以及**仍然欠着的**.)
 
 > 信封：epoch=2026-12-21 | authority=measured | scope=project | source=事项「记忆与向量检索」＋ 父仓同刀那一条 | 改动=neuron〔**新** `src/server/storage_defaults.rs`（记忆库那一列的实际维度）｜改 `src/server/mod.rs`（**新** 路由 `/v1/preview/storage-defaults`）〕—— 未新增第三方依赖｜未改任何既有面形状｜**Rust 编译级读数未取**（见 ③）｜未改本仓 main 的任何文件（主检出的在飞改动是别的会话的） | 读数=见 ③ | status=active | supersedes=none
