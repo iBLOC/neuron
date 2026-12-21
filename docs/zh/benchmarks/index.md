@@ -17,6 +17,29 @@ title: 基准测试
 若页面上的数字与快照不一致，**以快照为准**。
 :::
 
+## 最优引擎推荐（v1）
+
+这台机器上这枚模型该用哪个引擎？**neuron 给答案** —— 推荐由 neuron 持有，
+经 `GET /v1/engines/recommendation` 对外给接口；客户端只读，不自己派生。
+
+<EngineRecommendation />
+
+**怎么读这张表**：一行＝**平台 × 渠道 × 模型族**。推荐的那一档＝**有真读数**的
+候选里 tok/s 中位数最高者；**落选的候选也各自带着读数** ⇒ ⇒ 谁赢可被复核。每一档
+都带**版本戳**（引擎版本／模型版本／平台／构建指纹）⇒ ⇒ 版本一动就能认出「这条推荐
+已过期、需重测」。
+
+⚠️ **平台结论分列** —— Windows 的 CUDA 与 Android 的 QNN 是**两行**，绝不合并成同一档
+「GPU 档」。
+
+**数据在哪**：上面这张表由提交进仓的 artifact
+`docs/benchmarks/data/recommendations/recommendations.json`
+（schema `neuron.engine-recommendation/1`）渲染 ⇒ ⇒ 文档构建**不依赖 shadow 仓在场**，
+页面上**没有一个手写的数字**。它背后的矩阵是统一表（546 格那一套）；完整规格见
+[规格](../reference/benchmark-multi-engine-spec.md)，既有设施的取证（带文件路径行号）见
+[取证](../architecture/2026-12-20-neuron-multiencine-benchmark-forensics.md)。
+**测了什么、没测成什么、为什么**见[第一刀报告](./engine-recommendation-v1.md)。
+
 ## 设备快照表 —— 全平台一张表
 
 基准页**不再按平台分页**：移动端与桌面端的格在**同一张表**里。`platform` 与 `channel`

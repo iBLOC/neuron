@@ -341,7 +341,10 @@ impl Catalog {
             let entry = groups.entry(key).or_insert_with(|| CatalogEntry {
                 id: format!("{}/{}", engine_str, id_str),
                 engine: engine_str.clone(),
-                engine_impl: model.engine_impl(),
+                // ⚠️ **广告那一格按「本构建真有的腿」**（2026-12-22 刀）——
+                // 这一枚要的那条腿没编 ⇒ ⇒ 广告 "unavailable" ⇒ ⇒ 客户端
+                // 照着递也递不出 500（注册面把它当「不认识的引擎名」⇒ 400）。
+                engine_impl: model.advertised_engine_impl(),
                 recommended: !model.is_legacy(),
                 capabilities: vec![engine_str.clone()],
                 // ⚠️ **引擎自报的模态**（同一份能力清单 ⇒ ⇒ 不另建第二份）
@@ -365,7 +368,13 @@ impl Catalog {
                 quantization: on_disk.as_ref().and_then(|m| quantization_of(&m.path)),
                 // ⚠️ 目录行（有下载地址那一族）默认「能服务」⇒ ⇒ 只有
                 // `UNSUPPORTED_MODELS` 与盘上那两个特例才会带原因。
-                unsupported: None,
+                // ⚠️ **缺腿的那一枚要「明确不支持」＋原因**（2026-12-22 刀）——
+                // 否则客户端看着这一行还能下 ⇒ ⇒ 下完注册不上 ⇒ ⇒
+                // 「下载成功、就是用不了」那一族。
+                unsupported: crate::capabilities::catalog::leg_unavailable_reason(
+                    model.engine_impl(),
+                    engine_str.as_str(),
+                ),
                 sources: Vec::new(),
                 default_repo: None,
                 source: String::new(),

@@ -531,9 +531,13 @@ pub fn model_architecture(model_id: &str) -> Option<&'static str> {
 
 /// **一枚模型输出的向量维数**（只有向量化那一族有；空 = 没说）。
 ///
-/// ⚠️ **只声明仓里有据可查的那些** —— BERT 族（MiniLM/BGE/E5/GTE）的维数由
+/// ⚠️ **只声明有据可查的那些** —— BERT 族（MiniLM/BGE/E5/GTE）的维数由
 /// **各自的 checkpoint** 决定（同一个 BERT 运行时读不同的权重）⇒ ⇒ 仓里
 /// 没有一份统一的声明 ⇒ ⇒ 这一格**留空**（= 没说），不许拍。
+///
+/// ⚠️ **2026-12-21（实测补声明）** —— BERT 族四枚里**三枚已真机实测**
+/// ⇒ ⇒ 补上的是**那次跑出来的向量长度**（不是标称值）⇒ ⇒ **第四枚
+/// `gte-base` 仍未实测** ⇒ ⇒ 继续**留空＝没说** ⇒ ⇒ 不许拿标称值顶上。
 pub fn model_embedding_dimensions(model_id: &str) -> Option<u32> {
     match model_id {
         // ⚠️ 768-d MRL（模块文档逐字写着「768-d MRL embeddings」）。
@@ -541,6 +545,20 @@ pub fn model_embedding_dimensions(model_id: &str) -> Option<u32> {
         // ⚠️ **2048** —— 上游 README ＋ GGUF 头的 `n_embd_out` ＋ 真机跑出来的
         // 向量长度，三处一致。
         "wemm-embedding-2b" => Some(2048),
+        // ⚠️ **384** —— **真机实测**（2026-12-21）：脑面 `POST /v1/embeddings`、
+        // 模型 `all-minilm-l6-v2` ⇒ HTTP **200** ／ **539 ms** ／ 读回向量长度
+        // **384**（是那次跑出来的长度，不是标称值）。
+        "all-minilm-l6-v2" => Some(384),
+        // ⚠️ **768** —— **真机实测**（2026-12-21）：脑面 `POST /v1/embeddings`、
+        // 模型 `bge-base-en-v1.5` ⇒ HTTP **200** ／ **1906 ms** ／ 读回向量长度
+        // **768**（是那次跑出来的长度，不是标称值）。
+        "bge-base-en-v1.5" => Some(768),
+        // ⚠️ **768** —— **真机实测**（2026-12-21）：脑面 `POST /v1/embeddings`、
+        // 模型 `e5-base-v2` ⇒ HTTP **200** ／ **1072 ms** ／ 读回向量长度
+        // **768**（是那次跑出来的长度，不是标称值）。
+        "e5-base-v2" => Some(768),
+        // ⚠️ **`gte-base` 仍未实测**（2026-12-21 那次实测时本机空闲内存不足，
+        // 被内存闸跳过）⇒ ⇒ **留空＝没说** ⇒ ⇒ 不许拍标称值顶上。
         _ => None,
     }
 }
@@ -1079,6 +1097,18 @@ impl SupportedModel {
         self.info().engine_impl
     }
 
+    /// **目录面真正广告的那一格**（2026-12-22 刀）—— 这一枚要的那条腿
+    /// 本构建没编 ⇒ ⇒ 广告 "unavailable" ⇒ ⇒ **绝不广告一条本构建认不得
+    /// 的腿名**（客户端照目录面递 ⇒ ⇒ 500；那一族的口子就是这么开的）。
+    pub const fn advertised_engine_impl(self) -> &'static str {
+        crate::capabilities::catalog::advertised_engine_impl(self.info().engine_impl)
+    }
+
+    /// **这一枚要的那条腿（feature 名）** —— 空串 ＝ 无条件（任何构建都受理）。
+    pub const fn engine_leg(self) -> &'static str {
+        crate::capabilities::catalog::leg_name(self.info().engine_impl)
+    }
+
     /// Architecture / weight-format family tags.
     pub const fn families(self) -> &'static [&'static str] {
         self.info().families
@@ -1188,6 +1218,74 @@ mod tests {
     use super::*;
     use crate::capabilities::catalog::DEFAULT_MODEL_ID;
     use crate::models::source::SourceRegistry;
+
+    /// ⚠️ **目录面广告的每一枚 engine_impl，注册面必须受理**（2026-12-22 刀）——
+    /// 这是那一族病（客户端照目录面递 ⇒ ⇒ 500）的**最强判据**：目录面说什么，
+    /// 注册面就得认什么。
+    #[test]
+    fn every_advertised_engine_impl_is_accepted_by_the_registry_face() {
+        for model in SupportedModel::ALL.iter().copied() {
+            let advertised = model.advertised_engine_impl();
+            if advertised == "unavailable" {
+                // 这一枚本构建没编那条腿 ⇒ ⇒ 广告 unavailable（不是腿名）
+                // ⇒ ⇒ 注册面认不得它是对的（客户端压根不该递它）。
+                continue;
+            }
+            let accepted = match model.engine() {
+                EngineType::Asr => crate::asr::AsrImpl::parse(advertised).is_ok(),
+                EngineType::Llm => crate::llm::LlmImpl::parse(advertised).is_ok(),
+                EngineType::Tts => crate::tts::TtsImpl::parse(advertised).is_ok(),
+                EngineType::Rerank => crate::rerank::RerankImpl::parse(advertised).is_ok(),
+                EngineType::Embedding => crate::embedding::EmbeddingImpl::parse(advertised).is_ok(),
+                EngineType::Vision => crate::vision::VisionImpl::parse(advertised).is_ok(),
+                EngineType::Ocr => crate::ocr::OcrImpl::parse(advertised).is_ok(),
+                EngineType::Vad => crate::vad::VadImpl::parse(advertised).is_ok(),
+                EngineType::ImageGen => crate::imagegen::ImageGenImpl::parse(advertised).is_ok(),
+                EngineType::Music => crate::music::MusicImpl::parse(advertised).is_ok(),
+                EngineType::Decision => crate::decision::DecisionImpl::parse(advertised).is_ok(),
+            };
+            assert!(
+                accepted,
+                "{}（{}）：目录面广告 {:?}，注册面不受理 ⇒ ⇒ 客户端照着递 ⇒ ⇒ 500",
+                model.id(),
+                model.engine().as_str(),
+                advertised
+            );
+        }
+    }
+
+    /// ⚠️ **这条腿没编 ⇒ ⇒ 广告 "unavailable"，不许广告腿名**（2026-12-22 刀）——
+    /// 广告腿名 ＝ 客户端照着递一个注册面认不得的名字 ⇒ ⇒ 500。
+    #[test]
+    fn a_missing_leg_is_advertised_as_unavailable_not_as_a_leg_name() {
+        for model in SupportedModel::ALL.iter().copied() {
+            let declared = model.engine_impl();
+            let advertised = model.advertised_engine_impl();
+            let leg = model.engine_leg();
+            if leg.is_empty() {
+                assert_eq!(
+                    advertised,
+                    declared,
+                    "{}：无条件受理的引擎不许被换成 unavailable",
+                    model.id()
+                );
+            } else if crate::capabilities::catalog::feature_on(leg) {
+                assert_eq!(
+                    advertised,
+                    declared,
+                    "{}：这条腿编进来了 ⇒ ⇒ 广告必须还是它",
+                    model.id()
+                );
+            } else {
+                assert_eq!(
+                    advertised,
+                    "unavailable",
+                    "{}：这条腿没编 ⇒ ⇒ 广告必须是 unavailable（不许广告腿名）",
+                    model.id()
+                );
+            }
+        }
+    }
 
     fn source_rank(id: &str) -> usize {
         SOURCE_PRIORITY

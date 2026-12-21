@@ -1,9 +1,89 @@
 {
   "schema_version": "shadow.neuron-android-index/1",
-  "generated_at": "2026-12-08T17:49:40Z",
+  "generated_at": "2026-12-20T01:09:05Z",
   "generator": "neuron scripts/sync-android-benchmark-snapshot.mjs",
   "platform": "windows",
   "runs": [
+    {
+      "run_id": "firstcut-release-candle",
+      "dir": "firstcut-release-candle",
+      "path": "docs/benchmarks/data/windows/firstcut-release-candle",
+      "schema_version": "shadow.neuron-android-data/2",
+      "mode": "device",
+      "suite_id": "neuron-android-e2e",
+      "prompt_set_id": "neuron-android-e2e@1",
+      "started_at": null,
+      "finished_at": null,
+      "generated_at": "2026-12-20T01:00:15Z",
+      "device": {
+        "model": "DESKTOP-AS53Q9L",
+        "codename": "windows",
+        "soc": "",
+        "android": "",
+        "abi": "x86_64-pc-windows-msvc",
+        "power_state": null,
+        "serial": "DESKTOP-AS53Q9L"
+      },
+      "source": {
+        "shadow": {
+          "repo": "C:\\Projects\\iBLOC\\shadow\\.worktrees\\feat-bench-recommendation-20261220",
+          "commit": "66f778e79b5b75a8994f90a2915b65ba6069c60a",
+          "dirty": false
+        },
+        "neuron": {
+          "repo": "C:\\Projects\\iBLOC\\neuron",
+          "commit": "d876fbe8a2975b9c065349f0227a4ed287f0dbfd",
+          "dirty": true
+        }
+      },
+      "counts": {
+        "total": 1,
+        "available": 1,
+        "partial": 0,
+        "unavailable": 0,
+        "not_measured": 0
+      }
+    },
+    {
+      "run_id": "firstcut-release-llamacpp",
+      "dir": "firstcut-release-llamacpp",
+      "path": "docs/benchmarks/data/windows/firstcut-release-llamacpp",
+      "schema_version": "shadow.neuron-android-data/2",
+      "mode": "device",
+      "suite_id": "neuron-android-e2e",
+      "prompt_set_id": "neuron-android-e2e@1",
+      "started_at": null,
+      "finished_at": null,
+      "generated_at": "2026-12-20T01:04:35Z",
+      "device": {
+        "model": "DESKTOP-AS53Q9L",
+        "codename": "windows",
+        "soc": "",
+        "android": "",
+        "abi": "x86_64-pc-windows-msvc",
+        "power_state": null,
+        "serial": "DESKTOP-AS53Q9L"
+      },
+      "source": {
+        "shadow": {
+          "repo": "C:\\Projects\\iBLOC\\shadow\\.worktrees\\feat-bench-recommendation-20261220",
+          "commit": "66f778e79b5b75a8994f90a2915b65ba6069c60a",
+          "dirty": false
+        },
+        "neuron": {
+          "repo": "C:\\Projects\\iBLOC\\neuron",
+          "commit": "d876fbe8a2975b9c065349f0227a4ed287f0dbfd",
+          "dirty": true
+        }
+      },
+      "counts": {
+        "total": 1,
+        "available": 1,
+        "partial": 0,
+        "unavailable": 0,
+        "not_measured": 0
+      }
+    },
     {
       "run_id": "mage-vl-cpu",
       "dir": "mage-vl-cpu",

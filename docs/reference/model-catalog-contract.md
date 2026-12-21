@@ -264,6 +264,7 @@ measurement. Concretely:
 | `architectures` | array\<string\> | The **filterable** architecture tokens of this entry: the declared `architecture` plus the model-family tags. These are the values `?architecture=` matches against. | empty = not declared — such an entry never matches any architecture filter |
 | `accels` | array\<string\> | The **filterable** acceleration tiers of this entry — the acceleration backends the serving leg can run on. A **static capability declaration**, not a measurement. | empty = not declared — such an entry never matches any acceleration filter |
 | `engines` | array\<string\> | The **filterable** execution backends of this entry. Candle-hosted model families are folded into `candle`; an entry served by two engines lists **both**. | empty = not declared (a cloud API entry has **no** local backend) |
+| `dimensions` | number | Embedding dimensions (vector families only) — the **measured** vector length where one exists, never a nominal guess. | `null` = not declared / not measured |
 | `quantization` | string | Quantization tier as found on disk. | `null` = not on disk / not derivable |
 | `state` | string | `downloaded` (already on disk) or `downloadable` (can be fetched). | never empty |
 | `on_disk` | boolean | Whether the weights are present. | never empty |
@@ -329,6 +330,7 @@ is never in it — filtering by architecture returns nothing for those.
       "capabilities": ["llm"],
       "input_modalities": ["text"],
       "architecture": "qwen3",
+      "dimensions": null,
       "quantization": null,
       "state": "downloaded",
       "on_disk": true,

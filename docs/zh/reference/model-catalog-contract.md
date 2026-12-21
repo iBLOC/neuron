@@ -188,6 +188,7 @@ tract）⇒ ⇒ 这就是「同一个模型多引擎」在接口上的样子。
 | `architectures` | array\<string\> | 这一条**能被筛到**的架构词元：声明的 `architecture` ＋ 家族标签 ⇒ ⇒ `?architecture=` 就是拿它去比。 | 空 = 没说 —— 这样的条目**按任何架构都筛不出来** |
 | `accels` | array\<string\> | 这一条**能被筛到**的加速档 ⇒ ⇒ `?accel=` 就是拿它去比。**静态能力声明，不是实测**。 | 空 = 没说 —— 这样的条目**按任何加速档都筛不出来** |
 | `engines` | array\<string\> | 这一条**能被筛到**的执行后端 ⇒ ⇒ `?engine_impl=` 就是拿它去比。candle 上的模型族归回 `candle`；**两个后端都服务**的条目两个都列。 | 空 = 没说（**云端 API 那一族没有本地后端**） |
+| `dimensions` | number | 向量维数（只有向量化那一族有）—— 有实测值时是**实测值**，不是标称值。 | `null` = 没说／没实测 |
 | `quantization` | string | 盘上的量化档。 | `null` = 不在盘上／说不出来 |
 | `state` | string | `downloaded`（已在盘上）或 `downloadable`（可以取）。 | 不为空 |
 | `on_disk` | boolean | 权重是否在盘上。 | 不为空 |

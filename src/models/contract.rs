@@ -254,11 +254,17 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             .as_ref()
             .and_then(|m| super::catalog::quantization_of(&m.path));
 
+        // ⚠️ **缺腿的那一枚要「明确不支持」＋原因**（2026-12-22 刀）——
+        // 这一枚要的那条腿本构建没编 ⇒ ⇒ 目录面不能还说它能服务。
+        let leg_reason =
+            crate::capabilities::catalog::leg_unavailable_reason(model.engine_impl(), engine_str);
+
         data.push(json!({
             "id": format!("{}/{}", engine_str, bare),
             "model_id": bare,
             "engine": engine_str,
-            "engine_impl": model.engine_impl(),
+            // ⚠️ **广告那一格按「本构建真有的腿」**（2026-12-22 刀）。
+            "engine_impl": model.advertised_engine_impl(),
             "capabilities": vec![engine_str],
             "api_styles": api_styles,
             "input_modalities": model.input_modalities(),
@@ -271,8 +277,10 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             "engines": dims.engines,
             "dimensions": super::supported::model_embedding_dimensions(bare),
             "quantization": quantization,
-            "supported": true,
-            "unsupported_reason": Value::Null,
+            // ⚠️ **缺腿的那一枚不许还说它「支持」**（2026-12-22 刀）——
+            // 「不支持」＋一句原因才是「不误导」。
+            "supported": leg_reason.is_none(),
+            "unsupported_reason": leg_reason.map(Value::String).unwrap_or(Value::Null),
             "downloadable": model.is_downloadable(),
             "runtime_only_reason": model.runtime_only_reason(),
             "recommended": !model.is_legacy(),
@@ -438,13 +446,20 @@ pub fn available_surface(catalog: &Catalog) -> Value {
             "id": format!("{}/{}", engine_str, bare),
             "model_id": bare,
             "engine": engine_str,
-            "engine_impl": model.engine_impl(),
+            // ⚠️ **广告那一格按「本构建真有的腿」**（2026-12-22 刀）——
+            // 可得面是客户端真读的那张面 ⇒ ⇒ 客户端不许从这儿拿到一条
+            // 这台大脑认不得的腿名。
+            "engine_impl": model.advertised_engine_impl(),
             "capabilities": vec![engine_str],
             "input_modalities": model.input_modalities(),
             "architecture": super::supported::model_architecture(bare),
             "architectures": dims.architectures,
             "accels": dims.accels,
             "engines": dims.engines,
+            // ⚠️ **2026-12-21（可得面补上向量维数）** —— 可得面是**客户端读的那张面**
+            // ⇒ ⇒ 没有这一列，客户端就**只能猜**向量维数（384）⇒ ⇒ 这里给**实测值**
+            // ⇒ ⇒ 「没说」的那一枚（`gte-base`）仍然是 **null**（＝没说，不许拍）。
+            "dimensions": super::supported::model_embedding_dimensions(bare),
             "quantization": quantization,
             "state": state,
             "on_disk": on_disk.is_some(),
@@ -493,6 +508,7 @@ pub fn available_surface(catalog: &Catalog) -> Value {
             "architectures": hand_dims.architectures,
             "accels": hand_dims.accels,
             "engines": hand_dims.engines,
+            "dimensions": super::supported::model_embedding_dimensions(&m.id),
             "quantization": super::catalog::quantization_of(&m.path),
             "state": "downloaded",
             "on_disk": true,
