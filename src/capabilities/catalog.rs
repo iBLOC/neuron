@@ -73,6 +73,176 @@ pub fn engine_impl_kind(engine_impl: &str) -> EngineImplKind {
         EngineImplKind::ExecutionBackend
     }
 }
+/// **引擎名 → 那条腿（feature 名）** —— 空串 ＝ **无条件**（任何构建都受理）。
+///
+/// ⚠️ **这张表是「哪条腿」的唯一真相源**（2026-12-22 刀）—— 它同时喂三处：
+///   ❶ 目录面**广告那一格**（这条腿没编 ⇒ 广告 "unavailable"，**不广告腿名**）；
+///   ❷ 注册面**那句可读理由**（这台大脑没编那条腿）；
+///   ❸ 仓内判据闸 scripts/check-engine-impl-availability.mjs（把这一格与
+///      parse 受理臂的 cfg 谓词逐条对账 ⇒ ⇒ 同名同源，不许漂）。
+///
+/// ⚠️ **一条腿一个 feature 名；别名各占一行**（gguf 与 llamacpp 同一条腿）。
+/// ⚠️ **burn 那条腿是两个 feature 的任一**（voxcpm／ming3）⇒ ⇒ 写成
+/// "voxcpm|ming3"（feature_on 认这个写法）。
+pub const ENGINE_LEGS: &[(&str, &str)] = &[
+    // ---- candle 那条腿（也托管着几个模型族实现）----
+    ("candle", "candle"),
+    ("whisper", "candle"),
+    ("candle-yolo", "candle"),
+    ("bge", "candle"),
+    ("mxbai", "candle"),
+    ("jina", "candle"),
+    ("gemma2", "candle"),
+    ("mage_vl", "candle"),
+    ("moss-image", "candle"),
+    ("moss_image", "candle"),
+    ("mossimage", "candle"),
+    ("moss", "candle"),
+    ("ace-step", "candle"),
+    ("ace_step", "candle"),
+    ("acestep", "candle"),
+    ("ace_step_v1", "candle"),
+    // ---- 各条独立腿 ----
+    ("tract", "tract"),
+    ("onnx", "tract"),
+    ("sherpa", "sherpa"),
+    ("llamacpp", "llamacpp"),
+    ("gguf", "llamacpp"),
+    ("litert", "litert"),
+    ("mistralrs", "mistralrs"),
+    ("mnn", "mnn"),
+    ("burn", "voxcpm|ming3"),
+    // ---- 无条件（任何构建都受理）----
+    ("cohere", ""),
+    ("ort", ""),
+    ("paddle-ocr", ""),
+    ("paddle", ""),
+    ("stub", ""),
+];
+
+/// **每个能力槽受理哪些引擎名** —— 注册面靠它把「这台大脑没编那条腿」
+/// 与「这个槽压根不认这个引擎」**分开**（分不开就是「失败长得像成功」）。
+///
+/// ⚠️ **只列生产构建真受理的名字** —— mock 是 cfg(test) 专用（imagegen／
+/// music 两条槽），不进这张表 ⇒ ⇒ 生产构建收到 engine=mock 会得到
+/// 「这个槽不认这个引擎名」（那才是真话）。
+pub const CAPABILITY_ENGINE_NAMES: &[(&str, &[&str])] = &[
+    ("asr", &["candle", "whisper", "tract", "sherpa", "llamacpp"]),
+    (
+        "llm",
+        &[
+            "candle",
+            "litert",
+            "mistralrs",
+            "llamacpp",
+            "mnn",
+            "mage_vl",
+            "stub",
+        ],
+    ),
+    ("tts", &["burn", "sherpa"]),
+    ("rerank", &["bge", "mxbai", "jina", "candle", "cohere"]),
+    ("embedding", &["candle", "gemma2", "gguf", "llamacpp"]),
+    ("vision", &["candle", "candle-yolo", "ort"]),
+    ("ocr", &["paddle-ocr", "paddle"]),
+    ("vad", &["sherpa"]),
+    (
+        "imagegen",
+        &["moss-image", "moss_image", "mossimage", "moss"],
+    ),
+    ("music", &["ace-step", "ace_step", "acestep", "ace_step_v1"]),
+    ("decision", &["tract", "onnx"]),
+];
+
+/// **这个能力槽认不认这个引擎名** —— 名字对不上 ⇒ 「这个槽不认它」。
+pub fn capability_accepts(capability: &str, engine_impl: &str) -> bool {
+    CAPABILITY_ENGINE_NAMES
+        .iter()
+        .find(|(cap, _)| *cap == capability)
+        .map(|(_, names)| names.contains(&engine_impl))
+        .unwrap_or(false)
+}
+
+/// **这个引擎名本仓认不认识** —— 注册面那句「不认识的引擎名」靠它。
+pub const fn known_engine(engine_impl: &str) -> bool {
+    let mut i = 0;
+    while i < ENGINE_LEGS.len() {
+        if ENGINE_LEGS[i].0 == engine_impl {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// **这个引擎名要的那条腿** —— Some(空串) ＝ **无条件**；None ＝ **不认识**。
+pub const fn leg_feature(engine_impl: &str) -> Option<&'static str> {
+    let mut i = 0;
+    while i < ENGINE_LEGS.len() {
+        let (name, leg) = ENGINE_LEGS[i];
+        if name == engine_impl {
+            return Some(leg);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// **这一枚要的那条腿（feature 名）** —— 空串 ＝ 无条件／不认识。
+pub const fn leg_name(engine_impl: &str) -> &'static str {
+    match leg_feature(engine_impl) {
+        Some(leg) => leg,
+        None => "",
+    }
+}
+
+/// **这条腿在**本构建**里有没有** —— 编译期事实（cfg 展开成字面量）。
+///
+/// ⚠️ **漏写的腿名一律当「没有」** ⇒ ⇒ 宁可说不许有，也不许在没编那条腿
+/// 的构建里广告它。
+pub const fn feature_on(leg: &str) -> bool {
+    match leg {
+        "candle" => cfg!(feature = "candle"),
+        "tract" => cfg!(feature = "tract"),
+        "sherpa" => cfg!(feature = "sherpa"),
+        "llamacpp" => cfg!(feature = "llamacpp"),
+        "litert" => cfg!(feature = "litert"),
+        "mistralrs" => cfg!(feature = "mistralrs"),
+        "mnn" => cfg!(feature = "mnn"),
+        "voxcpm|ming3" => cfg!(any(feature = "voxcpm", feature = "ming3")),
+        _ => false,
+    }
+}
+
+/// **目录面广告那一格** —— 这一枚要的那条腿本构建没编 ⇒ ⇒ 广告
+/// **"unavailable"**（沿用 AsrImpl::as_str() 既有的 "unavailable" 口径，
+/// 不新造词）⇒ ⇒ **绝不广告一条本构建认不得的腿名**（客户端照目录面递
+/// ⇒ ⇒ 500；那一族的口子就是这么开的）。
+pub const fn advertised_engine_impl(engine_impl: &'static str) -> &'static str {
+    match leg_feature(engine_impl) {
+        None => "unavailable",
+        Some(leg) => {
+            if leg.is_empty() || feature_on(leg) {
+                engine_impl
+            } else {
+                "unavailable"
+            }
+        }
+    }
+}
+
+/// **「这台大脑没编那条腿」那句话** —— 目录面那行标「不支持」时用。
+///
+/// ⚠️ **空 ＝ 这一枚本构建服务得了**（无条件受理／那条腿编进来了）。
+pub fn leg_unavailable_reason(engine_impl: &str, capability: &str) -> Option<String> {
+    let leg = leg_feature(engine_impl)?;
+    if leg.is_empty() || feature_on(leg) {
+        return None;
+    }
+    Some(format!(
+        "这台大脑没编 {leg} 那条腿 ⇒ ⇒ 这一枚 {capability} 服务不了（这一枚要的是 {engine_impl} 那条实现）"
+    ))
+}
 
 /// 一枚**目录里必须显式标成「不支持」**的模型。
 ///
