@@ -405,15 +405,16 @@ neuron **really running** ( `cargo run --example neuron_server` ):
 |---|---|
 | `GET /health` | 200 `{"status":"healthy","service":"neuron"}` |
 | `GET /v1/models/categories` | 200 ｜ `contract=neuron.models.categories/1` ｜ `object=model_categories` |
-| `counts` | `{types: 9, categories: 6, models: 60}` |
-| Type axis | **9 families**: llm 19／tts 7／asr 9／rerank 3／embedding 6／vision 7／ocr 3／imagegen 1／vad 1 |
+| `counts` | `{types: 9, categories: 6, models: 61}` |
+| Type axis | **9 families**: llm **20**／tts 7／asr 9／rerank 3／embedding 6／vision 7／ocr 3／imagegen 1／vad 1 (sum 57) |
 | **Is "cloud" in the type axis** | **no** (`TYPE_AXIS_HAS_CLOUD = 0`) |
 | **Cloud-family entries inside any local type** | **0** |
 | `cloud_only` | `local=false` ｜ count=**3** ｜ `reason` = neuron's wording, verbatim |
 | `hardware_insufficient` | `local=false` ｜ count=**1** ｜ `reason` = neuron's wording, verbatim |
 | `architecture_unsupported` | `local=false` ｜ count=**0** (the vocabulary declares it) |
+| The three **local** families | `local_ready` **33**｜`local_downloadable` **21**｜`local_runtime_only` **3** (all `local=true`; 57 local entries in total) |
 | Those three cloud entries on the face | `type=null`, `engine=null`, `engine_impl=cloud`, `category=cloud_only` |
-| **Architecture axis** | `counts={types: 9, categories: 6, models: 60, architectures: 47}` ｜ **47** tokens |
+| **Architecture axis** | `counts={types: 9, categories: 6, models: 61, architectures: 47}` ｜ **47** tokens |
 | `?architecture=bert` (supported) | **5** entries — the strict `architecture` declaration covers only 4 of them (`rerank/mxbai-rerank-base-v2` is found through its family tags) |
 | `?architecture=BERT` | the **same** list, item for item (case-insensitive) |
 | `?architecture=bert,whisper` | **10** entries (comma = OR) |
@@ -422,26 +423,28 @@ neuron **really running** ( `cargo run --example neuron_server` ):
 | Tokens with `local_count == 0` | **exactly one**: `qwen3.8` (count=4 — three `cloud_only` + one `hardware_insufficient`) |
 | The three cloud entries | `architecture=null` ｜ `architectures=["qwen3.8"]` — **no weight architecture** (they have no weights) |
 | Supported face (for contrast) | those three rows keep the **old shape**: `capabilities=["cloud"]`, `engine="cloud"` ⇒ ⇒ that is **not** a model type ⇒ ⇒ clients must not use it as a tab word |
-| **The three filter axes** | `counts={types: 9, categories: 6, models: 61, architectures: 47, accels: 8, engines: 8}` — **8** acceleration tokens and **8** backend-engine tokens |
-| Acceleration tokens (count／local_count) | cpu **52/51**｜cuda **45/44**｜metal **23/23**｜directml **12/12**｜nnapi **12/12**｜openvino **12/12**｜qnn **5/5**｜vulkan **9/9** |
-| Backend-engine tokens (count／local_count) | burn **4/4**｜candle **23/23**｜litert **3/3**｜llamacpp **3/3**｜mistralrs **7/6**｜ort **7/7**｜sherpa **5/5**｜tract **1/1** |
+| **The three filter axes** | `counts={types: 9, categories: 6, models: 61, architectures: 47, accels: 8, engines: 9}` — **8** acceleration tokens and **9** backend-engine tokens |
+| Acceleration tokens (count／local_count) | cpu **55/54**｜cuda **45/44**｜metal **23/23**｜directml **12/12**｜nnapi **12/12**｜openvino **12/12**｜qnn **5/5**｜vulkan **9/9** |
+| Backend-engine tokens (count／local_count) | burn **4/4**｜candle **23/23**｜litert **3/3**｜llamacpp **3/3**｜mistralrs **7/6**｜ort **7/7**｜**paddle-ocr 3/3**｜sherpa **5/5**｜tract **1/1** |
+| The same tokens, `available` (does this build have that leg) | burn `false`｜candle **`true`**｜litert `false`｜llamacpp `false`｜mistralrs `false`｜ort **`true`**｜paddle-ocr **`true`**｜sherpa `false`｜tract `false` ⇒ ⇒ this build compiled **only** the candle／ort／paddle-ocr legs |
 | Tokens with `local_count == 0` | **none** on either of the two axes ⇒ ⇒ the "Cloud" family cannot grow on **these two axes** either |
 | the leg table's owners vs the tokens that grow on the axis | the axis grows the ones the catalog **really uses** (`burn`／`candle`／`litert`／`llamacpp`／`mistralrs`／`ort`／`paddle-ocr`／`sherpa`／`tract`); the leg table also has `mnn`, but no catalog entry is served by mnn ⇒ ⇒ it does not show up on the axis |
 | `?accel=cuda` (supported) | **45** entries |
 | `?accel=CUDA` | the **same** list, item for item (case-insensitive) = 45 entries |
 | `?accel=metal` | **23** entries｜`?accel=vulkan` **9**｜`?accel=qnn` **5**｜`?accel=directml`／`?accel=nnapi`／`?accel=openvino` **12** each |
-| `?accel=cpu,cuda` | **52** entries (comma = OR) |
+| `?accel=cpu,cuda` | **55** entries (comma = OR) |
 | `?accel=no-such-accel` | **200** ｜ `count=0` ｜ empty list — **not an error** |
-| `?engine_impl=candle` | **23** entries｜`?engine_impl=sherpa` **5**｜`?engine_impl=tract` **1** |
+| `?engine_impl=candle` | **23** entries｜`?engine_impl=sherpa` **5**｜`?engine_impl=tract` **1**｜`?engine_impl=paddle-ocr` **3**｜`?engine_impl=ort` **7** |
 | `?engine_impl=cloud` | **200** ｜ `count=0` ｜ empty list ⇒ ⇒ the "Cloud" family cannot grow on the backend-engine axis either |
 | `?engine_impl=no-such-backend` | **200** ｜ `count=0` ｜ empty list — **not an error** |
 | `?engine_impl=sherpa,tract` | **5** entries (comma = OR) |
 | **The multi-engine entry** | `asr/sensevoice-small` ⇒ `engines=["sherpa","tract"]` ⇒ ⇒ filtering by either backend finds it |
 | Three-way intersection `?architecture=bert&accel=cpu&engine_impl=candle` | **5** entries (four embedding ＋ `rerank/mxbai-rerank-base-v2`) |
 | `?architecture=bert&accel=vulkan` | **0** entries (the intersection is an AND) |
-| Available face | `?accel=cuda` **43** entries｜`?engine_impl=candle` **23**｜unfiltered **54** |
-| Entries with an **empty** `engines` | **9** = the three cloud ones ＋ three **dropped on disk by hand** (`asr/cohere-transcribe-2.0`／`-nano`、`llm/qwen2.5-0.5b-q4_k_m`) ＋ the three OCR ones ⇒ ⇒ no backend filter ever finds them ("not declared" is never "declared") |
-| Entries with an **empty** `accels` | **the same 9** (three cloud ＋ three by hand ＋ three OCR) ⇒ ⇒ no acceleration filter ever finds them |
+| Available face | `?accel=cuda` **43** entries｜`?engine_impl=candle` **23**｜`?engine_impl=paddle-ocr` **1**｜unfiltered **54** |
+| Entries with an **empty** `engines` | **6** = the three cloud ones ＋ three **dropped on disk by hand** (`asr/cohere-transcribe-2.0`／`-nano`、`llm/qwen2.5-0.5b-q4_k_m`) ⇒ ⇒ no backend filter ever finds them ("not declared" is never "declared") — the three OCR entries are **no longer** among them (the `paddle-ocr` leg gives them one) |
+| Entries with an **empty** `accels` | **the same 6** (three cloud ＋ three by hand) ⇒ ⇒ no acceleration filter ever finds them |
+| **Entries with a missing leg** | **21** rows carry `engine_impl="unavailable"` ＋ `engine_unavailable_reason` (one sentence, the same source as the catalog face) — e.g. `asr/qwen3-asr-0.6b` ⇒ 「这台大脑没编 llamacpp 那条腿 ⇒ ⇒ 这一枚 asr 服务不了（这一枚要的是 llamacpp 那条实现）」；`asr/sensevoice-small` ⇒ the same sentence for the **sherpa** leg while its `engines` still read `["sherpa","tract"]` ⇒ ⇒ the static grid keeps the declared backends, the row-level reason says what this build cannot serve |
 | `imagegen/moss-image` | `engines=["candle"]` ｜ `accels=["cpu","cuda","metal"]` ⇒ ⇒ **the two grids agree** (its `engine_impl` is the model family `moss-image`; the capability catalog registers `candle` for it) |
 | The three echo slots | unfiltered: `{"architecture":null,"accel":null,"engine_impl":null}`; all three filtered ⇒ ⇒ all three echo the value sent |
 
@@ -456,10 +459,19 @@ owed.
 overturned by `b79d3dc0` ⇒ ⇒ this cut rewrites it to match reality.
 
 ⚠️ **The supported face is 61 entries this time (the previous cut read 60)** ⇒ ⇒
-the difference is **on-disk fact** (one more hand-dropped entry: `asr/cohere-transcribe-2.0`／
+the difference is **on-disk fact** (`asr/cohere-transcribe-2.0`／
 `asr/cohere-transcribe-2.0-nano`／`llm/qwen2.5-0.5b-q4_k_m` are the three "on disk,
 outside the catalog") ⇒ ⇒ the row count follows the disk ⇒ ⇒ **the contract did not
 change**.
+
+⚠️ **This reading supersedes the previous cut's numbers on three rows** — the
+backend-engine axis grew from **8** to **9** tokens (`paddle-ocr` is now derived from
+the leg table), `accel=cpu` grew from **52/51** to **55/54** (the three OCR entries
+now carry `accels=["cpu"]`), and the entries with an empty `engines`/`accels`
+shrank from **9** to **6** (the OCR entries moved into the grid) ⇒ ⇒ all three come
+from one fact: **the OCR leg is `paddle-ocr` and its default executor is tract**
+⇒ ⇒ one derivation (`catalog::ENGINE_LEGS` ＋ `ENGINE_ACCELS`) ⇒ ⇒ three
+consequences ⇒ ⇒ no row was hand-edited.
 
 ## Boundaries of this cut
 
@@ -564,8 +576,9 @@ use it as a tab word (this cut replaces that derivation with the face).
   measurement** — what actually runs here is decided by the runtime admission gate
   (`accel::resolve_device_tier`) ⇒ ⇒ a client must not treat it as "available on
   this machine".
-- **No catalog entry is served by `mnn`** ⇒ ⇒ it does not show up on the axis
-  (`EXECUTION_BACKENDS` has it, the catalog has no entry for it).
+- **No catalog entry is served by `mnn`** ⇒ ⇒ it does not show up on the axis (the leg
+  table has that leg, the catalog has no entry for it ⇒ ⇒ the axis only grows the
+  backends the catalog **really uses**).
 - **The backend-id domain still disagrees with the "multi-engine benchmark &
   recommendation" cut** (see the alignment section above) ⇒ ⇒ that side still mixes
   model-family ids (`candle-bge` …) in ⇒ ⇒ align before merging.

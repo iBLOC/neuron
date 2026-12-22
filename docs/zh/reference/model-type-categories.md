@@ -367,15 +367,16 @@ neuron **真起进程** ＋ **真 HTTP**（`cargo run --example neuron_server`�
 |---|---|
 | `GET /health` | 200 `{"status":"healthy","service":"neuron"}` |
 | `GET /v1/models/categories` | 200 ｜ `contract=neuron.models.categories/1` ｜ `object=model_categories` |
-| `counts` | `{types: 9, categories: 6, models: 60}` |
-| 类型轴 | **9 档**：llm 19／tts 7／asr 9／rerank 3／embedding 6／vision 7／ocr 3／imagegen 1／vad 1 |
+| `counts` | `{types: 9, categories: 6, models: 61}` |
+| 类型轴 | **9 档**：llm **20**／tts 7／asr 9／rerank 3／embedding 6／vision 7／ocr 3／imagegen 1／vad 1（合计 57） |
 | **类型轴里有没有「cloud」** | **没有**（`TYPE_AXIS_HAS_CLOUD = 0`） |
 | **云端族出现在本地类型里的条目数** | **0** |
 | `cloud_only` | `local=false` ｜ count=**3** ｜ `reason` ＝ neuron's 原话逐字 |
 | `hardware_insufficient` | `local=false` ｜ count=**1** ｜ `reason` ＝ neuron's 原话逐字 |
 | `architecture_unsupported` | `local=false` ｜ count=**0**（取值表里先立着） |
+| 三个**本地**族 | `local_ready` **33**｜`local_downloadable` **21**｜`local_runtime_only` **3**（都是 `local=true`；本地条目合计 57） |
 | 那三条云端条目在面上 | `type=null`、`engine=null`、`engine_impl=cloud`、`category=cloud_only` |
-| **架构轴** | `counts={types: 9, categories: 6, models: 60, architectures: 47}` ｜ **47** 枚词元 |
+| **架构轴** | `counts={types: 9, categories: 6, models: 61, architectures: 47}` ｜ **47** 枚词元 |
 | `?architecture=bert`（支持面） | **5** 条 —— 严格的 `architecture` 声明只覆盖其中 4 条（`rerank/mxbai-rerank-base-v2` 是靠家族标签筛到的） |
 | `?architecture=BERT` | **逐字同一条清单**（大小写不敏感） |
 | `?architecture=bert,whisper` | **10** 条（逗号 ＝ 或） |
@@ -384,26 +385,28 @@ neuron **真起进程** ＋ **真 HTTP**（`cargo run --example neuron_server`�
 | `local_count == 0` 的词元 | **恰好一个**：`qwen3.8`（count=4 —— 三条 `cloud_only` ＋ 一条 `hardware_insufficient`） |
 | 那三条云端条目的架构 | `architecture=null` ｜ `architectures=["qwen3.8"]` —— **没有权重架构**（它们连权重都没有） |
 | 支持面（对照） | 那三行仍是**旧形状**：`capabilities=["cloud"]`、`engine="cloud"` ⇒ ⇒ 那**不是**模型类型 ⇒ ⇒ 客户端不许拿它当档位词 |
-| **三根筛选轴** | `counts={types: 9, categories: 6, models: 61, architectures: 47, accels: 8, engines: 8}` —— 加速方案轴 **8** 枚词元／后端引擎轴 **8** 枚词元 |
-| 加速档词元（count／local_count） | cpu **52/51**｜cuda **45/44**｜metal **23/23**｜directml **12/12**｜nnapi **12/12**｜openvino **12/12**｜qnn **5/5**｜vulkan **9/9** |
-| 后端引擎词元（count／local_count） | burn **4/4**｜candle **23/23**｜litert **3/3**｜llamacpp **3/3**｜mistralrs **7/6**｜ort **7/7**｜sherpa **5/5**｜tract **1/1** |
+| **三根筛选轴** | `counts={types: 9, categories: 6, models: 61, architectures: 47, accels: 8, engines: 9}` —— 加速方案轴 **8** 枚词元／后端引擎轴 **9** 枚词元 |
+| 加速档词元（count／local_count） | cpu **55/54**｜cuda **45/44**｜metal **23/23**｜directml **12/12**｜nnapi **12/12**｜openvino **12/12**｜qnn **5/5**｜vulkan **9/9** |
+| 后端引擎词元（count／local_count） | burn **4/4**｜candle **23/23**｜litert **3/3**｜llamacpp **3/3**｜mistralrs **7/6**｜ort **7/7**｜**paddle-ocr 3/3**｜sherpa **5/5**｜tract **1/1** |
+| 同一批词元的 `available`（这一版大脑有没有编那条腿） | burn `false`｜candle **`true`**｜litert `false`｜llamacpp `false`｜mistralrs `false`｜ort **`true`**｜paddle-ocr **`true`**｜sherpa `false`｜tract `false` ⇒ ⇒ 这一版大脑**只**编了 candle／ort／paddle-ocr 那三条腿 |
 | 轴上 `local_count == 0` 的词元 | **零个**（加速方案轴与后端引擎轴都没有）⇒ ⇒ 「Cloud」在**这两根轴上**也长不出来 |
 | 腿表里的主人 vs 轴上长出来的词元 | 轴上长出来的是目录里**真在用**的那些（`burn`／`candle`／`litert`／`llamacpp`／`mistralrs`／`ort`／`paddle-ocr`／`sherpa`／`tract`）；腿表里还有 `mnn`，但目录里**没有**条目由 mnn 服务 ⇒ ⇒ 它在轴上不长出来 |
 | `?accel=cuda`（支持面） | **45** 条 |
 | `?accel=CUDA` | **逐字同一条清单**（大小写不敏感）＝ 45 条 |
 | `?accel=metal` | **23** 条｜`?accel=vulkan` **9** 条｜`?accel=qnn` **5** 条｜`?accel=directml`／`?accel=nnapi`／`?accel=openvino` 各 **12** 条 |
-| `?accel=cpu,cuda` | **52** 条（逗号 ＝ 或） |
+| `?accel=cpu,cuda` | **55** 条（逗号 ＝ 或） |
 | `?accel=no-such-accel` | **200** ｜ `count=0` ｜ 空清单 —— **不报错** |
-| `?engine_impl=candle` | **23** 条｜`?engine_impl=sherpa` **5** 条｜`?engine_impl=tract` **1** 条 |
+| `?engine_impl=candle` | **23** 条｜`?engine_impl=sherpa` **5** 条｜`?engine_impl=tract` **1** 条｜`?engine_impl=paddle-ocr` **3** 条｜`?engine_impl=ort` **7** 条 |
 | `?engine_impl=cloud` | **200** ｜ `count=0` ｜ 空清单 ⇒ ⇒ 「Cloud」在**后端引擎轴上**也长不出来 |
 | `?engine_impl=no-such-backend` | **200** ｜ `count=0` ｜ 空清单 —— **不报错** |
 | `?engine_impl=sherpa,tract` | **5** 条（逗号 ＝ 或） |
 | **多引擎的那一枚** | `asr/sensevoice-small` ⇒ `engines=["sherpa","tract"]` ⇒ ⇒ 按两个后端各筛一次都能筛出它 |
 | 三维交集 `?architecture=bert&accel=cpu&engine_impl=candle` | **5** 条（embedding 四枚 ＋ `rerank/mxbai-rerank-base-v2`） |
 | `?architecture=bert&accel=vulkan` | **0** 条（交集 ＝ 与） |
-| 可得面 | `?accel=cuda` **43** 条｜`?engine_impl=candle` **23** 条｜不筛 **54** 条 |
-| `engines` 为空的条目 | **9** 条 ＝ 3 条云端 ＋ 3 条**盘上手放**（`asr/cohere-transcribe-2.0`／`-nano`、`llm/qwen2.5-0.5b-q4_k_m`）＋ 3 条 OCR 家族 ⇒ ⇒ 按任何后端都筛不到（「没说」不许被当成「有」） |
-| `accels` 为空的条目 | **同那 9 条**（云端三 ＋ 盘上手放三 ＋ OCR 三）⇒ ⇒ 按任何加速档都筛不到 |
+| 可得面 | `?accel=cuda` **43** 条｜`?engine_impl=candle` **23** 条｜`?engine_impl=paddle-ocr` **1** 条｜不筛 **54** 条 |
+| `engines` 为空的条目 | **6** 条 ＝ 3 条云端 ＋ 3 条**盘上手放**（`asr/cohere-transcribe-2.0`／`-nano`、`llm/qwen2.5-0.5b-q4_k_m`）⇒ ⇒ 按任何后端都筛不到（「没说」不许被当成「有」）—— 那 3 条 OCR **不再**在其列（`paddle-ocr` 那条腿给了它们一个词元） |
+| `accels` 为空的条目 | **同那 6 条**（云端三 ＋ 盘上手放三）⇒ ⇒ 按任何加速档都筛不到 |
+| **缺腿的那 21 行** | **21** 行带 `engine_impl="unavailable"` ＋ `engine_unavailable_reason`（一句话，与目录面同源同句）—— 例如 `asr/qwen3-asr-0.6b` ⇒「这台大脑没编 llamacpp 那条腿 ⇒ ⇒ 这一枚 asr 服务不了（这一枚要的是 llamacpp 那条实现）」；`asr/sensevoice-small` ⇒ 同一句句式说的是 **sherpa** 那条腿，而它的 `engines` 仍写 `["sherpa","tract"]` ⇒ ⇒ 静态那一格保留**声明**的后端，行级那句话说的是这一版大脑**服务不了**什么 |
 | `imagegen/moss-image` | `engines=["candle"]` ｜ `accels=["cpu","cuda","metal"]` ⇒ ⇒ **两格对得上**（它的 `engine_impl` 是模型族 `moss-image`，能力目录给它登记的那一行是 `candle`） |
 | 回声三格 | 没筛时 `{"architecture":null,"accel":null,"engine_impl":null}`；三段一起筛时三格都回显原值 |
 
@@ -411,7 +414,9 @@ neuron **真起进程** ＋ **真 HTTP**（`cargo run --example neuron_server`�
 
 ⚠️ **「客户端那一端还没切」这句话是上一刀写的旧读数** —— 已被 `b79d3dc0` 推翻 ⇒ ⇒ 本刀据实改写。
 
-⚠️ **支持面这次是 61 条（上一刀读数 60）** ⇒ ⇒ 差的那一条是**盘上事实**（手放进来的条目多了一条：`asr/cohere-transcribe-2.0`／`asr/cohere-transcribe-2.0-nano`／`llm/qwen2.5-0.5b-q4_k_m` 三条是「盘上有、清单外」）⇒ ⇒ 支持面的行数本来就随盘上事实走 ⇒ ⇒ **不是契约变了**。
+⚠️ **支持面这次是 61 条（上一刀读数 60）** ⇒ ⇒ 差的那一条是**盘上事实**（`asr/cohere-transcribe-2.0`／`asr/cohere-transcribe-2.0-nano`／`llm/qwen2.5-0.5b-q4_k_m` 三条是「盘上有、清单外」）⇒ ⇒ 支持面的行数本来就随盘上事实走 ⇒ ⇒ **不是契约变了**。
+
+⚠️ **这一遍读数在三行上推翻了上一刀的旧数字** —— 后端引擎轴由 **8** 枚长到 **9** 枚（`paddle-ocr` 改成从腿表派生）、`accel=cpu` 由 **52/51** 长到 **55/54**（那 3 条 OCR 现在带 `accels=["cpu"]`）、`engines`/`accels` 为空的条目由 **9** 条缩到 **6** 条（OCR 三条进了格子）⇒ ⇒ 三行同因：**OCR 那条腿是 `paddle-ocr`，它的默认执行器是 tract** ⇒ ⇒ 同一个来源（`catalog::ENGINE_LEGS` ＋ `ENGINE_ACCELS`）喂出三个后果 ⇒ ⇒ 没有一行是手改的。
 
 ## 本刀的边界
 
@@ -494,8 +499,8 @@ main 那一把刀把五个函数写成 `const fn`，而**在 `const fn` 里比�
 - **三根筛选轴客户端未接**（D11–D14／M8–M11）⇒ ⇒ 筛选下拉仍是欠账。
 - **加速档那一维是静态能力声明，不是实测** —— 真能不能跑由运行时的准入闸
   （`accel::resolve_device_tier`）说了算 ⇒ ⇒ 客户端不许拿它当「这台机器上有」。
-- **`mnn` 后端在目录里没有条目** ⇒ ⇒ 它在轴上不长出来（`EXECUTION_BACKENDS` 里有
-  它，目录里没有由它服务的条目）。
+- **`mnn` 后端在目录里没有条目** ⇒ ⇒ 它在轴上不长出来（腿表里有它，目录里没有由它
+  服务的条目 ⇒ ⇒ 轴上只长目录**真在用**的那些）。
 - **与「多引擎 benchmark 与推荐」那一刀的后端标识域仍不一致**（见上面「对齐口径」
   一节）⇒ ⇒ 那边现在还混着模型族 id（`candle-bge` 等）⇒ ⇒ 合线前必须对齐。
 - 本刀只做 neuron 侧接口与契约；**两端客户端迁移未落代码**（方案见上表；类型面
