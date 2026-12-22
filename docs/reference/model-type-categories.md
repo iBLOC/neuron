@@ -366,6 +366,8 @@ members' `reason` ⇒ ⇒ the client shows neuron's sentence **verbatim**.
 | D12 | `src/lib/encephalonClient.ts` | the `neuron` namespace, next to `categories()` **3441** | only `categories()` | add `supportedFiltered({architecture, accel, engine_impl})` / `availableFiltered(...)` ⇒ ⇒ **hand the three parameters to the server** (`?architecture=`/`?accel=`/`?engine_impl=`) | the local "filter once more in the browser" fallback — filtering is **performed by neuron**; in exchange both ends read the same number | ⬜ **to do** (new in this cut) |
 | D13 | `src/lib/neuronModelSurface.ts` | new (next to `neuronLocalTypeIds`) | none | add `neuronFilterTokens(face, dim)`: read the tokens of the three axes ＋ `local_count` (the client uses it to decide whether a token is worth offering on the local-models page) | the possibility of hard-coding an architecture / acceleration / backend list client-side (it never should have) — the vocabulary belongs to neuron | ⬜ **to do** (new in this cut) |
 | D14 | `src/pages/LocalModelsPage.tsx` | the local-models toolbar (near **316**, next to the tabs) | no filters | add three filter dropdowns (architecture / acceleration / backend engine) fed by D13; ⚠️ **filtering ≠ tabbing** (the filters and the type tabs **coexist**); a selection goes through D12's server-side filter | the old "list everything and filter in the browser" — replaced by a server-side filter (the list gets shorter, but the **count matches the server's**) | ⬜ **to do** (new in this cut) |
+| D15 | `src/lib/encephalonClient.ts` | the **axis-entry** type of `NeuronCategoryFace` ＋ the axis-entry parsing in `parseNeuronCategoriesFace()` (same place as D11) | the parser does **not** know the `available` slot on an axis entry ⇒ ⇒ the client cannot tell "this brain did not compile that leg" | parse `available` (boolean) on the axis entries ＋ `engine_unavailable_reason` (string | null) on the entries ⇒ ⇒ a row with a missing leg **carries its reason** | the old "show a row with a missing leg like any other row" — now the **reason must be shown**, otherwise the user sees a dropdown that leads nowhere and is not told why | ⬜ **to do** (new in the alignment cut) |
+| D16 | `src/pages/LocalModelsPage.tsx` | the **option rendering** of the backend-engine dropdown (next to the three dropdowns D14 adds) | no way to say "this brain did not compile that leg" | read the `available` D15 parses ⇒ ⇒ mark that option "this brain did not compile that leg" and **do not preselect it** | the old "offer a leg this machine cannot run as a normal option" — now it **must** be marked | ⬜ **to do** (new in the alignment cut) |
 
 ### Mobile (`shadow-mobile`)
 
@@ -382,6 +384,8 @@ members' `reason` ⇒ ⇒ the client shows neuron's sentence **verbatim**.
 | M9 | `lib/services/encephalon/encephalon_client.dart` | next to `neuronCategories()` **2756** | only `neuronCategories()` | add `neuronSupportedFiltered({architecture, accel, engineImpl})` / `neuronAvailableFiltered(...)` ⇒ ⇒ **hand the three parameters to the server** (`?architecture=`/`?accel=`/`?engine_impl=`) | the local "filter once more on the device" fallback — filtering is **performed by neuron**; in exchange both ends read the same number | ⬜ **to do** (new in this cut) |
 | M10 | `lib/services/models/neuron_model_surface.dart` | new (next to `neuronTypeOf()` **137**) | none | add `neuronFilterTokens(face, dim)`: read the tokens of the three axes ＋ `local_count` (the client uses it to decide whether a token is worth offering on the local-models page) | the possibility of hard-coding an architecture / acceleration / backend list client-side (it never should have) — the vocabulary belongs to neuron | ⬜ **to do** (new in this cut) |
 | M11 | `lib/screens/model_management_screen.dart` | the filter area of the model-management screen (next to the type tabs) | no filters | add three filter dropdowns (architecture / acceleration / backend engine) fed by M10; ⚠️ **filtering ≠ tabbing** (the filters and the type tabs **coexist**); a selection goes through M9's server-side filter | the old "list everything and filter on the device" — replaced by a server-side filter (the list gets shorter, but the **count matches the server's**) | ⬜ **to do** (new in this cut) |
+| M12 | `lib/services/encephalon/encephalon_client.dart` | `NeuronCategoryFace` ＋ `parseNeuronCategoriesFace()` (same place as M8) | the parser does **not** know the `available` slot on an axis entry ⇒ ⇒ the client cannot tell "this brain did not compile that leg" | parse `available` (boolean) on the axis entries ＋ `engine_unavailable_reason` (string | null) on the entries ⇒ ⇒ a row with a missing leg **carries its reason** | the old "show a row with a missing leg like any other row" — now the **reason must be shown** | ⬜ **to do** (new in the alignment cut) |
+| M13 | `lib/screens/model_management_screen.dart` | the **option rendering** of the backend-engine dropdown (next to the three dropdowns M11 adds) | no way to say "this brain did not compile that leg" | read the `available` M12 parses ⇒ ⇒ mark that option "this brain did not compile that leg" and **do not preselect it** | the old "offer a leg this machine cannot run as a normal option" — now it **must** be marked | ⬜ **to do** (new in the alignment cut) |
 
 ### What the migration must **not** do
 
@@ -475,20 +479,45 @@ change**.
   `model_accels`／`model_engines` lookups, and `counts` grows to six slots).
 - `src/server/mod.rs` (the two directory routes now point at
   `crate::models::filters::…`'s **filtered** handlers).
-- `tests/model_catalog_contract.rs` (**6** HTTP-level judgements appended ⇒ ⇒ the
-  table is now **39**).
+- `tests/model_catalog_contract.rs` (**10** HTTP-level judgements appended ⇒ ⇒ the
+  table is now **43** — **6** from the three-dimension cut ＋ **4** from the
+  alignment with the new leg semantics).
 - `scripts/check-model-catalog-contract.mjs` (`ARCHITECTURE_RS` → `FILTERS_RS`;
-  rule ❾ widened to three dimensions; a new "cloud must not enter
-  `EXECUTION_BACKENDS`" judgement ＋ **6** mutation probes ⇒ ⇒ selftest **53/53**).
+  rule ❾ widened to three dimensions; the **new rule ❿** (❶ the architecture
+  filter does not take effect ＋ ❷ the two faces disagree ＋ ❸ the backend tokens
+  must be derived from the leg table ＋ ❹ an acceleration-table key must be a leg
+  owner) ＋ **+8** mutation probes ⇒ ⇒ selftest **61/61**; ⚠️ **red before the
+  change**: the same gate copied into a clean export of `origin/main` (4cc36e1)
+  ⇒ ⇒ **red (1: `src/models/filters.rs` is missing) EXIT=1** ⇒ ⇒ this ruler is
+  not a constant-green fake reading).
 - `docs/reference|zh/reference/model-catalog-contract.md` (the three parameters,
   the three new field rows, the face's field table and axis sections).
 - `docs/reference|zh/reference/model-type-categories.md` (this file ＋ the Chinese
   twin).
 
 ⚠️ **Untouched**: `src/models/handlers.rs` (an **in-flight** file of the main
-checkout)｜`src/models/catalog.rs` (in flight)｜`src/capabilities/catalog.rs`｜
-`src/models/supported.rs`｜**any client repo** (not one line of shadow code was
-written by this cut).
+checkout)｜`src/models/catalog.rs` (in flight)｜**any client repo** (not one line
+of shadow code was written).
+
+⚠️ **The alignment cut touched three more places** (all **inside neuron**, all
+**semantics-preserving**): `src/capabilities/catalog.rs` ＋
+`src/models/supported.rs` (**de-`const`** — the previous cut wrote five
+functions as `const fn`, and **comparing `str` inside a `const fn` is still
+unstable** (E0658) ⇒ ⇒ the whole repo **did not compile** ⇒ ⇒ de-`const`;
+**not one behaviour changed**, and nothing in the repo calls them from a `const`
+context)｜`src/models/contract.rs` (`leg_reason` was moved ⇒ ⇒ one
+`clone()`).
+
+⚠️ **What the alignment cut actually changed** (alignment with the new leg
+semantics): **deleted** the hand-written `EXECUTION_BACKENDS` from
+`src/models/filters.rs` ⇒ ⇒ the backend tokens are **derived from the leg table**
+(`backend_token`: a leg's owner is the first row of that leg)｜added
+`leg_available` (a build-time fact) ＋ `engine_unavailable_reason` (**one source,
+one sentence** with `catalog::leg_unavailable_reason`)｜`ENGINE_ACCELS` gains
+`paddle-ocr` ⇒ cpu (PP-OCR's **default executor is tract**)｜**changed**
+`src/models/contract.rs` ＋ `src/models/category.rs` (all three faces carry
+`engine_unavailable_reason`; the backend tokens on the type face carry
+`available`).
 
 ⚠️ **The legacy `/v1/models` face is unchanged** — its handler lives in
 `src/models/handlers.rs` (an **in-flight** file of the main checkout) ⇒ ⇒ this cut

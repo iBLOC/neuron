@@ -331,6 +331,8 @@ embedding 混在一起（那一问只有类型轴答得了）。
 | D12 | `src/lib/encephalonClient.ts` | `neuron` 命名空间 **`3441` 行** `categories()` 旁边 | 只有 `categories()` | 加 `supportedFiltered({architecture, accel, engine_impl})` / `availableFiltered(...)` ⇒ ⇒ **三个参数交给服务端**（`?architecture=`／`?accel=`／`?engine_impl=`） | 少了「客户端本地筛一遍」的兜底 —— 筛选**由 neuron 执行**；换来：两端读到的是同一个数 | ⬜ **待做**（本刀新增） |
 | D13 | `src/lib/neuronModelSurface.ts` | 新增（挨着 `neuronLocalTypeIds`） | 无 | 新增 `neuronFilterTokens(face, dim)`：读三根轴的词元 ＋ `local_count`（客户端靠它决定某个词元要不要在本地模型页摆出来） | 少了「客户端硬编一份架构/加速档/后端列表」的可能（本来也不该有）—— 词表归 neuron | ⬜ **待做**（本刀新增） |
 | D14 | `src/pages/LocalModelsPage.tsx` | 本地模型页工具栏（**`316` 行** 附近，与 tabs 同区） | 无筛选 | 加三个筛选下拉（架构／加速方案／后端引擎），选项来自 D13；⚠️ **筛选 ≠ 分档**（筛选与类型 tab **并存**，不互相取代）；选中后走 D12 的服务端筛选 | 少了「一次列出全部、自己在浏览器里筛」的老做法 —— 换成服务端筛选（列表变短，但**计数与服务端一致**） | ⬜ **待做**（本刀新增） |
+| D15 | `src/lib/encephalonClient.ts` | `NeuronCategoryFace` 的**轴条目**类型 ＋ `parseNeuronCategoriesFace()` 的轴条目解析（与 D11 同一处改） | 解析器**不认**轴条目上的 `available` 那一格 ⇒ ⇒ 客户端看不出「这台大脑没编那条腿」 | 轴条目多解析 `available`（布尔）＋ 条目多解析 `engine_unavailable_reason`（string | null）⇒ ⇒ 缺腿那一行**拿得到原因** | 少了「把缺腿那一行当普通行显示」的老做法 —— 现在**必须**显示原因，否则用户看到一个筛不出东西的下拉却不知道为什么 | ⬜ **待做**（对齐那一刀新增） |
+| D16 | `src/pages/LocalModelsPage.tsx` | 后端引擎那个下拉的**选项渲染**（挨着 D14 加的三个下拉） | 没有「这台大脑没编那条腿」的表达 | 读 D15 解析出来的 `available` ⇒ ⇒ 那一档标成「这台大脑没编那条腿」并**默认不选中** | 少了「把一条本机跑不了的腿当可用选项摆在面前」的老做法 —— 现在**必须**标出来 | ⬜ **待做**（对齐那一刀新增） |
 
 ### 移动端 `shadow-mobile`
 
@@ -347,6 +349,8 @@ embedding 混在一起（那一问只有类型轴答得了）。
 | M9 | `lib/services/encephalon/encephalon_client.dart` | `neuronCategories()` **`2756` 行** 旁边 | 只有 `neuronCategories()` | 加 `neuronSupportedFiltered({architecture, accel, engineImpl})` / `neuronAvailableFiltered(...)` ⇒ ⇒ **三个参数交给服务端**（`?architecture=`／`?accel=`／`?engine_impl=`） | 少了「客户端本地筛一遍」的兜底 —— 筛选**由 neuron 执行**；换来：两端读到的是同一个数 | ⬜ **待做**（本刀新增） |
 | M10 | `lib/services/models/neuron_model_surface.dart` | 新增（挨着 `neuronTypeOf()` **`137` 行**） | 无 | 新增 `neuronFilterTokens(face, dim)`：读三根轴的词元 ＋ `local_count`（客户端靠它决定某个词元要不要在本地模型页摆出来） | 少了「客户端硬编一份架构/加速档/后端列表」的可能（本来也不该有）—— 词表归 neuron | ⬜ **待做**（本刀新增） |
 | M11 | `lib/screens/model_management_screen.dart` | 模型管理页筛选区（与类型 tab 同区） | 无筛选 | 加三个筛选下拉（架构／加速方案／后端引擎），选项来自 M10；⚠️ **筛选 ≠ 分档**（筛选与类型 tab **并存**，不互相取代）；选中后走 M9 的服务端筛选 | 少了「一次列出全部、自己在设备上筛」的老做法 —— 换成服务端筛选（列表变短，但**计数与服务端一致**） | ⬜ **待做**（本刀新增） |
+| M12 | `lib/services/encephalon/encephalon_client.dart` | `NeuronCategoryFace` 与 `parseNeuronCategoriesFace()`（与 M8 同一处改） | 解析器**不认**轴条目上的 `available` 那一格 ⇒ ⇒ 客户端看不出「这台大脑没编那条腿」 | 轴条目多解析 `available`（布尔）＋ 条目多解析 `engine_unavailable_reason`（string | null）⇒ ⇒ 缺腿那一行**拿得到原因** | 少了「把缺腿那一行当普通行显示」的老做法 —— 现在**必须**显示原因 | ⬜ **待做**（对齐那一刀新增） |
+| M13 | `lib/screens/model_management_screen.dart` | 后端引擎那个下拉的**选项渲染**（挨着 M11 加的三个下拉） | 没有「这台大脑没编那条腿」的表达 | 读 M12 解析出来的 `available` ⇒ ⇒ 那一档标成「这台大脑没编那条腿」并**默认不选中** | 少了「把一条本机跑不了的腿当可用选项摆在面前」的老做法 —— 现在**必须**标出来 | ⬜ **待做**（对齐那一刀新增） |
 
 ### 迁移时**不许**做的事
 
@@ -425,18 +429,36 @@ neuron **真起进程** ＋ **真 HTTP**（`cargo run --example neuron_server`�
   清单 ＋ `model_accels`／`model_engines` 两张查找表 ＋ `counts` 扩到六格）。
 - **改** `src/server/mod.rs`（两张目录面的路由改指 `crate::models::filters::…` 的
   **带筛选**处理器）。
-- **改** `tests/model_catalog_contract.rs`（追加 **6** 条 HTTP 级判据 ⇒ ⇒ 全表
-  **39** 条）。
+- **改** `tests/model_catalog_contract.rs`（追加 **10** 条 HTTP 级判据 ⇒ ⇒ 全表
+  **43** 条 —— 三维筛选那 **6** 条 ＋ 与新腿口径对齐那 **4** 条）。
 - **改** `scripts/check-model-catalog-contract.mjs`（`ARCHITECTURE_RS` →
-  `FILTERS_RS`；规则 ❾ 扩到三维；新增「cloud 不许进 `EXECUTION_BACKENDS`」判据
-  ＋ **6** 条变异探针 ⇒ ⇒ 自检 **53/53**）。
+  `FILTERS_RS`；规则 ❾ 扩到三维；**新规则 ❿**（❶ 架构筛选那一格没生效 ＋ ❷
+  支持面／可得面两处口径不一致 ＋ ❸ 后端词元必须从腿表派生 ＋ ❹ 加速档那一张表
+  的键必须是腿的主人）＋ **+8** 条变异探针 ⇒ ⇒ 自检 **61/61**；⚠️ **改前红**：
+  同一支闸拷进 `origin/main`（4cc36e1）的干净导出树 ⇒ ⇒ **红（1 条：缺
+  `src/models/filters.rs`）EXIT=1** ⇒ ⇒ 这把尺子不是恒绿的假读数）。
 - **改** `docs/reference|zh/reference/model-catalog-contract.md`（三段参数 ＋ 三个新
   字段行 ＋ 分类面字段表与轴小节）。
 - **改** `docs/reference|zh/reference/model-type-categories.md`（本文件 ＋ 英文版）。
 
 ⚠️ **没动**：`src/models/handlers.rs`（主检出的**在飞面**）｜
-`src/models/catalog.rs`（在飞面）｜`src/capabilities/catalog.rs`｜
-`src/models/supported.rs`｜**任何客户端仓**（shadow 两端**一行代码没落**）。
+`src/models/catalog.rs`（在飞面）｜**任何客户端仓**（shadow 两端**一行代码未落**）。
+
+⚠️ **对齐那一刀另外动了三处**（**都在 neuron 仓内**，**语义全部不变**）：
+`src/capabilities/catalog.rs` ＋ `src/models/supported.rs`（**去 `const`** ——
+main 那一把刀把五个函数写成 `const fn`，而**在 `const fn` 里比较 `str` 至今还
+不稳定**（E0658）⇒ ⇒ 整个仓**编不过** ⇒ ⇒ 去 `const`，**行为一字未变**，仓里
+也没有 `const` 上下文用它们）｜`src/models/contract.rs`（`leg_reason` 被 move
+⇒ ⇒ 改 `clone()` 一处）。
+
+⚠️ **对齐那一刀动的正题**（与 main 的新腿口径对齐）：**删掉**
+`src/models/filters.rs` 里那份手写的 `EXECUTION_BACKENDS` ⇒ ⇒ 后端词元
+**从腿表派生**（`backend_token`：一条腿的主人 ＝ 腿表里同一条腿的第一行）｜
+新增 `leg_available`（编译期事实）＋ `engine_unavailable_reason`（**同源同句**
+于 `catalog::leg_unavailable_reason`）｜`ENGINE_ACCELS` 补 `paddle-ocr` ⇒ cpu
+（PP-OCR 的**默认执行器是 tract**）｜**改** `src/models/contract.rs` ＋
+`src/models/category.rs`（三张面补 `engine_unavailable_reason`；类型面的后端
+词元补 `available`）。
 
 ⚠️ **老面 `/v1/models` 一字未动** —— 它的处理器住在 `src/models/handlers.rs`
 （那一格是主检出的**在飞面**）⇒ ⇒ 本刀**绕开**它 ⇒ ⇒ 三维筛选只落在客户端真读的
