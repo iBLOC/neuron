@@ -55,6 +55,18 @@ Updated 2026-12-22 (**「基础架构 加速方案 后端引擎都支持筛选�
 
 ❻ **⚠ 仍然欠着的** —— ❶ **客户端那一端：三根筛选轴一行代码未落**（两端解析器只留四个字段 ⇒ ⇒ 未声明字段被丢）⇒ ⇒ 迁移清单 **D11–D14／M8–M11**（本批**只给清单、不落客户端代码**）｜类型面那一半**已落地**（shadow master 的 `b79d3dc0`，26 个文件）⇒ ⇒ **「Cloud」那一档在两端真的消失了**（`neuronCapabilityWords` 已成**死代码**）｜❷ **能力面（`/v1/capabilities/*`）那一格仍写声明名** ⇒ ⇒ 本刀**没动它**（本刀只修客户端真读的那两面）⇒ ⇒ 归另一刀｜❸ **与「多引擎 benchmark 与推荐」那一刀的后端标识域仍不一致**（那边混着 `candle-bge` 等模型族 id ＋ 加速档是 `device=cpu` 这种复合串 ＋ 字段名 `backend` vs `engines[]`）⇒ ⇒ 三条建议写在两版交付文档里 ⇒ ⇒ 归另一刀｜❹ **真机级只覆盖目录面与筛选**（**没跑**真正的下载／加载／推理链）｜❺ **arm64 Android 档仍一条读数没有**（本机只接着 ARMv7 设备，按约定不动）｜❻ **本补节自己还要再合一次线**（它写的是上面的合并提交 `b7d9005` ⇒ ⇒ 补节本身另起一笔、`--no-ff` 再合一次、推一次）⇒ ⇒ 那一笔的 sha 与回执由下一次推送读回。
 
+**续节（承 U+3D65）—— 本补节那一笔的合线与推送回执（承上节 ❻❻）** —— 本节**只追加**，不改写上面任何一字。
+
+> 信封：epoch=2026-12-22 | authority=measured | scope=repo | source=本条 U+3D65 补节的落笔后收尾（补节自身那一笔的合线 sha ＋ 推送回执） | 读数=见下 | status=active | supersedes=none
+
+❶ **补节那一笔的合线** —— 工作树 `.worktrees/merge-3d-20261222`（分支 `merge/model-filters-20261222`，基点＝**`b7d9005`**＝上节那一刀的合并提交）｜特性提交 `efc1469`（**只改** `AGENTS.md` 21 行＝本补节本身）｜`git merge --no-ff` ⇒ ⇒ **合并提交 `1fb5209`**（双亲 **`b7d9005` ＋ `efc1469`**）｜冲突标记 **0** 处｜**1 文件 ／ 21 增 0 删**。
+
+❷ **推送与三处 sha 读回（第二次）** —— 走一次性 `-c http.https://github.com.proxy=` 直连（**两个 gitconfig 一个字未改**）｜**只推默认分支那一条远端引用**｜远端回执 **`b7d9005..1fb5209  1fb5209 -> main`**（快进，**零 force**）｜**三处 sha 逐字一致**：合并工作树 HEAD ＝ `refs/remotes/origin/main` ＝ `git ls-remote origin main` ＝ **`1fb52095fd0031b1507924418aa72fcb8d53b667`** ✔｜**祖先判定**：`4cc36e1` 与 `b7d9005` 对新尖端**各 EXIT=0** ｜⚠️ **主检出一个字节未碰**：`git status --porcelain` 仍 **14 项**（12 已修改 ＋ 2 未跟踪），本地 `main` 指针仍停在 `aeefb09` ⇒ ⇒ 那 14 项在飞面**没有被合线盖住**。
+
+❸ **本续节这一笔（直落在合并后的树上 ⇒ ⇒ 推后远端 `main` 的尖端就是本笔）** —— 本节写在上节之后 ⇒ ⇒ 它自己**不是**特性分支的合并（父＝`1fb5209`）⇒ ⇒ 推后远端默认分支上，本刀在 neuron 这一侧的落点**到此闭合**。
+
+❹ **清理** —— 按「工作区干净 ＋ 已在远端默认分支 ＋ 无进程占用」三条件判：本刀**只**清掉那次合线用的**临时合线工作树**（`.worktrees/merge-3d-20261222` ＋ 分支 `merge/model-filters-20261222`）｜**特性工作树** `.worktrees/feat-auto-20261219-d661981e`（分支 `feat/model-type-categories-20261219`）**保留** —— 它存着本刀的交付文档与接续笔记 `RESUME.md`，留着也便于复核本刀那一支的历史；⚠️ 主检出的 **14 项在飞面一件不许碰** ⇒ ⇒ 那一格**不在**清理范围内。
+
 Updated 2026-12-22 (**「neuron 目录面与注册面那一格必须同源同形」—— 而这一刀真正的收获:**「**客户端照目录面递 ⇒ ⇒ 目录面说错一个字，服务器就背 500 的锅**」** —— 承「neuron 模型目录与下载」那一件，本条记**这一刀落了什么**、**读数**，以及**仍然欠着的**.)
 
 > 信封：epoch=2026-12-22 | authority=measured | scope=project | source=事项「neuron 模型目录与下载」＋ 主对话口径「目录面广告的 engine_impl 必须落在注册面 parse 在本构建里受理的那一集合里」 | 改动=neuron〔**改** `src/capabilities/catalog.rs`（**新** ENGINE_LEGS 腿表 ＋ CAPABILITY_ENGINE_NAMES 受理表 ＋ advertised_engine_impl／leg_unavailable_reason 等助手）｜**改** `src/models/supported.rs`（**新** advertised_engine_impl／engine_leg 两个访问器 ＋ 两条单测）｜**改** `src/models/catalog.rs`（/v1/models 出仓那一格 ＋ 缺腿那一行标「不支持」＋原因）｜**改** `src/models/contract.rs`（支持面／可得面两处出仓那一格 ＋ 支持面的 supported／unsupported_reason）｜**改** `src/llm/mod.rs`（LlmImpl::parse 补 "mage_vl" 臂 ＋ 一条单测）｜**改** `src/server/state.rs`（注册面 engine_error：十一条槽 ＋ 未知能力名 ⇒ 400 ＋ 一条单测）｜**新** `scripts/check-engine-impl-availability.mjs`（六条判据 ＋ 6 条变异自检）｜`AGENTS.md`（本条）〕—— 未新增第三方依赖｜未改任何面形状（只多了「那一格的值」与「缺腿那一行的原因」）｜**Rust 编译级读数未取**（见 ③❸）｜未改本仓 main 的任何文件（主检出的在飞改动是别的会话的） | 读数=见 ③ | status=active | supersedes=none
