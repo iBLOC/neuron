@@ -4,6 +4,9 @@
 //! contain the actual inference implementations. This module is about
 //! managing model files (downloading, listing, deleting) — not running them.
 
+/// **目录筛选与三根筛选轴**（2026-12-19 那两刀）—— 基础架构／加速方案／
+/// 后端引擎三个维度的词表真相源 ＋ 支持面／可得面的筛选。
+pub mod filters;
 pub mod handlers;
 pub mod huggingface;
 pub mod job;

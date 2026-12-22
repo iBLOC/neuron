@@ -1100,12 +1100,15 @@ impl SupportedModel {
     /// **目录面真正广告的那一格**（2026-12-22 刀）—— 这一枚要的那条腿
     /// 本构建没编 ⇒ ⇒ 广告 "unavailable" ⇒ ⇒ **绝不广告一条本构建认不得
     /// 的腿名**（客户端照目录面递 ⇒ ⇒ 500；那一族的口子就是这么开的）。
-    pub const fn advertised_engine_impl(self) -> &'static str {
+    // ⚠️ **不是 `const fn`** —— 它调的 `catalog::advertised_engine_impl` 在
+    // 稳定版 Rust 上不能是 `const`（`const fn` 里比较 `str` 还不稳定 ⇒ ⇒
+    // E0658 ⇒ ⇒ 2026-12-22 那把刀写完**整个仓编不过**）⇒ ⇒ 这里去 `const`。
+    pub fn advertised_engine_impl(self) -> &'static str {
         crate::capabilities::catalog::advertised_engine_impl(self.info().engine_impl)
     }
 
     /// **这一枚要的那条腿（feature 名）** —— 空串 ＝ 无条件（任何构建都受理）。
-    pub const fn engine_leg(self) -> &'static str {
+    pub fn engine_leg(self) -> &'static str {
         crate::capabilities::catalog::leg_name(self.info().engine_impl)
     }
 
