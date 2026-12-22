@@ -164,7 +164,11 @@ pub fn capability_accepts(capability: &str, engine_impl: &str) -> bool {
 }
 
 /// **这个引擎名本仓认不认识** —— 注册面那句「不认识的引擎名」靠它。
-pub const fn known_engine(engine_impl: &str) -> bool {
+// ⚠️ **不是 `const fn`** —— 在**稳定版** Rust 上，`const fn` 里比较
+// `str`（`==`）与 `match` `&str` **还不稳定**（E0658）⇒ ⇒ 这一段
+// 2026-12-22 那把刀写成 `const fn` ⇒ ⇒ **整个仓编不过**（那一刀从未编过）
+// ⇒ ⇒ 去 `const`（**行为一字未变**；仓里也没有 `const` 上下文用它）。
+pub fn known_engine(engine_impl: &str) -> bool {
     let mut i = 0;
     while i < ENGINE_LEGS.len() {
         if ENGINE_LEGS[i].0 == engine_impl {
@@ -176,7 +180,9 @@ pub const fn known_engine(engine_impl: &str) -> bool {
 }
 
 /// **这个引擎名要的那条腿** —— Some(空串) ＝ **无条件**；None ＝ **不认识**。
-pub const fn leg_feature(engine_impl: &str) -> Option<&'static str> {
+/// ⚠️ **不是 `const fn`** —— 见 `known_engine` 那条（稳定版上 `const fn`
+/// 里比较 `str` 还不稳定 ⇒ ⇒ 那一刀写成 `const fn` 会让整个仓编不过）。
+pub fn leg_feature(engine_impl: &str) -> Option<&'static str> {
     let mut i = 0;
     while i < ENGINE_LEGS.len() {
         let (name, leg) = ENGINE_LEGS[i];
@@ -189,7 +195,7 @@ pub const fn leg_feature(engine_impl: &str) -> Option<&'static str> {
 }
 
 /// **这一枚要的那条腿（feature 名）** —— 空串 ＝ 无条件／不认识。
-pub const fn leg_name(engine_impl: &str) -> &'static str {
+pub fn leg_name(engine_impl: &str) -> &'static str {
     match leg_feature(engine_impl) {
         Some(leg) => leg,
         None => "",
@@ -200,7 +206,7 @@ pub const fn leg_name(engine_impl: &str) -> &'static str {
 ///
 /// ⚠️ **漏写的腿名一律当「没有」** ⇒ ⇒ 宁可说不许有，也不许在没编那条腿
 /// 的构建里广告它。
-pub const fn feature_on(leg: &str) -> bool {
+pub fn feature_on(leg: &str) -> bool {
     match leg {
         "candle" => cfg!(feature = "candle"),
         "tract" => cfg!(feature = "tract"),
@@ -218,7 +224,7 @@ pub const fn feature_on(leg: &str) -> bool {
 /// **"unavailable"**（沿用 AsrImpl::as_str() 既有的 "unavailable" 口径，
 /// 不新造词）⇒ ⇒ **绝不广告一条本构建认不得的腿名**（客户端照目录面递
 /// ⇒ ⇒ 500；那一族的口子就是这么开的）。
-pub const fn advertised_engine_impl(engine_impl: &'static str) -> &'static str {
+pub fn advertised_engine_impl(engine_impl: &'static str) -> &'static str {
     match leg_feature(engine_impl) {
         None => "unavailable",
         Some(leg) => {

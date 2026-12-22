@@ -280,7 +280,7 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             // ⚠️ **缺腿的那一枚不许还说它「支持」**（2026-12-22 刀）——
             // 「不支持」＋一句原因才是「不误导」。
             "supported": leg_reason.is_none(),
-            "unsupported_reason": leg_reason.map(Value::String).unwrap_or(Value::Null),
+            "unsupported_reason": leg_reason.clone().map(Value::String).unwrap_or(Value::Null),
             // ⚠️ **同一句话另起一格**（与 `unsupported_reason` **同源同句**）⇒ ⇒
             // 两张目录面（支持面／可得面）**形状一致** ⇒ ⇒ 客户端读哪一面都
             // 拿得到「这台大脑没编那条腿」这句话。
