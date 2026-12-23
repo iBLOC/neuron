@@ -4,7 +4,7 @@ title: Capabilities
 
 # Capabilities
 
-neuron exposes **10 capability surfaces** that mirror the OpenAI wire format where it exists (chat completions, audio, embeddings, rerank, forecast) and add 3 surfaces that are neuron-specific (vision + Mage-VL StreamMind gate, decision scoring, multi-source model registry).
+neuron exposes **11 capability surfaces** that mirror the OpenAI wire format where it exists (chat completions, audio, embeddings, rerank, forecast) and add 3 surfaces that are neuron-specific (vision + Mage-VL StreamMind gate, decision scoring, multi-source model registry).
 
 > The authoritative model × backend matrix lives at [/reference/models](/reference/models).
 
@@ -102,9 +102,61 @@ has a `vad` capability slot (route `/v1/audio/vad`) and its own registry
 face; a per-request flag would have left that slot unserved. The same reasoning
 decides which other sherpa families are **not** catalogued: punctuation,
 denoise, diarization, speaker embedding and spoken-language identification ride
-along with ASR internals, and keyword spotting gets **no** entry because no
-endpoint could serve it — a catalogued id that nothing can answer is exactly the
-"selectable, uncallable" bug.
+along with ASR internals. Keyword spotting used to sit on that list for the
+same reason — but it **is** a slot of its own now (next section): the rule is
+unchanged, it just has an endpoint to answer with. A catalogued id that nothing
+can answer is exactly the "selectable, uncallable" bug.
+
+## KWS — Keyword Spotting
+
+**Endpoint**: `POST /v1/audio/kws` — **neuron-shaped** (multipart `file` +
+optional `model`, the same shape as `/v1/audio/vad`; OpenAI has no equivalent)
+
+**Engine**: **sherpa** (sherpa-onnx zipformer keyword spotting through the
+official binding's `KeywordSpotter`, opt-in via `--features sherpa`)
+
+**Models**: two are registered, and they differ in one thing only — whether they
+may be downloaded:
+
+| model | modeling units | download |
+|---|---|---|
+| `sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01` | pinyin (Chinese) | **no** — bundled with the app only |
+| `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01` | BPE (English) | **yes** — the license chain is clean at both ends |
+
+**License**: the weight layer is Apache-2.0 for both (the upstream model card
+and the bundled README state it verbatim). The **training-data** layer is where
+the two differ: the Chinese branch is trained on WenetSpeech (CC BY 4.0, and
+the dataset card carries a "non-commercial download" wording) ⇒ ⇒ that
+redistribution case is **not settled** ⇒ ⇒ that branch stays **off the
+downloadable face** until the license question is answered, and ships as the
+**bundled** model. The English branch is trained on GigaSpeech (Apache-2.0)
+⇒ ⇒ both ends are clean ⇒ ⇒ it is on the downloadable face.
+
+**Required files**: a model directory counts as complete only when it holds
+`tokens.txt` (the modeling-unit vocabulary), `keywords.txt` (the **wake-word
+list**) and the encoder/decoder/joiner triple — **any one of the four weight
+sets counts as in place** (epoch-12 int8, epoch-12 fp32, epoch-99 int8,
+epoch-99 fp32). A directory missing a piece is **not registered**, and the
+reason names the pieces that are missing. Weights live under
+`<model_root>/kws/<model_id>/`.
+
+**Two of those files are runtime inputs, not weights**: `tokens.txt` (the modeling-unit
+vocabulary) and `keywords.txt` (the **wake-word list**) — the latter is a
+**derived** file — upstream generates it from `keywords_raw.txt` with
+`sherpa-onnx-cli text2token --tokens-type ppinyin` ⇒ ⇒ **do not hand-write
+it**. The bundled set ships **five** files (encoder / decoder / joiner int8 ＋
+`tokens.txt` ＋ a `weights.json` manifest) and **no `keywords.txt`** ⇒ ⇒ this
+tier reports the missing pieces instead of starting up and never waking.
+
+**Response**: JSON — `model`, `keyword` (empty when nothing matched — it never
+pretends to have matched), `hits` (one entry per hit: `keyword`, `start`, the
+hit's token `timestamps`), `keywords` (the wake words this tier knows),
+`sample_rate` and `duration`. The capability row advertises `text_output`,
+**not** `audio_output` — this surface answers *which wake word was hit*.
+
+**Configuration**: `NEURON_KWS_RUNTIME=sherpa` +
+`NEURON_KWS_MODEL_PATH=/path/to/dir`. Unset path falls back to scanning
+`<model root>/kws/<id>/`.
 
 ## Rerank — Cross-Encoder Relevance Scoring
 
@@ -281,6 +333,7 @@ Question `type` is `choice` (pick one of N), `score` (rate N levels) or `noul` (
 | TTS | `/v1/audio/speech` | — | burn (VoxCPM 0.5B / VoxCPM2 2B·48 kHz) / **sherpa**-onnx (VITS: aishell3 42 MB / melo 60 MB / fanchen-C 124 MB) | `voxcpm`, `sherpa` | — |
 | ASR | `/v1/audio/transcriptions` | — | candle (Whisper) / sherpa-onnx (SenseVoiceSmall) / tract ONNX (SenseVoiceSmall, prepped graph) | `candle` (default) | ✅ |
 | VAD | `/v1/audio/vad` (neuron-shaped) | — | sherpa-onnx (Silero VAD, 1.8 MB) | `sherpa` | — |
+| KWS | `/v1/audio/kws` (neuron-shaped) | — | sherpa-onnx (zipformer keyword spotting) | `sherpa` | — |
 | Rerank | `/v1/rerank` | — | candle (BGE/mxbai/jina) / cohere | `candle` (default) | ✅ |
 | Embedding | `/v1/embeddings` | — | candle (MiniLM) | `candle` (default) | ✅ |
 | Vision | `/v1/vision/{detect,classify,segment,pose,lora/*,gate/score}` | — | candle / ort (tract, ort, onnxruntime) | `candle` (default) | ✅ |

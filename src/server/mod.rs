@@ -33,8 +33,8 @@ pub use handlers::gate_score;
 pub use handlers::{
     ChatCompletionsRequest, DecisionHttpRequest, EmbeddingHttpRequest, ImagesGenerationsRequest,
     ImagesGenerationsResponse, ModelList, RerankHttpRequest, SpeechRequest, SpeechStreamRequest,
-    TranscriptionResponse, VadResponse, audio_speech, audio_speech_stream, audio_transcriptions,
-    audio_vad,
+    KwsResponse, TranscriptionResponse, VadResponse, audio_speech, audio_speech_stream,
+    audio_transcriptions, audio_vad, audio_kws,
     chat_completions, decisions, embedding_handler, face_embeddings, forecast, health_handler,
     images_generations, info_handler, list_models, ocr_recognize, rerank, scheduler_evict,
     scheduler_status, speaker_embeddings, vision_classify, vision_detect, vision_lora_list,
@@ -161,6 +161,10 @@ pub fn routes() -> Router<ServerState> {
         // ⚠️ **VAD 那一档**（2026-12-07）—— 大脑的能力词表里**已经有**
         // `vad` ⇒ ⇒ 这一条路由是**补齐**（不是新造一档大脑没有的能力）。
         .route("/v1/audio/vad", post(audio_vad))
+        // ⚠️ **KWS 那一档**（2026-12-23）—— 关键词唤醒是**独立一档**
+        // （用户拍板「可以开槽」）⇒ ⇒ 这一条端点让这一档**能用**
+        // （不许造「选得到、调不了」的条目）。
+        .route("/v1/audio/kws", post(audio_kws))
         .route("/v1/audio/speaker-embeddings", post(speaker_embeddings))
         // ⚠️ 音乐生成那一档（ACE-Step）—— 端点词与能力词、类型词三处同源
         // （/v1/audio/music ↔ 能力 music ↔ 类型 music）⇒ 客户端不用记三套映射。

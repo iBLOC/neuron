@@ -271,7 +271,55 @@ whether telencephalon has a slot for them, not by what the binding can do:
 | denoise (GTCRN / DPDFNet) | none | ASR pre-processing |
 | speaker diarization / speaker embedding | none | part of ASR |
 | spoken-language identification | none | part of ASR |
-| keyword spotting (KWS) | none | **no slot** — catalogued ids that no endpoint can serve are exactly the "selectable but uncallable" bug |
+| **KWS** (sherpa-onnx zipformer) | `kws` | **own slot** — endpoint `POST /v1/audio/kws` (KWS section below) |
+
+### KWS (keyword spotting)
+
+| model | engine | notes |
+|---|---|---|
+| sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01 | sherpa | Chinese (pinyin modeling units); **bundled with the app, not on the downloadable face** — the weight layer is Apache-2.0 (the upstream model card and the bundled README state it verbatim), but the **training-data** layer (WenetSpeech — CC BY 4.0, and the dataset card carries a "non-commercial download" wording) is **not settled** ⇒ ⇒ it stays off the downloadable face until that license question is answered; it surfaces on the catalog face as the on-disk row |
+| sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01 | sherpa | English (BPE modeling units); **downloadable** — the license chain is clean at both ends (weights Apache-2.0 ＋ training set GigaSpeech Apache-2.0) |
+
+The capability type id is **`kws`**: the catalog face (`GET /v1/models`) reports
+`engine: "kws"` for this tier and prefixes its model ids with `kws/`, and the
+type axis has a `kws` tier of its own. The endpoint is
+**`POST /v1/audio/kws`** — multipart `file` + optional `model`, the same shape
+as `/v1/audio/vad`; audio in, JSON out. `GET /v1/info` reports `"kws": true`
+under `capabilities`. The engine is sherpa-onnx's zipformer keyword spotting
+(`sherpa_onnx::KeywordSpotter`, `--features sherpa`).
+
+The response answers **which wake word was hit**, not audio: `model`, `keyword`
+(empty string when nothing matched — it never pretends to have matched),
+`hits` (one entry per hit: `keyword`, `start`, and the hit's token
+`timestamps`), `keywords` (the wake words this tier knows), `sample_rate` and
+`duration`. The capability row advertises `text_output`, **not** `audio_output`.
+
+**What a directory must hold to count as complete**: `tokens.txt` (the
+modeling-unit vocabulary) ＋ `keywords.txt` (the **wake-word list**) ＋ the
+encoder/decoder/joiner triple — **any one of the four weight sets counts as
+in place**:
+
+| weight set | encoder | decoder | joiner |
+|---|---|---|---|
+| epoch-12 int8 | `encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx` | `decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx` | `joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx` |
+| epoch-12 fp32 | `encoder-epoch-12-avg-2-chunk-16-left-64.onnx` | `decoder-epoch-12-avg-2-chunk-16-left-64.onnx` | `joiner-epoch-12-avg-2-chunk-16-left-64.onnx` |
+| epoch-99 int8 | `encoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx` | `decoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx` | `joiner-epoch-99-avg-1-chunk-16-left-64.int8.onnx` |
+| epoch-99 fp32 | `encoder-epoch-99-avg-1-chunk-16-left-64.onnx` | `decoder-epoch-99-avg-1-chunk-16-left-64.onnx` | `joiner-epoch-99-avg-1-chunk-16-left-64.onnx` |
+
+Missing a piece ⇒ the model is **not registered**, and the reason names the
+pieces that are missing. Weights live under `<model_root>/kws/<model_id>/`.
+
+⚠️ **Two of those files are runtime inputs, not weights**: `tokens.txt` (the
+modeling-unit vocabulary) and `keywords.txt` (the **wake-word list**) — the
+latter is a **derived** file: upstream generates it from `keywords_raw.txt`
+with `sherpa-onnx-cli text2token --tokens-type ppinyin` ⇒ ⇒ **do not hand-write
+`keywords.txt`** (a hand-written token sequence does not match the vocabulary
+⇒ ⇒ the engine never matches). The bundled set ships **five** files — the int8
+encoder (4,807,159 B), decoder (181,025 B) and joiner (65,208 B),
+`tokens.txt` (1,627 B) and a `weights.json` manifest (974 B) — and **no
+`keywords.txt`**: the manifest names a `keywords.txt` that is not on disk
+⇒ ⇒ this tier reports the missing pieces instead of starting up and never
+waking.
 
 ### ASR (transcription)
 
@@ -373,7 +421,7 @@ See the spec: `docs/superpowers/specs/2026-10-30-moss-image-text-to-image.md`.
 
 `/v1/models` lists the models **registered in this process**, each id
 prefixed with its capability: `llm/…`, `tts/…`, `rerank/…`, `embedding/…`,
-`asr/…`, `tts/…`, `vad/…`, `decision/…`, `ocr/…`, `vision/…`, `chronos2/…`,
+`asr/…`, `tts/…`, `vad/…`, `kws/…`, `decision/…`, `ocr/…`, `vision/…`, `chronos2/…`,
 `imagegen/…` (the part
 after the slash is the `model` id a request takes). Vision and
 Chronos2 were missing from that list until 2026-10-29 — a client could not
@@ -397,7 +445,7 @@ env vars:
 | candle | `NEURON_LLM_RUNTIME=candle` / vision `candle-yolo` / rerank runtimes |
 | tract | `NEURON_ASR_RUNTIME=tract`, `NEURON_DECISION_RUNTIME=tract`, OCR executor |
 | ort | vision `NEURON_VISION_RUNTIME=ort`, OCR executor `NEURON_OCR_EXECUTOR=ort` |
-| sherpa | `NEURON_ASR_RUNTIME=sherpa` (ASR) / `NEURON_TTS_RUNTIME=sherpa` (TTS) / `NEURON_VAD_RUNTIME=sherpa` (VAD) — one binding, three capability slots |
+| sherpa | `NEURON_ASR_RUNTIME=sherpa` (ASR) / `NEURON_TTS_RUNTIME=sherpa` (TTS) / `NEURON_VAD_RUNTIME=sherpa` (VAD) / `NEURON_KWS_RUNTIME=sherpa` (KWS) — one binding, four capability slots |
 | burn | `NEURON_TTS_RUNTIME=voxcpm` / `voxcpm2` |
 | litert | `NEURON_LLM_RUNTIME=litert` |
 | llamacpp | `NEURON_LLM_RUNTIME=llamacpp` (LLM) / `NEURON_ASR_RUNTIME=llamacpp` (ASR — Qwen3-ASR) |

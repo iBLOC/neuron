@@ -159,6 +159,10 @@ pub fn preferred_weight_extensions(
         // ⚠️ **VAD 那一族吃 onnx**（Silero VAD 的图就是 `silero_vad.onnx`）
         // ⇒ ⇒ 扩展名口径对它成立（白名单另见 `required_files_for_model`）。
         EngineType::Vad => &["onnx"],
+        // ⚠️ **KWS 那一族吃 onnx**（zipformer 的 encoder/decoder/joiner 三件）
+        // ⇒ ⇒ 白名单另见 `required_files_for_model`（那一族还要 tokens.txt
+        // ＋ keywords.txt ⇒ ⇒ **清单优先于扩展名口径**）。
+        EngineType::Kws => &["onnx"],
         EngineType::Decision => &[],
     }
 }
@@ -319,6 +323,23 @@ pub fn required_files_for_model(model_id: &str) -> Option<&'static [&'static str
             "campplus.onnx",
         ]),
         "vad" => Some(&["silero_vad.onnx"]),
+        // ⚠️⚠️ **sherpa-onnx 的 zipformer KWS（gigaspeech 那一支）** ——
+        // 白名单**点名六件**：encoder／decoder／joiner 的 **int8** 那一套
+        // （≈ 5.25 MB）＋ `tokens.txt`（建模单元词表）＋ `keywords.txt`
+        //（**唤醒词表** —— 运行时输入，不在权重里）＋ `bpe.model`（BPE
+        // 建模单元那一支的词表）⇒ ⇒ 仓里那套 fp32（≈ 13.8 MB）与
+        // `keywords_raw.txt`／`README.md`／`test_wavs/` **一个都不下**。
+        //
+        // ⚠️ **仓 id 的尾巴就是这个**（`pkufool/sherpa-onnx-kws-zipformer-
+        // gigaspeech-3.3M-2024-01-01` ⇒ ⇒ 尾巴取最后一段）。
+        "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01" => Some(&[
+            "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            "tokens.txt",
+            "keywords.txt",
+            "bpe.model",
+        ]),
         // ⚠️⚠️ **Qwen3-ASR 的 GGUF 仓** —— **成对**（2026-12-07 刀）。
         // ⚠️ 仓里躺着**四份** GGUF：BF16 的文本（1,509,343,456 B）＋ BF16 的
         // 投影器（378,575,584 B）＋ **Q8_0 的文本（804,749,536 B）** ＋

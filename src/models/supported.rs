@@ -300,6 +300,31 @@ pub enum SupportedModel {
     /// 这一档在手机上是 **1.8 MB** 那一档。
     SileroVad,
 
+    // ---- KWS (keyword spotting) ----
+    /// `sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01` —— zipformer
+    /// 关键词识别（**拼音建模单元**，3.3 M 参数）。
+    ///
+    /// ⚠️ **许可口径（2026-12-23 取证）**：权重层 **Apache-2.0**（上游模型卡
+    /// 与随包 README 逐字写明）⇒ ⇒ 允许再分发（须附声明 ＋ 标注修改）；
+    /// **训练数据层是 WenetSpeech（CC BY 4.0，数据集卡带「非商用下载」措辞）**
+    /// ⇒ ⇒ **商用再分发那一格未清** ⇒ ⇒ **本轮不开放下载**（下面 sources
+    /// 是空的）⇒ ⇒ 它**只作随包内置**那一档 ⇒ ⇒ 补法见交付报告。
+    ///
+    /// ⚠️ **另外两件是运行时输入，不在权重里**：`tokens.txt`（建模单元词表）
+    /// ＋ `keywords.txt`（**唤醒词表**）⇒ ⇒ 缺唤醒词表 ⇒ ⇒ 引擎起得来但
+    /// **唤不醒** ⇒ ⇒ 那一格由 `dir_status` 判「缺件」。
+    SherpaKwsWenetSpeech,
+    /// `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01` —— zipformer
+    /// 关键词识别（**BPE 建模单元**，英文，3.3 M 参数）。
+    ///
+    /// ⚠️ **许可链两端都干净**（2026-12-23 取证）：权重 **Apache-2.0**
+    ///（上游模型卡）＋ 训练集 **GigaSpeech Apache-2.0** ⇒ ⇒ **可再分发**
+    /// ⇒ ⇒ **它是这一档的可下载替代品**（用户「下载别的来代替」的那条路）。
+    ///
+    /// ⚠️ **这一支多一件 `bpe.model`**（BPE 建模单元的词表）⇒ ⇒ 白名单点名
+    /// 六件（int8 三件 ＋ tokens.txt ＋ keywords.txt ＋ bpe.model）。
+    SherpaKwsGigaSpeech,
+
     // ---- Image generation ----
     /// `moss-image` — OpenMOSS text-to-image; the whole pipeline (5B DiT +
     /// Qwen3.5 text encoder + FLUX.2 VAE) in one ~27 GB repo.
@@ -454,6 +479,15 @@ const SRC_VITS_ZH_HF_FANCHEN_C: &[ModelSource] =
     &[ModelSource::huggingface("csukuangfj/vits-zh-hf-fanchen-C")];
 /// sherpa-onnx 的 Silero VAD —— **1.8 MB**（同仓 1.15 GB 测试媒体不下）。
 const SRC_SILERO_VAD: &[ModelSource] = &[ModelSource::huggingface("csukuangfj/vad")];
+/// sherpa-onnx 的 zipformer KWS（**gigaspeech 那一支**，英文）—— **可下载**。
+///
+/// ⚠️ **只挂 ModelScope**（上游那支模型只发在魔搭上）⇒ ⇒ 国内直连可达
+/// （用户口径：优先国内镜像源）⇒ ⇒ 白名单只拉 int8 那一套 ＋ 两件文本
+/// ＋ `bpe.model`（≈ 5.5 MB）。
+const SRC_SHERPA_KWS_GIGASPEECH: &[ModelSource] =
+    &[ModelSource::modelscope(
+        "pkufool/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
+    )];
 const SRC_VOXCPM2: &[ModelSource] = &[
     // ModelScope spells the owner `OpenBMB`, HF `openbmb` —
     // the same repo.
@@ -603,6 +637,8 @@ impl SupportedModel {
         Self::VitsMeloTtsZhEn,
         Self::VitsZhHfFanchenC,
         Self::SileroVad,
+        Self::SherpaKwsWenetSpeech,
+        Self::SherpaKwsGigaSpeech,
         Self::MossImage,
         Self::YoloV8n,
         Self::YoloV8s,
@@ -899,6 +935,31 @@ impl SupportedModel {
                 engine_impl: "sherpa",
                 sources: SRC_SILERO_VAD,
                 families: &["vad", "silero"],
+                runtime_only_reason: None,
+            },
+            // ⚠️ **KWS 那一支（中文，wenetspeech）** —— **不开放下载**。
+            // 权重层 Apache-2.0 可再分发，但**训练数据层**（WenetSpeech，
+            // CC BY 4.0 ＋ 数据集卡的「非商用下载」措辞）那一格未清 ⇒ ⇒ 许可
+            // 结论出来之前**不许把它放上可下载面** ⇒ ⇒ sources 是空的 ⇒ ⇒
+            // 它只作**随包内置**那一档。
+            Self::SherpaKwsWenetSpeech => SupportedModelInfo {
+                id: "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01",
+                engine: EngineType::Kws,
+                engine_impl: "sherpa",
+                sources: &[],
+                families: &["kws", "zipformer", "ppinyin"],
+                runtime_only_reason: Some(
+                    "随包内置：权重 Apache-2.0（上游模型卡）／训练集 WenetSpeech 许可口径待结论 ⇒ ⇒ 本轮不开放下载",
+                ),
+            },
+            // ⚠️ **KWS 那一支（英文，gigaspeech）** —— **可下载**（许可链两端
+            // 都干净：权重 Apache-2.0 ＋ 训练集 GigaSpeech Apache-2.0）。
+            Self::SherpaKwsGigaSpeech => SupportedModelInfo {
+                id: "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
+                engine: EngineType::Kws,
+                engine_impl: "sherpa",
+                sources: SRC_SHERPA_KWS_GIGASPEECH,
+                families: &["kws", "zipformer", "bpe"],
                 runtime_only_reason: None,
             },
             Self::MossImage => SupportedModelInfo {
@@ -1243,6 +1304,7 @@ mod tests {
                 EngineType::Vision => crate::vision::VisionImpl::parse(advertised).is_ok(),
                 EngineType::Ocr => crate::ocr::OcrImpl::parse(advertised).is_ok(),
                 EngineType::Vad => crate::vad::VadImpl::parse(advertised).is_ok(),
+                EngineType::Kws => crate::kws::KwsImpl::parse(advertised).is_ok(),
                 EngineType::ImageGen => crate::imagegen::ImageGenImpl::parse(advertised).is_ok(),
                 EngineType::Music => crate::music::MusicImpl::parse(advertised).is_ok(),
                 EngineType::Decision => crate::decision::DecisionImpl::parse(advertised).is_ok(),

@@ -39,6 +39,7 @@ pub const SLOTS: &[&str] = &[
     "vision",
     "ocr",
     "vad",
+    "kws",
 ];
 
 /// 一条 400（**统一形状**：`error.type` + `error.message`）。
