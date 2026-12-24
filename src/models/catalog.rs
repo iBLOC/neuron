@@ -341,7 +341,10 @@ impl Catalog {
             let entry = groups.entry(key).or_insert_with(|| CatalogEntry {
                 id: format!("{}/{}", engine_str, id_str),
                 engine: engine_str.clone(),
-                engine_impl: model.engine_impl(),
+                // ⚠️ **广告那一格按「本构建真有的腿」**（2026-12-22 刀）——
+                // 这一枚要的那条腿没编 ⇒ ⇒ 广告 "unavailable" ⇒ ⇒ 客户端
+                // 照着递也递不出 500（注册面把它当「不认识的引擎名」⇒ 400）。
+                engine_impl: model.advertised_engine_impl(),
                 recommended: !model.is_legacy(),
                 capabilities: vec![engine_str.clone()],
                 // ⚠️ **引擎自报的模态**（同一份能力清单 ⇒ ⇒ 不另建第二份）
@@ -365,7 +368,13 @@ impl Catalog {
                 quantization: on_disk.as_ref().and_then(|m| quantization_of(&m.path)),
                 // ⚠️ 目录行（有下载地址那一族）默认「能服务」⇒ ⇒ 只有
                 // `UNSUPPORTED_MODELS` 与盘上那两个特例才会带原因。
-                unsupported: None,
+                // ⚠️ **缺腿的那一枚要「明确不支持」＋原因**（2026-12-22 刀）——
+                // 否则客户端看着这一行还能下 ⇒ ⇒ 下完注册不上 ⇒ ⇒
+                // 「下载成功、就是用不了」那一族。
+                unsupported: crate::capabilities::catalog::leg_unavailable_reason(
+                    model.engine_impl(),
+                    engine_str.as_str(),
+                ),
                 sources: Vec::new(),
                 default_repo: None,
                 source: String::new(),
@@ -603,7 +612,36 @@ mod tests {
         // ⇒ ⇒ 可比的分母是「有地址的那些」（`catalog.supported()`，与 `entries()` 同源）。
         let downloadable = catalog.supported().count();
         let supported: Vec<_> = entries.iter().filter(|e| e.unsupported.is_none()).collect();
-        assert_eq!(supported.len(), downloadable);
+        // ⚠️ **2026-12-22（目录面按「本构建真有的腿」出仓）**：`unsupported`
+        // 那一格现在**两族都用**：目录自己声明的不可用 ＋ **缺腿的那几行**
+        // ⇒ ⇒ 「服务得了」这一族**不再等于**「能下」的那一族 ⇒ ⇒ 两条关系
+        // **分开钉**（不再拿同一个分母比）：
+        let missing_leg: Vec<_> = entries
+            .iter()
+            .filter(|e| e.engine_impl == "unavailable")
+            .collect();
+        // ❶ **能下 ⊇ 本机服务得了** —— 缺腿的那几行**能下但服务不了**
+        // （客户端照目录面递 ⇒ ⇒ 递上去也是 400 ⇒ ⇒ 必须说清）。
+        assert!(
+            downloadable >= supported.len(),
+            "能下的那一族（{}）必须 ⊇ 本构建服务得了的那一族（{}）—— 缺腿的那几行能下但服务不了",
+            downloadable,
+            supported.len()
+        );
+        // ❷ **两条加起来 ＝ 能下的那一族**（缺腿的 ＋ 服务得了的，一枚不多一枚不少）。
+        assert_eq!(
+            supported.len() + missing_leg.len(),
+            downloadable,
+            "「服务得了」＋「缺腿」必须 ＝ 能下的那一族"
+        );
+        // ❸ **缺腿的那几行必须带一句原因**（不许静悄悄）。
+        for e in &missing_leg {
+            assert!(
+                e.unsupported.as_deref().is_some_and(|r| !r.is_empty()),
+                "{}: 缺腿的那一行必须带一句可读原因",
+                e.id
+            );
+        }
         assert!(supported.iter().all(|e| !e.available));
     }
 
@@ -650,9 +688,22 @@ mod tests {
             entries.iter().filter(|e| e.unsupported.is_none()).count(),
             "unsupported rows must not be counted as supported"
         );
+        // ⚠️ **2026-12-22（目录面按「本构建真有的腿」出仓）**：「不支持」那一族
+        // 现在**两族都在里面** ⇒ ⇒ 分母不再是「条目数 － UNSUPPORTED_MODELS」
+        // ⇒ ⇒ 改成逐项对账（哪一族都数得出来）。
+        let missing_leg = entries
+            .iter()
+            .filter(|e| e.engine_impl == "unavailable")
+            .count();
         assert_eq!(
-            supported,
-            entries.len() - crate::capabilities::catalog::UNSUPPORTED_MODELS.len()
+            entries.iter().filter(|e| e.unsupported.is_some()).count(),
+            crate::capabilities::catalog::UNSUPPORTED_MODELS.len() + missing_leg,
+            "「不支持」那一族 ＝ 目录自己声明的那几条 ＋ 缺腿的那几条"
+        );
+        assert_eq!(
+            supported + missing_leg + crate::capabilities::catalog::UNSUPPORTED_MODELS.len(),
+            entries.len(),
+            "条目总数 ＝ 服务得了 ＋ 缺腿 ＋ 目录自己声明的不可用"
         );
     }
 
@@ -1028,7 +1079,11 @@ mod tests {
         let actual: std::collections::BTreeMap<String, Vec<String>> = catalog
             .entries()
             .into_iter()
-            .filter(|e| e.unsupported.is_none())
+            // ⚠️ **2026-12-22（目录面按「本构建真有的腿」出仓）**：这一条判据比的是
+            // **「有下载地址的目录行」**（它自己的注释就是这么写的）⇒ ⇒ 判据的
+            // 筛法必须是「**有地址**」，**不是** `unsupported.is_none()`
+            // （后者现在还含「缺腿」那一族 ⇒ ⇒ 会把缺腿的那几行悄悄漏掉）。
+            .filter(|e| !e.sources.is_empty())
             .map(|e| {
                 (
                     e.id.clone(),

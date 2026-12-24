@@ -33,7 +33,7 @@ pub const SUPPORTED_CONTRACT: &str = "neuron.models.supported/1";
 pub const AVAILABLE_CONTRACT: &str = "neuron.models.available/1";
 /// 下载契约面的版本。
 pub const DOWNLOAD_CONTRACT: &str = "neuron.models.download/1";
-/// **删除契约面**（§GET /v1/models/removal§）—— 2026-12-18 那一刀。
+/// **删除契约面**（`GET /v1/models/removal`）—— 2026-12-18 那一刀。
 ///
 /// ⚠️ **与下载同一套原则** —— 删除由 neuron 执行 ⇒ ⇒ 客户端只调接口 ⇒ ⇒
 /// ⇒ 两端不各自实现删除逻辑（各写一套 ⇒ ⇒ 删掉的不是同一份、报出来的字节数
@@ -217,6 +217,14 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
         let sources = catalog.sources_of(model);
         let default_repo = sources.first().map(|s| s.reference.clone());
         let caps = model.capabilities();
+        // ⚠️ **三个筛选维度一次算齐** ⇒ ⇒ 支持面／可得面／类型面三处不会
+        // 各说各的（同一段实现）。
+        let dims = super::filters::dimensions(
+            super::supported::model_architecture(bare),
+            model.families(),
+            model.engine_impl(),
+            &caps.iter().map(|c| c.engine_impl.as_str()).collect::<Vec<&str>>(),
+        );
 
         // 能力目录里可能有多行（同一枚模型两个引擎）⇒ ⇒ 模态/样式取并集。
         let mut api_styles: Vec<String> = Vec::new();
@@ -246,11 +254,17 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             .as_ref()
             .and_then(|m| super::catalog::quantization_of(&m.path));
 
+        // ⚠️ **缺腿的那一枚要「明确不支持」＋原因**（2026-12-22 刀）——
+        // 这一枚要的那条腿本构建没编 ⇒ ⇒ 目录面不能还说它能服务。
+        let leg_reason =
+            crate::capabilities::catalog::leg_unavailable_reason(model.engine_impl(), engine_str);
+
         data.push(json!({
             "id": format!("{}/{}", engine_str, bare),
             "model_id": bare,
             "engine": engine_str,
-            "engine_impl": model.engine_impl(),
+            // ⚠️ **广告那一格按「本构建真有的腿」**（2026-12-22 刀）。
+            "engine_impl": model.advertised_engine_impl(),
             "capabilities": vec![engine_str],
             "api_styles": api_styles,
             "input_modalities": model.input_modalities(),
@@ -258,10 +272,19 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             "supports_streaming": supports_streaming,
             "supports_tools": supports_tools,
             "architecture": super::supported::model_architecture(bare),
+            "architectures": dims.architectures,
+            "accels": dims.accels,
+            "engines": dims.engines,
             "dimensions": super::supported::model_embedding_dimensions(bare),
             "quantization": quantization,
-            "supported": true,
-            "unsupported_reason": Value::Null,
+            // ⚠️ **缺腿的那一枚不许还说它「支持」**（2026-12-22 刀）——
+            // 「不支持」＋一句原因才是「不误导」。
+            "supported": leg_reason.is_none(),
+            "unsupported_reason": leg_reason.clone().map(Value::String).unwrap_or(Value::Null),
+            // ⚠️ **同一句话另起一格**（与 `unsupported_reason` **同源同句**）⇒ ⇒
+            // 两张目录面（支持面／可得面）**形状一致** ⇒ ⇒ 客户端读哪一面都
+            // 拿得到「这台大脑没编那条腿」这句话。
+            "engine_unavailable_reason": leg_reason.map(Value::String).unwrap_or(Value::Null),
             "downloadable": model.is_downloadable(),
             "runtime_only_reason": model.runtime_only_reason(),
             "recommended": !model.is_legacy(),
@@ -279,6 +302,9 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
     // ⚠️ **「明确不支持」的那几条也要出现** —— 「不列」＝用户只得到
     // `model not found` ⇒ ⇒ 会误以为「只是没下／换个 loader 就能跑」。
     for u in crate::capabilities::catalog::UNSUPPORTED_MODELS {
+        // ⚠️ **云端那一族没有本地后端** ⇒ ⇒ 它的 `engines` 是**空数组**
+        // ⇒ ⇒ 「Cloud」那一档在后端引擎轴上也长不出来。
+        let unsupported_dims = super::filters::dimensions(None, &[u.family], u.engine_impl, &[]);
         data.push(json!({
             "id": format!("{}/{}", u.engine_impl, u.id),
             "model_id": u.id,
@@ -291,10 +317,15 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             "supports_streaming": false,
             "supports_tools": false,
             "architecture": Value::Null,
+            "architectures": unsupported_dims.architectures,
+            "accels": unsupported_dims.accels,
+            "engines": unsupported_dims.engines,
             "dimensions": Value::Null,
             "quantization": Value::Null,
             "supported": false,
             "unsupported_reason": u.reason,
+            // ⚠️ **云端那一族没有本地后端** ⇒ ⇒ 这一格恒为 null（没有腿可缺）。
+            "engine_unavailable_reason": Value::Null,
             "downloadable": false,
             "runtime_only_reason": u.reason,
             "recommended": false,
@@ -320,6 +351,10 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
         if known.contains(&(m.engine, m.id.clone())) {
             continue;
         }
+        // ⚠️ **盘上、清单外** ⇒ ⇒ 不知道由谁服务 ⇒ ⇒ 那一格的 `engines` 是
+        // **空数组**（「没说」）。
+        let hand_dims =
+            super::filters::dimensions(super::supported::model_architecture(&m.id), &[], "", &[]);
         data.push(json!({
             "id": format!("{}/{}", m.engine.as_str(), m.id),
             "model_id": m.id,
@@ -332,10 +367,15 @@ pub fn supported_surface(catalog: &Catalog) -> Value {
             "supports_streaming": false,
             "supports_tools": false,
             "architecture": super::supported::model_architecture(&m.id),
+            "architectures": hand_dims.architectures,
+            "accels": hand_dims.accels,
+            "engines": hand_dims.engines,
             "dimensions": super::supported::model_embedding_dimensions(&m.id),
             "quantization": super::catalog::quantization_of(&m.path),
             "supported": true,
             "unsupported_reason": Value::Null,
+            // ⚠️ **盘上、清单外** ⇒ ⇒ 不知道由谁服务 ⇒ ⇒ 没有腿可缺 ⇒ ⇒ 恒为 null。
+            "engine_unavailable_reason": Value::Null,
             "downloadable": false,
             "runtime_only_reason": "not in the download catalog — shipped or dropped on disk by hand",
             "recommended": !super::catalog::is_legacy_model(&m.id),
@@ -397,19 +437,47 @@ pub fn available_surface(catalog: &Catalog) -> Value {
             .and_then(|m| super::catalog::quantization_of(&m.path));
         let profiles = resources::profiles_for(bare);
         let target = target_path(root, engine, bare);
+        // ⚠️ **三个筛选维度一次算齐**（与支持面同一段实现 ⇒ ⇒ 两面读到的是
+        // 同一个数）。
+        let dims = super::filters::dimensions(
+            super::supported::model_architecture(bare),
+            model.families(),
+            model.engine_impl(),
+            &model
+                .capabilities()
+                .iter()
+                .map(|c| c.engine_impl.as_str())
+                .collect::<Vec<&str>>(),
+        );
+
+        // ⚠️ **「这台大脑没编那条腿」那句话** —— 与支持面**同源同句**
+        // （`catalog::leg_unavailable_reason`）⇒ ⇒ 可得面那一格 `engine_impl`
+        // 变成 `"unavailable"` 时，客户端拿得到**为什么**（支持面那一格叫
+        // `unsupported_reason`；这里另起一个同句的名字 ⇒ ⇒ 两面形状一致）。
+        let leg_reason =
+            super::filters::engine_unavailable_reason(model.engine_impl(), engine_str);
 
         data.push(json!({
             "id": format!("{}/{}", engine_str, bare),
             "model_id": bare,
             "engine": engine_str,
-            "engine_impl": model.engine_impl(),
+            // ⚠️ **广告那一格按「本构建真有的腿」**（2026-12-22 刀）——
+            // 可得面是客户端真读的那张面 ⇒ ⇒ 客户端不许从这儿拿到一条
+            // 这台大脑认不得的腿名。
+            "engine_impl": model.advertised_engine_impl(),
             "capabilities": vec![engine_str],
             "input_modalities": model.input_modalities(),
             "architecture": super::supported::model_architecture(bare),
+            "architectures": dims.architectures,
+            "accels": dims.accels,
+            "engines": dims.engines,
             // ⚠️ **2026-12-21（可得面补上向量维数）** —— 可得面是**客户端读的那张面**
             // ⇒ ⇒ 没有这一列，客户端就**只能猜**向量维数（384）⇒ ⇒ 这里给**实测值**
             // ⇒ ⇒ 「没说」的那一枚（`gte-base`）仍然是 **null**（＝没说，不许拍）。
             "dimensions": super::supported::model_embedding_dimensions(bare),
+            // ⚠️ **「这台大脑没编那条腿」那句话**（与支持面同源同句）⇒ ⇒ 这一格
+            // 是 `engine_impl` 变成 `"unavailable"` 时客户端唯一能拿到的**原因**。
+            "engine_unavailable_reason": leg_reason.map(Value::String).unwrap_or(Value::Null),
             "quantization": quantization,
             "state": state,
             "on_disk": on_disk.is_some(),
@@ -445,6 +513,8 @@ pub fn available_surface(catalog: &Catalog) -> Value {
         }
         let target = target_path(root, m.engine, &m.id);
         let profiles = resources::profiles_for(&m.id);
+        let hand_dims =
+            super::filters::dimensions(super::supported::model_architecture(&m.id), &[], "", &[]);
         data.push(json!({
             "id": format!("{}/{}", m.engine.as_str(), m.id),
             "model_id": m.id,
@@ -453,7 +523,12 @@ pub fn available_surface(catalog: &Catalog) -> Value {
             "capabilities": vec![m.engine.as_str()],
             "input_modalities": crate::capabilities::catalog::default_input_modalities(&m.id),
             "architecture": super::supported::model_architecture(&m.id),
+            "architectures": hand_dims.architectures,
+            "accels": hand_dims.accels,
+            "engines": hand_dims.engines,
             "dimensions": super::supported::model_embedding_dimensions(&m.id),
+            // ⚠️ **盘上、清单外** ⇒ ⇒ 不知道由谁服务 ⇒ ⇒ 没有腿可缺 ⇒ ⇒ 恒为 null。
+            "engine_unavailable_reason": Value::Null,
             "quantization": super::catalog::quantization_of(&m.path),
             "state": "downloaded",
             "on_disk": true,

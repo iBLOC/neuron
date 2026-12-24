@@ -282,6 +282,13 @@ impl LlmImpl {
             "llamacpp" => Ok(Self::LlamaCpp),
             #[cfg(feature = "mnn")]
             "mnn" => Ok(Self::Mnn),
+            // ⚠️ **mage_vl 是 candle 上的模型族实现**（不是独立后端）——
+            // 见 capabilities::catalog::engine_impl_kind ⇒ ⇒ 受理它 = 受理
+            // candle 那条腿 ⇒ ⇒ 门控跟着 candle 走。
+            // ⚠️ 以前这一枚**零命中** ⇒ ⇒ 目录面广告 "mage_vl"、注册面
+            // 认不得 ⇒ ⇒ 任何构建注册它都 500（2026-12-22 刀）。
+            #[cfg(feature = "candle")]
+            "mage_vl" => Ok(Self::Candle),
             "stub" => Ok(Self::Stub),
             other => Err(format!("unknown LlmImpl: {other}")),
         }
@@ -430,6 +437,16 @@ pub trait ChatLlmRuntime: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ⚠️ **mage_vl 是 candle 上的模型族实现**（2026-12-22 刀）—— 受理它 =
+    /// 受理 candle 那条腿 ⇒ ⇒ 门控跟着 candle 走。
+    /// ⚠️ 以前这一枚**零命中** ⇒ ⇒ 目录面广告它、注册面认不得 ⇒ ⇒ 任何构建
+    /// 注册它都 500。
+    #[test]
+    fn mage_vl_is_accepted_as_a_candle_hosted_family() {
+        #[cfg(feature = "candle")]
+        assert_eq!(LlmImpl::parse("mage_vl").ok(), Some(LlmImpl::Candle));
+    }
 
     /// The `cuda` feature must reach the **mistralrs** backend, not only
     /// the candle one.
