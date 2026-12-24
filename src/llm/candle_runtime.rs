@@ -528,13 +528,23 @@ impl CandleLlmRuntime {
                 // failure is logged rather than swallowed: a silent CPU
                 // fallback turns a 30 tok/s GPU model into a 0.3 tok/s
                 // CPU model with nothing but a benchmark to point at it.
+                //
+                // ⚠ **2026-12-24：eprintln! 降级为 tracing::warn! ＋ 进可查询状态**
+                // —— 桌面端是 GUI，stderr 上的那一行用户**永远看不见**
+                // ⇒ ⇒ 用户原话「不能让用户看不到『它退回 CPU 了』」
+                // ⇒ ⇒ 降级现在**一处写入、两处可读**：日志 ＋ 档位面。
                 #[cfg(feature = "cuda")]
                 {
                     match Device::new_cuda(0) {
                         Ok(dev) => return Ok(dev),
-                        Err(e) => eprintln!(
-                            "[neuron] CandleLlmRuntime: CUDA init failed, falling back: {e}"
-                        ),
+                        Err(e) => {
+                            crate::runtime_artifacts::record_degrade(
+                                "candle",
+                                "cuda",
+                                "cpu",
+                                &format!("CUDA init failed: {e}"),
+                            );
+                        }
                     }
                 }
                 #[cfg(feature = "metal")]

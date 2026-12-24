@@ -7,6 +7,15 @@
 //!   1. 离线目录（NEURON_RUNTIME_ARTIFACTS_DIR）—— 用户/企业已备好 ⇒ **不联网**；
 //!   2. 缓存目录（按平台推导，可用 NEURON_RUNTIME_CACHE_DIR 覆盖）；
 //!   3. 随包目录（exe 同级目录下的同名相对路径）。
+//!
+//! ⚠ **随包那一族的落位＝exe 同级**（2026-12-24）：清单里 kind=bundled 的运行物，
+//!    它的 `install_path` 是**相对 exe 同级目录**的路径 ⇒ ⇒ CUDA 那一族是**裸文件名**
+//!    （onnxruntime.dll／onnxruntime_providers_cuda.dll／cudart64_13.dll／…），
+//!    桌面端 bundle.resources 把它们映射成裸文件名即可。
+//!    ⇒ ⇒ 两条链（ORT 的 provider 命名约定 ＋ cudarc 的 Windows DLL 搜索顺序）
+//!    都覆盖 exe 同级 ⇒ ⇒ **不需要新增任何搜索路径机制**。
+//!    ⚠ 这一族是「**随包＝已就位**」：`find_bundled` 只看**在不在**（不查校验值，
+//!    因为随包那一份在安装时就已经由打包链校验过了）。
 
 use std::path::{Path, PathBuf};
 
@@ -259,6 +268,17 @@ mod tests {
         write_marker(&dir, &a, "sha256", &"bb".repeat(32), "cache").unwrap();
         assert!(!is_installed(&dir, &a));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bundled_install_path_is_a_bare_name_under_the_exe_root() {
+        // ⚠ 随包那一族的落位＝**exe 同级** ⇒ ⇒ 相对路径是裸文件名（不带子目录）。
+        let mut a = artifact("ort-cuda13", ArtifactKind::Bundled);
+        a.install_path = "onnxruntime_providers_cuda.dll".to_string();
+        let p = install_path(Path::new("/opt/app"), &a);
+        assert_eq!(p, Path::new("/opt/app/onnxruntime_providers_cuda.dll"));
+        // ⇒ ⇒ 落位与 exe 同级 ⇒ ⇒ ORT 按 provider 命名约定找得到它。
+        assert!(p.parent().unwrap() == Path::new("/opt/app"));
     }
 
     #[test]

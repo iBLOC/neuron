@@ -52,7 +52,21 @@ impl OrtGraphSession {
         for line in crate::runtime_artifacts::summary_lines(runtime) {
             tracing::info!("[neuron] {line}");
         }
-        let tier = runtime.plan.tier;
+        // ⚠ **显存余量判据**（2026-12-24）—— 进程级计划（prepare()）那一刻**还不知道**
+        //   要跑哪个模型 ⇒ ⇒ 这里用**这个模型在盘上的真实字节**再算一次：
+        //   显存不够 ⇒ 这一档不成立 ⇒ ⇒ 落到 CPU 档（回落不 panic）。
+        //   ⚠ ORT_DYLIB_PATH **不动**（dylib 是进程级 OnceLock）⇒ ⇒ 回落＝不挂 CUDA EP，
+        //   仍然是同一份 onnxruntime.dll（CUDA-EP 版里本来就有 CPU EP）。
+        let required_bytes = model_bytes_on_disk(model_path);
+        let tier = if required_bytes > 0 {
+            let recheck = crate::runtime_artifacts::ep::plan_for_required_bytes(runtime, required_bytes);
+            for u in &recheck.unavailable {
+                tracing::info!("[neuron] 按模型体量（{required_bytes} B）复核 EP 计划：{u}");
+            }
+            recheck.tier
+        } else {
+            runtime.plan.tier
+        };
         let mut sessions = Vec::with_capacity(pool_size);
         for i in 0..pool_size {
             let session = open_session(model_path, tier)?;
@@ -63,6 +77,20 @@ impl OrtGraphSession {
             sessions: SessionPool::new(sessions),
         })
     }
+}
+
+/// 这个模型在盘上的真实字节（图 ＋ 外部权重 .data）。
+///
+/// ⚠ 为什么要算它：**显存余量判据**要拿「要装下多少」和「可用多少」比。
+fn model_bytes_on_disk(model_path: &Path) -> u64 {
+    let mut total = std::fs::metadata(model_path).map(|m| m.len()).unwrap_or(0);
+    if let Some(stem) = model_path.file_stem() {
+        let data = model_path.with_file_name(format!("{}.data", stem.to_string_lossy()));
+        if let Ok(m) = std::fs::metadata(&data) {
+            total += m.len();
+        }
+    }
+    total
 }
 
 /// 按 EP 计划建一个会话。
@@ -83,6 +111,8 @@ fn open_session(
             "ort: EP {} 初始化失败 ⇒ 降一档到 CPU（失败原因原文）：{reason}",
             attempt.tier.label()
         );
+        // ⚠ **进可查询状态**（2026-12-24）—— 光有日志不够，用户要查得到。
+        crate::runtime_artifacts::record_degrade("ort", attempt.tier.label(), "CPU", reason);
     }
     match builder.commit_from_file(model_path) {
         Ok(session) => Ok(session),
@@ -93,6 +123,7 @@ fn open_session(
                     "ort: EP {} 建会话失败 ⇒ 降一档到 CPU（失败原因原文）：{e}",
                     tier.label()
                 );
+                crate::runtime_artifacts::record_degrade("ort", tier.label(), "CPU", &e.to_string());
                 let mut fallback = ort_ep::plain_builder().map_err(|e2| {
                     NeuronError::invalid_input(format!("ort fallback builder: {e2}"))
                 })?;

@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use super::device::DeviceFacts;
+use super::device::{DeviceFacts, VramFacts};
 use super::manifest::{DeviceClass, Manifest, Platform};
 
 /// 档位（ORT EP 那一层）。
@@ -74,6 +74,16 @@ pub struct EpPlanInput {
     pub facts: DeviceFacts,
     /// 已解析到位的运行物（artifact id → 落盘路径）。
     pub resolved: BTreeMap<String, ResolvedArtifact>,
+    /// 显存事实（**测得到才有**；None ＝ 没探到）。
+    ///
+    /// ⚠ 「有卡」不等于「这张卡装得下」⇒ ⇒ 选档要看余量。
+    pub vram: Option<VramFacts>,
+    /// 这一档**要装下的字节**（模型体量那一侧给的；None ＝ 此刻还不知道）。
+    ///
+    /// ⚠ 进程级计划（`prepare()`）那一刻通常还**不知道**要跑哪个模型
+    /// ⇒ ⇒ 那时只判「有没有卡 ＋ 余量是不是 0」；
+    /// ⇒ ⇒ 知道体量的调用方用 `ep::plan_for_required_bytes()` 再算一次。
+    pub required_vram_bytes: Option<u64>,
 }
 
 impl EpPlanInput {
@@ -83,6 +93,8 @@ impl EpPlanInput {
             requested: None,
             facts,
             resolved: BTreeMap::new(),
+            vram: None,
+            required_vram_bytes: None,
         }
     }
 }
@@ -102,6 +114,8 @@ pub struct EpPlan {
     pub unavailable: Vec<String>,
     /// 考虑过的集合（按优先级）。
     pub considered: Vec<String>,
+    /// 显存事实（**测得到才有**；None ＝ 没探到）。
+    pub vram: Option<VramFacts>,
     /// 换 EP 集合是否需要重启进程。
     pub restart_required: bool,
 }
@@ -156,6 +170,17 @@ pub fn plan_ep_set(input: &EpPlanInput, manifest: &Manifest) -> EpPlan {
     }
     let considered: Vec<String> = candidates.iter().map(|s| s.id.clone()).collect();
 
+    // ⚠ 显存事实**先说在脸上** —— 「探不到」与「不够」是两件事（不许混成一句）。
+    if let Some(vram) = &input.vram {
+        reasons.push(format!("显存事实：{}", vram.note));
+        if vram.free_bytes.is_none() {
+            reasons.push(
+                "⚠ 显存余量**未测到** ⇒ ⇒ 这一格不参与选档（探不到 ≠ 不够；真不够时下面那一档会写明）"
+                    .to_string(),
+            );
+        }
+    }
+
     let mut selected: Option<&super::manifest::EpSet> = None;
     let mut dylib: Option<PathBuf> = None;
 
@@ -179,6 +204,36 @@ pub fn plan_ep_set(input: &EpPlanInput, manifest: &Manifest) -> EpPlan {
                 continue;
             }
             _ => {}
+        }
+
+        // ⚠ **显存余量判据**（2026-12-24）—— 「有卡」不等于「这张卡装得下」。
+        //
+        // 判据两条，都按**测到的**读数判（没测到 ⇒ 不判，见下面那条 reason）：
+        //   ❶ 知道的可用显存 < 这一档要装下的字节 ⇒ ⇒ 选它就是选一个装不下的档；
+        //   ❷ 可用显存是 0 ⇒ ⇒ 这张卡此刻根本腾不出地方。
+        if set.device_class == DeviceClass::NvidiaGpu {
+            if let Some(vram) = &input.vram {
+                match (vram.free_bytes, input.required_vram_bytes) {
+                    (Some(free), Some(required)) if required > free => {
+                        unavailable.push(format!(
+                            "EP 集合 {}（{}）没选：显存余量不足（这一档要 {} MiB，本机可用 {} MiB）",
+                            set.id,
+                            set.title,
+                            required / (1024 * 1024),
+                            free / (1024 * 1024)
+                        ));
+                        continue;
+                    }
+                    (Some(0), _) => {
+                        unavailable.push(format!(
+                            "EP 集合 {}（{}）没选：这张卡的可用显存是 0（显存被占满）",
+                            set.id, set.title
+                        ));
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
         }
 
         // 完整性：这一套在**本平台**上必须整套在位
@@ -250,6 +305,7 @@ pub fn plan_ep_set(input: &EpPlanInput, manifest: &Manifest) -> EpPlan {
         reasons,
         unavailable,
         considered,
+        vram: input.vram.clone(),
         restart_required: false,
     }
 }
@@ -424,6 +480,45 @@ mod tests {
         let plan = plan_ep_set(&input, &m);
         assert_eq!(plan.selected_set.as_deref(), Some("directml"));
         assert!(plan.reasons.iter().any(|r| r.contains("用户点名")));
+    }
+
+    #[test]
+    fn cuda_is_not_selected_when_vram_headroom_is_too_small() {
+        let m = manifest();
+        let mut input = input_with(&["ort-cuda", "cudart", "ort-directml", "ort-cpu"]);
+        input.vram = Some(VramFacts {
+            total_bytes: Some(24 * 1024 * 1024 * 1024),
+            free_bytes: Some(1024 * 1024 * 1024),
+            devices: 1,
+            source: Some("nvidia-smi"),
+            note: "测试用的显存读数".to_string(),
+        });
+        // 这一档要装 8 GiB ⇒ ⇒ 可用只有 1 GiB ⇒ ⇒ 选它就是选一个装不下的档。
+        input.required_vram_bytes = Some(8 * 1024 * 1024 * 1024);
+        let plan = plan_ep_set(&input, &m);
+        assert_ne!(plan.selected_set.as_deref(), Some("cuda"));
+        assert!(
+            plan.unavailable.iter().any(|u| u.contains("显存余量不足")),
+            "必须写明为什么没选 CUDA：{:?}",
+            plan.unavailable
+        );
+        // 回落的那一档必须是**能成立**的那一档（不许整盘皆空）。
+        assert_eq!(plan.selected_set.as_deref(), Some("directml"));
+    }
+
+    #[test]
+    fn unknown_vram_does_not_exclude_cuda() {
+        // ⚠ **探不到 ≠ 不够** ⇒ ⇒ 不能因为探针失败就把 CUDA 判死。
+        let m = manifest();
+        let mut input = input_with(&["ort-cuda", "cudart", "ort-directml", "ort-cpu"]);
+        input.vram = Some(VramFacts {
+            note: "没测到".to_string(),
+            ..Default::default()
+        });
+        input.required_vram_bytes = Some(8 * 1024 * 1024 * 1024);
+        let plan = plan_ep_set(&input, &m);
+        assert_eq!(plan.selected_set.as_deref(), Some("cuda"));
+        assert!(plan.reasons.iter().any(|r| r.contains("未测到")));
     }
 
     #[test]

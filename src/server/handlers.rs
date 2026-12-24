@@ -296,6 +296,71 @@ pub async fn accel_status(State(state): State<ServerState>) -> Json<serde_json::
     }))
 }
 
+/// `GET /v1/runtime/ep-status` —— **当前档位 ＋ 为什么 ＋ 不可用 ＋ 降级原因 ＋ 随包了什么**。
+///
+/// ⚠ **为什么要有这一面**（2026-12-24，用户逐字「不能让用户看不到『它退回 CPU 了』」）：
+/// 降级原来只走 `eprintln!` ⇒ ⇒ 桌面端是 GUI ⇒ ⇒ 用户**永远看不见**。
+///
+/// 这一面把四件事一次端出来：
+///   1. **当前 EP／档位**（currentEp／currentTier／selectedSet）；
+///   2. **为什么这么选**（reasons）与**更高的档为什么没选上**（unavailable）；
+///   3. **降级原因原文**（degradations，来自 `runtime_artifacts::tier_state`）；
+///   4. **随包组件清单**（bundledComponents —— 随包了什么，用户也得看得见）。
+///
+/// ⚠ 这一面**只读**、**不参与选档** —— 选档判断归 neuron 内部（客户端只呈现）。
+pub async fn runtime_ep_status(State(_state): State<ServerState>) -> Json<serde_json::Value> {
+    match crate::runtime_artifacts::ep::prepare() {
+        Ok(rt) => {
+            let plan = &rt.plan;
+            Json(serde_json::json!({
+                "object": "runtime_ep_status",
+                "currentEp": ep_tier_id(plan.tier),
+                "currentTier": plan.tier.label(),
+                "selectedSet": plan.selected_set.clone(),
+                "dylib": plan.dylib.as_ref().map(|p| p.display().to_string()),
+                "restartRequired": plan.restart_required,
+                "reasons": plan.reasons.clone(),
+                "unavailable": plan.unavailable.clone(),
+                "considered": plan.considered.clone(),
+                "device": {
+                    "nvidiaPresent": rt.input.facts.nvidia_present,
+                    "intelNpuPresent": rt.input.facts.intel_npu_present,
+                    "notes": rt.input.facts.notes.clone(),
+                },
+                "vram": plan.vram.as_ref().map(|v| serde_json::json!({
+                    "totalBytes": v.total_bytes,
+                    "freeBytes": v.free_bytes,
+                    "devices": v.devices,
+                    "source": v.source,
+                    "note": v.note,
+                })),
+                "degradations": crate::runtime_artifacts::tier_state::snapshot(),
+                "bundledComponents": crate::runtime_artifacts::ep::bundled_components(rt),
+                "summary": crate::runtime_artifacts::summary_lines(rt),
+                "note": "ORT 是 load-dynamic ⇒ ⇒ 换 EP 集合**必须重启本进程**（下次启动生效）；一次只激活一个 EP 集合。这一面只读，不参与选档。",
+            }))
+        }
+        Err(e) => Json(serde_json::json!({
+            "object": "runtime_ep_status",
+            "currentEp": null,
+            "currentTier": null,
+            "error": e,
+            "note": "运行物运行时准备失败 ⇒ ⇒ 这一格**读不到**（不是「CPU 档」）",
+        })),
+    }
+}
+
+/// 档位的机器名（`label()` 是人话；这一栏给程序看）。
+fn ep_tier_id(tier: crate::runtime_artifacts::EpTier) -> &'static str {
+    use crate::runtime_artifacts::EpTier;
+    match tier {
+        EpTier::Cpu => "cpu",
+        EpTier::DirectMl => "directml",
+        EpTier::OpenVinoNpu => "openvino",
+        EpTier::Cuda => "cuda",
+    }
+}
+
 /// `GET /v1/scheduler/status` — resident models, queue contents,
 /// budget accounting and correction-loop stats for the LLM scheduler.
 pub async fn scheduler_status(
