@@ -501,6 +501,7 @@ impl CandleLlmRuntime {
     }
 
     fn map_device_selection(device: &DeviceSelection, device_index: u32) -> Result<Device, String> {
+        let _ = device_index; // 默认档（没编 cuda／metal）用不上它 ⇒ ⇒ 显式认领
         match device {
             DeviceSelection::Cpu => Ok(Device::Cpu),
             DeviceSelection::Nvidia => {
@@ -576,6 +577,7 @@ impl CandleLlmRuntime {
     ///
     /// No-op for the CPU device.
     fn bind_cuda_context(device: &Device, device_index: u32) {
+        let _ = device_index; // 默认档（没编 cuda）用不上它 ⇒ ⇒ 显式认领
         #[cfg(feature = "cuda")]
         if matches!(device, Device::Cuda(_)) {
             // Creating the device here *binds* the device's primary
