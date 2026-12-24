@@ -3943,7 +3943,7 @@ mod win_sys {
             if text.is_empty() { None } else { Some(text) }
         }
 
-        let Ok(lib) = (unsafe { Library::open(b"setupapi.dll\0") }) else {
+        let Some(lib) = (unsafe { Library::open(b"setupapi.dll\0") }) else {
             return Vec::new();
         };
         let Some(sym_get_class_devs) = (unsafe { lib.symbol(b"SetupDiGetClassDevsW\0") }) else {

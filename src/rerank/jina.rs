@@ -72,6 +72,7 @@ impl JinaRerankRuntime {
 
 
     fn map_device(device: &DeviceSelection, device_index: u32) -> Result<Device, String> {
+        let _ = device_index; // 默认档（没编 cuda／metal）用不上它 ⇒ ⇒ 显式认领
         match device {
             DeviceSelection::Cpu => Ok(Device::Cpu),
             DeviceSelection::Nvidia => {
