@@ -1688,7 +1688,7 @@ pub fn parse_nvidia_smi_devices(csv: &str) -> usize {
 }
 
 /// 问 `nvidia-smi`：这台机器有几张 NVIDIA 卡（**不需要编 `cuda`**）。
-fn nvidia_smi_gpu_count() -> usize {
+pub fn nvidia_smi_gpu_count() -> usize {
     for exe in nvidia_smi_candidates() {
         let Ok(out) = Command::new(&exe)
             .args(["--query-gpu=index", "--format=csv,noheader"])
@@ -1944,6 +1944,63 @@ pub fn detect_compute_capability() -> Option<ComputeCapability> {
         }
     }
     None
+}
+
+/// **逐卡的算力代际**（`nvidia-smi --query-gpu=index,compute_cap`）。
+///
+/// ⚠ **行号是「物理序号」** —— 与 DXGI 的枚举序号**未必一致** ⇒ ⇒ 多卡机上
+/// 不许拿它去对号入座 ⇒ ⇒ 上层只在「只有一张卡」时敢用它（见
+/// `crate::accel_devices` 的 `build_compute`）。
+pub fn detect_compute_capabilities_per_gpu() -> Option<Vec<(u32, ComputeCapability)>> {
+    for exe in nvidia_smi_candidates() {
+        let Ok(out) = Command::new(&exe)
+            .args(["--query-gpu=index,compute_cap", "--format=csv,noheader"])
+            .output()
+        else {
+            continue;
+        };
+        if !out.status.success() {
+            continue;
+        }
+        let rows = parse_nvidia_smi_compute_cap_rows(&String::from_utf8_lossy(&out.stdout));
+        if !rows.is_empty() {
+            return Some(rows);
+        }
+    }
+    None
+}
+
+/// **纯函数**：解析 `nvidia-smi --query-gpu=index,compute_cap` 的逐行输出。
+///
+/// ⚠ 形如 `0, 8.6` ⇒ ⇒ **逐行**给出（**不是**取最小值的那条）
+/// ⇒ ⇒ 「哪张卡是几代」这一格要**逐卡**读才答得准。
+/// ⚠ 认不出的行**跳过** ⇒ ⇒ 认不出＝**没测到**，不是「不支持」。
+pub fn parse_nvidia_smi_compute_cap_rows(raw: &str) -> Vec<(u32, ComputeCapability)> {
+    let mut rows: Vec<(u32, ComputeCapability)> = Vec::new();
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let Some((idx_text, cap_text)) = t.split_once(',') else {
+            continue;
+        };
+        let Ok(idx) = idx_text.trim().parse::<u32>() else {
+            continue;
+        };
+        let cap_text = cap_text.trim();
+        let Some((major, minor)) = cap_text.split_once('.') else {
+            continue;
+        };
+        let (Ok(major), Ok(minor)) = (
+            major.trim().parse::<u32>(),
+            minor.trim().parse::<u32>(),
+        ) else {
+            continue;
+        };
+        rows.push((idx, ComputeCapability::new(major, minor)));
+    }
+    rows
 }
 
 /// 一次显存读数。
@@ -2457,9 +2514,205 @@ impl GpuVendor {
     }
 }
 
+/// **显存读数是从哪儿来的** —— 这一栏是**证词**（沿用 [`VramSource`] 的同一条
+/// 纪律：兜底常量不许冒充真值）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum GpuMemorySource {
+    /// DXGI（Windows）：`DXGI_ADAPTER_DESC1` 的 `DedicatedVideoMemory`。
+    Dxgi,
+    /// sysfs（Linux／Android）：`mem_info_vram_total`。
+    Sysfs,
+    /// **没有这一栏**（这一格不是从显存接口读来的 ⇒ ⇒ 不许当成「测到了」）。
+    Unknown,
+}
+
+impl GpuMemorySource {
+    /// 人话版（进面／notes）。
+    pub fn name(self) -> &'static str {
+        match self {
+            GpuMemorySource::Dxgi => "dxgi",
+            GpuMemorySource::Sysfs => "sysfs",
+            GpuMemorySource::Unknown => "unknown",
+        }
+    }
+}
+
+/// **设备 id** —— `gpu:<n>`（**本次进程内**的枚举序号，从 0 起）。
+///
+/// ⚠ **跨重启可能变** ⇒ ⇒ 客户端**不许**持久化它 ⇒ ⇒ 要持久化请存
+/// [`gpu_fingerprint`] 那一枚（跨重启稳定的物理标识）。
+pub fn gpu_device_id(index: usize) -> String {
+    format!("gpu:{index}")
+}
+
+/// **稳定指纹** —— `gpu:<n>` 的**可选别名**（跨重启稳定的物理标识）。
+///
+/// ⚠ **成分**：厂商 ＋ **物理槽位**（PCI slot）。
+/// ⚠ **为什么槽位顶上「名字」** —— 名字在 Linux 的 DRM 编号上（`card0`／`card1`）
+///   **跨重启会漂** ⇒ ⇒ 把漂的名字塞进「**稳定**指纹」＝ 让指纹骗人 ⇒ ⇒ 槽位才是
+///   唯一跨重启稳定的物理标识。
+/// ⚠ **探不到槽位时**：指纹**退化成「厂商 ＋ 名字」**（macOS 走这条：Apple GPU
+///   一台机器就一张）⇒ ⇒ 同型号多卡机上它**会撞** ⇒ ⇒ 那一格在面里标着
+///   （`pci_slot: null`），不许假装它唯一。
+pub fn gpu_fingerprint(vendor: GpuVendor, stable_token: &str) -> Option<String> {
+    let slug = slugify_device_token(stable_token);
+    if slug.is_empty() {
+        // ⚠ 名字里没有可用的 ASCII 标识（如纯中文名）⇒ ⇒ **不给指纹**（= 没说），
+        // 不许拿一个空壳别名冒充「稳定标识」。
+        return None;
+    }
+    Some(format!("gpu:{}:{}", vendor.name(), slug))
+}
+
+/// **设备名／槽位 ⇒ 稳定 token**（小写 ＋ 非字母数字折成 `-`）。
+///
+/// ⚠ **纯函数** ⇒ ⇒ 可测（判据里喂假输入，不碰机器）。
+pub fn slugify_device_token(text: &str) -> String {
+    let mut out = String::new();
+    let mut last_dash = true; // 开头的 `-` 不留
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+/// **按设备名找它的物理槽位**（Windows 走 SetupAPI；别的平台 ⇒ ⇒ 探不到）。
+///
+/// ⚠ **缓存**：SetupAPI 要开设备信息集 ⇒ ⇒ 不便宜 ⇒ ⇒ 进程级缓存一次。
+/// ⚠ **探不到就返回 `None`** —— 「探不到 ≠ 没有」⇒ ⇒ 不许拿名字冒充槽位。
+pub fn display_pci_slot_for(name: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        static SLOTS: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+        let slots = SLOTS.get_or_init(win_sys::display_pci_slots);
+        return slots
+            .iter()
+            .find(|(friendly, _)| friendly.eq_ignore_ascii_case(name))
+            .map(|(_, slot)| slot.clone());
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        None
+    }
+}
+
+/// **sysfs 的 PCI 槽位**（Linux／Android）—— `/sys/class/drm/cardN/device` 的软链
+/// 目标的 basename（`0000:01:00.0`）⇒ ⇒ 跨重启稳定。
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn sysfs_pci_slot(device: &std::path::Path) -> Option<String> {
+    let resolved = std::fs::canonicalize(device).ok()?;
+    let name = resolved.file_name()?.to_string_lossy().into_owned();
+    if name.is_empty() { None } else { Some(name) }
+}
+
+/// **要指名的那张卡**（卡级序号）—— **默认 0 ⇒ 行为逐字不变**。
+///
+/// ⚠ **第 0 期的通道是启动期 env**（`NEURON_DEVICE_INDEX`）⇒ ⇒ 第 1 期的运行期
+/// 偏好面（`/v1/accel/preferences`）会接管它（优先级更高）。
+/// ⚠ **读不出来就是 0** —— 认不出的值不许猜成别的卡 ⇒ ⇒ 落回 0（＝改动前的行为）。
+pub fn requested_device_index() -> u32 {
+    match std::env::var("NEURON_DEVICE_INDEX") {
+        Ok(raw) => {
+            let t = raw.trim();
+            match t.parse::<u32>() {
+                Ok(v) => v,
+                Err(_) => {
+                    tracing::warn!(
+                        "[neuron] NEURON_DEVICE_INDEX=\"{t}\" 认不出来 ⇒ ⇒ 落回 0（＝改动前的行为）"
+                    );
+                    0
+                }
+            }
+        }
+        Err(_) => 0,
+    }
+}
+
+/// **一条腿实际绑在哪张卡上**（**上游读回**，不是请求值）。
+///
+/// ⚠ **`bound_device_index` 是「那个上游自己的」卡级序号** —— ORT 给的是
+///   ORT/CUDA 编号、llama.cpp 给的是 ggml 设备序号 ⇒ ⇒ **未必**等于本面
+///   `gpu:<n>` 的枚举序号 ⇒ ⇒ 要对上号得靠 `fingerprint`（厂商 ＋ 物理槽位）。
+/// ⚠ **读不到就是读不到** ⇒ ⇒ `None`（＝没说）**不许**拿点名值顶上。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct DeviceBinding {
+    /// 腿名（`candle`／`ort`／`llamacpp`）。
+    pub backend: String,
+    /// 能力槽（`llm`／`embedding`／`rerank`／`asr`…）—— 同一条腿的各族**各报各的**。
+    pub slot: String,
+    /// **请求的**卡级序号（`NEURON_DEVICE_INDEX`）。
+    pub requested_device_index: Option<u32>,
+    /// **上游读回的**卡级序号（读不到 ⇒ ⇒ `None`＝没说）。
+    pub bound_device_index: Option<u32>,
+    /// 三态：
+    /// · `measured` —— 上游读回了**它自己的**卡级序号（`bound_device_index` 有值）；
+    /// · `absent` —— 这一腿**确定不在卡上**（CPU 兜底）；
+    /// · `undetectable` —— 这一腿在卡上（或走默认），但**读不到**卡级序号。
+    pub state: String,
+    /// 人话原因（含**编号空间**的对照说明）。
+    pub note: Option<String>,
+}
+
+static DEVICE_BINDINGS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::BTreeMap<String, DeviceBinding>>,
+> = std::sync::OnceLock::new();
+
+fn device_binding_registry(
+) -> &'static std::sync::Mutex<std::collections::BTreeMap<String, DeviceBinding>> {
+    DEVICE_BINDINGS.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
+}
+
+/// **candle 打开的设备是不是一张卡**（CUDA／Metal）—— 读回用。
+///
+/// ⚠ **candle 不吐自己的序号** —— `CudaDevice`／`MetalDevice` 的序号
+///   **没有公开读数** ⇒ ⇒ 这一格只能回答「在不在卡上」，**回答不了**
+///   「是第几张卡」⇒ ⇒ 上报时 `bound_device_index` 必须是 `None`（＝没说）。
+#[cfg(feature = "candle")]
+pub fn candle_device_is_gpu(device: &candle::Device) -> bool {
+    // ⚠ **CUDA 与 Metal 都算「卡」** —— macOS 只有 metal 腿 ⇒ ⇒ 只看 CUDA
+    //   会把 Metal 那条腿**误报成「没落在卡上」**（那是谎话）。
+    matches!(device, candle::Device::Cuda(_) | candle::Device::Metal(_))
+}
+
+/// **腿自报「我绑在哪张卡上」**（同一「腿 ＋ 槽」**覆盖**旧报数）。
+pub fn report_device_binding(binding: DeviceBinding) {
+    let key = format!("{}/{}", binding.backend, binding.slot);
+    if let Ok(mut map) = device_binding_registry().lock() {
+        map.insert(key, binding);
+    }
+}
+
+/// **读回所有腿的卡绑定**。
+pub fn device_bindings() -> Vec<DeviceBinding> {
+    match device_binding_registry().lock() {
+        Ok(map) => map.values().cloned().collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
 /// 一块 **GPU 适配器**（机器的事实）。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct GpuAdapter {
+    /// **设备 id** —— `gpu:<n>`（**本次进程内**的枚举序号，从 0 起）。
+    ///
+    /// ⚠ **跨重启可能变** ⇒ ⇒ 客户端**不许**持久化它 ⇒ ⇒ 要持久化请存
+    /// [`GpuAdapter::fingerprint`]。
+    pub id: String,
+    /// **稳定指纹**（`gpu:<n>` 的可选别名）—— 厂商 ＋ 物理槽位。
+    pub fingerprint: Option<String>,
+    /// **PCI 槽位**（探得到时）—— Linux 是 PCI 地址（`0000:01:00.0`），
+    /// Windows 是设备位置串（`PCI bus 1, device 0, function 0`）。
+    pub pci_slot: Option<String>,
     pub vendor: GpuVendor,
     pub vendor_id: Option<u32>,
     pub name: String,
@@ -2467,6 +2720,8 @@ pub struct GpuAdapter {
     pub dedicated_vram_bytes: Option<u64>,
     /// 共享系统内存（DXGI `SharedSystemMemory`）。
     pub shared_vram_bytes: Option<u64>,
+    /// **显存读数的来源**（这一栏是**证词**，不许拿兜底值冒充读数）。
+    pub memory_source: GpuMemorySource,
     /// 设备类（**启发式**，依据就是上面那两栏）。
     pub class: DeviceClass,
 }
@@ -2901,12 +3156,22 @@ fn sysfs_gpu_adapters() -> Probe<Vec<GpuAdapter>> {
             let vram = std::fs::read_to_string(device.join("mem_info_vram_total"))
                 .ok()
                 .and_then(|s| s.trim().parse::<u64>().ok());
+            // ⚠ **物理槽位** —— `/sys/class/drm/cardN/device` 的软链目标是 PCI 设备
+            // ⇒ ⇒ 它的 basename 就是 PCI 地址（`0000:01:00.0`）⇒ ⇒ 跨重启稳定。
+            let pci_slot = sysfs_pci_slot(&device);
+            let id = gpu_device_id(adapters.len());
+            let fingerprint =
+                gpu_fingerprint(vendor, pci_slot.as_deref().unwrap_or(name.as_str()));
             adapters.push(GpuAdapter {
+                id,
+                fingerprint,
+                pci_slot,
                 vendor,
                 vendor_id: None,
                 name,
                 dedicated_vram_bytes: vram,
                 shared_vram_bytes: None,
+                memory_source: GpuMemorySource::Sysfs,
                 class: DeviceClass::from_vendor(vendor, vram),
             });
         }
@@ -2919,12 +3184,21 @@ fn sysfs_gpu_adapters() -> Probe<Vec<GpuAdapter>> {
             let vram = std::fs::read_to_string(entry.path().join("meminfo"))
                 .ok()
                 .and_then(|s| parse_kgsl_total_bytes(&s));
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let pci_slot = sysfs_pci_slot(&device);
+            let id = gpu_device_id(adapters.len());
+            let fingerprint =
+                gpu_fingerprint(vendor, pci_slot.as_deref().unwrap_or(name.as_str()));
             adapters.push(GpuAdapter {
+                id,
+                fingerprint,
+                pci_slot,
                 vendor,
                 vendor_id: None,
-                name: entry.file_name().to_string_lossy().into_owned(),
+                name,
                 dedicated_vram_bytes: vram,
                 shared_vram_bytes: None,
+                memory_source: GpuMemorySource::Sysfs,
                 class: DeviceClass::from_vendor(vendor, vram),
             });
         }
@@ -2970,12 +3244,21 @@ fn macos_gpu_adapters() -> Probe<Vec<GpuAdapter>> {
     if !parse_macos_metal_support(&text) {
         return Probe::Absent;
     }
+    let name = parse_macos_chipset_model(&text).unwrap_or_else(|| "Apple GPU".to_string());
+    // ⚠ **Apple GPU 没有 PCI 槽位**（统一内存）⇒ ⇒ 指纹退化成「厂商 ＋ 名字」
+    // ⇒ ⇒ 一台 Mac 就一张 GPU ⇒ ⇒ 那一档不撞。
+    let id = gpu_device_id(0);
+    let fingerprint = gpu_fingerprint(GpuVendor::Apple, &name);
     Probe::Measured(vec![GpuAdapter {
+        id,
+        fingerprint,
+        pci_slot: None,
         vendor: GpuVendor::Apple,
         vendor_id: None,
-        name: parse_macos_chipset_model(&text).unwrap_or_else(|| "Apple GPU".to_string()),
+        name,
         dedicated_vram_bytes: None,
         shared_vram_bytes: None,
+        memory_source: GpuMemorySource::Unknown,
         class: DeviceClass::IntegratedGpu,
     }])
 }
@@ -3528,12 +3811,25 @@ mod win_sys {
                     } else {
                         None
                     };
+                    // ⚠ **卡级身份**（2026-12-24 第 0 期）—— `gpu:<n>` 是**本次
+                    // 进程内**的枚举序号 ⇒ ⇒ 跨重启可能变 ⇒ ⇒ 要跨重启认同一张卡，
+                    // 只能认那一枚**稳定指纹**（厂商 ＋ 物理槽位）。
+                    let pci_slot = crate::accel::display_pci_slot_for(&name);
+                    let id = crate::accel::gpu_device_id(out.len());
+                    let fingerprint = crate::accel::gpu_fingerprint(
+                        vendor,
+                        pci_slot.as_deref().unwrap_or(name.as_str()),
+                    );
                     out.push(crate::accel::GpuAdapter {
+                        id,
+                        fingerprint,
+                        pci_slot,
                         vendor,
                         vendor_id: Some(desc.vendor_id),
                         name,
                         dedicated_vram_bytes: dedicated,
                         shared_vram_bytes: shared,
+                        memory_source: crate::accel::GpuMemorySource::Dxgi,
                         class: crate::accel::DeviceClass::from_vendor(vendor, dedicated),
                     });
                 }
@@ -3547,6 +3843,180 @@ mod win_sys {
             return Err("DXGI 枚举到 0 个硬件适配器".to_string());
         }
         Ok(out)
+    }
+
+    /// **显示适配器的物理槽位**（Windows）—— 走 `setupapi.dll`。
+    ///
+    /// ⚠ **为什么自己调 FFI**：仓库的纪律是「**不新增任何依赖**」⇒ ⇒ `windows-sys`
+    ///   的 SetupAPI 绑定**不在** feature 列表里 ⇒ ⇒ 这里手工调用（与本模块的
+    ///   DXGI 那条腿同一套手法：`LoadLibraryA` ＋ `GetProcAddress`）。
+    ///
+    /// ⚠ **这一格是「物理槽位」** —— `SPDRP_LOCATION_INFORMATION` 给的是
+    ///   「PCI bus 1, device 0, function 0」⇒ ⇒ 跨重启稳定 ⇒ ⇒ 指纹靠它。
+    ///
+    /// ⚠ **探不到就返回空表** —— 「探不到 ≠ 没有」⇒ ⇒ 上层会落回「厂商 ＋ 名字」。
+    pub fn display_pci_slots() -> Vec<(String, String)> {
+        type SetupDiGetClassDevsW = unsafe extern "system" fn(
+            class_guid: *const Guid,
+            enumerator: *const u16,
+            parent: *mut c_void,
+            flags: u32,
+        ) -> isize;
+        type SetupDiEnumDeviceInfo = unsafe extern "system" fn(
+            dev_info_set: isize,
+            member_index: u32,
+            device_info_data: *mut SpDevInfoData,
+        ) -> i32;
+        type SetupDiGetDeviceRegistryPropertyW = unsafe extern "system" fn(
+            dev_info_set: isize,
+            device_info_data: *const SpDevInfoData,
+            property: u32,
+            property_reg_data_type: *mut u32,
+            property_buffer: *mut u8,
+            property_buffer_size: u32,
+            required_size: *mut u32,
+        ) -> i32;
+        type SetupDiDestroyDeviceInfoList = unsafe extern "system" fn(dev_info_set: isize) -> i32;
+
+        /// `SP_DEVINFO_DATA`（C 侧 x64 布局：4 ＋ 16 ＋ 4 ＋ 4(pad) ＋ 8 ＝ 40 字节）。
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct SpDevInfoData {
+            cb_size: u32,
+            class_guid: Guid,
+            dev_inst: u32,
+            reserved: usize,
+        }
+
+        const DIGCF_PRESENT: u32 = 0x0000_0002;
+        const SPDRP_FRIENDLYNAME: u32 = 12;
+        const SPDRP_LOCATION_INFORMATION: u32 = 13;
+        const INVALID_HANDLE_VALUE: isize = -1;
+        /// 显示适配器类 GUID：`{4d36e968-e325-11ce-bfc1-08002be10318}`
+        const GUID_DEVCLASS_DISPLAY: Guid = Guid {
+            data1: 0x4d36e968,
+            data2: 0xe325,
+            data3: 0x11ce,
+            data4: [0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18],
+        };
+
+        /// 读一个注册表属性（UTF-16 文本）。
+        fn read_registry_string(
+            dev_info_set: isize,
+            data: &SpDevInfoData,
+            property: u32,
+            read: SetupDiGetDeviceRegistryPropertyW,
+        ) -> Option<String> {
+            let mut data_type: u32 = 0;
+            let mut required: u32 = 0;
+            unsafe {
+                read(
+                    dev_info_set,
+                    data,
+                    property,
+                    &mut data_type,
+                    std::ptr::null_mut(),
+                    0,
+                    &mut required,
+                );
+            }
+            if required == 0 {
+                return None;
+            }
+            let mut buf = vec![0u16; (required as usize / 2) + 1];
+            let ok = unsafe {
+                read(
+                    dev_info_set,
+                    data,
+                    property,
+                    &mut data_type,
+                    buf.as_mut_ptr() as *mut u8,
+                    (buf.len() * 2) as u32,
+                    &mut required,
+                )
+            };
+            if ok == 0 {
+                return None;
+            }
+            let text = String::from_utf16_lossy(&buf);
+            let text = text.trim_end_matches('\0').trim().to_string();
+            if text.is_empty() { None } else { Some(text) }
+        }
+
+        let Ok(lib) = (unsafe { Library::open(b"setupapi.dll\0") }) else {
+            return Vec::new();
+        };
+        let Some(sym_get_class_devs) = (unsafe { lib.symbol(b"SetupDiGetClassDevsW\0") }) else {
+            return Vec::new();
+        };
+        let Some(sym_enum_device_info) = (unsafe { lib.symbol(b"SetupDiEnumDeviceInfo\0") }) else {
+            return Vec::new();
+        };
+        let Some(sym_get_registry_property) =
+            (unsafe { lib.symbol(b"SetupDiGetDeviceRegistryPropertyW\0") })
+        else {
+            return Vec::new();
+        };
+        let Some(sym_destroy_info_list) =
+            (unsafe { lib.symbol(b"SetupDiDestroyDeviceInfoList\0") })
+        else {
+            return Vec::new();
+        };
+
+        let get_class_devs: SetupDiGetClassDevsW = unsafe { std::mem::transmute(sym_get_class_devs) };
+        let enum_device_info: SetupDiEnumDeviceInfo =
+            unsafe { std::mem::transmute(sym_enum_device_info) };
+        let get_registry_property: SetupDiGetDeviceRegistryPropertyW =
+            unsafe { std::mem::transmute(sym_get_registry_property) };
+        let destroy_info_list: SetupDiDestroyDeviceInfoList =
+            unsafe { std::mem::transmute(sym_destroy_info_list) };
+
+        let dev_info_set = unsafe {
+            get_class_devs(
+                &GUID_DEVCLASS_DISPLAY as *const Guid,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                DIGCF_PRESENT,
+            )
+        };
+        if dev_info_set == INVALID_HANDLE_VALUE {
+            return Vec::new();
+        }
+
+        let mut out: Vec<(String, String)> = Vec::new();
+        let mut index: u32 = 0;
+        loop {
+            let mut data = SpDevInfoData {
+                cb_size: std::mem::size_of::<SpDevInfoData>() as u32,
+                class_guid: GUID_DEVCLASS_DISPLAY,
+                dev_inst: 0,
+                reserved: 0,
+            };
+            let ok = unsafe { enum_device_info(dev_info_set, index, &mut data) };
+            if ok == 0 {
+                break;
+            }
+            index += 1;
+            let friendly = read_registry_string(
+                dev_info_set,
+                &data,
+                SPDRP_FRIENDLYNAME,
+                get_registry_property,
+            );
+            let location = read_registry_string(
+                dev_info_set,
+                &data,
+                SPDRP_LOCATION_INFORMATION,
+                get_registry_property,
+            );
+            if let (Some(name), Some(slot)) = (friendly, location) {
+                out.push((name, slot));
+            }
+        }
+        unsafe {
+            destroy_info_list(dev_info_set);
+        }
+        out
     }
 
     /// **纯函数**：UTF-16 数组 ⇒ `String`。

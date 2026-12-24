@@ -36,15 +36,22 @@ const DEFAULT_NUM_QUANTILES: usize = 64;
 ///
 /// Priority: CUDA > Metal > CPU
 pub fn best_device() -> Device {
+    best_device_on(crate::accel::requested_device_index())
+}
+
+/// **指名第 n 张卡**的那条腿（**CUDA 序号**口径，尊重 CUDA_VISIBLE_DEVICES）。
+///
+/// ⚠ **默认 0 ⇒ ⇒ 行为逐字不变**（与这一刀之前完全一致）。
+pub fn best_device_on(device_index: u32) -> Device {
     #[cfg(feature = "cuda")]
     {
-        if let Ok(device) = Device::cuda_if_available(0) {
+        if let Ok(device) = Device::cuda_if_available(device_index as usize) {
             return device;
         }
     }
     #[cfg(feature = "metal")]
     {
-        if let Ok(device) = Device::new_metal(0) {
+        if let Ok(device) = Device::new_metal(device_index as usize) {
             return device;
         }
     }

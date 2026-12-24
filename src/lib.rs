@@ -1,4 +1,5 @@
 pub mod accel;
+pub mod accel_devices;
 pub mod adapter;
 pub mod api_error;
 pub mod asr;

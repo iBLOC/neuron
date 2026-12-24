@@ -791,5 +791,12 @@ ndarray = ["dep:ndarray"]
 # gating bug is fixed).
 tract = ["dep:tract-onnx", "dep:ndarray", "dep:tokenizers", "dep:rustfft", "ocr"]
 ort = ["dep:ort", "ocr"]
+# ⚠️ **ROCm EP 的入口**（2026-12-24 第 0 期）—— **这一档只是把入口留着**：
+# ⚠️ `ort-sys` 的 `rocm` 是**空 feature**（`rocm = []`）⇒ ⇒ 开它**不拉进任何
+# 新包**、**不需要 ROCm 工具链**（只是开启 EP 注册的 FFI 入口）⇒ ⇒ 零新依赖。
+# ⚠️ **今天没有任何构建会带上它**（default／cuda／llamacpp-cuda 都不含它）
+# ⇒ ⇒ ROCm 的**许可**（逐组件待核）与**真机条件**（受支持的 AMD SKU）都还没到位
+# ⇒ ⇒ **不许顺手开**（第 3 期才开）。
+ort-rocm = ["ort", "ort/rocm"]
 ocr = []
 sherpa = ["dep:sherpa-onnx"]

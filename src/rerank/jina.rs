@@ -71,13 +71,13 @@ impl JinaRerankRuntime {
     }
 
 
-    fn map_device(device: &DeviceSelection) -> Result<Device, String> {
+    fn map_device(device: &DeviceSelection, device_index: u32) -> Result<Device, String> {
         match device {
             DeviceSelection::Cpu => Ok(Device::Cpu),
             DeviceSelection::Nvidia => {
                 #[cfg(feature = "cuda")]
                 {
-                    Device::new_cuda(0).map_err(|e| format!("cuda: {}", e))
+                    Device::new_cuda(device_index as usize).map_err(|e| format!("cuda: {}", e))
                 }
                 #[cfg(not(feature = "cuda"))]
                 {
@@ -87,7 +87,7 @@ impl JinaRerankRuntime {
             DeviceSelection::Apple => {
                 #[cfg(feature = "metal")]
                 {
-                    Device::new_metal(0).map_err(|e| format!("metal: {}", e))
+                    Device::new_metal(device_index as usize).map_err(|e| format!("metal: {}", e))
                 }
                 #[cfg(not(feature = "metal"))]
                 {
@@ -238,7 +238,9 @@ impl JinaRerankRuntime {
             )));
         }
         super::validate_rerank_model_dir(&path).map_err(NeuronError::not_implemented)?;
-        let dev = Self::map_device(device).map_err(NeuronError::not_implemented)?;
+        // ⚠ **卡级序号**（2026-12-24 第 0 期）—— 默认 0 ⇒ ⇒ **行为逐字不变**。
+        let device_index = crate::accel::requested_device_index();
+        let dev = Self::map_device(device, device_index).map_err(NeuronError::not_implemented)?;
 
         let config_path = path.join("config.json");
         let config_data = std::fs::read_to_string(&config_path)

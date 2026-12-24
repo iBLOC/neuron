@@ -30,6 +30,10 @@ pub enum EpTier {
     OpenVinoNpu,
     /// CUDA / TensorRT。
     Cuda,
+    /// ROCm（AMD）—— **入口留好**（第 3 期才开 `ort` 的 `rocm` feature）。
+    ///
+    /// ⚠ 今天**没有任何选档逻辑**会选到它 ⇒ ⇒ 加它只为把「怎么接」写清楚。
+    Rocm,
 }
 
 impl EpTier {
@@ -40,6 +44,7 @@ impl EpTier {
             EpTier::DirectMl => "DirectML",
             EpTier::OpenVinoNpu => "OpenVINO（NPU）",
             EpTier::Cuda => "CUDA / TensorRT",
+            EpTier::Rocm => "ROCm（AMD）",
         }
     }
 }

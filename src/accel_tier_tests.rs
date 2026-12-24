@@ -21,6 +21,9 @@ use super::*;
 /// 造一块 GPU 适配器（机器的事实）。
 fn gpu(vendor: GpuVendor, vram: Option<u64>, class: DeviceClass) -> GpuAdapter {
     GpuAdapter {
+        id: gpu_device_id(0),
+        fingerprint: gpu_fingerprint(vendor, "test-adapter"),
+        pci_slot: None,
         vendor,
         vendor_id: Some(match vendor {
             GpuVendor::Nvidia => 0x10de,
@@ -31,6 +34,7 @@ fn gpu(vendor: GpuVendor, vram: Option<u64>, class: DeviceClass) -> GpuAdapter {
         name: "test-adapter".to_string(),
         dedicated_vram_bytes: vram,
         shared_vram_bytes: None,
+        memory_source: GpuMemorySource::Unknown,
         class,
     }
 }
@@ -712,19 +716,27 @@ fn iid_is_passed_as_an_aligned_guid_structure() {
 #[test]
 fn gpu_duplicate_count_is_reported_not_hidden() {
     let rtx = GpuAdapter {
+        id: gpu_device_id(0),
+        fingerprint: gpu_fingerprint(GpuVendor::Nvidia, "NVIDIA GeForce RTX 3090"),
+        pci_slot: None,
         vendor: GpuVendor::Nvidia,
         vendor_id: Some(0x10de),
         name: "NVIDIA GeForce RTX 3090".to_string(),
         dedicated_vram_bytes: Some(25_507_659_776),
         shared_vram_bytes: None,
+        memory_source: GpuMemorySource::Dxgi,
         class: DeviceClass::DiscreteGpu,
     };
     let igpu = GpuAdapter {
+        id: gpu_device_id(2),
+        fingerprint: gpu_fingerprint(GpuVendor::Intel, "Intel(R) UHD Graphics"),
+        pci_slot: None,
         vendor: GpuVendor::Intel,
         vendor_id: Some(0x8086),
         name: "Intel(R) UHD Graphics".to_string(),
         dedicated_vram_bytes: Some(128 * 1024 * 1024),
         shared_vram_bytes: None,
+        memory_source: GpuMemorySource::Dxgi,
         class: DeviceClass::IntegratedGpu,
     };
     let probe = MachineProbe {
@@ -769,4 +781,40 @@ fn probe_json_keeps_the_three_states_apart() {
     let j = unknown.to_json();
     assert_eq!(j["state"], "undetectable");
     assert_eq!(j["reason"], "权限不足");
+}
+/// 判据㉕：**设备 id 的格式** —— `gpu:<n>`（本次进程内枚举序号，从 0 起）。
+#[test]
+fn device_id_is_gpu_index() {
+    assert_eq!(gpu_device_id(0), "gpu:0");
+    assert_eq!(gpu_device_id(7), "gpu:7");
+}
+
+/// 判据㉖：**稳定指纹** —— 厂商 ＋ 物理槽位；名字里没有可用 token ⇒ ⇒ **不给**指纹
+/// （= 没说）⇒ ⇒ 不许拿一个空壳别名冒充「稳定标识」。
+#[test]
+fn fingerprint_is_vendor_plus_stable_token() {
+    let fp = gpu_fingerprint(GpuVendor::Nvidia, "PCI bus 1, device 0, function 0")
+        .expect("指纹必须给得出");
+    assert!(fp.starts_with("gpu:nvidia:"));
+    assert_eq!(fp, "gpu:nvidia:pci-bus-1-device-0-function-0");
+    // 纯中文名 ⇒ ⇒ 没有 ASCII 稳定 token ⇒ ⇒ 不给指纹。
+    assert!(gpu_fingerprint(GpuVendor::Other, "显卡").is_none());
+    // 槽位（Linux 的 PCI 地址）也进指纹。
+    assert_eq!(
+        gpu_fingerprint(GpuVendor::Amd, "0000:01:00.0").as_deref(),
+        Some("gpu:amd:0000-01-00-0")
+    );
+}
+
+/// 判据㉗：**逐卡算力代际** —— 逐行读（**不是**只取最小值那条）。
+#[test]
+fn per_gpu_compute_capability_rows_are_parsed() {
+    let rows = parse_nvidia_smi_compute_cap_rows("0, 8.6\n1, 7.5\n");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].0, 0);
+    assert_eq!(rows[0].1.major, 8);
+    assert_eq!(rows[0].1.minor, 6);
+    assert_eq!(rows[1].1.name(), "7.5");
+    // 认不出的行**跳过**（＝没测到，不是「不支持」）。
+    assert_eq!(parse_nvidia_smi_compute_cap_rows("0, [N/A]\n").len(), 0);
 }
