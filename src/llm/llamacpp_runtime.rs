@@ -134,6 +134,39 @@ pub struct LlamaCppLlmRuntime {
     caps_cache: std::sync::OnceLock<crate::capabilities::ModelCapabilities>,
 }
 
+/// **llama.cpp 那条腿看得见的设备**（上游 ggml 的设备表）。
+///
+/// ⚠ **要后端初始化过才有内容** —— ggml 的设备表是在 `ggml_backend_load_all()`
+///   之后才有的 ⇒ ⇒ 调用点必须在 `LlamaBackend::init()` 之后。
+#[cfg(feature = "llamacpp")]
+fn llama_cpp_device_list() -> Vec<llama_cpp_2::LlamaBackendDevice> {
+    llama_cpp_2::list_llama_ggml_backend_devices()
+}
+
+/// **llama.cpp 能用的设备上限**（上游 `max_devices()`）。
+#[cfg(feature = "llamacpp")]
+fn llama_cpp_max_devices() -> usize {
+    llama_cpp_2::max_devices()
+}
+
+/// **第 n 张「加速设备」的 ggml 序号**（**CPU 设备不算**）。
+///
+/// ⚠ **ggml 的序号 ≠ CUDA 的序号** —— ggml 的设备表里**混着 CPU 设备**
+///   ⇒ ⇒ 「第 n 张卡」是**加速设备之间的第 n 个**，不是表里的第 n 行。
+/// ⚠ **这一格是「承接」，不是「物理绑定」的保证** —— ggml 的枚举顺序由上游决定
+///   ⇒ ⇒ 与 CUDA 序号在多卡机上**未必一致** ⇒ ⇒ 读回面照实说。
+#[cfg(feature = "llamacpp")]
+fn llama_cpp_accel_device_index(
+    devices: &[llama_cpp_2::LlamaBackendDevice],
+    device_index: u32,
+) -> Option<usize> {
+    devices
+        .iter()
+        .filter(|d| !matches!(d.device_type, llama_cpp_2::LlamaBackendDeviceType::Cpu))
+        .nth(device_index as usize)
+        .map(|d| d.index)
+}
+
 impl LlamaCppLlmRuntime {
     /// Public so integration tests can construct one without a real
     /// GGUF on disk; the rest of the codebase goes through
@@ -206,8 +239,73 @@ impl LlamaCppLlmRuntime {
         let wants_experts_in_ram = matches!(placement, crate::accel::ExpertPlacement::ExpertsInRam)
             || env_cpu_moe_requested();
 
-        let mut model_params =
-            Box::pin(LlamaModelParams::default().with_n_gpu_layers(n_gpu_layers));
+        // ⚠ **卡级序号**（2026-12-24 第 0 期）—— 默认 0 ⇒ ⇒ **行为逐字不变**
+        // （不碰 devices ⇒ ⇒ 上游默认设备选择逐字不变）。
+        let device_index = crate::accel::requested_device_index();
+        let mut params = LlamaModelParams::default().with_n_gpu_layers(n_gpu_layers);
+        // ⚠ **卡级承接**（**不做多卡切分** —— split_mode／tensor_split 是第 6 期）
+        // ⇒ ⇒ 指名第 n 张卡 ⇒ ⇒ 把 ggml 的**显式设备表**钉到那一张。
+        // ⚠ **上游口径**（实读 llama.cpp `llama_prepare_model_devices`）：
+        //   `params.devices` 非空 ⇒ ⇒ 模型**只用**这几张设备 ⇒ ⇒ 钉卡是真的。
+        // ⚠ **`main_gpu` 不碰** —— 它是「**模型设备表里的下标**」且只在
+        //   `split_mode == NONE` 时才被消费（默认是 LAYER）⇒ ⇒ 拿卡号当它传是错的。
+        let mut bound_device_index: Option<u32> = None;
+        let mut device_note: Option<String> = None;
+        let mut binding_state = "undetectable";
+        if device_index > 0 {
+            let devices = llama_cpp_device_list();
+            match llama_cpp_accel_device_index(&devices, device_index) {
+                Some(ggml_index) => {
+                    let described = devices
+                        .iter()
+                        .find(|d| d.index == ggml_index)
+                        .map(|d| d.description.clone())
+                        .unwrap_or_default();
+                    // ⚠ `with_devices` 是**按值**的 builder ⇒ ⇒ 失败时那一份会**被丢掉**
+                    // ⇒ ⇒ 失败就走「原样的 params」（不上卡）。
+                    match LlamaModelParams::default()
+                        .with_n_gpu_layers(n_gpu_layers)
+                        .with_devices(&[ggml_index])
+                    {
+                        Ok(p) => {
+                            params = p;
+                            // ⚠ **读回**（上游自己的编号空间）—— ggml 的设备序号。
+                            bound_device_index = Some(ggml_index as u32);
+                            binding_state = "measured";
+                            device_note = Some(format!(
+                                "llama.cpp 的设备表里第 {device_index} 张加速设备 ＝ **ggml 序号 {ggml_index}**（{described}）；`with_devices([{ggml_index}])` **上游接受**（上游只用这张设备）⇒ ⇒ 这一腿钉在那张卡上；⚠ ggml 的编号空间**与本面 `gpu:<n>` 未必同序** ⇒ ⇒ 要对上号靠指纹；设备上限 {}",
+                                llama_cpp_max_devices()
+                            ));
+                        }
+                        Err(e) => {
+                            device_note = Some(format!(
+                                "llama.cpp with_devices(ggml 序号 {ggml_index}) 失败：{e} ⇒ ⇒ 这一格**没有**绑到指定的卡"
+                            ));
+                        }
+                    }
+                }
+                None => {
+                    device_note = Some(format!(
+                        "llama.cpp 的设备表里**没有**第 {device_index} 张加速设备 ⇒ ⇒ 这一格**没有**绑到指定的卡"
+                    ));
+                }
+            }
+        }
+        let mut model_params = Box::pin(params);
+        // ⚠ **读回**（上游读数，不是请求值）。
+        crate::accel::report_device_binding(crate::accel::DeviceBinding {
+            backend: "llamacpp".to_string(),
+            slot: "llm".to_string(),
+            requested_device_index: Some(device_index),
+            bound_device_index,
+            state: binding_state.to_string(),
+            note: device_note.or_else(|| {
+                Some(
+                    "没有指名卡（默认 0）⇒ ⇒ 走上游默认的设备选择 ⇒ ⇒ 落在哪张卡**读不到**"
+                        .to_string(),
+                )
+            }),
+        });
         if wants_experts_in_ram {
             model_params.as_mut().add_cpu_moe_override();
         }

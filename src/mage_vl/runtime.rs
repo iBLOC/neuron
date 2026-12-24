@@ -175,7 +175,8 @@ fn load_model(
     config: &MageVLConfig,
     shard_dir: &Path,
 ) -> std::result::Result<MageVlCachedModel, NeuronError> {
-    let (device, dtype) = resolve_device();
+    // ⚠ **卡级序号**（2026-12-24 第 0 期）—— 默认 0 ⇒ ⇒ **行为逐字不变**。
+    let (device, dtype) = resolve_device(crate::accel::requested_device_index());
     let shard1 = shard_dir.join("model-00001-of-00002.safetensors");
     let shard2 = shard_dir.join("model-00002-of-00002.safetensors");
     if !shard1.exists() || !shard2.exists() {
@@ -249,14 +250,14 @@ impl MageVlRuntime {
     }
 }
 
-fn resolve_device() -> (Device, DType) {
+fn resolve_device(device_index: u32) -> (Device, DType) {
     // CUDA (bf16) is the fast path: the BF16 shards load as-is
     // (~10.8 GB, fits a 24 GB card) and Ampere-class BF16 matmul is
     // served by tensor cores. Candle's CPU backend has no BF16
     // matmul kernel ("unsupported dtype BF16 for op matmul"), so the
     // CPU fallback upcasts to F32 at load time (~18 GB resident for
     // the 4B text tower — needs a 32 GB host; a 16 GB host swaps).
-    match Device::new_cuda(0) {
+    match Device::new_cuda(device_index as usize) {
         Ok(device) => {
             tracing::info!("mage-vl: CUDA device acquired, loading bf16 weights");
             (device, DType::BF16)

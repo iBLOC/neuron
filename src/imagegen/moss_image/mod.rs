@@ -178,13 +178,14 @@ fn candle_err(msg: impl Into<String>) -> candle::Error {
     candle::Error::Msg(msg.into())
 }
 
-fn map_device(device: &DeviceSelection) -> Result<Device, String> {
+fn map_device(device: &DeviceSelection, device_index: u32) -> Result<Device, String> {
+    let _ = device_index; // 默认档（没编 cuda／metal）用不上它 ⇒ ⇒ 显式认领
     match device {
         DeviceSelection::Cpu => Ok(Device::Cpu),
         DeviceSelection::Nvidia => {
             #[cfg(feature = "cuda")]
             {
-                Device::new_cuda(0).map_err(|e| format!("cuda: {e}"))
+                Device::new_cuda(device_index as usize).map_err(|e| format!("cuda: {e}"))
             }
             #[cfg(not(feature = "cuda"))]
             {
@@ -194,7 +195,7 @@ fn map_device(device: &DeviceSelection) -> Result<Device, String> {
         DeviceSelection::Apple => {
             #[cfg(feature = "metal")]
             {
-                Device::new_metal(0).map_err(|e| format!("metal: {e}"))
+                Device::new_metal(device_index as usize).map_err(|e| format!("metal: {e}"))
             }
             #[cfg(not(feature = "metal"))]
             {
@@ -339,7 +340,9 @@ impl MossImageRuntime {
     /// [`Self::ensure_vae`]).
     fn prepare(&self, dir: &Path, device_sel: &DeviceSelection) -> Result<(), String> {
         let configs: MossModelConfigs = config::load_configs(dir)?;
-        let device = map_device(device_sel)?;
+        // ⚠ **卡级序号**（2026-12-24 第 0 期）—— 默认 0 ⇒ ⇒ **行为逐字不变**。
+        let device_index = crate::accel::requested_device_index();
+        let device = map_device(device_sel, device_index)?;
         let dtype = parse_dtype();
         let residency = parse_residency();
         let tokenizer =

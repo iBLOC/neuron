@@ -14,6 +14,7 @@
 //! [`create_router`], which wires up all routes into a single
 //! axum [`Router`].
 
+pub(crate) mod accel_devices;
 pub(crate) mod capabilities;
 pub(crate) mod contract_handlers;
 mod dispatch;
@@ -194,6 +195,13 @@ pub fn routes() -> Router<ServerState> {
         // 与 `/v1/test/pin` 分开：那个是「钉了什么」，这个是「**这台机器**有什么、
         // **引擎实际跑在哪儿**」（2026-12-13 那一刀）。
         .route("/v1/accel/status", get(handlers::accel_status))
+        // ⚠️ **设备枚举面**（2026-12-24 第 0 期）—— 「这台机器上有哪些卡」：
+        // ⚠️ **只增面、不改面** ⇒ ⇒ `/v1/accel/status` 的既有键**一字未动**
+        // ⇒ ⇒ 移动端（在读那一面）零影响。
+        .route(
+            "/v1/accel/devices",
+            get(crate::server::accel_devices::accel_devices),
+        )
         // ⚠ **档位与降级原因**（2026-12-24）—— 用户原话「不能让用户看不到『它退回 CPU 了』」
         // ⇒ ⇒ 当前 EP／为什么／不可用／降级原因／随包了什么 ⇒ ⇒ 一面端出来（只读）。
         .route("/v1/runtime/ep-status", get(handlers::runtime_ep_status))

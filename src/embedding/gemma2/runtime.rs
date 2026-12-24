@@ -98,13 +98,14 @@ impl EmbeddingGemma2Runtime {
         Ok(path)
     }
 
-    fn map_device_selection(device: &DeviceSelection) -> Result<Device, String> {
+    fn map_device_selection(device: &DeviceSelection, device_index: u32) -> Result<Device, String> {
+        let _ = device_index; // 默认档（没编 cuda／metal）用不上它 ⇒ ⇒ 显式认领
         match device {
             DeviceSelection::Cpu => Ok(Device::Cpu),
             DeviceSelection::Nvidia => {
                 #[cfg(feature = "cuda")]
                 {
-                    Device::new_cuda(0).map_err(|e| format!("cuda: {e}"))
+                    Device::new_cuda(device_index as usize).map_err(|e| format!("cuda: {e}"))
                 }
                 #[cfg(not(feature = "cuda"))]
                 {
@@ -114,7 +115,7 @@ impl EmbeddingGemma2Runtime {
             DeviceSelection::Apple => {
                 #[cfg(feature = "metal")]
                 {
-                    Device::new_metal(0).map_err(|e| format!("metal: {e}"))
+                    Device::new_metal(device_index as usize).map_err(|e| format!("metal: {e}"))
                 }
                 #[cfg(not(feature = "metal"))]
                 {
@@ -226,7 +227,9 @@ impl EmbeddingGemma2Runtime {
         roots: &[PathBuf],
     ) -> ChatResult<Box<dyn EmbeddingRuntime>> {
         let path = Self::resolve_model_path(model, roots).map_err(NeuronError::not_implemented)?;
-        let device = Self::map_device_selection(device).map_err(NeuronError::new)?;
+        // ⚠ **卡级序号**（2026-12-24 第 0 期）—— 默认 0 ⇒ ⇒ **行为逐字不变**。
+        let device_index = crate::accel::requested_device_index();
+        let device = Self::map_device_selection(device, device_index).map_err(NeuronError::new)?;
         // The checkpoint's config.json is the composite shape
         // (text_config + vision_config + audio_config); the text
         // tower reads the text_config object.

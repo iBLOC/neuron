@@ -57,13 +57,14 @@ impl MiniLmL6V2EmbeddingRuntime {
         }
     }
 
-    fn map_device_selection(device: &DeviceSelection) -> Result<Device, String> {
+    fn map_device_selection(device: &DeviceSelection, device_index: u32) -> Result<Device, String> {
+        let _ = device_index; // 默认档（没编 cuda／metal）用不上它 ⇒ ⇒ 显式认领
         match device {
             DeviceSelection::Cpu => Ok(Device::Cpu),
             DeviceSelection::Nvidia => {
                 #[cfg(feature = "cuda")]
                 {
-                    Device::new_cuda(0).map_err(|e| format!("cuda: {e}"))
+                    Device::new_cuda(device_index as usize).map_err(|e| format!("cuda: {e}"))
                 }
                 #[cfg(not(feature = "cuda"))]
                 {
@@ -73,7 +74,7 @@ impl MiniLmL6V2EmbeddingRuntime {
             DeviceSelection::Apple => {
                 #[cfg(feature = "metal")]
                 {
-                    Device::new_metal(0).map_err(|e| format!("metal: {e}"))
+                    Device::new_metal(device_index as usize).map_err(|e| format!("metal: {e}"))
                 }
                 #[cfg(not(feature = "metal"))]
                 {
@@ -198,7 +199,9 @@ impl MiniLmL6V2EmbeddingRuntime {
         }
         crate::embedding::validate_embedding_model_dir(&path)
             .map_err(NeuronError::not_implemented)?;
-        let device = Self::map_device_selection(device).map_err(NeuronError::new)?;
+        // ⚠ **卡级序号**（2026-12-24 第 0 期）—— 默认 0 ⇒ ⇒ **行为逐字不变**。
+        let device_index = crate::accel::requested_device_index();
+        let device = Self::map_device_selection(device, device_index).map_err(NeuronError::new)?;
         let config: BertConfig = serde_json::from_slice(
             &std::fs::read(path.join("config.json"))
                 .map_err(|e| NeuronError::new(format!("read config.json: {e}")))?,

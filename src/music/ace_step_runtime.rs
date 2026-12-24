@@ -82,11 +82,11 @@ fn resolve_model_dir(model_id: &str) -> Result<PathBuf, String> {
     ))
 }
 
-fn candle_device(sel: &DeviceSelection) -> Result<Device, String> {
+fn candle_device(sel: &DeviceSelection, device_index: u32) -> Result<Device, String> {
     match sel {
         DeviceSelection::Cpu => Ok(Device::Cpu),
-        DeviceSelection::Nvidia => Device::new_cuda(0).map_err(|e| format!("cuda init failed: {e}")),
-        DeviceSelection::Auto => match Device::new_cuda(0) {
+        DeviceSelection::Nvidia => Device::new_cuda(device_index as usize).map_err(|e| format!("cuda init failed: {e}")),
+        DeviceSelection::Auto => match Device::new_cuda(device_index as usize) {
             Ok(d) => Ok(d),
             Err(_) => Ok(Device::Cpu),
         },
@@ -123,7 +123,9 @@ impl AceStepRuntime {
         let dir = resolve_model_dir(model_id).map_err(|e| {
             NeuronError::new(format!("ace-step model directory not found: {e}"))
         })?;
-        let dev = candle_device(device).map_err(NeuronError::new)?;
+        // ⚠ **卡级序号**（2026-12-24 第 0 期）—— 默认 0 ⇒ ⇒ **行为逐字不变**。
+        let device_index = crate::accel::requested_device_index();
+        let dev = candle_device(device, device_index).map_err(NeuronError::new)?;
         let pipeline = AceStepPipeline::load(&dir, dev).map_err(|e| {
             NeuronError::new(format!("ace-step pipeline load failed: {e}"))
         })?;
