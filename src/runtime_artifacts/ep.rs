@@ -7,7 +7,8 @@
 //! 2. **换 dll 必须重启进程** —— ort 的 dylib 是进程级 OnceLock（首次建 Session 时
 //!    LoadLibrary 一次）⇒ ⇒ "运行时选档"在体验上是**下次启动生效**，不是热切换。
 //! 3. **CUDA 那一档是整套原子替换** —— onnxruntime.dll（CUDA EP 版）与
-//!    cudart / cuBLAS / cuFFT / cuDNN 9 ABI 锁定 ⇒ ⇒ 缺一件就不算 CUDA 档。
+//!    providers_cuda ＋ cudart/cuBLAS（**CUDA 13 一代**）成套在位 ⇒ ⇒ 缺一件就不算
+//!    CUDA 档。⚠ **cuDNN 与 cuFFT 不在这一套里**（实跑 PE 导入表证明非依赖）。
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -48,6 +49,11 @@ pub struct EpRuntime {
     pub cache_root: PathBuf,
     /// 是否在离线模式（有离线目录 ⇒ 不联网）。
     pub offline: bool,
+    /// 算出这份计划的**输入**（设备事实 ＋ 显存 ＋ 已解析的运行物）。
+    ///
+    /// ⚠ 留着它是为了能**按体量再算一次**（见 `plan_for_required_bytes`）——
+    /// 进程级计划那一刻还不知道要跑哪个模型 ⇒ ⇒ 那时算的档位只是初判。
+    pub input: EpPlanInput,
 }
 
 static RUNTIME: OnceLock<EpRuntime> = OnceLock::new();
@@ -93,6 +99,9 @@ pub fn build_runtime() -> Result<EpRuntime, String> {
     let mut input = EpPlanInput::new(platform, facts);
     input.requested = device::requested_ep_set();
     input.resolved = resolved;
+    // ⚠ **显存余量判据**（2026-12-24）—— 选档不只看「有没有卡」，还要看**余量**
+    // （探不到就说探不到 ⇒ ⇒ 探针失败**不**排除 CUDA 档）。
+    input.vram = Some(device::detect_vram());
     let mut plan = plan_ep_set(&input, &manifest);
 
     // 定下这次进程要用的 onnxruntime.dll（**必须在 ort 加载之前**）。
@@ -154,6 +163,7 @@ pub fn build_runtime() -> Result<EpRuntime, String> {
         plan,
         cache_root,
         offline,
+        input,
     })
 }
 
@@ -203,6 +213,23 @@ pub fn summary_lines(rt: &EpRuntime) -> Vec<String> {
         );
     }
     lines.push(format!("· 选档依据：{EP_SET_PRIORITY_NOTE}"));
+    // ⚠ 显存余量要**说在脸上**（2026-12-24）—— 「探不到」与「不够」是两件事。
+    if let Some(vram) = &rt.plan.vram {
+        lines.push(format!("· 显存：{}", vram.note));
+    }
+    // ⚠ 随包了什么也要看得见（缺件 ⇒ CUDA 档起不来 ⇒ 用户要有数）。
+    let bundled = bundled_components(rt);
+    if !bundled.is_empty() {
+        lines.push(format!(
+            "· 随包组件（{} 件已就位）：{}",
+            bundled.len(),
+            bundled
+                .iter()
+                .map(|c| c.id.as_str())
+                .collect::<Vec<_>>()
+                .join("、")
+        ));
+    }
     // 许可与再分发条件（**必须让用户看见**）。
     let set_id = match &rt.plan.selected_set {
         Some(s) => s.clone(),
@@ -444,6 +471,67 @@ fn copy_dir(src: &std::path::Path, dst: &std::path::Path) -> Result<(), String> 
         }
     }
     Ok(())
+}
+
+/// 按「这一档要装下的字节」再算一次 EP 计划（**显存余量判据**）。
+///
+/// ⚠ **它不改 ORT_DYLIB_PATH** —— dylib 是进程级 OnceLock，`prepare()` 定过一次
+/// 就定了 ⇒ ⇒ 这一份计划**只用它的档位**（tier）：回落 CPU ＝ 不挂 CUDA EP，
+/// 但仍然是同一份 onnxruntime.dll（CUDA-EP 版里本来就有 CPU EP）⇒ ⇒ 回落不炸。
+///
+/// ⚠ 用它的地方：**知道模型体量的那一刻**（例如建 ORT 会话时）。
+pub fn plan_for_required_bytes(rt: &EpRuntime, required_bytes: u64) -> EpPlan {
+    let mut input = rt.input.clone();
+    input.required_vram_bytes = Some(required_bytes);
+    plan_ep_set(&input, &rt.manifest)
+}
+
+/// 一件**随包**组件（用户可见面的一部分）。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BundledComponent {
+    /// 运行物 id。
+    pub id: String,
+    /// 组件名。
+    pub component: String,
+    /// 它提供什么（文件名）。
+    pub provides: Option<String>,
+    /// 落盘路径（绝对路径）。
+    pub path: String,
+    /// 来源（bundled / cache / offline）。
+    pub source: String,
+    /// 许可标识。
+    pub license: Option<String>,
+    /// 许可结论是否已实核。
+    pub license_verified: bool,
+    /// 体积字节（未核 ⇒ None）。
+    pub bytes: Option<u64>,
+}
+
+/// **随包组件清单**（当前平台上，随包且已在位的那些）。
+///
+/// ⚠ 用户原话「不能让用户看不到『它退回 CPU 了』」⇒ ⇒ **随包了什么也得看得见**
+/// （否则用户以为装了个 CUDA 版，其实缺件）。
+pub fn bundled_components(rt: &EpRuntime) -> Vec<BundledComponent> {
+    let mut out = Vec::new();
+    for artifact in rt.manifest.artifacts_for(Platform::current()) {
+        if artifact.kind != crate::runtime_artifacts::manifest::ArtifactKind::Bundled {
+            continue;
+        }
+        let Some((path, source)) = cache::resolve_existing(artifact) else {
+            continue;
+        };
+        out.push(BundledComponent {
+            id: artifact.id.clone(),
+            component: artifact.component.clone(),
+            provides: artifact.provides.clone(),
+            path: path.display().to_string(),
+            source: source.to_string(),
+            license: artifact.license.clone(),
+            license_verified: artifact.license_verified,
+            bytes: artifact.bytes,
+        });
+    }
+    out
 }
 
 /// 探到的设备事实（供别处读）。

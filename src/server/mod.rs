@@ -190,6 +190,9 @@ pub fn routes() -> Router<ServerState> {
         // 与 `/v1/test/pin` 分开：那个是「钉了什么」，这个是「**这台机器**有什么、
         // **引擎实际跑在哪儿**」（2026-12-13 那一刀）。
         .route("/v1/accel/status", get(handlers::accel_status))
+        // ⚠ **档位与降级原因**（2026-12-24）—— 用户原话「不能让用户看不到『它退回 CPU 了』」
+        // ⇒ ⇒ 当前 EP／为什么／不可用／降级原因／随包了什么 ⇒ ⇒ 一面端出来（只读）。
+        .route("/v1/runtime/ep-status", get(handlers::runtime_ep_status))
         // ⚠️ **运行时契约三件**（2026-12-13）：显存释放/常驻复用、就绪分层、异步作业。
         // ⚠️ **就绪不是门** —— 这一组端点全是**读数面**，不引入任何阻塞门。
         .route("/v1/readiness", get(contract_handlers::readiness_report))

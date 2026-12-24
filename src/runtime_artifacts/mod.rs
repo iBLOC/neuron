@@ -20,6 +20,7 @@ pub mod inflate;
 pub mod manifest;
 pub mod ort_ep;
 pub mod plan;
+pub mod tier_state;
 
 pub use device::DeviceFacts;
 pub use ep::{EpRuntime, summary_lines};
@@ -29,3 +30,4 @@ pub use manifest::{
     SwapMode,
 };
 pub use plan::{EP_SET_PRIORITY_NOTE, EpPlan, EpTier};
+pub use tier_state::{DegradeEvent, record_degrade};
