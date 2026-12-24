@@ -14,6 +14,22 @@
 
 ❻ **仍然欠着的** —— ❶ **编译级／单测级的最终读数**（补齐 `Rocm` 那条臂之后的 `cargo test --offline --locked --lib -j 1`）—— 守编译窗中（别的刀在跑桌面出包 release）⇒ ⇒ **让路等窗**，读数待取；❷ **真机级**：设备身份面那一刀自己的真机读数（`GET /v1/accel/devices` ⇒ HTTP 200）在**它那笔**里已取到，本刀**不重复取**；但**合并后的树**上的真机读数（两刀合在一起的那一面）**未取** ⇒ ⇒ 归下一刀；❸ **出包级**：CUDA 那一族（落盘 **725,304,448 B ≈ 691.6 MiB**）与设备身份面那一族**都还不在任何包里** ⇒ ⇒ 归出包链；❹ **本刀的工作树与分支**：`.worktrees/merge-main-20261224` ＋ `merge/main-integration-20261224` ⇒ ⇒ **留存待退休**（退休是另一把刀，不在本刀范围）。
 
+**补节（承 U+3DF1 ＋ 承 U+3D51）—— 编译级读数取到了：先红后绿，而那条红**不是合并引入的**（是本地 CUDA 那一刀自带的、一直没被跑到的红）** —— 本节**只追加**，不改写上面任何一字；**不另占号**（承上面那一刀）.
+
+> 信封：epoch=2026-12-25 | authority=measured（编译级实跑 ×3 ＋ 逐 blob 比对 ＋ 闸实跑）| scope=repo | source=本刀（neuron 合线刀）的编译级收尾 | 读数=见下 | status=active | supersedes=none
+
+❶ **编译级第一次读数＝红（EXIT=101 ／ 1 failed）** —— `cargo test --offline --locked --lib -j 1`（在 `debad53` 合并树上，串行 `-j 1`）⇒ ⇒ `test result: FAILED. 1413 passed; 1 failed; 17 ignored` ⇒ ⇒ 唯一失败＝`runtime_artifacts::device::tests::parses_nvidia_smi_vram_and_skips_na_rows`，panic 位置 **`src/runtime_artifacts/device.rs:302`**（`expect("应能解析")`）⇒ ⇒ 日志落在 `.local\logs\neuron-merge-20261224-11-cargo-test-lib-rerun.log`。
+
+❷ **根因（一句话）** —— `parse_mib` 只认**裸数字**（`t.parse::<f64>()`），但它**自己的文档**与**自己的单测**喂的是 `24576 MiB` ⇒ ⇒ 带单位的字段整列被丢掉 ⇒ ⇒ 那一行被跳过 ⇒ ⇒ `parse_nvidia_smi_vram` 返回 `None` ⇒ ⇒ `expect("应能解析")` panic ⇒ ⇒ **纯函数、单测自带 fixture ⇒ 与本机有没有 NVIDIA 卡无关**（**不是环境性失败**，也不是真机依赖）。
+
+❸ **不是这次合并引入的（逐 blob 比对）** —— `src/runtime_artifacts/device.rs` 在 **`5ca4838`（合并前的本地 main）与 `debad53`（合并树尖端）的 blob 逐字相同**（都是 `d63f5520`）⇒ ⇒ **合并一个字节没碰它**；上游 `b3d93a9` 那一版**根本没有** `parse_mib`／`parse_nvidia_smi_vram`／`VramFacts`／这条测试（121 行 vs 合并树 330 行）⇒ ⇒ **整块显存代码与这条测试都是本地 CUDA 那一刀带进来的** ⇒ ⇒ 那一刀的台账写着「编译级读数未取」⇒ ⇒ **这条红在合并之前就躺在本地 main 里**（合并只是**第一次真正跑了单测**，把它暴露出来）⇒ ⇒ **与设备身份面那一刀、与上游 17 笔都无关**。
+
+❹ **修法（最小面）** —— `parse_mib` 接受**可选的 MiB 后缀**（按最后一个空格切开 ⇒ 不做字节切片 ⇒ 切不坏多字节字符）⇒ ⇒ `24576 MiB` 与 `24576`（`nounits` 那一档＝**生产路径**，那已经是 MiB）**两种写法同一口径**；同时给那条测试补上**裸数字**那一档的断言（把生产路径也钉住）⇒ ⇒ `src/runtime_artifacts/device.rs` **+17 −1** ⇒ ⇒ **未改任何面形状、未动其他函数、未新增依赖**。
+
+❺ **修后读数（编译级，绿）** —— ❶ 单条：`cargo test --offline --locked --lib parses_nvidia_smi_vram_and_skips_na_rows -j 1` ⇒ ⇒ `test result: ok. 1 passed; 0 failed; 0 measured; 1430 filtered out` ⇒ ⇒ **EXIT=0**；❷ 全量：`cargo test --offline --locked --lib -j 1` ⇒ ⇒ `test result: ok. 1414 passed; 0 failed; 17 ignored; 0 measured; 0 filtered out; finished in 55.65s` ⇒ ⇒ **EXIT=0、0 failed**（1413 ＋ 修好的那一条 ＝ 1414）⇒ ⇒ 日志落在 `.local\logs\neuron-merge-20261224-14-fix-single-test.log` 与 `-15-full-lib-after-fix.log`。
+
+❻ **仍然欠着的** —— ❶ **推远端与三处 sha 回执**（本地 main 仍 `5ca4838`／`origin/main` 仍 `b3d93a9`）⇒ ⇒ 待本刀收口时 CAS 对齐 ＋ 快进推；❷ **真机级**：合并后那一棵树上的真机读数未取（两刀合在一起的那一面）⇒ ⇒ 归下一刀；❸ **出包级**：CUDA 那一族与设备身份面那一族都还不在任何包里 ⇒ ⇒ 归出包链。
+
 Updated 2026-12-24 (**「多厂商加速面」第 0 期（设备身份面）—— 卡有 id ＋ 三条腿接受卡级参数 ＋ 新端点 `/v1/accel/devices`** —— 而这一刀真正的收获：**「指名一张卡」的第一步不是选卡，是让卡**有名字**（`gpu:<n>` ＋ 稳定指纹）；而「探不到 ≠ 没有」要落在**每一格**上（显存余量今天没有读数 ⇒ ⇒ 那格就写 undetectable，不许拿总量冒充）** —— 承「neuron 多厂商加速面与选卡」那一件（契约草案 §2 ＋ 分期文档 §2 第 0 期），本条记**这一刀落了什么**、**读数**，以及**仍然欠着的**.)
 
 > 信封：epoch=2026-12-24 | authority=measured | scope=project | source=事项「neuron 多厂商加速面与选卡」＋ 契约草案 §2 ＋ 分期文档 §2 第 0 期 | 改动=neuron〔**改** `src/accel.rs`（`GpuAdapter` 加 id／fingerprint／pci_slot／memory_source ＋ Windows **SetupAPI** 物理槽位探针 ＋ 逐卡算力代际探针 ＋ 卡级序号通道 `NEURON_DEVICE_INDEX` ＋ 卡绑定读回注册表）｜**改** `src/accel_tier_tests.rs`｜**新** `src/accel_devices.rs`（设备面 ＋ 判据）｜**新** `src/server/accel_devices.rs`（`GET /v1/accel/devices`）｜**改** `src/server/mod.rs`（注册新路由；既有面一字未动）｜**改** candle 各腿（`src/llm/candle_runtime.rs`／`src/embedding/candle.rs`／`src/embedding/gemma2/runtime.rs`／`src/rerank/{candle,jina,mxbai}.rs`／`src/asr/whisper.rs`／`src/chronos2/candle_runtime.rs`／`src/mage_vl/runtime.rs`／`src/music/ace_step_runtime.rs`／`src/imagegen/moss_image/mod.rs`）｜**改** `src/runtime_artifacts/ort_ep.rs`（`set_gpu_device` ＋ `with_device_id` ＋ `get_gpu_device` 读回）｜**改** `src/runtime_artifacts/plan.rs`（`EpTier::Rocm` 入口留好）｜**改** `src/ocr/ort_session.rs`｜**改** `src/llm/llamacpp_runtime.rs`（设备枚举 ＋ `with_devices` 承接）｜**改** `Cargo.toml`（新 `ort-rocm` 档，**没开**）｜**新** `scripts/check-accel-device-identity.mjs`（八条判据 ＋ 8 条变异探针）〕—— 未新增第三方依赖（`ort-sys` 的 `rocm` 是**空 feature** ⇒ ⇒ 包集合不变）｜未改 `/v1/accel/status` 的既有键｜**Rust 编译级读数未取**（见 ③）｜未推远端 | 读数=见 ③ | status=active | supersedes=none

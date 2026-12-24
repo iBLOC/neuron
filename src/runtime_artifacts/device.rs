@@ -251,12 +251,21 @@ pub fn parse_nvidia_smi_vram(csv: &str) -> Option<(u64, u64, usize)> {
 }
 
 /// 解析 `1234 MiB` 这种写法（返回字节）。**`[N/A]` 不是 0** ⇒ ⇒ 那一列直接跳过。
+///
+/// ⚠ **两种写法都收**：`nvidia-smi --format=csv,noheader,nounits` 给的是**裸数字**
+/// （那已经是 MiB），不带 `nounits` 时给的是 `1234 MiB` ⇒ ⇒ 单位后缀**可选**
+/// （两种写法**同一口径**，不是两种单位）。
 fn parse_mib(field: &str) -> Option<u64> {
     let t = field.trim();
     if t.is_empty() || t.contains('[') {
         return None;
     }
-    let num: f64 = t.parse().ok()?;
+    // 可选的 MiB 后缀（按最后一个空格切开 ⇒ 不做字节切片 ⇒ 不会切坏多字节字符）。
+    let num_part = match t.rsplit_once(' ') {
+        Some((head, tail)) if tail.eq_ignore_ascii_case("MiB") => head.trim(),
+        _ => t,
+    };
+    let num: f64 = num_part.parse().ok()?;
     Some((num * 1024.0 * 1024.0) as u64)
 }
 
@@ -303,6 +312,13 @@ mod tests {
         assert_eq!(devices, 2);
         assert_eq!(total, 24576 * 1024 * 1024);
         assert_eq!(free, 24000 * 1024 * 1024);
+
+        // `nounits` 那一档（**生产路径**）给的是**裸数字**（那已经是 MiB）⇒ ⇒ 同样要能解析。
+        let bare = "0, 24576, 24000";
+        let (total3, free3, devices3) = parse_nvidia_smi_vram(bare).expect("裸数字也应能解析");
+        assert_eq!(devices3, 1);
+        assert_eq!(total3, 24576 * 1024 * 1024);
+        assert_eq!(free3, 24000 * 1024 * 1024);
 
         // ⚠ `[N/A]` 那一行**不许**被当成 0 字节的卡。
         let na = "0, [N/A], [N/A]\n1, 24576 MiB, 24000 MiB";
