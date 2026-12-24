@@ -14,6 +14,7 @@
 //! [`create_router`], which wires up all routes into a single
 //! axum [`Router`].
 
+pub(crate) mod accel_devices;
 pub(crate) mod capabilities;
 pub(crate) mod contract_handlers;
 mod dispatch;
@@ -194,6 +195,13 @@ pub fn routes() -> Router<ServerState> {
         // 与 `/v1/test/pin` 分开：那个是「钉了什么」，这个是「**这台机器**有什么、
         // **引擎实际跑在哪儿**」（2026-12-13 那一刀）。
         .route("/v1/accel/status", get(handlers::accel_status))
+        // ⚠️ **设备枚举面**（2026-12-24 第 0 期）—— 「这台机器上有哪些卡」：
+        // ⚠️ **只增面、不改面** ⇒ ⇒ `/v1/accel/status` 的既有键**一字未动**
+        // ⇒ ⇒ 移动端（在读那一面）零影响。
+        .route(
+            "/v1/accel/devices",
+            get(crate::server::accel_devices::accel_devices),
+        )
         // ⚠️ **运行时契约三件**（2026-12-13）：显存释放/常驻复用、就绪分层、异步作业。
         // ⚠️ **就绪不是门** —— 这一组端点全是**读数面**，不引入任何阻塞门。
         .route("/v1/readiness", get(contract_handlers::readiness_report))

@@ -77,7 +77,9 @@ fn open_session(
 
     let builder = ort_ep::plain_builder()
         .map_err(|e| NeuronError::invalid_input(format!("ort builder: {e}")))?;
-    let (mut builder, attempt) = ort_ep::attach_ep(builder, tier);
+    // ⚠ **卡级序号**（2026-12-24 第 0 期）—— 默认 0 ⇒ ⇒ **行为逐字不变**。
+    let device_index = crate::accel::requested_device_index();
+    let (mut builder, attempt) = ort_ep::attach_ep(builder, tier, device_index);
     if let Some(reason) = attempt.reason.as_deref() {
         tracing::warn!(
             "ort: EP {} 初始化失败 ⇒ 降一档到 CPU（失败原因原文）：{reason}",

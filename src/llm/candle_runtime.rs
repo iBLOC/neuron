@@ -500,13 +500,13 @@ impl CandleLlmRuntime {
         Ok(path)
     }
 
-    fn map_device_selection(device: &DeviceSelection) -> Result<Device, String> {
+    fn map_device_selection(device: &DeviceSelection, device_index: u32) -> Result<Device, String> {
         match device {
             DeviceSelection::Cpu => Ok(Device::Cpu),
             DeviceSelection::Nvidia => {
                 #[cfg(feature = "cuda")]
                 {
-                    Device::new_cuda(0).map_err(|e| format!("cuda: {}", e))
+                    Device::new_cuda(device_index as usize).map_err(|e| format!("cuda: {}", e))
                 }
                 #[cfg(not(feature = "cuda"))]
                 {
@@ -516,7 +516,7 @@ impl CandleLlmRuntime {
             DeviceSelection::Apple => {
                 #[cfg(feature = "metal")]
                 {
-                    Device::new_metal(0).map_err(|e| format!("metal: {}", e))
+                    Device::new_metal(device_index as usize).map_err(|e| format!("metal: {}", e))
                 }
                 #[cfg(not(feature = "metal"))]
                 {
@@ -530,7 +530,7 @@ impl CandleLlmRuntime {
                 // CPU model with nothing but a benchmark to point at it.
                 #[cfg(feature = "cuda")]
                 {
-                    match Device::new_cuda(0) {
+                    match Device::new_cuda(device_index as usize) {
                         Ok(dev) => return Ok(dev),
                         Err(e) => eprintln!(
                             "[neuron] CandleLlmRuntime: CUDA init failed, falling back: {e}"
@@ -539,7 +539,7 @@ impl CandleLlmRuntime {
                 }
                 #[cfg(feature = "metal")]
                 {
-                    if let Ok(dev) = Device::new_metal(0) {
+                    if let Ok(dev) = Device::new_metal(device_index as usize) {
                         return Ok(dev);
                     }
                 }
@@ -575,7 +575,7 @@ impl CandleLlmRuntime {
     /// empty while the non-streaming path worked).
     ///
     /// No-op for the CPU device.
-    fn bind_cuda_context(device: &Device) {
+    fn bind_cuda_context(device: &Device, device_index: u32) {
         #[cfg(feature = "cuda")]
         if matches!(device, Device::Cuda(_)) {
             // Creating the device here *binds* the device's primary
@@ -584,7 +584,7 @@ impl CandleLlmRuntime {
             // shared across threads, so the weights allocated by the
             // loading thread stay valid — only the "current context"
             // (per-thread state) needed fixing.
-            let _ = Device::new_cuda(0);
+            let _ = Device::new_cuda(device_index as usize);
         }
         let _ = device;
     }
@@ -820,7 +820,33 @@ impl super::LlmRuntime for CandleLlmRuntime {
         // ⇒ ⇒ 两面**结构上**同源 ⇒ ⇒ 「引擎注册上了、权重找不到」不再可能。
         let path =
             Self::resolve_model_path_in(model, roots).map_err(NeuronError::not_implemented)?;
-        let dev = Self::map_device_selection(device).map_err(NeuronError::not_implemented)?;
+        // ⚠ **卡级序号**（2026-12-24 第 0 期）—— 默认 0 ⇒ ⇒ **行为逐字不变**；
+        // 非 0 ⇒ ⇒ 指名第 n 张卡（**CUDA 序号**口径，尊重 CUDA_VISIBLE_DEVICES）。
+        let device_index = crate::accel::requested_device_index();
+        let dev = Self::map_device_selection(device, device_index).map_err(NeuronError::not_implemented)?;
+        // ⚠ **读回**（上游读数，**不是**请求值）—— 这一腿绑在哪张卡上。
+        // ⚠ **candle 不吐自己的卡号**（`CudaDevice`／`MetalDevice` 的序号没有
+        //   公开读数）⇒ ⇒ `bound_device_index` 必须是 `None`（＝没说）
+        //   ⇒ ⇒ **不许**把点名的那个号抄上去冒充读数。
+        let on_gpu = crate::accel::candle_device_is_gpu(&dev);
+        crate::accel::report_device_binding(crate::accel::DeviceBinding {
+            backend: "candle".to_string(),
+            slot: "llm".to_string(),
+            requested_device_index: Some(device_index),
+            bound_device_index: None,
+            state: if on_gpu {
+                "undetectable".to_string()
+            } else {
+                "absent".to_string()
+            },
+            note: Some(if on_gpu {
+                format!(
+                    "candle 打开的设备：{dev:?} ⇒ ⇒ 这一腿**在卡上**；但 candle **不吐**自己的卡号 ⇒ ⇒ 卡号这一格**读不到**（null）——能确认的只有『点名第 {device_index} 张，且设备打开成功』"
+                )
+            } else {
+                format!("candle 打开的设备：{dev:?} ⇒ ⇒ 这一腿**没落在卡上**（CPU 兜底）")
+            }),
+        });
 
         let (arch, model_type) = detect_arch(&path).map_err(NeuronError::not_implemented)?;
         eprintln!(
@@ -1079,7 +1105,7 @@ impl super::LlmRuntime for CandleLlmRuntime {
         {
             let inner = self.inner.lock().unwrap();
             if let Some(m) = inner.as_ref() {
-                Self::bind_cuda_context(&m.device);
+                Self::bind_cuda_context(&m.device, crate::accel::requested_device_index());
             }
         }
 
@@ -1250,7 +1276,7 @@ impl super::LlmRuntime for CandleLlmRuntime {
             {
                 let inner = inner.lock().unwrap();
                 if let Some(m) = inner.as_ref() {
-                    Self::bind_cuda_context(&m.device);
+                    Self::bind_cuda_context(&m.device, crate::accel::requested_device_index());
                 }
             }
             // Hold the model lock for the entire generation: the candle Qwen
