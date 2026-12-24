@@ -358,6 +358,13 @@ fn ep_tier_id(tier: crate::runtime_artifacts::EpTier) -> &'static str {
         EpTier::DirectMl => "directml",
         EpTier::OpenVinoNpu => "openvino",
         EpTier::Cuda => "cuda",
+        // ⚠️ **ROCm 的机器名**（2026-12-24 合线补齐）—— 设备身份面那一刀给
+        // ⚠️ `EpTier` 加了 `Rocm` 变体（入口留好、第 3 期才开）⇒ ⇒ 本函数
+        // ⚠️ 是 CUDA 那一刀写的、当时枚举只有四档 ⇒ ⇒ **合到一起才暴露**这个
+        // ⚠️ 缺口（E0004：non-exhaustive patterns）⇒ ⇒ 这里补齐，机器名沿用
+        // ⚠️ 仓内既有口径（`plan.rs` 里就是 `cuda`／`openvino`／`directml`／`cpu`
+        // ⚠️ 这一族小写 id）⇒ ⇒ **不新增任何取值口径**，只是把枚举变体补全。
+        EpTier::Rocm => "rocm",
     }
 }
 
