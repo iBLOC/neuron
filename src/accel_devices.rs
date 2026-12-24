@@ -346,7 +346,7 @@ fn build_memory(adapter: &GpuAdapter) -> AccelDeviceMemory {
         free_bytes: AccelFreeBytes {
             state: "undetectable".to_string(),
             why: Some(
-                "显存余量（总量－已用）今天全仓没有这条读数 ⇒ ⇒ 第 2 期的新探针才补；                 **不许**拿总量冒充余量"
+                "显存余量（总量－已用）今天全仓没有这条读数 ⇒ ⇒ 第 2 期的新探针才补；**不许**拿总量冒充余量"
                     .to_string(),
             ),
         },
@@ -365,7 +365,7 @@ fn build_compute(
             major: None,
             minor: None,
             why: Some(
-                "算力代际今天只有 NVIDIA 的探针（nvidia-smi）⇒ ⇒ 这一格**探不到**                 （**不许**用标称值顶上）"
+                "算力代际今天只有 NVIDIA 的探针（nvidia-smi）⇒ ⇒ 这一格**探不到**（**不许**用标称值顶上）"
                     .to_string(),
             ),
         };
@@ -385,7 +385,7 @@ fn build_compute(
             major: None,
             minor: None,
             why: Some(format!(
-                "nvidia-smi 给了 {} 行算力（行号是**物理序号**）⇒ ⇒ 与本面的枚举序号在多卡机上                 未必一致 ⇒ ⇒ **不猜**",
+                "nvidia-smi 给了 {} 行算力（行号是**物理序号**）⇒ ⇒ 与本面的枚举序号在多卡机上未必一致 ⇒ ⇒ **不猜**",
                 rows.len()
             )),
         },
@@ -432,7 +432,7 @@ fn candle_backend(adapter: &GpuAdapter, tier: Option<DeviceSelection>) -> AccelD
             } else {
                 (
                     "unknown".to_string(),
-                    "candle/cuda 已编进本 build；但 nvidia-smi 探不到 NVIDIA 卡（驱动可能没装）                     ⇒ ⇒ **判不了**"
+                    "candle/cuda 已编进本 build；但 nvidia-smi 探不到 NVIDIA 卡（驱动可能没装）⇒ ⇒ **判不了**"
                         .to_string(),
                 )
             }
@@ -488,7 +488,7 @@ fn llamacpp_backend(adapter: &GpuAdapter, tier: Option<DeviceSelection>) -> Acce
     } else {
         (
             "unavailable".to_string(),
-            "llama.cpp 的 GPU 后端今天只转发了 CUDA（vulkan／rocm／sycl 是第 3～4 期）⇒ ⇒              这一枚卡今天不在它的档位里"
+            "llama.cpp 的 GPU 后端今天只转发了 CUDA（vulkan／rocm／sycl 是第 3～4 期）⇒ ⇒ 这一枚卡今天不在它的档位里"
                 .to_string(),
         )
     };
