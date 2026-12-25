@@ -26,7 +26,7 @@
 //! ⇒ ⇒ 而第五条，来自「显存测不到」的**代价**（2026-11-25 那一刀量出来的）：
 //! **兜底常量不许被当成真值** —— 真机 24 GiB 的卡上，一个**真放得下**的 3B
 //! 模型被 8 GB 的兜底常量**拒了** ⇒ ⇒ 所以显存必须**真的测**，而且
-//! **从哪儿测到的**（CUDA driver API 的 CUDA 序号／nvidia-smi 的物理序号）
+//! **从哪儿测到的**（**CUDA driver API** 的 CUDA 序号 —— 进程内、零子进程）
 //! 必须写在脸上（`vram_source`）—— 测不到就说测不到，不许猜。
 //!
 //! ⇒ ⇒ 第六条（2026-12-06，V100 那一刀）：**「装得下」不等于「算得出来」** ——
@@ -150,9 +150,6 @@ pub enum VramSource {
     /// CUDA driver API（进程内）：**按 CUDA 序号** ⇒ ⇒ 与运行时真正打开的
     /// 那张卡**同一个口径**（尊重 `CUDA_VISIBLE_DEVICES`）。
     CudaDriver,
-    /// `nvidia-smi`（外部进程）：**按物理序号** ⇒ ⇒ 多卡机器上与 CUDA 序号
-    /// 未必一致（CUDA 默认 `FASTEST_FIRST`）⇒ ⇒ 所以它是次选口径。
-    NvidiaSmi,
     /// **没测到**（不是 0 字节）。
     Unmeasured,
 }
@@ -162,7 +159,6 @@ impl VramSource {
     pub fn name(self) -> &'static str {
         match self {
             VramSource::CudaDriver => "cuda-driver（进程内，按 CUDA 序号）",
-            VramSource::NvidiaSmi => "nvidia-smi（外部进程，按物理序号）",
             VramSource::Unmeasured => "没测到",
         }
     }
@@ -285,7 +281,7 @@ pub struct HostCapabilities {
     /// ⚠ 这一栏不许省 —— 上一刀的代价就是「一个兜底常量被当成真值」：
     /// 8 GB 的 GPU 兜底在 24 GiB 的卡上把一个**真放得下**的 3B 模型**拒了**。
     pub vram_source: VramSource,
-    /// 测到几张加速卡（driver／`nvidia-smi` 都能数）。
+    /// 测到几张加速卡（**CUDA driver API** 数 —— 进程内、零子进程）。
     pub vram_devices: usize,
     /// 这张机器加速卡的**计算能力**（`None` ＝ 没测到）。
     ///
@@ -320,7 +316,7 @@ impl HostCapabilities {
     ///
     /// 设备种类只能问 candle（它是唯一知道怎么开设备的腿）；内存按平台读；
     /// 核数用 `available_parallelism`；**显存走 [`detect_vram`]**（CUDA
-    /// driver API 优先，`nvidia-smi` 次之，都不行才 `None` ＋ `Unmeasured`）。
+    /// **CUDA driver API**（进程内、零子进程）—— 测不到才 `None` ＋ `Unmeasured`）。
     ///
     /// ⇒ ⇒ 注意这个函数**只**代表「这个 build 能用」，不代表「这台机器有」——
     /// 「机器有 24 GB 显存但 build 没编 cuda」这件事，只有探针（拿 OS 的说法
@@ -1055,7 +1051,7 @@ pub fn resolve_strategy(
                 match caps.machine_device {
                     DeviceKind::Cuda => {
                         unavailable.push(
-                            "设备：这台机器**有** NVIDIA 卡（nvidia-smi 测到），但本 build **没有编 `cuda` feature** ⇒ GPU 那条路开不了（要 `--features cuda`）".to_string(),
+                            "设备：这台机器**有** NVIDIA 卡（CUDA driver API 测到），但本 build **没有编 `cuda` feature** ⇒ GPU 那条路开不了（要 `--features cuda`）".to_string(),
                         );
                         reasons.push(
                             "设备：机器**有**卡，但这个 build 编不进 GPU ⇒ 走 CPU".to_string(),
@@ -1084,7 +1080,7 @@ pub fn resolve_strategy(
                 // ⇒ ⇒ 「机器有卡」不许被这个 build 的沉默一起吞掉。
                 if caps.machine_device == DeviceKind::Cuda {
                     unavailable.push(
-                        "设备：这台机器**有** NVIDIA 卡（nvidia-smi 测到），但这个 build 连 candle 都没编 ⇒ GPU 那条路开不了".to_string(),
+                        "设备：这台机器**有** NVIDIA 卡（CUDA driver API 测到），但这个 build 连 candle 都没编 ⇒ GPU 那条路开不了".to_string(),
                     );
                 } else if caps.machine_device == DeviceKind::Metal {
                     unavailable.push(
@@ -1641,15 +1637,18 @@ fn detect_device_kind() -> DeviceKind {
 ///
 /// 腿（**都不需要编任何 feature** ⇒ ⇒ 所以「机器有卡」这件事在**每一个**
 /// build 里都问得到，包括没编 `cuda` 的那个）：
-/// 1. `nvidia-smi`（外部进程）—— 见 ≥1 张 NVIDIA 卡；
-/// 2. macOS 的 `system_profiler` —— 见 Apple GPU（Metal）；
+/// 1. **CUDA driver API**（`cudarc`，**进程内**、零子进程）—— 见 ≥1 张 NVIDIA 卡；
+///    ⚠ 2026-12-25：这一格原先走 `nvidia-smi`（外部进程）⇒ ⇒ 桌面端启动弹黑窗，
+///    现已换成进程内读数（见 `crate::cuda_probe`）。
+/// 2. macOS 的 `system_profiler` —— 见 Apple GPU（Metal，**另案**：仍是外部命令）；
 /// 3. 都不行 ⇒ **Windows／Linux：`Cpu`**（真的只有 CPU），
 ///    **macOS：`Unknown`**（探不到 ≠ 没有 ⇒ 不许说成「只有 CPU」）。
 ///
 /// ⚠ **与 `detect_device_kind()` 的区别**：那一条腿是 **feature 门控**的
 /// ⇒ ⇒ 在没编 `cuda` 的 build 里它只会说「CPU」⇒ ⇒ 机器的事实就丢了。
 pub fn detect_machine_device() -> DeviceKind {
-    if nvidia_smi_gpu_count() > 0 {
+    // ① CUDA driver API（进程内、零子进程）——「机器有没有 NVIDIA 卡」**先问 driver**
+    if crate::cuda_probe::device_count().unwrap_or(0) > 0 {
         return DeviceKind::Cuda;
     }
     #[cfg(target_os = "macos")]
@@ -1664,47 +1663,6 @@ pub fn detect_machine_device() -> DeviceKind {
     {
         DeviceKind::Cpu
     }
-}
-
-/// 纯函数：数 `nvidia-smi --query-gpu=index --format=csv,noheader` 的行数。
-///
-/// ⚠ **一张卡就是一张卡** —— 哪怕 `memory.total` 是 `[N/A]`（Windows WDDM
-/// 下某些列就是它）⇒ ⇒ 那张卡**仍然存在** ⇒ ⇒ 计数**不受**显存可读性影响。
-/// ⇒ ⇒ 这条腿与「显存测不测得到」**解耦** ⇒ ⇒ 所以「机器有卡」与
-/// 「显存测到了」是两个读数（不许拿其中一个冒充另一个）。
-///
-/// ⚠ 负控：非数字的行（`nvidia-smi` 的报错）**不是**一张卡。
-pub fn parse_nvidia_smi_devices(csv: &str) -> usize {
-    csv.lines()
-        .map(|l| l.trim())
-        .filter(|l| !l.is_empty())
-        .filter(|l| {
-            l.split(',')
-                .next()
-                .and_then(|f| f.trim().parse::<u32>().ok())
-                .is_some()
-        })
-        .count()
-}
-
-/// 问 `nvidia-smi`：这台机器有几张 NVIDIA 卡（**不需要编 `cuda`**）。
-pub fn nvidia_smi_gpu_count() -> usize {
-    for exe in nvidia_smi_candidates() {
-        let Ok(out) = Command::new(&exe)
-            .args(["--query-gpu=index", "--format=csv,noheader"])
-            .output()
-        else {
-            continue;
-        };
-        if !out.status.success() {
-            continue;
-        }
-        let n = parse_nvidia_smi_devices(&String::from_utf8_lossy(&out.stdout));
-        if n > 0 {
-            return n;
-        }
-    }
-    0
 }
 
 /// macOS：这台机器有没有 Apple GPU（Metal）。
@@ -1890,117 +1848,38 @@ impl ComputeCapability {
     }
 }
 
-/// 从 `nvidia-smi --query-gpu=index,compute_cap --format=csv,noheader`
-/// 的输出里取**所有卡里最低的那个**计算能力。
-///
-/// ⚠ **为什么取最小值**：`nvidia-smi` 按**物理序号**列卡，CUDA 默认按
-/// `FASTEST_FIRST` 排 ⇒ ⇒ 两套序号在多卡机器上未必一致 ⇒ ⇒ 取「第一张」
-/// 会读错卡。取最小值只可能在「混插不同代卡」时**偏保守**（不给 bf16），
-/// 不会放行一张其实跑不了的卡 ⇒ ⇒ 方向永远安全。
-///
-/// ⚠ 认不出的行**跳过**（老驱动没有 `compute_cap` 字段 ⇒ ⇒ 整条查询就
-/// 失败了，调用方拿到 `None` ＝ **没测到**，不是「不支持」）。
-pub fn parse_nvidia_smi_compute_cap(raw: &str) -> Option<ComputeCapability> {
-    let mut lowest: Option<ComputeCapability> = None;
-    for line in raw.lines() {
-        // 形如 `0, 7.0`；有的驱动会带空格。
-        let Some((_, cap)) = line.rsplit_once(',') else {
-            continue;
-        };
-        let Some((major, minor)) = cap.trim().split_once('.') else {
-            continue;
-        };
-        let (Ok(major), Ok(minor)) = (major.trim().parse::<u32>(), minor.trim().parse::<u32>())
-        else {
-            continue;
-        };
-        let cc = ComputeCapability::new(major, minor);
-        lowest = Some(match lowest {
-            Some(prev) if prev <= cc => prev,
-            _ => cc,
-        });
-    }
-    lowest
-}
-
 /// 测这张机器的计算能力 —— **能测就测，测不到就说测不到**（`None`）。
 ///
-/// 走 `nvidia-smi`：**不需要编 `cuda`**（全仓的出厂形态就是没编 cuda 的
-/// build，而「机器上的卡是什么代」是**机器的事实**）⇒ ⇒ 与显存那条腿
+/// 走 **CUDA driver API**（`crate::cuda_probe`，**进程内**、零子进程）：
+/// **不需要编 `cuda`**（全仓的出厂形态就是没编 cuda 的 build，
+/// 而「机器上的卡是什么代」是**机器的事实**）⇒ ⇒ 与显存那条腿
 /// 同一个纪律：不许让一个兜底常量冒充真值。
+///
+/// ⚠ 2026-12-25：这一格原先走 `nvidia-smi`（**外部进程**）
+/// ⇒ ⇒ 桌面端启动弹黑窗 ⇒ ⇒ 现已换成进程内读数 ⇒ ⇒ **零子进程**。
 pub fn detect_compute_capability() -> Option<ComputeCapability> {
-    for exe in nvidia_smi_candidates() {
-        let Ok(out) = Command::new(&exe)
-            .args(["--query-gpu=index,compute_cap", "--format=csv,noheader"])
-            .output()
-        else {
-            continue;
-        };
-        if !out.status.success() {
-            continue;
-        }
-        if let Some(cc) = parse_nvidia_smi_compute_cap(&String::from_utf8_lossy(&out.stdout)) {
-            return Some(cc);
-        }
-    }
-    None
+    let (major, minor) = crate::cuda_probe::compute_capability()?;
+    Some(ComputeCapability::new(major, minor))
 }
 
-/// **逐卡的算力代际**（`nvidia-smi --query-gpu=index,compute_cap`）。
+/// **逐卡的算力代际**（CUDA driver API，**进程内**、零子进程）。
 ///
-/// ⚠ **行号是「物理序号」** —— 与 DXGI 的枚举序号**未必一致** ⇒ ⇒ 多卡机上
-/// 不许拿它去对号入座 ⇒ ⇒ 上层只在「只有一张卡」时敢用它（见
-/// `crate::accel_devices` 的 `build_compute`）。
+/// ⚠ **序号是「CUDA 序」**（CUDA 默认 `FASTEST_FIRST`）—— 与 DXGI 的枚举序号
+/// **未必一致** ⇒ ⇒ 多卡机上不许拿它去对号入座 ⇒ ⇒ 上层只在「只有一张卡」
+/// 时敢用它（见 `crate::accel_devices` 的 `build_compute`）。
+///
+/// ⚠ 2026-12-25：这一格原先走 `nvidia-smi`（**物理序号**、外部进程）
+/// ⇒ ⇒ 现已换成进程内读数 ⇒ ⇒ 序号口径从**物理序**改成 **CUDA 序**。
 pub fn detect_compute_capabilities_per_gpu() -> Option<Vec<(u32, ComputeCapability)>> {
-    for exe in nvidia_smi_candidates() {
-        let Ok(out) = Command::new(&exe)
-            .args(["--query-gpu=index,compute_cap", "--format=csv,noheader"])
-            .output()
-        else {
-            continue;
-        };
-        if !out.status.success() {
-            continue;
-        }
-        let rows = parse_nvidia_smi_compute_cap_rows(&String::from_utf8_lossy(&out.stdout));
-        if !rows.is_empty() {
-            return Some(rows);
-        }
+    let rows = crate::cuda_probe::compute_capabilities_per_device()?;
+    if rows.is_empty() {
+        return None;
     }
-    None
-}
-
-/// **纯函数**：解析 `nvidia-smi --query-gpu=index,compute_cap` 的逐行输出。
-///
-/// ⚠ 形如 `0, 8.6` ⇒ ⇒ **逐行**给出（**不是**取最小值的那条）
-/// ⇒ ⇒ 「哪张卡是几代」这一格要**逐卡**读才答得准。
-/// ⚠ 认不出的行**跳过** ⇒ ⇒ 认不出＝**没测到**，不是「不支持」。
-pub fn parse_nvidia_smi_compute_cap_rows(raw: &str) -> Vec<(u32, ComputeCapability)> {
-    let mut rows: Vec<(u32, ComputeCapability)> = Vec::new();
-    for line in raw.lines() {
-        let t = line.trim();
-        if t.is_empty() {
-            continue;
-        }
-        let Some((idx_text, cap_text)) = t.split_once(',') else {
-            continue;
-        };
-        let Ok(idx) = idx_text.trim().parse::<u32>() else {
-            continue;
-        };
-        let cap_text = cap_text.trim();
-        let Some((major, minor)) = cap_text.split_once('.') else {
-            continue;
-        };
-        let (Ok(major), Ok(minor)) = (
-            major.trim().parse::<u32>(),
-            minor.trim().parse::<u32>(),
-        ) else {
-            continue;
-        };
-        rows.push((idx, ComputeCapability::new(major, minor)));
-    }
-    rows
+    Some(
+        rows.into_iter()
+            .map(|(ordinal, (major, minor))| (ordinal, ComputeCapability::new(major, minor)))
+            .collect(),
+    )
 }
 
 /// 一次显存读数。
@@ -2018,36 +1897,26 @@ pub struct VramReading {
 
 /// 测显存 —— **能测就测，测不到就说测不到**。
 ///
-/// 三步，顺序有讲究：
-/// 1. **CUDA driver API**（编了 `cuda` 时）—— 进程内、**按 CUDA 序号**
-///    ⇒ ⇒ 与运行时真正打开的那张卡**同一个口径**（尊重 `CUDA_VISIBLE_DEVICES`）；
-/// 2. **`nvidia-smi`** —— 外部进程、**按物理序号** ⇒ ⇒ 多卡机器上与 CUDA
-///    序号未必一致（CUDA 默认 `FASTEST_FIRST`）⇒ ⇒ 所以它是次选；
-/// 3. 都不行 ⇒ **`None` ＋ `Unmeasured`** ⇒ ⇒ 账本那一半退回兜底常量，
+/// 两步，顺序有讲究：
+/// 1. **CUDA driver API**（`crate::cuda_probe`）—— **进程内**、**按 CUDA 序号**
+///    ⇒ ⇒ 与运行时真正打开的那张卡**同一个口径**（尊重 `CUDA_VISIBLE_DEVICES`）
+///    ⇒ ⇒ **零子进程**（2026-12-25：这一格原先走 `nvidia-smi` 外部进程
+///    ⇒ ⇒ 桌面端启动弹黑窗）；
+/// 2. 测不到 ⇒ **`None` ＋ `Unmeasured`** ⇒ ⇒ 账本那一半退回兜底常量，
 ///    而且**自报家门**（不许把兜底当真值）。
 ///
 /// ⚠ **问的是「一张卡的容量」，不是所有卡的合计** —— 一个模型只能待在一张
 /// 卡上 ⇒ ⇒ 把两张卡加成一个池，会让账本放行一个**根本装不下**的模型。
 pub fn detect_vram() -> VramReading {
-    #[cfg(feature = "cuda")]
-    {
-        if let Some((bytes, devices)) = vram_via_cuda_driver() {
-            return VramReading {
-                bytes: Some(bytes),
-                source: VramSource::CudaDriver,
-                devices,
-            };
-        }
-    }
-    if let Some((bytes, devices)) = vram_via_nvidia_smi() {
+    if let Some(p) = crate::cuda_probe::probe() {
         return VramReading {
-            bytes: Some(bytes),
-            source: VramSource::NvidiaSmi,
-            devices,
+            bytes: Some(p.total_mem_bytes),
+            source: VramSource::CudaDriver,
+            devices: p.devices,
         };
     }
     tracing::warn!(
-        "[neuron] 显存**测不到**（CUDA driver API 与 nvidia-smi 都没给出容量）\
+        "[neuron] 显存**测不到**（CUDA driver API 没给出容量）\
          ⇒ ⇒ 账本的 GPU 那一半会退回兜底常量（那个数**不是**测到的）"
     );
     VramReading {
@@ -2055,113 +1924,6 @@ pub fn detect_vram() -> VramReading {
         source: VramSource::Unmeasured,
         devices: 0,
     }
-}
-
-/// 走 CUDA driver API 问显存（只有编了 `cuda` 的 build 有这条腿）。
-///
-/// **按 CUDA 序号**取设备 0 —— 与 `candle::Device::new_cuda(0)` 打开的是
-/// **同一张卡** ⇒ ⇒ 这就是「用运行时的眼睛量显存」。
-#[cfg(feature = "cuda")]
-fn vram_via_cuda_driver() -> Option<(u64, usize)> {
-    use candle::cuda_backend::cudarc::driver::CudaContext;
-    let count = CudaContext::device_count().ok()?;
-    if count <= 0 {
-        return None;
-    }
-    let ctx = CudaContext::new(0).ok()?;
-    let total = ctx.total_mem().ok()?;
-    Some((total as u64, count as usize))
-}
-
-/// 走 `nvidia-smi` 问显存（外部进程 ⇒ 不需要编 `cuda` 也能问）。
-fn vram_via_nvidia_smi() -> Option<(u64, usize)> {
-    for exe in nvidia_smi_candidates() {
-        let Ok(out) = Command::new(&exe)
-            .args([
-                "--query-gpu=index,memory.total",
-                "--format=csv,noheader,nounits",
-            ])
-            .output()
-        else {
-            continue;
-        };
-        if !out.status.success() {
-            continue;
-        }
-        if let Some(r) = parse_nvidia_smi_vram(&String::from_utf8_lossy(&out.stdout)) {
-            return Some(r);
-        }
-    }
-    None
-}
-
-/// `nvidia-smi` 的候选路径：PATH 上的 ＋ CUDA 安装目录（`CUDA_PATH`）。
-///
-/// Windows 上 `nvidia-smi` **常常不在 PATH 里**（它装在
-/// `%CUDA_PATH%\bin`）⇒ ⇒ 只试 PATH 会白问一次。
-fn nvidia_smi_candidates() -> Vec<std::path::PathBuf> {
-    let mut v = vec![std::path::PathBuf::from("nvidia-smi")];
-    if let Ok(cuda_path) = std::env::var("CUDA_PATH")
-        && !cuda_path.trim().is_empty()
-    {
-        let exe = if cfg!(windows) {
-            "nvidia-smi.exe"
-        } else {
-            "nvidia-smi"
-        };
-        v.push(std::path::Path::new(&cuda_path).join("bin").join(exe));
-    }
-    v
-}
-
-/// 解析 `nvidia-smi --query-gpu=index,memory.total --format=csv,noheader,nounits`。
-///
-/// 返回 **（设备 0 的容量（字节），卡数）**。
-///
-/// ⚠ **不是总和** —— 一个模型只能待在一张卡上 ⇒ ⇒ 取**运行时用的那一张**。
-/// ⚠ `[N/A]`（Windows WDDM 下某些列就是它）**不是 0** ⇒ ⇒ 那一行直接跳过
-///    （测不到的那张卡不许被当成 0 字节的卡）。
-///
-/// **纯函数** ⇒ ⇒ 可测（判据里喂假输出，不 spawn 进程）。
-pub fn parse_nvidia_smi_vram(csv: &str) -> Option<(u64, usize)> {
-    let mut rows: Vec<(u32, u64)> = Vec::new();
-    for line in csv.lines() {
-        let t = line.trim();
-        if t.is_empty() {
-            continue;
-        }
-        let mut fields = t.split(',').map(|f| f.trim());
-        let Some(idx) = fields.next().and_then(|f| f.parse::<u32>().ok()) else {
-            continue;
-        };
-        let Some(mib) = fields.next().and_then(parse_mib) else {
-            continue;
-        };
-        rows.push((idx, mib));
-    }
-    if rows.is_empty() {
-        return None;
-    }
-    let devices = rows.len();
-    let picked = rows
-        .iter()
-        .find(|(i, _)| *i == 0)
-        .or_else(|| rows.iter().min_by_key(|(i, _)| *i))
-        .map(|(_, mib)| *mib)?;
-    Some((picked.saturating_mul(1024 * 1024), devices))
-}
-
-/// 解析一列 MiB（`24576`／`24576 MiB`）；`[N/A]` 之类**不是 0，是测不到**。
-fn parse_mib(field: &str) -> Option<u64> {
-    let t = field.trim();
-    if t.is_empty() || t.starts_with('[') {
-        return None;
-    }
-    let t = t.trim_end_matches("MiB").trim();
-    if t.is_empty() {
-        return None;
-    }
-    t.parse::<u64>().ok()
 }
 
 // ---- MoE 专家张量放在哪一档（2026-11-25 刀 14）----------------------------

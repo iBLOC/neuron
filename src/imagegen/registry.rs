@@ -50,21 +50,18 @@ impl Clone for ImageGenRuntimeRegistry {
 /// CPU budget — a placeholder from the 8 GB edge tier this crate
 /// started on. A 24 GB card therefore refuses to register a 17 GB
 /// model, and the refusal surfaces as a confusing
-/// "ModelNotRegistered". `nvidia-smi` is queried once at startup (the
+/// "ModelNotRegistered". The CUDA driver API is queried once at startup (the
 /// model puller already shells out to `huggingface-cli`, so the
 /// pattern is not new); a failure is not fatal — the default budget
 /// is used and the registration error says what to do.
 fn device_total_bytes(device: &DeviceSelection) -> Option<u64> {
     match device {
         DeviceSelection::Nvidia => {
-            let output = std::process::Command::new("nvidia-smi")
-                .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
-                .output()
-                .ok()?;
-            let text = String::from_utf8(output.stdout).ok()?;
-            let mib: u64 = text.lines().next()?.trim().parse().ok()?;
+            // ⚠ 2026-12-25：走 **CUDA driver API**（进程内、零子进程）——
+            // ⇒ ⇒ 原先走 `nvidia-smi` 外部进程（桌面端启动弹黑窗那一族）。
+            let total = crate::cuda_probe::total_mem_bytes()?;
             // Leave a slice for the CUDA context and the activations.
-            Some(mib * 1024 * 1024 / 10 * 9)
+            Some(total / 10 * 9)
         }
         _ => None,
     }

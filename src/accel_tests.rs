@@ -513,17 +513,6 @@ fn test_machine_device_is_a_field_of_its_own() {
     assert_eq!(d.machine_device, DeviceKind::Cpu);
 }
 
-#[test]
-fn test_parse_nvidia_smi_devices_counts_cards_even_when_memory_unreadable() {
-    assert_eq!(parse_nvidia_smi_devices("0\n1\n"), 2);
-    assert_eq!(parse_nvidia_smi_devices(""), 0);
-    assert_eq!(parse_nvidia_smi_devices("   \n\n"), 0);
-    // ⚠ 负控：`nvidia-smi` 的报错行**不是**一张卡。
-    assert_eq!(
-        parse_nvidia_smi_devices("Unable to determine the device handle\n"),
-        0
-    );
-}
 
 #[test]
 fn test_parse_macos_metal_support_only_accepts_yes() {
@@ -1351,56 +1340,126 @@ fn test_plan_refuses_a_model_no_leg_can_read() {
 // 2026-11-25 补：**显存真的测得到**那一刀逼出来的判据
 // ===========================================================================
 
+
+
+
+
+
+// ===========================================================================
+// 2026-12-25 补：**GPU 硬件信息一律进程内**那一刀逼出来的判据
+// ===========================================================================
+
+/// 收集 `src/` 下的 `.rs`（**判据文件自己除外** ⇒ 见 `is_test_file`）。
+fn collect_rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            collect_rust_files(&p, out);
+        } else if p.extension().and_then(|s| s.to_str()) == Some("rs") {
+            out.push(p);
+        }
+    }
+}
+
+/// 判据文件（`*_tests.rs`）**不在被审面里** ⇒ ⇒ 判据自身写的字符串
+/// （例如 `"nvidia-smi"`）不会把自己判红。
+fn is_test_file(name: &str) -> bool {
+    name.ends_with("_tests.rs")
+}
+
+/// **收口纪律的 crate 内防线** —— 生产代码里**不许**再出现
+/// `nvidia-smi`（外部进程 ⇒ ⇒ 桌面端启动弹控制台窗）
+/// ⇒ ⇒ GPU 硬件信息一律走 `crate::cuda_probe`（进程内 FFI，**零子进程**）。
 #[test]
-fn test_parse_nvidia_smi_vram_reads_device_zero() {
-    // 正常输出 ⇒ ⇒ 测得到，而且**单位是字节**（不是 MiB 混进账本）。
-    assert_eq!(
-        parse_nvidia_smi_vram("0, 24576\n"),
-        Some((24576 * 1024 * 1024, 1))
+fn no_nvidia_smi_spawn_point_in_src() {
+    let src = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_rust_files(&src, &mut files);
+    assert!(
+        !files.is_empty(),
+        "读不到 neuron 源文件（src/ 下零 .rs）⇒ ⇒ 这一格根本没被判定"
+    );
+
+    let mut offenders: Vec<String> = Vec::new();
+    for f in &files {
+        let name = f
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("<unnamed>")
+            .to_string();
+        if is_test_file(&name) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(f) else { continue };
+        for (i, line) in text.lines().enumerate() {
+            let t = line.trim_start();
+            // ⚠ 注释里提「原先走 nvidia-smi」是**历史说明**，不是 spawn 点。
+            if t.starts_with("//") {
+                continue;
+            }
+            if t.contains("nvidia-smi") || t.contains("nvidia_smi") {
+                offenders.push(format!("{}:{}  {}", name, i + 1, t));
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "GPU 硬件信息不许再走外部命令（nvidia-smi）⇒ ⇒ 下列行还在起它：{:?}",
+        offenders
     );
 }
 
+/// **三个数据点都在进程内** —— 设备数／显存总量／算力档
+/// ⇒ ⇒ 三者要么都有、要么都「没测到」（**探不到 ≠ 0**）。
 #[test]
-fn test_parse_nvidia_smi_vram_never_sums_cards() {
-    // ⚠ **负控**：两张 24 GiB 的卡 ⇒ ⇒ **不是** 48 GiB 的池 ⇒ ⇒ 一个模型只能
-    // 待在一张卡上 ⇒ ⇒ 求和会让账本放行一个**根本装不下**的模型。
-    let (bytes, devices) = parse_nvidia_smi_vram("0, 24576\n1, 24576\n").unwrap();
-    assert_eq!(bytes, 24576 * 1024 * 1024, "must be ONE card, not the sum");
-    assert_eq!(devices, 2, "but both cards are counted");
+fn cuda_probe_readings_are_consistent() {
+    match crate::cuda_probe::probe() {
+        None => {
+            // 本机没有 NVIDIA 设备（或驱动读不到）⇒ ⇒ 「没测到」（不是「0 张卡」）。
+            assert!(crate::cuda_probe::device_count().is_none());
+            assert!(crate::cuda_probe::total_mem_bytes().is_none());
+        }
+        Some(p) => {
+            assert!(p.devices >= 1, "有卡 ⇒ ⇒ 卡数至少 1");
+            assert!(p.total_mem_bytes > 0, "有卡 ⇒ ⇒ 显存总量不许是 0");
+            assert_eq!(
+                crate::cuda_probe::device_count(),
+                Some(p.devices),
+                "设备数那三个入口必须给出同一个读数"
+            );
+            assert_eq!(
+                crate::cuda_probe::compute_capability(),
+                Some(p.compute_capability)
+            );
+            // ⚠ 「所有卡里最低」那一档必须真的 ≤ 任何一张卡。
+            for (_, (major, minor)) in &p.per_device_compute {
+                assert!(
+                    (*major, *minor) >= p.compute_capability,
+                    "最低档必须 ≤ 任何一张卡"
+                );
+            }
+        }
+    }
 }
 
+/// **逐卡算力档**（CUDA 序）—— 有卡时逐卡读数不许为空，且序号连续。
 #[test]
-fn test_parse_nvidia_smi_vram_skips_na_rows_instead_of_reading_zero() {
-    // ⚠ **负控**：「[N/A]」**不是 0**（Windows WDDM 下某些列就是它）⇒ ⇒
-    // 那一行跳过，不许变成「一张 0 字节的卡」。
-    let (bytes, devices) = parse_nvidia_smi_vram("0, [N/A]\n1, 24576\n").unwrap();
-    assert_eq!(bytes, 24576 * 1024 * 1024);
-    assert_eq!(devices, 1, "the unreadable row is not a card we know");
-}
-
-#[test]
-fn test_parse_nvidia_smi_vram_on_garbage_is_none_not_zero() {
-    // 测不到 ⇒ ⇒ `None`（**不是 0 字节**）—— 这一刀的第一条纪律。
-    assert_eq!(parse_nvidia_smi_vram(""), None);
-    assert_eq!(parse_nvidia_smi_vram("[N/A]\n"), None);
-    assert_eq!(
-        parse_nvidia_smi_vram("Failed to initialize NVML: Driver/library version mismatch"),
-        None
-    );
-}
-
-#[test]
-fn test_parse_nvidia_smi_vram_accepts_the_mib_suffix() {
-    assert_eq!(
-        parse_nvidia_smi_vram("0, 24576 MiB\n"),
-        Some((24576 * 1024 * 1024, 1))
-    );
+fn per_gpu_compute_capability_comes_from_the_driver() {
+    match crate::cuda_probe::compute_capabilities_per_device() {
+        None => {}
+        Some(rows) => {
+            assert!(!rows.is_empty(), "有卡 ⇒ ⇒ 逐卡读数不许为空");
+            for (i, (ordinal, _)) in rows.iter().enumerate() {
+                assert_eq!(*ordinal as usize, i, "逐卡序号必须是 driver 的连续枚举序");
+            }
+        }
+    }
 }
 
 #[test]
 fn test_vram_source_says_where_the_number_came_from() {
     assert!(VramSource::CudaDriver.is_measured());
-    assert!(VramSource::NvidiaSmi.is_measured());
     assert!(!VramSource::Unmeasured.is_measured());
     assert!(VramSource::Unmeasured.name().contains("没测到"));
 }
@@ -1929,30 +1988,6 @@ fn caps_v100() -> HostCapabilities {
 }
 
 /// `nvidia-smi --query-gpu=index,compute_cap` 的解析：**取所有卡里最低的**。
-#[test]
-fn test_parse_nvidia_smi_compute_cap_takes_the_lowest_card() {
-    use crate::accel::{ComputeCapability, parse_nvidia_smi_compute_cap};
-    // 同代两张卡 ⇒ ⇒ 就是它。
-    assert_eq!(
-        parse_nvidia_smi_compute_cap("0, 7.0\n1, 7.0\n"),
-        Some(ComputeCapability::new(7, 0))
-    );
-    // 混插 ⇒ ⇒ 取最低（CUDA 序号与物理序号未必一致 ⇒ ⇒ 取第一张会读错卡）。
-    assert_eq!(
-        parse_nvidia_smi_compute_cap("0, 8.6\n1, 7.0\n"),
-        Some(ComputeCapability::new(7, 0))
-    );
-    // 认不出的行跳过；整份都不认识 ⇒ ⇒ 没测到（不是「不支持」）。
-    assert_eq!(
-        parse_nvidia_smi_compute_cap("Failed to initialize NVML\n"),
-        None
-    );
-    assert_eq!(parse_nvidia_smi_compute_cap(""), None);
-    assert_eq!(
-        parse_nvidia_smi_compute_cap("0, [N/A]\n1, 9.0"),
-        Some(ComputeCapability::new(9, 0))
-    );
-}
 
 /// 两条门槛的代数：bf16 与 FA 都是 sm80 起。
 #[test]

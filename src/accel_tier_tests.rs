@@ -806,15 +806,7 @@ fn fingerprint_is_vendor_plus_stable_token() {
     );
 }
 
-/// 判据㉗：**逐卡算力代际** —— 逐行读（**不是**只取最小值那条）。
-#[test]
-fn per_gpu_compute_capability_rows_are_parsed() {
-    let rows = parse_nvidia_smi_compute_cap_rows("0, 8.6\n1, 7.5\n");
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].0, 0);
-    assert_eq!(rows[0].1.major, 8);
-    assert_eq!(rows[0].1.minor, 6);
-    assert_eq!(rows[1].1.name(), "7.5");
-    // 认不出的行**跳过**（＝没测到，不是「不支持」）。
-    assert_eq!(parse_nvidia_smi_compute_cap_rows("0, [N/A]\n").len(), 0);
-}
+// ⚠ 判据㉗（**逐卡算力代际**）原先钉的是「nvidia-smi 逐行解析」⇒ ⇒ 2026-12-25 那把刀
+//    把整套 nvidia-smi 命令面退役 ⇒ ⇒ 这条判据随之退役
+//    ⇒ ⇒ 它的**替身**是 `src/accel_tests.rs` 里的新判据
+//    `per_gpu_compute_capability_comes_from_the_driver`（逐卡算力档**来自 driver**）。
