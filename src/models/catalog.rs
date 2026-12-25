@@ -824,6 +824,16 @@ mod tests {
                     "huggingface:OpenMOSS-Team/MOSS-Image-Base",
                 ],
             ),
+            // ⚠️ **KWS 这一格只有英文那一支**（2026-12-23 开槽）：中文那一支
+            // （wenetspeech）的 `sources` **留空** ⇒ ⇒ **它不进「有地址」那一族**
+            // ⇒ ⇒ 许可（训练数据层 WenetSpeech 的非商用措辞）结论出来之前
+            // ⇒ ⇒ **不许给中文那一支加地址**。
+            (
+                "kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
+                &[
+                    "modelscope:pkufool/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
+                ],
+            ),
             (
                 "llm/Qwen/Qwen3-0.6B",
                 &["hf-mirror:Qwen/Qwen3-0.6B", "huggingface:Qwen/Qwen3-0.6B"],
