@@ -30,6 +30,24 @@
 
 ❻ **仍然欠着的** —— ❶ **推远端与三处 sha 回执**（本地 main 仍 `5ca4838`／`origin/main` 仍 `b3d93a9`）⇒ ⇒ 待本刀收口时 CAS 对齐 ＋ 快进推；❷ **真机级**：合并后那一棵树上的真机读数未取（两刀合在一起的那一面）⇒ ⇒ 归下一刀；❸ **出包级**：CUDA 那一族与设备身份面那一族都还不在任何包里 ⇒ ⇒ 归出包链。
 
+**续节（承 U+3DF1 ＋ 承 U+3D51）—— 推远端完成：三处 sha 逐字一致，祖先判定全绿** —— 本节**只追加**，不改写上面任何一字；**不另占号**（承上面那一刀）.
+
+> 信封：epoch=2026-12-25 | authority=measured（推远端实跑 ＋ 三处 sha 实读 ＋ 祖先判定退出码 ＋ 逐件 SHA-256 实算 ＋ 闸实跑）| scope=repo | source=本刀收口 | 读数=见下 | status=active | supersedes=none
+
+❶ **本地 main 怎么对齐的（不碰工作区）** —— `git update-ref refs/heads/main 2edab6c 5ca4838`（**带旧值比对** ＝ CAS）⇒ ⇒ **只移 `refs/heads/main` 这一个引用** ⇒ ⇒ **不碰索引、不碰工作区、不 checkout、不 stash／reset／restore** ⇒ ⇒ EXIT=**0**。
+
+❷ **推远端（默认路径、零 force、只推默认分支那一条引用）** —— `git push origin merge/main-integration-20261224:main`（**没加任何一次性 `-c` 覆盖**，走 gitconfig 里那条 per-URL 代理 `http.https://github.com.proxy=http://127.0.0.1:7897`；gitconfig **一个字节未改**）⇒ ⇒ 远端回执 **`b3d93a9..2edab6c  merge/main-integration-20261224 -> main`**（**快进**，非 force）⇒ ⇒ EXIT=**0**。
+
+❸ **三处 sha 逐字一致** —— 本地 `refs/heads/main` ＝ `refs/remotes/origin/main` ＝ `ls-remote origin main` ＝ **`2edab6c83a5cf9ff76c1474a4a1498f7244e5101`** ⇒ ⇒ **逐字一致**。
+
+❹ **祖先判定退出码（全部 0）** —— `origin/main` 对本地 main **EXIT=0**｜上游 `b3d93a9` **EXIT=0**｜**设备身份面那一刀 `3a140f8` EXIT=0**（⇒ ⇒ 那一刀的改动**确已进入 main**）｜旧本地 main `5ca4838` **EXIT=0**｜`2edab6c` 对 `origin/main` **EXIT=0**。
+
+❺ **判据级闸（复跑在 `2edab6c` 尖端上）** —— 9 支**全 EXIT=0**：设备身份面闸 **EXIT=0** ＋ `--selftest` **10/10**｜模型目录契约 **EXIT=0** ＋ 自检 **61/61**｜引擎实现可用性 **EXIT=0** ＋ 自检 **6/6**｜向量维数声明 **EXIT=0** ＋ 自检 **8/8**｜推荐面契约 **EXIT=0** ⇒ ⇒ **零回归**。
+
+❻ **主检出那 14 项在飞面：逐件 SHA-256 复算 ⇒ 零差异** —— CAS 与推送前后各复算一次（13 条已修改／未跟踪文档 ＋ `.scratch/` 树 118 个文件 ＝ 共 **131** 个条目）⇒ ⇒ 与合线前的基线 `-02-inflight-hashes-before.txt` **逐字一致、Compare-Object 零差异** ⇒ ⇒ **一件未动、未带进任何提交**。⚠ **但 `git status --porcelain` 的条数从 14 变成 52** —— 原因是**只移了引用、没动索引与工作区** ⇒ ⇒ 索引仍停在 `5ca4838` ⇒ ⇒ 合并带进来的文件增删在 status 上以「已暂存差异」的形式显示 ⇒ ⇒ **那不是在飞面被改动**（字节层面零差异）⇒ ⇒ 索引重建（`git read-tree`／`git reset --mixed`）**不在本刀授权面内**，本刀**不碰**；等主检出那把刀把在飞面落定后自己复原形状。
+
+❼ **本刀的工作树与分支** —— `.worktrees/merge-main-20261224` ＋ `merge/main-integration-20261224` ⇒ ⇒ **留存待退休**（退休是另一把刀，不在本刀范围）。
+
 Updated 2026-12-24 (**「多厂商加速面」第 0 期（设备身份面）—— 卡有 id ＋ 三条腿接受卡级参数 ＋ 新端点 `/v1/accel/devices`** —— 而这一刀真正的收获：**「指名一张卡」的第一步不是选卡，是让卡**有名字**（`gpu:<n>` ＋ 稳定指纹）；而「探不到 ≠ 没有」要落在**每一格**上（显存余量今天没有读数 ⇒ ⇒ 那格就写 undetectable，不许拿总量冒充）** —— 承「neuron 多厂商加速面与选卡」那一件（契约草案 §2 ＋ 分期文档 §2 第 0 期），本条记**这一刀落了什么**、**读数**，以及**仍然欠着的**.)
 
 > 信封：epoch=2026-12-24 | authority=measured | scope=project | source=事项「neuron 多厂商加速面与选卡」＋ 契约草案 §2 ＋ 分期文档 §2 第 0 期 | 改动=neuron〔**改** `src/accel.rs`（`GpuAdapter` 加 id／fingerprint／pci_slot／memory_source ＋ Windows **SetupAPI** 物理槽位探针 ＋ 逐卡算力代际探针 ＋ 卡级序号通道 `NEURON_DEVICE_INDEX` ＋ 卡绑定读回注册表）｜**改** `src/accel_tier_tests.rs`｜**新** `src/accel_devices.rs`（设备面 ＋ 判据）｜**新** `src/server/accel_devices.rs`（`GET /v1/accel/devices`）｜**改** `src/server/mod.rs`（注册新路由；既有面一字未动）｜**改** candle 各腿（`src/llm/candle_runtime.rs`／`src/embedding/candle.rs`／`src/embedding/gemma2/runtime.rs`／`src/rerank/{candle,jina,mxbai}.rs`／`src/asr/whisper.rs`／`src/chronos2/candle_runtime.rs`／`src/mage_vl/runtime.rs`／`src/music/ace_step_runtime.rs`／`src/imagegen/moss_image/mod.rs`）｜**改** `src/runtime_artifacts/ort_ep.rs`（`set_gpu_device` ＋ `with_device_id` ＋ `get_gpu_device` 读回）｜**改** `src/runtime_artifacts/plan.rs`（`EpTier::Rocm` 入口留好）｜**改** `src/ocr/ort_session.rs`｜**改** `src/llm/llamacpp_runtime.rs`（设备枚举 ＋ `with_devices` 承接）｜**改** `Cargo.toml`（新 `ort-rocm` 档，**没开**）｜**新** `scripts/check-accel-device-identity.mjs`（八条判据 ＋ 8 条变异探针）〕—— 未新增第三方依赖（`ort-sys` 的 `rocm` 是**空 feature** ⇒ ⇒ 包集合不变）｜未改 `/v1/accel/status` 的既有键｜**Rust 编译级读数未取**（见 ③）｜未推远端 | 读数=见 ③ | status=active | supersedes=none
