@@ -203,7 +203,7 @@ pub fn accel_device_selection() -> AccelDeviceSelection {
 
 /// **把枚举条目合成物理设备**（同一张卡被列了多次 ⇒ ⇒ 合成一个，别名进 `aliases`）。
 ///
-/// ⚠ **纯函数**（除算力代际那一格要问一次 `nvidia-smi`）⇒ ⇒ 可测。
+/// ⚠ **纯函数**（除算力代际那一格要问一次 **CUDA driver API**）⇒ ⇒ 可测。
 pub fn build_devices(adapters: &[GpuAdapter], probe: &MachineProbe) -> Vec<AccelDevice> {
     let mut groups: Vec<(GpuAdapter, Vec<String>)> = Vec::new();
     for adapter in adapters {
@@ -365,7 +365,7 @@ fn build_compute(
             major: None,
             minor: None,
             why: Some(
-                "算力代际今天只有 NVIDIA 的探针（nvidia-smi）⇒ ⇒ 这一格**探不到**（**不许**用标称值顶上）"
+                "算力代际今天只有 NVIDIA 的探针（CUDA driver API）⇒ ⇒ 这一格**探不到**（**不许**用标称值顶上）"
                     .to_string(),
             ),
         };
@@ -385,7 +385,7 @@ fn build_compute(
             major: None,
             minor: None,
             why: Some(format!(
-                "nvidia-smi 给了 {} 行算力（行号是**物理序号**）⇒ ⇒ 与本面的枚举序号在多卡机上未必一致 ⇒ ⇒ **不猜**",
+                "CUDA driver API 给了 {} 行算力（序号是 **CUDA 序**）⇒ ⇒ 与本面的枚举序号在多卡机上未必一致 ⇒ ⇒ **不猜**",
                 rows.len()
             )),
         },
@@ -394,7 +394,7 @@ fn build_compute(
             major: None,
             minor: None,
             why: Some(
-                "nvidia-smi 探不到算力代际（驱动没装或不在 PATH）⇒ ⇒ **探不到**（**不等于**不支持）"
+                "CUDA driver API 探不到算力代际（驱动没装或版本太老）⇒ ⇒ **探不到**（**不等于**不支持）"
                     .to_string(),
             ),
         },
@@ -423,16 +423,16 @@ fn candle_backend(adapter: &GpuAdapter, tier: Option<DeviceSelection>) -> AccelD
                     "unavailable".to_string(),
                     "本 build 没编 candle 的 cuda 腿 ⇒ ⇒ candle 今天只能跑 CPU".to_string(),
                 )
-            } else if crate::accel::nvidia_smi_gpu_count() > 0 {
+            } else if crate::cuda_probe::device_count().unwrap_or(0) > 0 {
                 (
                     "available".to_string(),
-                    "candle/cuda 已编进本 build；nvidia-smi 看得见 NVIDIA 卡 ⇒ ⇒ 这一档可用"
+                    "candle/cuda 已编进本 build；CUDA driver API 看得见 NVIDIA 卡 ⇒ ⇒ 这一档可用"
                         .to_string(),
                 )
             } else {
                 (
                     "unknown".to_string(),
-                    "candle/cuda 已编进本 build；但 nvidia-smi 探不到 NVIDIA 卡（驱动可能没装）⇒ ⇒ **判不了**"
+                    "candle/cuda 已编进本 build；但 CUDA driver API 探不到 NVIDIA 卡（驱动可能没装）⇒ ⇒ **判不了**"
                         .to_string(),
                 )
             }

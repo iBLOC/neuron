@@ -80,14 +80,11 @@ impl Clone for MusicRuntimeRegistry {
 fn device_total_bytes(device: &DeviceSelection) -> Option<u64> {
     match device {
         DeviceSelection::Nvidia => {
-            let output = std::process::Command::new("nvidia-smi")
-                .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
-                .output()
-                .ok()?;
-            let text = String::from_utf8(output.stdout).ok()?;
-            let mib: u64 = text.lines().next()?.trim().parse().ok()?;
+            // ⚠ 2026-12-25：走 **CUDA driver API**（进程内、零子进程）——
+            // ⇒ ⇒ 原先走 `nvidia-smi` 外部进程（桌面端启动弹黑窗那一族）。
+            let total = crate::cuda_probe::total_mem_bytes()?;
             // 留一刀给 CUDA context 与激活
-            Some(mib * 1024 * 1024 / 10 * 9)
+            Some(total / 10 * 9)
         }
         _ => None,
     }

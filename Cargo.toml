@@ -76,6 +76,29 @@ candle = { git = "https://github.com/huggingface/candle.git", rev = "66a8cf184a5
 candle-nn = { git = "https://github.com/huggingface/candle.git", rev = "66a8cf184a5a519671454066b1b9efd446ec9f5c", optional = true }
 candle-transformers = { git = "https://github.com/huggingface/candle.git", rev = "66a8cf184a5a519671454066b1b9efd446ec9f5c", optional = true }
 candle-flash-attn = { git = "https://github.com/huggingface/candle.git", rev = "66a8cf184a5a519671454066b1b9efd446ec9f5c", optional = true }
+# ⚠⚠️ **2026-12-25（桌面端启动黑窗那一刀）—— GPU 硬件信息一律进程内读**：
+# ⇒ ⇒ 「这台机器有没有 NVIDIA 卡／显存多大／算力档多少」**本来不需要外部命令**：
+# ⇒ ⇒ `cudarc` 在**进程内**问 CUDA driver ⇒ ⇒ **零子进程**
+# ⇒ ⇒ 结构上**不可能**弹控制台窗（没有外部进程 ⇒ 没有控制台 ⇒ 没有宿主窗）。
+# ⇒ ⇒ 这一层**不是 `cuda` feature 门控的**（那是**机器的事实**，不是 build 的能力）。
+# ⚠️ **feature 的坑（实测踩过）**：`cudarc` 的 build.rs 明令
+#    「`dynamic-loading` 与 `dynamic-linking` 不可同时开」⇒ ⇒ 而 candle 的工作区
+#    给 `cudarc` 开的是 **`dynamic-linking`**（链接 cuda.lib）
+# ⇒ ⇒ 若这里再开 `dynamic-loading`，`--features cuda` 那档会**构建期 panic**。
+# ⇒ ⇒ 所以这里开 **`fallback-dynamic-loading`**：它与 `dynamic-linking` 不冲突，
+#    而在**只有它**时 build.rs 会把 cfg 切成动态加载（运行时找 nvcuda.dll）
+# ⇒ ⇒ 出厂 CPU 档**不需要 CUDA toolkit／nvcc**。
+# ⚠️ `cuda-13040`：`cudarc` 的 build.rs **必须**有一个 CUDA 版本档（否则 panic）
+#    ⇒ ⇒ 这里钉 13.4（与本仓 CUDA 13 方向一致）⇒ ⇒ 它只是**编译期 cfg**。
+cudarc = { version = "0.19.10", default-features = false, features = ["std", "driver", "fallback-dynamic-loading", "cuda-13040"] }
+# ⇒ ⇒ **NVML 运行时动态加载**（2026-12-25）——
+# ⇒ ⇒ 它补的是「**可用**显存」那一格：`cudarc` 的 `cuDeviceTotalMem` 给的是**总量**，
+# ⇒ ⇒ 而「此刻还剩多少」只有 NVML 给得（`cuMemGetInfo` 需要一个 CUDA 上下文
+# ⇒ ⇒ 建上下文会**占掉一格显存**、反过来污染这个读数 ⇒ ⇒ 那一格走 NVML）。
+# ⚠️ `nvml-wrapper` 用 `libloading` **运行时**加载 `nvml.dll`（Windows）／
+#    `libnvidia-ml.so`（Linux）⇒ ⇒ **不需要 `nvml.lib`／不需要 CUDA toolkit**
+# ⇒ ⇒ 出厂 CPU 档编得过；macOS 没有 NVIDIA ⇒ 读不到 ⇒ ⇒ 那一格是「未测到」。
+nvml-wrapper = "0.13"
 # ⚠️ 2026-11-26（刀 18）：`tokenizers` **不许带默认 features**。
 # ⇒ ⇒ 默认 features 里有 `esaxx_fast` ⇒ ⇒ 它把 `esaxx-rs/cpp` 打开 ⇒ ⇒
 # ⇒ ⇒ esaxx-rs 的 build.rs 用 `cc::Build::…static_crt(true)` 编 C++ ⇒ ⇒

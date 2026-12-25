@@ -495,7 +495,7 @@ mod tests {
             total_bytes: Some(24 * 1024 * 1024 * 1024),
             free_bytes: Some(1024 * 1024 * 1024),
             devices: 1,
-            source: Some("nvidia-smi"),
+            source: Some("cuda-driver"),
             note: "测试用的显存读数".to_string(),
         });
         // 这一档要装 8 GiB ⇒ ⇒ 可用只有 1 GiB ⇒ ⇒ 选它就是选一个装不下的档。

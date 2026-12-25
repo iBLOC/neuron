@@ -1,0 +1,94 @@
+name: Neuron CUDA Probe
+
+# ⚠️ **它守的是什么** —— GPU 硬件信息**一律进程内读**（零子进程）。
+#
+#   · scripts/check-neuron-cuda-probe.mjs（**源码级 10 条**）——
+#     钉的是「neuron 仓里**问显卡这件事不许再起外部命令**」：
+#     · 生产代码里**零** nvidia-smi（命令字符串）／零 nvidia_smi（标识符）
+#       ／零 --query-gpu（查询语法）；
+#     · src/cuda_probe.rs（cudarc 进程内 CUDA driver）在位 ＋ lib.rs 挂载；
+#     · 三个数据点（设备数／显存总量／算力档）的 driver API 齐；
+#     · src/nvml_probe.rs（nvml-wrapper 运行时动态加载）在位 ＋ lib.rs 挂载
+#       （「**可用**显存」那一格走 NVML ⇒ ⇒ 不建 CUDA 上下文 ⇒ ⇒ 不污染读数）；
+#     · accel.rs 的三个调用点（detect_vram／detect_machine_device／
+#       detect_compute_capability）**都**经 cuda_probe；
+#     · 依赖**必须**是「运行时加载」形态（出厂 CPU 档不需要 CUDA toolkit）；
+#     · **外部命令白名单**（6 条，每条带理由）⇒ ⇒ 新增「外部命令取硬件信息」判红。
+#
+# ⚠️ **为什么这三条探测值得钉死**（2026-12-25 真机读数）——
+#   桌面端**启动瞬间弹出的三扇黑窗**全是 nvidia-smi.exe（控制台子系统程序）
+#   ⇒ ⇒ 由 HostCapabilities::detect() 里的这三条发起 ⇒ ⇒ 三个 spawn 点都在
+#   本仓 ⇒ ⇒ 已换成**进程内**读数 ⇒ ⇒ **零子进程** ⇒ ⇒ 结构上不可能弹控制台窗。
+#
+# ⚠️ **为什么单独成文件**（不改共享 rust.yml）——
+#   rust.yml 是**共享文件**（并行会话在飞）⇒ ⇒ 独立成文件 ⇒ ⇒ 接线面零共享。
+#
+# ⚠️ **判据单仓可判**（只读本仓 src/** ＋ Cargo.toml）⇒ ⇒ **能进 CI**
+#   ⇒ ⇒ 不需要兄弟仓检出 ⇒ ⇒ 这条 job 是**自足**的。
+#
+# ⚠️ --strict：退出码**原样透传** ⇒ ⇒ 「源没读全」（退出码 2）也阻断
+#   ⇒ ⇒ 因为源码级这一格**本来就该判得了** ⇒ ⇒ 判不了＝接线或树出了问题。
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/check-neuron-cuda-probe.mjs'
+      - 'scripts/run-gate-once.mjs'
+      - 'scripts/lib/gate-runner.mjs'
+      - '.github/workflows/neuron-cuda-probe.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'scripts/check-neuron-cuda-probe.mjs'
+      - 'scripts/run-gate-once.mjs'
+      - 'scripts/lib/gate-runner.mjs'
+      - '.github/workflows/neuron-cuda-probe.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: neuron-cuda-probe-${github.ref}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  neuron-cuda-probe:
+    name: Neuron CUDA Probe (in-process GPU reads)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # ⚠️ 本仓检出到**子目录**（与 rust.yml / perf-lint 那条 job 同款布局）
+      #    ⇒ ⇒ 判据脚本的相对路径（scripts/...）与本地直跑时**逐字一样**。
+      - name: Checkout neuron
+        uses: actions/checkout@v4
+        with:
+          path: neuron
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # ⚠️ **走跑批器**（与仓内既有范式一致）⇒ ⇒ 闸的结论**落一行机器可读记录**
+      #    （GATE_RESULT_FILE）⇒ ⇒ 「绿灯带分母」这件事在 neuron 侧也成立。
+      - name: Prepare gate result path (outside the repo)
+        run: echo "GATE_RESULT_FILE=$RUNNER_TEMP/gate-results.ndjson" >> "$GITHUB_ENV"
+
+      - name: Neuron CUDA probe check
+        working-directory: neuron
+        run: node scripts/run-gate-once.mjs --strict scripts/check-neuron-cuda-probe.mjs
+
+      # ⚠️ **自检**（证明这个闸**有牙**）—— 拿一批故意写错的合成夹具去喂它，
+      #    它必须判红；否则一个恒绿的闸等于没有闸。
+      # ⚠️ 自检**不算闸步**（只跑闸本体，不改分母）⇒ ⇒ 读数单独印。
+      - name: Neuron CUDA probe check (self-test)
+        working-directory: neuron
+        run: node scripts/check-neuron-cuda-probe.mjs --self-test

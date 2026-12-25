@@ -115,7 +115,9 @@ pub struct VramFacts {
     pub free_bytes: Option<u64>,
     /// 测到几张卡。
     pub devices: usize,
-    /// 测法（`"nvidia-smi"` ＝ 外部进程；`None` ＝ 没测到）。
+    /// 测法（`"cuda-driver"` ＝ **进程内**；`None` ＝ 没测到）。
+    ///
+    /// ⚠ 2026-12-25：这一格原先是 `"nvidia-smi"`（**外部进程**）⇒ ⇒ 已换成进程内读数。
     pub source: Option<&'static str>,
     /// 人话说明（进 reasons / HTTP 面）。
     pub note: String,
@@ -150,123 +152,34 @@ fn probe_vram() -> VramFacts {
             ..Default::default()
         };
     }
-    for exe in nvidia_smi_candidates() {
-        let Ok(out) = Command::new(&exe)
-            .args([
-                "--query-gpu=index,memory.total,memory.free",
-                "--format=csv,noheader,nounits",
-            ])
-            .output()
-        else {
-            continue;
+    // ① **总量**：CUDA driver API（进程内、零子进程）—— 见 `crate::cuda_probe`
+    let Some(total) = crate::cuda_probe::total_mem_bytes() else {
+        return VramFacts {
+            note: "显存**测不到**（CUDA driver API 没给出容量）⇒ ⇒ 这一格不参与选档（探不到 ≠ 不够）"
+                .to_string(),
+            ..Default::default()
         };
-        if !out.status.success() {
-            continue;
-        }
-        let csv = String::from_utf8_lossy(&out.stdout);
-        if let Some((total, free, devices)) = parse_nvidia_smi_vram(&csv) {
-            return VramFacts {
-                total_bytes: Some(total),
-                free_bytes: Some(free),
-                devices,
-                source: Some("nvidia-smi"),
-                note: format!(
-                    "显存实测：设备 0 共 {total} B，可用 {free} B（测到 {devices} 张卡；测法 nvidia-smi）",
-                ),
-            };
-        }
-    }
-    VramFacts {
-        note: "显存**测不到**（nvidia-smi 没给出容量）⇒ ⇒ 这一格不参与选档（探不到 ≠ 不够）"
-            .to_string(),
-        ..Default::default()
-    }
-}
-
-/// `nvidia-smi` 的候选路径。
-///
-/// ⚠ **Windows 上它常常不在 PATH 里** —— 驱动把它装在 `%SystemRoot%\System32\`，
-/// CUDA toolkit 装在 `%CUDA_PATH%\bin` ⇒ ⇒ 三处都试。
-fn nvidia_smi_candidates() -> Vec<std::path::PathBuf> {
-    let mut v = vec![std::path::PathBuf::from("nvidia-smi")];
-    #[cfg(target_os = "windows")]
-    {
-        let exe = "nvidia-smi.exe";
-        if let Ok(system) = std::env::var("SystemRoot") {
-            if !system.trim().is_empty() {
-                v.push(
-                    std::path::Path::new(&system)
-                        .join("System32")
-                        .join(exe),
-                );
-            }
-        }
-    }
-    if let Ok(cuda_path) = std::env::var("CUDA_PATH")
-        && !cuda_path.trim().is_empty()
-    {
-        #[cfg(target_os = "windows")]
-        let exe = "nvidia-smi.exe";
-        #[cfg(not(target_os = "windows"))]
-        let exe = "nvidia-smi";
-        v.push(std::path::Path::new(&cuda_path).join("bin").join(exe));
-    }
-    v
-}
-
-/// 解析 `nvidia-smi --query-gpu=index,memory.total,memory.free --format=csv,noheader,nounits`。
-///
-/// 返回 **（设备 0 的总量、可用量、卡数）**。
-///
-/// ⚠ **不是总和** —— 一个模型只待在一张卡上 ⇒ ⇒ 取**运行时用的那一张**。
-/// ⚠ `[N/A]`（Windows WDDM 下某些列就是它）**不是 0 字节** ⇒ ⇒ 那一行直接跳过
-/// （测不到的那张卡不许被当成 0 字节的卡）。
-///
-/// **纯函数** ⇒ ⇒ 可测（单测里喂假输出，不 spawn 进程）。
-pub fn parse_nvidia_smi_vram(csv: &str) -> Option<(u64, u64, usize)> {
-    let mut rows: Vec<(u32, u64, u64)> = Vec::new();
-    for line in csv.lines() {
-        let t = line.trim();
-        if t.is_empty() {
-            continue;
-        }
-        let mut fields = t.split(',').map(|f| f.trim());
-        let Some(idx) = fields.next().and_then(|f| f.parse::<u32>().ok()) else {
-            continue;
-        };
-        let Some(total) = fields.next().and_then(parse_mib) else {
-            continue;
-        };
-        let Some(free) = fields.next().and_then(parse_mib) else {
-            continue;
-        };
-        rows.push((idx, total, free));
-    }
-    if rows.is_empty() {
-        return None;
-    }
-    rows.sort_by_key(|(idx, _, _)| *idx);
-    let (_, total, free) = rows[0];
-    Some((total, free, rows.len()))
-}
-
-/// 解析 `1234 MiB` 这种写法（返回字节）。**`[N/A]` 不是 0** ⇒ ⇒ 那一列直接跳过。
-///
-/// ⚠ **两种写法都收**：`nvidia-smi --format=csv,noheader,nounits` 给的是**裸数字**
-/// （那已经是 MiB），不带 `nounits` 时给的是 `1234 MiB` ⇒ ⇒ 单位后缀**可选**
-/// （两种写法**同一口径**，不是两种单位）。
-fn parse_mib(field: &str) -> Option<u64> {
-    let t = field.trim();
-    if t.is_empty() || t.contains('[') {
-        return None;
-    }
-    // 可选的 MiB 后缀（按最后一个空格切开 ⇒ 不做字节切片 ⇒ 不会切坏多字节字符）。
-    let num_part = match t.rsplit_once(' ') {
-        Some((head, tail)) if tail.eq_ignore_ascii_case("MiB") => head.trim(),
-        _ => t,
     };
-    let num: f64 = num_part.parse().ok()?;
-    Some((num * 1024.0 * 1024.0) as u64)
+    let devices = crate::cuda_probe::device_count().unwrap_or(0);
+    // ② **可用量**：NVML（运行时动态加载、零子进程）—— 见 `crate::nvml_probe`
+    //    ⚠ cudarc 的「可用量」要建 CUDA 上下文才能问 ⇒ ⇒ 建上下文会**占掉一格显存**
+    //    ⇒ ⇒ 反而污染这个读数 ⇒ ⇒ 那一格走 NVML（不建上下文）。
+    let free = crate::nvml_probe::free_mem_bytes();
+    let note = match free {
+        Some(free) => format!(
+            "显存实测：设备 0 共 {total} B，可用 {free} B（测到 {devices} 张卡；测法 cuda-driver + nvml）",
+        ),
+        None => format!(
+            "显存实测：设备 0 共 {total} B（**可用量未测到**；测到 {devices} 张卡；测法 cuda-driver）",
+        ),
+    };
+    VramFacts {
+        total_bytes: Some(total),
+        free_bytes: free,
+        devices,
+        source: Some("cuda-driver"),
+        note,
+    }
 }
 
 #[cfg(test)]
@@ -301,33 +214,8 @@ mod tests {
             assert!(!vram.note.is_empty());
         } else {
             assert!(vram.total_bytes.is_some());
-            assert_eq!(vram.source, Some("nvidia-smi"));
+            assert_eq!(vram.source, Some("cuda-driver"));
         }
     }
 
-    #[test]
-    fn parses_nvidia_smi_vram_and_skips_na_rows() {
-        let csv = "0, 24576 MiB, 24000 MiB\n1, 24576 MiB, 20000 MiB";
-        let (total, free, devices) = parse_nvidia_smi_vram(csv).expect("应能解析");
-        assert_eq!(devices, 2);
-        assert_eq!(total, 24576 * 1024 * 1024);
-        assert_eq!(free, 24000 * 1024 * 1024);
-
-        // `nounits` 那一档（**生产路径**）给的是**裸数字**（那已经是 MiB）⇒ ⇒ 同样要能解析。
-        let bare = "0, 24576, 24000";
-        let (total3, free3, devices3) = parse_nvidia_smi_vram(bare).expect("裸数字也应能解析");
-        assert_eq!(devices3, 1);
-        assert_eq!(total3, 24576 * 1024 * 1024);
-        assert_eq!(free3, 24000 * 1024 * 1024);
-
-        // ⚠ `[N/A]` 那一行**不许**被当成 0 字节的卡。
-        let na = "0, [N/A], [N/A]\n1, 24576 MiB, 24000 MiB";
-        let (total2, free2, devices2) = parse_nvidia_smi_vram(na).expect("应能解析");
-        assert_eq!(devices2, 1);
-        assert_eq!(total2, 24576 * 1024 * 1024);
-        assert_eq!(free2, 24000 * 1024 * 1024);
-
-        // 一行都读不出来 ⇒ **没有读数**（不是全 0）。
-        assert!(parse_nvidia_smi_vram("[N/A], [N/A], [N/A]").is_none());
-    }
 }
