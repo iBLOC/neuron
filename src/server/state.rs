@@ -1388,6 +1388,7 @@ impl ServerState {
         let imagegen_registry_lock = Arc::new(Mutex::new((*imagegen_registry).clone()));
         let music_registry_lock = Arc::new(Mutex::new((*music_registry).clone()));
         let vad_registry_lock = Arc::new(Mutex::new((*vad_registry).clone()));
+        let kws_registry_lock = Arc::new(Mutex::new((*kws_registry).clone()));
 
         // ---- Model scheduler (LLM capability, v1) ------------------------
         // The registry Arc must exist before the scheduler so the
