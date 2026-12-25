@@ -23,6 +23,10 @@ pub enum EngineType {
     /// （`Capability::Vad` ⇒ 路由 `/v1/audio/vad`）⇒ ⇒ 它不是本刀新造的
     /// 词 ⇒ ⇒ sherpa 的 Silero VAD（**1.8 MB**）落进来就是**补齐**。
     Vad,
+    /// ⚠️ **关键词唤醒（KWS）** —— sherpa-onnx 的 zipformer 关键词识别
+    /// （**独立一档**，2026-12-23 用户拍板「可以开槽」）⇒ ⇒ 它是**补齐**
+    /// 不是新造：引擎真跑 ＋ 目录面真登记 ＋ 端点真在（`/v1/audio/kws`）。
+    Kws,
     /// ⚠️ **音乐（音乐生成）** —— 模型库目录规范的「类型段」沿用
     /// `EngineType::as_str()` ⇒ ⇒ 要让 `models/music/…` 这一格**有出处**，
     /// 这里就得有这一档（规范 v1 §2.2 定的词是 `music`，不带下划线，
@@ -43,6 +47,7 @@ impl EngineType {
             "ocr" => Ok(Self::Ocr),
             "imagegen" | "image-gen" | "image_gen" | "t2i" => Ok(Self::ImageGen),
             "vad" => Ok(Self::Vad),
+            "kws" => Ok(Self::Kws),
             "music" => Ok(Self::Music),
             _ => Err(format!("unknown engine type: {s}")),
         }
@@ -60,6 +65,7 @@ impl EngineType {
             Self::Ocr => "ocr",
             Self::ImageGen => "imagegen",
             Self::Vad => "vad",
+            Self::Kws => "kws",
             Self::Music => "music",
         }
     }
@@ -73,7 +79,7 @@ impl EngineType {
     /// 「推理测试」得到的是「不认识的族」而不是「这一族没探针」。
     /// ⇒ ⇒ 脑侧那份名单**改成引用本仓这一份** ⇒ ⇒ 本枚举加一族 ⇒ ⇒
     /// 脑侧那条对账（`api::neuron_public` 的单测）**当场红** ⇒ ⇒ 漏不掉。
-    pub const ALL: [EngineType; 11] = [
+    pub const ALL: [EngineType; 12] = [
         EngineType::Llm,
         EngineType::Tts,
         EngineType::Asr,
@@ -84,6 +90,7 @@ impl EngineType {
         EngineType::Ocr,
         EngineType::ImageGen,
         EngineType::Vad,
+        EngineType::Kws,
         EngineType::Music,
     ];
 }
@@ -109,6 +116,7 @@ pub const REGISTERABLE_CAPABILITIES: &[&str] = &[
     "ocr",
     "imagegen",
     "vad",
+    "kws",
     "music",
     "chronos2",
 ];
@@ -174,6 +182,7 @@ impl Registry {
                 EngineType::Ocr,
                 EngineType::ImageGen,
                 EngineType::Vad,
+                EngineType::Kws,
                 EngineType::Music,
             ] {
                 let engine_dir = root.join(engine.as_str());

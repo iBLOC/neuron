@@ -24,6 +24,7 @@ pub mod music;
 #[cfg(feature = "candle")]
 pub mod mage_vl;
 pub mod metrics;
+pub mod kws;
 pub mod models;
 pub mod nvml_probe;
 pub mod ocr;

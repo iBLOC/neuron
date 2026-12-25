@@ -146,6 +146,7 @@ pub const CAPABILITY_ENGINE_NAMES: &[(&str, &[&str])] = &[
     ("vision", &["candle", "candle-yolo", "ort"]),
     ("ocr", &["paddle-ocr", "paddle"]),
     ("vad", &["sherpa"]),
+    ("kws", &["sherpa"]),
     (
         "imagegen",
         &["moss-image", "moss_image", "mossimage", "moss"],
@@ -837,6 +838,38 @@ pub fn default_capabilities() -> Vec<ModelCapabilities> {
             &[AudioInput],
             &[TextOutput],
             &[ApiStyle::custom("neuron-vad")],
+            false,
+            false,
+            false,
+            false,
+        ),
+        // ⚠️ **sherpa-onnx zipformer 关键词识别（KWS）** —— 音频进，**命中
+        // 了哪个唤醒词**出。
+        //
+        // ⚠️ **输出模态是 `text_output`**（JSON：命中词 ＋ 时间戳 ＋ 这一档
+        // 认的唤醒词清单）—— **不是**音频 ⇒ ⇒ 与 VAD 那一档同形。
+        //
+        // ⚠️ **api_style 是 neuron 自家的形状**（`/v1/audio/kws`）—— OpenAI
+        // **没有**对应接口 ⇒ ⇒ 标成 openai-* 就是冒充 ⇒ ⇒ 用 custom。
+        cap(
+            "sherpa",
+            "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01",
+            &[AudioInput],
+            &[TextOutput],
+            &[ApiStyle::custom("neuron-kws")],
+            false,
+            false,
+            false,
+            false,
+        ),
+        // ⚠️ **同族的另一支（gigaspeech，英文）** —— **可下载**的那一支
+        // （许可链两端都干净）⇒ ⇒ 客户端「下载别的来代替」走的就是它。
+        cap(
+            "sherpa",
+            "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
+            &[AudioInput],
+            &[TextOutput],
+            &[ApiStyle::custom("neuron-kws")],
             false,
             false,
             false,

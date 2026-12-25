@@ -4,7 +4,7 @@ title: 能力
 
 # 能力
 
-neuron 暴露 **10 个能力面(capability)**：在存在 OpenAI 对应格式的地方镜像 OpenAI 线上格式（chat completions、audio、embeddings、rerank、forecast），另外新增 3 个 neuron 专属的能力面（vision + Mage-VL StreamMind 门控、决策打分、多源模型注册表）。
+neuron 暴露 **11 个能力面(capability)**：在存在 OpenAI 对应格式的地方镜像 OpenAI 线上格式（chat completions、audio、embeddings、rerank、forecast），另外新增 3 个 neuron 专属的能力面（vision + Mage-VL StreamMind 门控、决策打分、多源模型注册表）。
 
 > 权威的模型 × 后端矩阵见 [/zh/reference/models](/zh/reference/models)。
 
@@ -96,8 +96,52 @@ neuron 暴露 **10 个能力面(capability)**：在存在 OpenAI 对应格式的
 **为什么它是独立一档、而不是 ASR 上的一个开关**：大脑**已经有** `vad` 这个能力槽
 （路由 `/v1/audio/vad`）和自己的注册面；做成请求级开关，那个槽就永远没人服务。
 同一条判据也决定了 sherpa 其余族**不**进目录：标点、降噪、说话人分离、声纹提取、
-语种识别都随 ASR 内部走，关键词唤醒（KWS）**一条都不进**——没有任何端点能服务它，
-进目录就是「选得到、调不了」。
+语种识别都随 ASR 内部走。关键词唤醒（KWS）当初也在那份名单上，理由一样——但它
+**现在自己单开一档**（见下一节）：判据没变，只是它**有端点答**了。进目录却
+没有任何端点能服务，正是「选得到、调不了」。
+
+## KWS — 关键词唤醒
+
+**端点**：`POST /v1/audio/kws` —— **neuron 形状**（multipart `file` + 可选
+`model`，与 `/v1/audio/vad` 同形；OpenAI 没有对应接口）
+
+**引擎**：**sherpa**（sherpa-onnx 的 zipformer 关键词识别，经官方绑定的
+`KeywordSpotter`，`--features sherpa` 可选启用）
+
+**模型**：登记在册**两枚**，只有「能不能下载」这一格不同：
+
+| 模型 | 建模单元 | 可下载 |
+|---|---|---|
+| `sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01` | 拼音（中文） | **否** —— 只作随包内置那一档 |
+| `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01` | BPE（英文） | **是** —— 许可链两端都干净 |
+
+**许可**：权重层两支都是 Apache-2.0（上游模型卡与随包 README 逐字写明）；
+**训练数据层**是两者分岔的地方：中文那一支用 WenetSpeech 训练（CC BY 4.0，
+数据集卡带「非商用下载」措辞）⇒ ⇒ 商用再分发那一格**未清** ⇒ ⇒ 在许可结论
+出来之前，中文那一支**不上可下载面**，只作**随包内置**那一档；英文那一支用
+GigaSpeech 训练（Apache-2.0）⇒ ⇒ 两端都干净 ⇒ ⇒ 它在可下载面上。
+
+**必需件**：一个模型目录要算「齐了」，必须同时有 `tokens.txt`（建模单元词表）、
+`keywords.txt`（**唤醒词表**）与 encoder/decoder/joiner 三件 —— **四套权重组
+任一齐了即算在位**（epoch-12 int8、epoch-12 fp32、epoch-99 int8、epoch-99 fp32）。
+缺件 ⇒ **不注册**，并点名缺哪几件。权重放在 `<model_root>/kws/<model_id>/`。
+
+**那两件是运行时输入、不在权重里**：`tokens.txt`（建模单元词表）＋
+`keywords.txt`（**唤醒词表**）—— 后者是**派生物**：上游用 `keywords_raw.txt` 经
+`sherpa-onnx-cli text2token --tokens-type ppinyin` 生成 ⇒ ⇒ **不许手写**
+（手写的 token 序列对不上词表 ⇒ ⇒ 引擎永远不命中）。
+随包那 **5 件**（encoder / decoder / joiner 的 int8 + `tokens.txt` + 一份
+`weights.json` 清单）里**没有** `keywords.txt` ⇒ ⇒ 这一档按「缺件」报，而不是
+「起得来、唤不醒」地静默坏掉。
+
+**响应**：JSON —— `model`、`keyword`（没命中就是空串 —— 不许假装命中）、`hits`
+（一条命中一项：`keyword`、`start`、命中段的 token `timestamps`）、`keywords`
+（这一档认的唤醒词清单）、`sample_rate` 与 `duration`。能力目录那一行的输出
+模态标的是 `text_output`，**不是** `audio_output` —— 这一面回答的是**命中了
+哪个唤醒词**。
+
+**配置**：`NEURON_KWS_RUNTIME=sherpa` + `NEURON_KWS_MODEL_PATH=/path/to/dir`。
+不设路径时扫 `<模型根>/kws/<id>/`。
 
 ## Rerank — 交叉编码器重排打分
 
@@ -274,6 +318,7 @@ Decision 是一种*打分*型能力面，而非生成式能力面：给定一个
 | TTS | `/v1/audio/speech` | — | burn（VoxCPM 0.5B / VoxCPM2 2B·48 kHz）/ **sherpa**-onnx（VITS：aishell3 42 MB / melo 60 MB / fanchen-C 124 MB） | `voxcpm`、`sherpa` | — |
 | ASR | `/v1/audio/transcriptions` | — | candle（Whisper）/ sherpa-onnx（SenseVoiceSmall）/ tract ONNX（SenseVoiceSmall，prepped graph） | `candle`（默认） | ✅ |
 | VAD | `/v1/audio/vad`（neuron 形状） | — | sherpa-onnx（Silero VAD，1.8 MB） | `sherpa` | — |
+| KWS | `/v1/audio/kws`（neuron 形状） | — | sherpa-onnx（zipformer 关键词识别） | `sherpa` | — |
 | Rerank | `/v1/rerank` | — | candle（BGE/mxbai/jina）/ cohere | `candle`（默认） | ✅ |
 | Embedding | `/v1/embeddings` | — | candle（MiniLM） | `candle`（默认） | ✅ |
 | Vision | `/v1/vision/{detect,classify,segment,pose,lora/*,gate/score}` | — | candle / ort（tract、ort、onnxruntime） | `candle`（默认） | ✅ |

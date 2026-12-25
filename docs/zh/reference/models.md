@@ -233,7 +233,48 @@ Silero 是**有状态的 512 采样窗模型**,而绑定**不检查**你一次�
 | 降噪(GTCRN / DPDFNet) | 无 | 附属 ASR(转写前处理) |
 | 说话人分离 / 声纹提取 | 无 | 附属 ASR |
 | 语种识别(SLI) | 无 | 附属 ASR |
-| 关键词唤醒(KWS) | 无 | **不单开** —— 进目录却没有任何端点能服务,正是「选得到、调不了」那种病 |
+| **KWS**(sherpa-onnx zipformer) | `kws` | **单开一档** —— 端点 `POST /v1/audio/kws`(见下面 KWS 一节) |
+
+### KWS(关键词唤醒)
+
+| 模型 | 引擎 | 说明 |
+|---|---|---|
+| sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01 | sherpa | 中文(拼音建模单元);**随包内置,不上可下载面** —— 权重层是 Apache-2.0(上游模型卡与随包 README 逐字写明),但**训练数据层**(WenetSpeech —— CC BY 4.0,数据集卡带「非商用下载」措辞)那一格**未清** ⇒ ⇒ 许可结论出来之前**不许把它放上可下载面**;它在目录面上以「盘上有」那一行显形 |
+| sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01 | sherpa | 英文(BPE 建模单元);**可下载** —— 许可链两端都干净(权重 Apache-2.0 ＋ 训练集 GigaSpeech Apache-2.0) |
+
+能力类型标识是 **`kws`**:目录面(`GET /v1/models`)这一档的 `engine` 字段是
+`"kws"`,模型条目的 id 前缀是 `kws/`;类型轴里也多了 `kws` 这一档。端点是
+**`POST /v1/audio/kws`** —— multipart `file` ＋ 可选 `model`,与 `/v1/audio/vad`
+同一形状:音频进,JSON 出。`GET /v1/info` 的 `capabilities` 里多了 `"kws": true`。
+引擎是 sherpa-onnx 的 zipformer 关键词识别(`sherpa_onnx::KeywordSpotter`,
+`--features sherpa`)。
+
+回的是**命中了哪个唤醒词**,不是音频:`model`、`keyword`(没命中就是空串 ——
+不许假装命中)、`hits`(一条命中一项:`keyword`、`start`、命中段的 token
+`timestamps`)、`keywords`(这一档认的唤醒词清单)、`sample_rate` 与 `duration`。
+能力目录那一行的输出模态标的是 `text_output`,**不是** `audio_output`。
+
+**一个目录要算「齐了」,必须同时有**:`tokens.txt`(建模单元词表)＋
+`keywords.txt`(**唤醒词表**)＋ encoder/decoder/joiner 三件 —— **四套权重组
+任一齐了即算在位**:
+
+| 权重组 | encoder | decoder | joiner |
+|---|---|---|---|
+| epoch-12 int8 | `encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx` | `decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx` | `joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx` |
+| epoch-12 fp32 | `encoder-epoch-12-avg-2-chunk-16-left-64.onnx` | `decoder-epoch-12-avg-2-chunk-16-left-64.onnx` | `joiner-epoch-12-avg-2-chunk-16-left-64.onnx` |
+| epoch-99 int8 | `encoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx` | `decoder-epoch-99-avg-1-chunk-16-left-64.int8.onnx` | `joiner-epoch-99-avg-1-chunk-16-left-64.int8.onnx` |
+| epoch-99 fp32 | `encoder-epoch-99-avg-1-chunk-16-left-64.onnx` | `decoder-epoch-99-avg-1-chunk-16-left-64.onnx` | `joiner-epoch-99-avg-1-chunk-16-left-64.onnx` |
+
+缺件 ⇒ **不注册**,并点名缺哪几件。权重放在 `<model_root>/kws/<model_id>/`。
+
+⚠️ **那两件是运行时输入,不在权重里**:`tokens.txt`(建模单元词表)＋
+`keywords.txt`(**唤醒词表**)—— 后者是**派生物**:上游用 `keywords_raw.txt` 经
+`sherpa-onnx-cli text2token --tokens-type ppinyin` 生成 ⇒ ⇒ **不许手写**
+(手写的 token 序列对不上词表 ⇒ ⇒ 引擎永远不命中)。随包那
+**5 件**是:int8 的 encoder(4,807,159 B)、decoder(181,025 B)、joiner
+(65,208 B)、`tokens.txt`(1,627 B)与一份 `weights.json` 清单(974 B)——
+**没有 `keywords.txt`**:清单里点名的 `keywords.txt` 不在盘上 ⇒ ⇒ 这一档按
+「缺件」报,而不是「起得来、唤不醒」地静默坏掉。
 
 ### ASR(语音转文字)
 
@@ -328,7 +369,7 @@ DiT、Qwen3.5 混合 GDN 文本编码器、FLUX.2 解码 VAE 全部自研移植�
 ### `/v1/models` 返回什么
 
 `/v1/models` 列出的是**当前进程里已注册**的模型,每个 id 带能力前缀:
-`llm/…`、`tts/…`、`asr/…`、`vad/…`、`rerank/…`、`embedding/…`、`decision/…`、
+`llm/…`、`tts/…`、`asr/…`、`vad/…`、`kws/…`、`rerank/…`、`embedding/…`、`decision/…`、
 `ocr/…`、`vision/…`、`chronos2/…`、`imagegen/…`(斜杠之后就是请求里 `model` 字段
 要填的 id)。vision 与 Chronos2 直到 2026-10-29 才
 被补进这个列表——此前客户端无法发现服务端能服务哪些检测模型或预测模型。
@@ -349,7 +390,7 @@ checkpoint)。请通过环境变量显式注册,见
 | candle | `NEURON_LLM_RUNTIME=candle` / vision `candle-yolo` / rerank 各 runtime |
 | tract | `NEURON_ASR_RUNTIME=tract`、`NEURON_DECISION_RUNTIME=tract`、OCR 执行器 |
 | ort | vision `NEURON_VISION_RUNTIME=ort`、OCR 执行器 `NEURON_OCR_EXECUTOR=ort` |
-| sherpa | `NEURON_ASR_RUNTIME=sherpa`(ASR)/ `NEURON_TTS_RUNTIME=sherpa`(TTS)/ `NEURON_VAD_RUNTIME=sherpa`(VAD)—— 一个绑定、三条能力腿 |
+| sherpa | `NEURON_ASR_RUNTIME=sherpa`(ASR)/ `NEURON_TTS_RUNTIME=sherpa`(TTS)/ `NEURON_VAD_RUNTIME=sherpa`(VAD)/ `NEURON_KWS_RUNTIME=sherpa`(KWS)—— 一个绑定、四条能力腿 |
 | burn | `NEURON_TTS_RUNTIME=voxcpm` / `voxcpm2` |
 | litert | `NEURON_LLM_RUNTIME=litert` |
 | llamacpp | `NEURON_LLM_RUNTIME=llamacpp`（LLM）/ `NEURON_ASR_RUNTIME=llamacpp`（ASR —— Qwen3-ASR） |

@@ -182,13 +182,13 @@
     },
     "kws/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01": {
       "type": "kws",
-      "repo": "sherpa-onnx（KWS 发布件）",
-      "file": "encoder/decoder/joiner 的 .onnx 与 .int8.onnx",
+      "repo": "sherpa-onnx（KWS 发布件）／源模型在 ModelScope：pkufool/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01",
+      "file": "encoder/decoder/joiner 的 .onnx 与 .int8.onnx ＋ tokens.txt ＋ keywords.txt",
       "commit": null,
-      "url": "https://github.com/k2-fsa/sherpa-onnx/releases",
-      "license": "未留证（仓内自带，未记录来源）",
-      "evidence": "repo-shipped",
-      "notes": "**遗留两层布局**（没有量化档那一层）"
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models ／ https://www.modelscope.cn/models/pkufool/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01",
+      "license": "Apache-2.0（权重层：上游模型卡与随包 README 逐字写明）／训练数据层 WenetSpeech ＝ CC BY 4.0 ＋ 数据集卡的「非商用下载」措辞 ⇒ 商用再分发那一格未清",
+      "evidence": "sha256-五件元数据与上游源仓逐字一致（README.md dd0ec68b…／configuration.json 63cd5920…／keywords.txt 46de8c68…／keywords_raw.txt 75b58463…／tokens.txt 72316508…）；12 件 ONNX 的 sha256 与源仓 epoch-12 不同 ⇒ 本地那一份是发布件布局（多出 epoch-99 六件）",
+      "notes": "**遗留两层布局**（没有量化档那一层）｜⚠️**运行时还要两件不在权重里**：tokens.txt（建模单元词表）＋ keywords.txt（**唤醒词表**，由 keywords_raw.txt 经 `sherpa-onnx-cli text2token --tokens-type ppinyin` 生成）｜⚠️**训练数据口径未清 ⇒ 本轮不开放下载**（只作随包内置那一档）"
     },
     "music/ACE-Music/ACE-Step-v1-3.5B/hf-bf16+f32": {
       "repo": "ACE-Music/ACE-Step-v1-3.5B",

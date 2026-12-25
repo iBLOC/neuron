@@ -601,7 +601,7 @@ pub fn download_descriptor(catalog: &Catalog) -> Value {
                 "path": "/v1/models/pull",
                 "body": {
                     "reference": "<source>:<owner/repo>",
-                    "engine": "llm|tts|asr|rerank|embedding|vision|ocr|decision|imagegen|vad|music",
+                    "engine": "llm|tts|asr|rerank|embedding|vision|ocr|decision|imagegen|vad|kws|music",
                     "id": "<model id (no engine prefix)>",
                     "revision": "optional",
                     "source": "optional source id override",

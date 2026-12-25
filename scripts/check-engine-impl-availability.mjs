@@ -54,6 +54,9 @@ const SLOTS = [
   ["vision", "src/vision/mod.rs", "VisionImpl"],
   ["ocr", "src/ocr/mod.rs", "OcrImpl"],
   ["vad", "src/vad/mod.rs", "VadImpl"],
+  // ⚠️ **KWS 那一档**（2026-12-23）—— 关键词唤醒是独立一档（`src/kws/mod.rs`
+  // 的 `KwsImpl`）⇒ ⇒ 本闸得认它 ⇒ ⇒ 不认 ⇒ ⇒ 新族进了目录面却判不了。
+  ["kws", "src/kws/mod.rs", "KwsImpl"],
   ["imagegen", "src/imagegen/mod.rs", "ImageGenImpl"],
   ["music", "src/music/mod.rs", "MusicImpl"],
   ["decision", "src/decision/mod.rs", "DecisionImpl"],
@@ -71,6 +74,7 @@ const ENGINE_TYPE_TO_SLOT = {
   Decision: "decision",
   ImageGen: "imagegen",
   Vad: "vad",
+  Kws: "kws",
   Music: "music",
 };
 

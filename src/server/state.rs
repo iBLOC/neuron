@@ -45,6 +45,10 @@ pub struct ServerState {
     // ⚠️ **VAD 是独立一档**（2026-12-07）—— 大脑的能力词表里**已经有**
     // `vad` 这一档（路由 `/v1/audio/vad`）⇒ ⇒ 它是**补齐**不是新造。
     pub vad_registry: Arc<crate::vad::VadRuntimeRegistry>,
+    // ⚠️ **KWS 是独立一档**（2026-12-23）—— 关键词唤醒有自己的注册表
+    // （`crate::kws::KwsRuntimeRegistry`）与专用端点（`/v1/audio/kws`）
+    // ⇒ ⇒ 与 VAD 同形，不是「登记一个名字」。
+    pub kws_registry: Arc<crate::kws::KwsRuntimeRegistry>,
 
     // -- Runtime registration locks (for dynamic model loading) --
     // These wrap the registries above to allow &mut self registration at runtime.
@@ -61,6 +65,7 @@ pub struct ServerState {
     pub(crate) imagegen_registry_lock: Arc<Mutex<crate::imagegen::ImageGenRuntimeRegistry>>,
     pub(crate) music_registry_lock: Arc<Mutex<crate::music::MusicRuntimeRegistry>>,
     pub(crate) vad_registry_lock: Arc<Mutex<crate::vad::VadRuntimeRegistry>>,
+    pub(crate) kws_registry_lock: Arc<Mutex<crate::kws::KwsRuntimeRegistry>>,
 
     // -- LoRA adapter registry (dynamic detection class extension) --
     pub vision_lora_registry: Arc<crate::vision::LoraRegistry>,
@@ -701,6 +706,65 @@ impl ServerState {
         }
         let vad_registry = Arc::new(vad_registry);
 
+        // ---- KWS registry --------------------------------------------------
+        // ⚠️ **KWS 是独立一档**（2026-12-23）—— 关键词唤醒有自己的注册表与
+        // 专用端点（`/v1/audio/kws`）⇒ ⇒ 与 VAD 同形。
+        //
+        // ⚠️ **加载仍然懒**（与 VAD/TTS/ASR 那几条腿同形）—— boot 期只**登记**，
+        // 权重在第一次请求时才加载 ⇒ ⇒ 不在 boot 期占真内存。
+        let kws_registry = crate::kws::KwsRuntimeRegistry::new(config_arc.clone());
+        match crate::config::env_var("KWS_RUNTIME").as_deref() {
+            Some("sherpa") => {
+                #[cfg(feature = "sherpa")]
+                {
+                    // ⚠️ **zipformer KWS（随包那一支）** —— int8 权重 ≈ 4.8 MB
+                    // ⇒ ⇒ 64 MB 预算 ⇒ ⇒ 手机上装得下、账本放得过。
+                    let _ = kws_registry.register(
+                        "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01".into(),
+                        crate::kws::KwsImpl::Sherpa,
+                        device,
+                        64_000_000,
+                    );
+                }
+                #[cfg(not(feature = "sherpa"))]
+                {
+                    eprintln!("[neuron] NEURON_KWS_RUNTIME=sherpa but sherpa feature not enabled");
+                }
+            }
+            _ => {}
+        }
+        for reg in &config.registrations {
+            if reg.capability == EngineType::Kws {
+                if let Ok(impl_id) = crate::kws::KwsImpl::parse(&reg.engine) {
+                    let _ = kws_registry.register(
+                        reg.model_id.clone(),
+                        impl_id,
+                        reg.device,
+                        reg.required_memory_bytes,
+                    );
+                } else {
+                    eprintln!(
+                        "[neuron] config.registrations: unknown KWS engine impl {:?} for model {:?}",
+                        reg.engine, reg.model_id
+                    );
+                }
+            }
+        }
+        for outcome in kws_registry.auto_register_downloaded(device) {
+            if outcome.registered {
+                eprintln!(
+                    "[neuron] auto-registered downloaded kws model={:?} {}",
+                    outcome.model_id, outcome.reason
+                );
+            } else {
+                eprintln!(
+                    "[neuron] auto-register skipped kws model={:?}: {}",
+                    outcome.model_id, outcome.reason
+                );
+            }
+        }
+        let kws_registry = Arc::new(kws_registry);
+
         // ---- ASR registry -------------------------------------------------
         let asr_registry = crate::asr::AsrRuntimeRegistry::new(config_arc.clone());
         let asr_runtime_env = crate::config::env_var("ASR_RUNTIME");
@@ -1324,6 +1388,7 @@ impl ServerState {
         let imagegen_registry_lock = Arc::new(Mutex::new((*imagegen_registry).clone()));
         let music_registry_lock = Arc::new(Mutex::new((*music_registry).clone()));
         let vad_registry_lock = Arc::new(Mutex::new((*vad_registry).clone()));
+        let kws_registry_lock = Arc::new(Mutex::new((*kws_registry).clone()));
 
         // ---- Model scheduler (LLM capability, v1) ------------------------
         // The registry Arc must exist before the scheduler so the
@@ -1372,6 +1437,7 @@ impl ServerState {
             imagegen_registry,
             music_registry,
             vad_registry,
+            kws_registry,
             vision_lora_registry,
             chronos2_registry,
             llm_registry_lock,
@@ -1386,6 +1452,7 @@ impl ServerState {
             imagegen_registry_lock,
             music_registry_lock,
             vad_registry_lock,
+            kws_registry_lock,
             llm: llm_shortcut,
             tts: tts_shortcut,
             asr: asr_shortcut,
@@ -1606,6 +1673,25 @@ impl ServerState {
             }
         }
 
+        // ⚠️ **KWS 那一档**（2026-12-23）—— 与 VAD 同形：没有快捷字段 ⇒ ⇒
+        // 只能从注册表列 ⇒ ⇒ 不列就是「注册上了、/v1/info 里看不见」。
+        {
+            let reg = self.kws_registry_lock.lock().await;
+            for model in reg.list_registered() {
+                models.push(ModelInfo {
+                    id: format!(
+                        "{}/{model}",
+                        crate::kws::KwsRuntimeRegistry::model_id_prefix()
+                    ),
+                    object: "model".to_string(),
+                    created: now,
+                    owned_by: "neuron".to_string(),
+                    capabilities: Some(vec!["kws".to_string()]),
+                    is_default: None,
+                });
+            }
+        }
+
         // Image generation: registered model ids from the registry
         // (the shortcut is a lazy handle that would need 27 GB of
         // weights to answer a listing).
@@ -1774,6 +1860,13 @@ impl ServerState {
                 let reg = self.vad_registry_lock.lock().await;
                 let impl_id = crate::vad::VadImpl::parse(&engine)
                     .map_err(|e| Self::engine_error("vad", &engine, e))?;
+                reg.register(model_id, impl_id, device, required_memory_bytes)?;
+            }
+            // ⚠️ **KWS 那一档**（2026-12-23）—— 与 VAD 同形：解析引擎 ⇒ 登记。
+            "kws" => {
+                let reg = self.kws_registry_lock.lock().await;
+                let impl_id = crate::kws::KwsImpl::parse(&engine)
+                    .map_err(|e| Self::engine_error("kws", &engine, e))?;
                 reg.register(model_id, impl_id, device, required_memory_bytes)?;
             }
             // ⚠️ 音乐这一档：注册时可**顺便**把它标成全局默认。

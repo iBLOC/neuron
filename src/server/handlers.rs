@@ -105,7 +105,11 @@ pub async fn info_handler(State(state): State<ServerState>) -> Json<serde_json::
             // ⚠️ **VAD 那一档**（2026-12-07）—— 端点 `POST /v1/audio/vad` 真的
             // 在，所以这里说 true；没有引擎的构建也返回 true（面在、引擎
             // 缺时由那端点自己说 501，与 ocr 那一档同形）。
-            "vad": true
+            "vad": true,
+            // ⚠️ **KWS 那一档**（2026-12-23）—— 端点 `POST /v1/audio/kws` 真的
+            // 在，所以这里说 true；没有引擎的构建也返回 true（面在、引擎
+            // 缺时由那端点自己说 501，与 vad／ocr 那一档同形）。
+            "kws": true
         }
     }))
 }
@@ -132,6 +136,7 @@ pub async fn test_pin(State(state): State<ServerState>) -> Json<serde_json::Valu
         "vision",
         "ocr",
         "vad",
+        "kws",
     ];
 
     let mut backend_pins = serde_json::Map::new();
@@ -1221,6 +1226,130 @@ pub async fn audio_vad(
                 end: s.end_secs,
             })
             .collect(),
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Audio KWS (keyword spotting)
+// ---------------------------------------------------------------------------
+
+/// 一次命中（**秒**）。
+#[derive(Debug, Serialize)]
+pub struct KwsHitDto {
+    /// 命中的唤醒词。
+    pub keyword: String,
+    /// 起点（秒）。
+    pub start: f32,
+    /// 命中段的 token 时间戳（秒）。
+    pub timestamps: Vec<f32>,
+}
+
+/// `POST /v1/audio/kws` 的回应。
+///
+/// ⚠️ **这一档回的是「命中了哪个词」不是「音频」** ⇒ ⇒ 能力目录里那一行的
+/// 输出模态标的是 `text_output`（JSON）而不是 `audio_output`。
+#[derive(Debug, Serialize)]
+pub struct KwsResponse {
+    pub model: String,
+    /// 命中的唤醒词（**没有命中就是空串** —— 不许假装命中）。
+    pub keyword: String,
+    /// 命中列表（按时间先后）。
+    pub hits: Vec<KwsHitDto>,
+    /// **这一档认的唤醒词**（客户端渲染「当前可唤醒：…」用这一格）。
+    pub keywords: Vec<String>,
+    /// 引擎的采样率（恒 16 kHz）。
+    pub sample_rate: u32,
+    /// 输入音频总长（秒）。
+    pub duration: f32,
+}
+
+/// `POST /v1/audio/kws` —— 音频进，命中了哪个唤醒词出。
+///
+/// ⚠️ **multipart**（与 `/v1/audio/vad` 同一形状：`file` ＋ 可选的 `model`）
+/// ⇒ ⇒ 客户端的音频上传路径可以直接复用。
+///
+/// ⚠️ **关键词唤醒是独立一档**（2026-12-23，用户拍板「可以开槽」）⇒ ⇒ 这一条
+/// 端点让这一档**能用**（不许造「选得到、调不了」的条目）。
+pub async fn audio_kws(
+    State(state): State<ServerState>,
+    mut multipart: Multipart,
+) -> Result<Json<KwsResponse>, ServerError> {
+    let mut file_bytes: Option<Vec<u8>> = None;
+    let mut model: Option<String> = None;
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ServerError::BadRequest(format!("multipart: {e}")))?
+    {
+        match field.name().unwrap_or("") {
+            "file" => {
+                file_bytes = Some(
+                    field
+                        .bytes()
+                        .await
+                        .map_err(|e| ServerError::BadRequest(format!("file read: {e}")))?
+                        .to_vec(),
+                );
+            }
+            "model" => {
+                model = Some(
+                    field
+                        .text()
+                        .await
+                        .map_err(|e| ServerError::BadRequest(format!("model read: {e}")))?
+                );
+            }
+            _ => {}
+        }
+    }
+    let bytes =
+        file_bytes.ok_or_else(|| ServerError::BadRequest("file is required".to_string()))?;
+
+    // ⚠️ **WAV 读法只有一处**（`crate::tts::wav_probe`）—— 与 VAD 那一档同源。
+    let probe = crate::tts::wav_probe::probe_wav(&bytes).map_err(ServerError::BadRequest)?;
+    // ⚠️ **多声道 ⇒ 混成单声道**（引擎只吃单声道 ⇒ ⇒ 不混 ⇒ ⇒ 帧数算错）。
+    let mono = crate::vad::to_mono(&probe.samples, probe.channels);
+
+    // ⚠️ **不点名就用注册表里那一枚**（与 `/v1/audio/vad` 同一口径）。
+    let model_id = match model.filter(|m| !m.trim().is_empty()) {
+        Some(m) => m,
+        None => state
+            .kws_registry
+            .list_registered()
+            .first()
+            .cloned()
+            .ok_or_else(|| {
+                ServerError::BadRequest(
+                    "no KWS model registered -- put one under <model_root>/kws/<id>/ first"
+                        .to_string(),
+                )
+            })?,
+    };
+
+    let rt = state
+        .kws_registry
+        .runtime_for(&model_id)
+        .await
+        .map_err(|e| ServerError::Internal(e.to_string()))?;
+    let result = rt
+        .detect(&mono, probe.sample_rate)
+        .map_err(|e| ServerError::Internal(e.to_string()))?;
+
+    Ok(Json(KwsResponse {
+        model: model_id,
+        keyword: result.first_keyword().unwrap_or("").to_string(),
+        hits: result
+            .hits
+            .iter()
+            .map(|h| KwsHitDto {
+                keyword: h.keyword.clone(),
+                start: h.start_secs,
+                timestamps: h.timestamps.clone(),
+            })
+            .collect(),
+        keywords: result.keywords.clone(),
+        sample_rate: result.sample_rate,
+        duration: result.duration_secs,
     }))
 }
 

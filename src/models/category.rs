@@ -150,7 +150,7 @@ pub const CATEGORY_META: &[CategoryMeta] = &[
 ///
 /// ⚠️ **这一轴只装 `EngineType`** ⇒ ⇒ `engine_impl` 的值（尤其是 `cloud`）
 /// **结构上**进不来 ⇒ ⇒ 客户端不会再长出一档「Cloud」。
-pub const ENGINE_ORDER: [EngineType; 11] = [
+pub const ENGINE_ORDER: [EngineType; 12] = [
     EngineType::Llm,
     EngineType::Tts,
     EngineType::Asr,
@@ -161,6 +161,7 @@ pub const ENGINE_ORDER: [EngineType; 11] = [
     EngineType::Ocr,
     EngineType::ImageGen,
     EngineType::Vad,
+    EngineType::Kws,
     EngineType::Music,
 ];
 
