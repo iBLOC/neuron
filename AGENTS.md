@@ -1,3 +1,35 @@
+Updated 2026-12-26 (**「GPU 硬件信息一律进程内读」（cudarc ＋ nvml-wrapper）那一刀的**台账补记** ＋ 推远端复核：这两笔**早已在 GitHub main 上** ⇒ ⇒ 本刀推不上去、也**不需要**推** —— 而这一刀真正的收获：**「远端 main 的水位比本地克隆的 `origin/main` 高 9 笔 ⇒ ⇒『快进 2 笔』那一句读数是**假前提** ⇒ ⇒ 推之前先判**祖先**」**与**「台账可以缺 ⇒ ⇒ **推之前必须先查台账**」** —— 用户 2026-12-26 14:3x 指示「合并推送清理打包」＋协调侧 14:1x 派单（neuron 那两笔要不要推 GitHub main），本条记**这一刀落了什么**、**读数**，以及**仍然欠着的**.)
+
+> 信封：epoch=2026-12-26 | authority=measured（ls-remote 实读 ＋ 祖先判定实跑 ＋ reflog 实读 ＋ 树哈希实算 ＋ 家族根双查）| scope=repo | source=用户 2026-12-26 14:3x「合并推送清理打包」＋协调侧派单 | 改动=neuron〔**改** `AGENTS.md`（本条）〕—— **未动任何 Rust 代码**｜未新增第三方依赖｜未改任何面形状｜未改写任何已推历史 | 读数=见下 | status=active | supersedes=none
+
+① **✅ 这一刀落了什么** —— 本条占 **U+3E40（㹀）**。
+　❶ **台账补记（此前**没有条目**）** —— `11b07ea` ＋ `b0556cf9` 两笔**一个字节都没碰 `AGENTS.md`**（`git show --stat` 逐笔核过：两笔都是 19 个文件，**无 `AGENTS.md`**）⇒ ⇒ 本仓台账里**查无**「GPU 硬件信息一律进程内读」这一条（`git show 481bbfac:AGENTS.md` 里 `11b07ea`／`b0556cf`／「进程内读」**逐字零命中**）⇒ ⇒ 本刀**补记**这一条（这一刀是**台账补记刀**；代码那一刀本身早已合线并推远端）。
+　❷ **推远端复核的结论 ＝ 这两笔早已在 GitHub main 上** —— GitHub main 尖端 `481bbfac` 的**第一父提交就是 `b0556cf9`**（`git log --format='%H %P' -1 481bbfac` ⇒ 双亲 `b0556cf9` ＋ `b6d8745`）⇒ ⇒ `merge-base --is-ancestor b0556cf9 481bbfac` ⇒ EXIT=**0**（**真在**）；反向（`481bbfac → b0556cf9`）EXIT=**1**（远端已在其上领先 11 笔）⇒ ⇒ 内容逐字比对：`git diff --stat b0556cf9 481bbfac -- src/accel.rs src/nvml_probe.rs src/cuda_probe.rs Cargo.toml Cargo.lock src/accel_tests.rs` ⇒ ⇒ **零行**（cudarc/nvml 那一族文件在远端尖端的树里与 `b0556cf9` **逐字相同** ⇒ ⇒ 后续那次合并**没有**把它们改回去）。
+　❸ **「快进 2 笔」那句读数的根因** —— `C:\ct\br\neuron` 那份克隆的 `origin` 指向的是**本地主检出**（`remote.origin.url=C:\Projects\iBLOC\neuron`）⇒ ⇒ 它的 `origin/main` ＝ **`5823151`**（落后 GitHub **9** 笔）⇒ ⇒ `git log origin/main..b0556cf9` 自然给出 `11b07ea` ＋ `b0556cf` 两笔 ⇒ ⇒ 但 GitHub main 那时**已经是** `481bbfac` ⇒ ⇒ **「快进」是假前提** ⇒ ⇒ 推之前必须先判**祖先**（不能只看本地克隆的 `origin/main`）。
+　❹ **推的实际结果 ＝ 被拒（非快进），远端零变化** —— 零 force、**一条 ref**、**默认路径**（全局 gitconfig `http.https://github.com.proxy=http://127.0.0.1:7897`，**该代理活着**（TCP 探测 True）⇒ ⇒ 默认路径 ＝ 经本机代理 7897 到 GitHub；**gitconfig 一个字未改**、**remote 配置未改**）⇒ ⇒ `git push https://github.com/iBLOC/neuron.git b0556cf9:refs/heads/main` ⇒ ⇒ **「! [rejected] b0556cf9 -> main (non-fast-forward)」**，git 原话「a pushed branch tip is behind its remote counterpart」⇒ ⇒ 推前推后 `git ls-remote https://github.com/iBLOC/neuron.git refs/heads/main` **逐字一致 ＝ `481bbfac`** ⇒ ⇒ **不 force**（force ＝ 改写已推历史 ⇒ ⇒ 会把那 11 笔抹掉）。
+　❺ **这两笔的推远端时点在 reflog 里** —— `git reflog show refs/remotes/origin/main` 逐条：`b0556cf … @{2026-12-25 13:52:35}: update by push`（**乙案那一刀**推的：零 force 快进，三处 sha 一致、祖先判定全绿）⇒ ⇒ `481bbfa … @{2026-12-26 00:24:17}: update by push`（**KWS 那一刀**在其上又推了 11 笔）⇒ ⇒ **本刀不是第一推，是复核**。
+　❻ **包内容不受影响（这一格最容易误判）** —— 这两笔**早就在远端**，且**早就在当前桌面整包内**（出包刀用的 neuron 就是 `b0556cf9`，包已产出）⇒ ⇒ **推远端不改变包内容**（远端尖端的树里那一族文件与包内那一版**逐字相同**）⇒ ⇒ **桌面端不需要追平重出**（追平＝重出包，25–45 分钟，而内容一字不变 ⇒ ⇒ 白跑）⇒ ⇒ **移动端不触及**（APK 内是脑面 `.so`（`libencephalon.so`），**不含 neuron**）。
+
+② **⚠ 真撞（三条）** ——
+　❶ **两句话各自为真，拼起来却是假前提** —— 「GitHub 远端 main ＝ 481bbfac」（读的是 GitHub）与「`git log origin/main..b0556cf9` ＝ 2 笔」（读的是**本地克隆的本地路径 remote**）**不是同一个水位** ⇒ ⇒ 单看任一句都会推出「快进」。
+　❷ **「谁推的」不在 `git log` 里，在 reflog 里** —— `git log` 分不出「已推过」与「没推过」；`update by push` 那一条才是推的证据（且顺带给出时点）。
+　❸ **台账可以缺** —— 这一刀就是没占号的那一类（两笔都没写台账）⇒ ⇒ **推之前必须先查台账**（不查就会把「没落笔」当成「已落笔」）。
+
+③ **⚠ 读数（分档，不许用低档冒充高档）** ——
+　❶ **判据级✔（官方取号闸）** —— `node scripts/check-ledger-codepoint-take.mjs --verify U+3E40`（**扫描面＝家族根 `C:\Projects\iBLOC`，Depth 7**）⇒ ⇒「字形命中 0 ／ 码位串命中 0 ⇒ ⇒ **CLEAN（真空闲）**」EXIT=**0**｜同一遍的**负控**＝U+3DF0 ⇒ 字形 28 ／ 串 81 ⇒ **非零** ⇒ ⇒ 扫描器**不是恒零的假读数** ✔。
+　❷ **独立第二遍双查（自写扫描器，字面 split 计数，禁正则）** —— 家族根逐本扫（AGENTS.md 本数 233 → 205 → 198，别的会话在退休工作树）⇒ ⇒ **家族水位 ＝ U+3E38**（被占：2 本、字形 10 处）⇒ ⇒ 候选窗 ＝ 水位+1 起八枚 ⇒ ⇒ 其中**三枚已被占**（字形与串都非零）、**两枚码位串命中非零**（只被当作「预留」提到 ⇒ ⇒ 预留也是占号）⇒ ⇒ 取**窗内最高的一枚双零** ＝ **U+3E40** ｜⚠️ **正文不写别的裸号当候选**（写出来＝占号）｜⚠️ **一刀一号、跨仓同号**。
+　❸ **⚠️ 编译级（本刀补跑）＝ 未取到 ＋ 缺什么** —— 缺的是**全机空闲编译窗**：候窗监督脚本 `C:\Projects\iBLOC\.local\tools\neuron-cargo-check-supervisor.ps1` 自 **14:41:16 到 15:56:53** 逐 **15 s** 探窗（判据：`cargo/rustc` ＝ 0 **且** 空闲内存 ≥ 2048 MB，**连续 4 次**＝ 60 s）⇒ ⇒ 全机 `cargo/rustc` **全程常驻 4–8 个**（桌面整包出包刀在编 Rust）⇒ ⇒ **窗一次没开**（探窗日志落盘 `C:\Projects\iBLOC\.local\logs\neuron-cargo-check-20261226.log`）⇒ ⇒ **按纪律不开编译、不抢窗、不终止任何人的进程** ⇒ ⇒ **这一格本刀没取到**。
+　❹ **⚠️ 编译级（同树**历史**读数，2026-12-25）＝ neuron 本包自身的绿** —— 取证文档 `docs/architecture/2026-12-25-neuron-cuda-in-process-probe.md`（**该文档本身就在 `b0556cf9` 里**）逐字记着：`CARGO_HOME=C:\ct\cargohome CARGO_TARGET_DIR=C:\ct\neuron-check cargo check --lib --tests --message-format short` ⇒ ⇒ **EXIT=0**（`Finished dev profile in 36.29 s`、**零 error**、warnings 60 条**全是存量**）｜`cargo test --lib -- accel --test-threads=1` ⇒ ⇒ **117 passed / 0 failed / 1 ignored / 1307 filtered out** ⇒ ⇒ **EXIT=0**（本刀新增的三条判据逐条 `ok`）｜⚠️ **这一份读数与本刀推的那两笔是同一棵树**（树哈希**逐字一致**：`b0556cf9^{tree}` ＝ `11b07ea^{tree}` ＝ `94c6a491eabf5daabecc97571e526db4e204e793`；远端尖端 `481bbfac^{tree}` ＝ `78e7c3ab…`（KWS 那一刀在其上加了文件））⇒ ⇒ 它**就是**这两笔那一版的读数。
+　❺ **⚠️ 桌面整包那次的绿只算**旁证** —— 2026-12-26 03:37 那次桌面整包编译用的就是 `b0556cf9`，Bevy/wgpu 段 **EXIT=0**（包已产出）⇒ ⇒ 它**只**证明「这一版的代码编得过」⇒ ⇒ **不许**拿它当 neuron 本包 `cargo` 的绿（本包的绿只认 ❹ 那一条，或本刀补跑那一遍）。
+
+④ **⚠ 纪律自查** ——
+　❶ **主检出那 52 项在飞面原样**（`git status --porcelain` 推前推后**同数同形**，逐项逐字比对）＋ 本地 `main` **刻意不推进**（仍 `5823151`）⇒ ⇒ **零 reset／零 read-tree／零 checkout-index -f／零 restore**（一条都没有）。
+　❷ **推远端只走 `C:\ct\br\neuron` 那份克隆**（detached `b0556cf9`，工作树**干净**，`git status --porcelain` 零行）＋ **一次性 URL** ⇒ ⇒ **remote 配置零改动**（`remote.origin.url` 仍 `C:\Projects\iBLOC\neuron`）＋ **gitconfig 零改动**（全局 4 行／仓级 8 行，推前推后逐字一致）。
+　❸ **台账落笔在隔离工作树里做**（`C:\ct\br\neuron-wt-ledger-20261226`，分支 `feat/ledger-cudarc-push-20261226`，基点 `481bbfac`）⇒ ⇒ 出包克隆的基线（`b0556cf9`）**一个字节没动** ⇒ ⇒ 桌面端**正在编的那个包不受影响**。
+　❹ **未终止任何人的进程**；编译窗被占就**候窗**（逐 15 s 探窗，绝不抢窗、绝不杀进程）；被占期间的读数**如实记「未取到＋缺什么」**，不许拿别处的绿冒充。
+
+⑤ **⚠ 圈码：本条占 U+3E40（㹀）** —— 官方口径（父仓 `scripts/check-ledger-codepoint-take.mjs --verify`，**家族根 `C:\Projects\iBLOC`**，Depth 7）⇒ ⇒ 落笔前候选窗（家族水位之上的那一段）**逐枚双查**（字形 ＋ 码位串，禁正则、字面 split 计数）⇒ ⇒ 取**窗内最高的一枚双零** ＝ **U+3E40**｜⚠️ 同一遍的**负控**＝U+3DF0 ⇒ 字形/串命中**非零** ⇒ ⇒ ⇒ 扫描器**不是恒零的假读数** ✔ ｜⚠️ **一刀一号、跨仓同号** ｜⚠️ **正文不写别的裸号当候选**。
+
 **补节（承 U+3DF1 ＋ 承 U+3D51）—— 把「本地 main（含 CUDA 那一刀）＋ 上游 17 笔 ＋ 设备身份面那一刀」三头合到一起、验证并推远端** —— 本节**只追加**，不改写上面任何一字；**不另占号**（这一刀是**合线刀**，内容已分别记在 U+3DF1 与 U+3D51 那两条里）
 
 > 信封：epoch=2026-12-24 | authority=measured（判据级实跑 ＋ 编译级实跑 ＋ 逐文件哈希实算 ＋ 三处 sha 实读）| scope=repo | source=用户原话「合并推送清理打包」＋ 主对话派单（合 origin/main ＋ 合设备身份面那一刀 ＋ 验证 ＋ 推 origin/main ＋ 三处 sha 回执）| 读数=见下 | status=active | supersedes=none
