@@ -1,3 +1,47 @@
+Updated 2026-12-26 (**「neuron 本包自身的编译级判据」—— 补上 2026-12-26 那把刀留下的唯一欠账** —— 而这一刀真正的收获：**「红在哪一层」要分清是**代码红**、**布局红**、还是**命令行红**（三条各占一格）**与**「编译级读数只认**本包自己**的 `cargo`，桌面整包那次的绿只算旁证」** —— 用户原话「合并推送清理打包」＋协调侧派单（neuron 本包编译级判据），本条记**这一刀落了什么**、**读数**，以及**仍然欠着的**.)
+
+> 信封：epoch=2026-12-26 | authority=measured（cargo 实跑退出码 ＋ git blob 逐字比对 ＋ 官方取号工具实跑 ＋ 三面扫描实跑）| scope=repo | source=协调侧派单「neuron 本包自身的编译级判据」＋用户 2026-12-26「合并推送清理打包」 | 改动=neuron〔**改** `AGENTS.md`（本条）〕—— **未动任何 Rust 代码**｜未新增第三方依赖｜未改任何面形状｜未改写任何已推历史 | 读数=见下 | status=active | supersedes=none
+
+① **✅ 这一刀落了什么** —— 本条占 **U+3E4F（㹏）**。
+　❶ **自建同层临时家族树**（不落任何仓根）—— 根目录 `%TEMP%\nsc-20261226`（系统临时目录）⇒ ⇒ 里面三个**兄弟**：`neuron/`（自建克隆，HEAD `e018e9b6`，树 `a63fa9d6`）／`synapse/`（自建克隆，HEAD `e14a9a5`，**匹配出包树那份兄弟仓**）／`shadow/fixtures/neuron-asr-upstream-golden.json`（**从 iBLOC/shadow 的已跟踪文件逐字复制**，blob `ca6a98f8…` 逐字一致）⇒ ⇒ 三条路径依赖 `../synapse/crates/{privacy,modalities,languages}` 与那条 `include_str!("../../shadow/fixtures/…")` **同时**被满足 ⇒ ⇒ **没改任何测试文件、没伪造任何夹具**。
+　❷ **夹具到底在哪（第一格结论）** —— 它**在 iBLOC/shadow 仓里、且是已跟踪文件**（`git ls-files` 命中 `fixtures/neuron-asr-upstream-golden.json`；shadow HEAD `0b84e958` 与 `origin/master` `7d5a0872` 两处 blob **逐字相同** ＝ `ca6a98f8…`）⇒ ⇒ 但**那把刀用的那棵树里没有它**：`C:\ct\br\shadow` **不是 git 仓**（`git status` ⇒ 「not a git repository」，EXIT=**128**；该目录下只有 `.worktrees/`，里面四份 shadow 工作树**确实各有一份**夹具，但**不在测试解析的那个相对位置**）⇒ ⇒ `include_str!` 在**编译期**按**测试文件所在目录**解析 `tests/../../shadow/fixtures/…` ⇒ ⇒ 落到**不存在的兄弟目录** ⇒ ⇒ **os error 3** ⇒ ⇒ **是布局红，不是代码红**。
+　❸ **`cargo test` 那条红是命令行拼法红（第二格结论）** —— 那把刀的监督脚本写的是 `cargo test --lib -- accel --test-threads=1 --locked` ⇒ ⇒ `--locked` 落在 `--` **之后** ⇒ ⇒ 被**测试二进制**接走 ⇒ ⇒ `error: Unrecognized option: 'locked'`（EXIT=101）⇒ ⇒ 正确写法是把它放到 `--` **之前**：`cargo test --lib --locked -- accel --test-threads=1`。
+　❹ **编译级读数取到了（本刀这一格）** —— 见 ③。
+
+② **⚠ 真撞（三条）** ——
+　❶ **「同一个目标 sha 的两笔」不是同一棵树** —— 派单里写的「`e018e9b6` 与 `b0556cf9` 的 Rust 代码逐字相同，差异只在 `AGENTS.md`」**实测不成立**：`git diff --stat b0556cf9 e018e9b6` ⇒ ⇒ **25 个文件、1822 增 26 删**（其中 `src/` 下 **18** 个：KWS 那一族 ＋ `src/capabilities/catalog.rs` ＋ `src/server/*`）⇒ ⇒ 真正「只改 `AGENTS.md`」的是**改号那一笔自己**（`4ef1c58 → e018e9b6` ⇒ ⇒ `AGENTS.md` 一个文件、17 增 2 删）⇒ ⇒ **历史绿读数（树 `94c6a491` ＝ `b0556cf9`）不能当本刀目标树（`a63fa9d6`）的读数** ⇒ ⇒ 这一刀必须**自己跑**。
+　❷ **「lib 本体编过了」不等于「命令绿」** —— 上一轮 `cargo test --lib` 的**编译段其实成功**（`Finished test profile in 1m 12s`、67 条 warning、**零 lib error`）⇒ ⇒ 红在**测试二进制拒绝参数** ⇒ ⇒ 那一轮的绿（编译）已经在手，红是**用法**不是**代码**。
+　❸ **夹具那条红只影响 `--tests` 档** —— `cargo test --lib` 只编 lib 目标 ⇒ ⇒ 那条集成测试**根本不会被编**；而 `cargo check --lib --tests` 会编它 ⇒ ⇒ **同一棵树上两条命令的成败口径不同**（一条要夹具、一条不要）⇒ ⇒ 记读数必须**分命令写**。
+
+③ **⚠ 读数（分档，不许用低档冒充高档）** ——
+　❶ **编译级✔（本刀自跑，本包自身）** ——
+　　❶ `cargo check --lib --tests --locked -j 1`（cwd ＝ 临时家族树的 `neuron/`）⇒ ⇒ **EXIT=0**，耗时 67.1 s。
+　　❷ `cargo check --lib --tests --locked --offline -j 1`（同树）⇒ ⇒ **EXIT=0**，耗时 2.8 s ⇒ ⇒ **offline 档也跑得通** ⇒ ⇒ 缺的不是 registry 缓存。
+　　❸ `cargo test --lib --locked -- accel --test-threads=1`（**`--locked` 在 `--` 之前**）⇒ ⇒ **EXIT=0**，耗时 89 s ⇒ ⇒ `test result: ok. 117 passed; 0 failed; 1 ignored; 0 measured; 1310 filtered out; finished in 0.52s`。
+　　❹ `cargo test --lib --locked -- --test-threads=1`（**全量 lib 单测**：证明不是只有 accel 那一族绿）⇒ ⇒ **EXIT=0**，耗时 224.5 s ⇒ ⇒ `test result: ok. 1411 passed; 0 failed; 17 ignored; 0 measured; 0 filtered out; finished in 220.89s`。
+　❷ **编译窗纪律（实读）** ——
+　　❶ 本刀自写监督脚本（副本留档 `C:\Projects\iBLOC\.local\tools\neuron-selfcheck-supervisor.ps1`，日志落 `C:\Projects\iBLOC\.local\logs\neuron-selfcheck-20261226.log`）逐 **15 s** 探窗，判据＝`cargo/rustc` ＝ 0 **且** 空闲内存 ≥ 2048 MB，**连续 4 次（60 s）** ⇒ ⇒ 16:48 起窗被**另一把刀**占着（`cargo build --release --bin encephalon-server --no-default-features --features "agent-runtime,hippocampus,ziti" -j 2`，target ＝ `C:\ct\brainserver\release`）⇒ ⇒ **未抢窗、未终止任何人的进程**。
+　　❷ 窗口一开即**串行 `-j 1`** 跑完四条命令 ⇒ ⇒ 全程只在本机**自建**的临时家族树里编（`CARGO_TARGET_DIR=C:\ct\neuron-check` ＝ 上一轮留下的**可复用产物目录**，只读复用其依赖产物）⇒ ⇒ `C:\ct\br\neuron`（桌面整包刀正在读的那份克隆）**HEAD 与工作树内容一个字节未动**。
+　　❸ **旁证不算数** —— 桌面整包那次（Bevy/wgpu 段 EXIT=0）**只**证明那一版的代码编得过 ⇒ ⇒ 不许拿它当 neuron 本包 `cargo` 的绿。
+　❸ **判据级✔（五道闸，A/B 逐条）** ——
+　　❶ 五道闸 ＝ `check-accel-device-identity` ／ `check-model-catalog-contract` ／ `check-engine-impl-availability` ／ `check-embedding-dims-declared` ／ `check-engine-recommendation-contract`。
+　　❷ **A 侧基线＝未动的 `e018e9b6` 那棵**（临时家族树里的原始检出）⇒ ⇒ 五道 **全 EXIT=0**。
+　　❸ **B 侧＝本刀落笔后的工作树** ⇒ ⇒ 五道 **全 EXIT=0** ⇒ ⇒ **零新增红**。
+
+④ **⚠ 纪律自查** ——
+　❶ **主检出那 52 项在飞面一件未动** —— 推前推后 `git status --porcelain` **同数同形**（52 项），逐件 SHA-256 取证（169 条目，落 `C:\Projects\iBLOC\.local\logs\neuron-inflight-hashes-before-20261226.txt` 与 …-after-…）⇒ ⇒ **逐字一致**。
+　❷ **本地 `main` 刻意不推进**（仍 `5823151`）＋ 落笔那一刻 **`origin/main` 仍是陈旧的 `481bbfa`**（见 ⑤ 工具那条「本机追踪引用陈旧」提示）⇒ ⇒ 本刀落笔**在隔离工作树**里做（`.worktrees/ledger-selfcheck-20261226`，分支 `feat/ledger-selfcheck-20261226`，基点 `e018e9b6`）⇒ ⇒ **零 reset／零 read-tree／零 checkout-index -f／零 restore／零 stash／零 checkout**。
+　❸ **gitconfig 与 remote 配置零改动**（全局 **4** 行、仓级 **15** 行，推前推后逐字一致；`remote.origin.url` 仍 `https://github.com/iBLOC/neuron.git`）｜零 force｜**只推一条 ref**（`refs/heads/main`）｜默认路径｜无 sudo｜未起停任何常驻应用｜未终止任何人的进程。
+　❹ **台账取号纪律** —— 见 ⑤。
+
+⑤ **⚠ 圈码：本条占 U+3E4F（㹏）** —— 官方口径（跨机台账占号预检工具 `scripts/ledger-remote-codepoints.mjs`，落笔前**实跑**）⇒ ⇒ 负控 ＝ **U+3E47** ⇒ 字形命中 **16** ／ 码位串命中 **40** ⇒ ⇒ ⇒ **扫描器不是恒零的假读数** ✔｜**父仓水位 ＝ U+3E47** ⇒ ⇒ 候选窗 ＝ 它之上的**八枚**（U+3E48 – U+3E4F）⇒ ⇒ **逐枚双查**（字形 ＋ 码位串，禁正则、字面 split 计数）⇒ ⇒ **U+3E48 已被占用**（命中源含**远端 neuron main@e018e9b6** 那本，字形 2 ／ 串 7 ⇒ ⇒ **跨机那一面本机家族根当时看不见**）｜**其余七枚（U+3E49 – U+3E4F）全双零**（字形 **0** ／ 串 **0**）⇒ ⇒ 取**窗内最高的一枚双零** ＝ **U+3E4F**｜工具 **EXIT=0**｜远端 **18** 仓读到 **12**、**盲区 0**｜⚠️ 工具同时提示「**本机追踪引用陈旧**」：neuron 本机 481bbfac ／ 远端实况 e018e9b6 ⇒ ⇒ 取号以**远端实况**为准（这一格由本刀**自己**的 `ls-remote` 复核过）｜**独立第二遍双查（自写扫描器，字面 split 计数，禁正则）** —— 面＝① 本机家族根 **213** 本 AGENTS.md ＋ ② `iBLOC/shadow` 远端 master 的父仓／桌面端两本 ＋ ③ `iBLOC/neuron` 远端 main 本本 ⇒ ⇒ 逐枚双零复核一致（**负控**：U+3E48 串 7 ／ 字形 2、U+3E40 串 29 ／ 字形 12、U+3E38 串 36 ／ 字形 25 ⇒ ⇒ **非零** ⇒ ⇒ 扫描器**不是恒零的假读数** ✔）｜⚠️ **一刀一号、跨仓同号**｜⚠️ **正文不写别的裸号当候选**（写出来＝占号）｜⚠️ 本刀**不退役任何号** ⇒ ⇒ **没有删除声明**（仓规的删除声明只在上头有退役时才写）。
+
+⑥ **⚠ 仍然欠着的** ——
+　❶ **真机级四格**（EP 初始化成功／tok-s／显存占用／驱动矩阵）—— 欠一次 Windows 整包出包；本刀**只补编译级**。
+　❷ **出包级** —— 本刀**不编包**（不在本刀授权面内）。
+　❸ **`asr_upstream_parity` 那条集成测试** —— 本刀只让它**编得过**（夹具到位）⇒ ⇒ 它本身要 `--features candle` ＋ 本机真权重才跑得起来 ⇒ ⇒ **它仍然是 ignored**，本刀**不取**它的那格读数。
+　❹ **主检出的 `AGENTS.md` 同步** —— 主检出那 52 项在飞面**不碰** ⇒ ⇒ 本条只落在远端 main 上；主检出那份由**别的刀**同步。
+
 Updated 2026-12-26 (**「GPU 硬件信息一律进程内读」（cudarc ＋ nvml-wrapper）那一刀的**台账补记** ＋ 推远端复核：这两笔**早已在 GitHub main 上** ⇒ ⇒ 本刀推不上去、也**不需要**推** —— 而这一刀真正的收获：**「远端 main 的水位比本地克隆的 `origin/main` 高 9 笔 ⇒ ⇒『快进 2 笔』那一句读数是**假前提** ⇒ ⇒ 推之前先判**祖先**」**与**「台账可以缺 ⇒ ⇒ **推之前必须先查台账**」** —— 用户 2026-12-26 14:3x 指示「合并推送清理打包」＋协调侧 14:1x 派单（neuron 那两笔要不要推 GitHub main），本条记**这一刀落了什么**、**读数**，以及**仍然欠着的**.)
 
 > 信封：epoch=2026-12-26 | authority=measured（ls-remote 实读 ＋ 祖先判定实跑 ＋ reflog 实读 ＋ 树哈希实算 ＋ 家族根双查）| scope=repo | source=用户 2026-12-26 14:3x「合并推送清理打包」＋协调侧派单 | 改动=neuron〔**改** `AGENTS.md`（本条）〕—— **未动任何 Rust 代码**｜未新增第三方依赖｜未改任何面形状｜未改写任何已推历史 | 读数=见下 | status=active | supersedes=none
